@@ -20,8 +20,6 @@ pub(crate) enum Side {
 }
 
 impl Side {
-    pub(crate) const BOTH: [Self; 2] = [Self::Blue, Self::Red];
-
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Blue => "blue",
@@ -112,15 +110,16 @@ pub(crate) fn snapshot(reader: &dyn Recording, tick: u32) -> Result<WorldSnapsho
         .map_err(|error| Error::invalid(format!("recording has no tick {tick}: {error}")))
 }
 
-pub(crate) const fn side_of(layout: &Layout, side: Side) -> &mechcore_document::Side {
+pub(crate) fn side_of(layout: &Layout, side: Side) -> Result<&mechcore_document::Side> {
     match side {
-        Side::Blue => &layout.blue,
-        Side::Red => &layout.red,
+        Side::Blue => layout.blue().map_err(Error::invalid),
+        Side::Red => layout.red().map_err(Error::invalid),
     }
 }
 
-pub(crate) fn units_of(layout: &Layout, side: Side) -> &[UnitPlacement] {
-    &side_of(layout, side).units
+#[allow(dead_code)]
+pub(crate) fn units_of(layout: &Layout, side: Side) -> Result<&[UnitPlacement]> {
+    Ok(&side_of(layout, side)?.units)
 }
 
 pub(crate) fn formations(ids: &Identities) -> BTreeMap<u64, (Side, i32)> {

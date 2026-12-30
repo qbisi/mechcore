@@ -518,7 +518,7 @@ fn kill_scaling_catalog() -> crate::SimulationCatalog {
 fn kill_scaling_wreckage_recycling_and_team_anchor_collapse() {
     let catalog = kill_scaling_catalog();
     let mut sim = LayoutDraft::new()
-        .blue_raw("officers: [kill_scaler]")
+        .blue_raw("modifiers: [kill_scaler]")
         .blue_tech("brawler", &["salvage"])
         .blue("brawler", -15, -35)
         .blue("brawler", 15, -35)

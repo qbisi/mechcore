@@ -34,15 +34,18 @@ const REFERENCE_LAYOUT: &str = "\
 kind: layout
 round: 1
 seed: 42
-blue:
-  officers: [supply_officer]
-  techs:
-    sniper: [long_barrel]
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -50}, equipments: [range_optic]}
-red:
-  units:
-  - {name: trooper, index: 0, position: {x: 5, y: -50}}
+sides:
+  south:
+    team: blue
+    modifiers: [tactical_officer]
+    techs:
+      sniper: [long_barrel]
+    units:
+    - {name: sniper, index: 0, position: {x: 0, y: -50}, equipments: [range_optic]}
+  north:
+    team: red
+    units:
+    - {name: trooper, index: 0, position: {x: 5, y: -50}}
 ";
 
 #[test]

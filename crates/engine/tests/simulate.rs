@@ -24,12 +24,15 @@ fn engine() -> &'static MechEngine {
 
 const DUEL_LAYOUT: &str = r"kind: layout
 round: 1
-blue:
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -50}}
-red:
-  units:
-  - {name: brawler, index: 0, position: {x: 5, y: -55}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: sniper, index: 0, position: {x: 0, y: -50}}
+  north:
+    team: red
+    units:
+    - {name: brawler, index: 0, position: {x: 5, y: -55}}
 ";
 
 fn parse_layout(yaml: &str) -> Layout {
@@ -126,12 +129,15 @@ fn slot_permutation_fails_comparison_even_when_hashes_match() {
     let layout = parse_layout(
         r"kind: layout
 round: 1
-blue:
-  units:
-  - {name: trooper, index: 0, position: {x: 5, y: -150}}
-red:
-  units:
-  - {name: brawler, index: 0, position: {x: 5, y: -55}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: trooper, index: 0, position: {x: 5, y: -150}}
+  north:
+    team: red
+    units:
+    - {name: brawler, index: 0, position: {x: 5, y: -55}}
 ",
     );
     let dir = tempfile::tempdir().unwrap();

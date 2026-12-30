@@ -197,9 +197,11 @@ pub fn migrate_layout_with_report(bytes: &[u8]) -> Result<(Layout, MigrationRepo
         Value::String(crate::economy::this_build()),
     );
     let mut collector = ReportCollector::default();
-    for side in ["blue", "red"] {
-        if let Some(side_map) = root.get_mut(side).and_then(Value::as_mapping_mut) {
-            rewrite_layout_side(side_map, aliases, &mut collector);
+    if let Some(sides) = root.get_mut("sides").and_then(Value::as_mapping_mut) {
+        for (_, side_val) in sides.iter_mut() {
+            if let Some(side_map) = side_val.as_mapping_mut() {
+                rewrite_layout_side(side_map, aliases, &mut collector);
+            }
         }
     }
     let layout: Layout = yaml_serde::from_value(value)
@@ -211,7 +213,7 @@ pub fn migrate_layout_with_report(bytes: &[u8]) -> Result<(Layout, MigrationRepo
 /// Projects the starting [`Layout`] of a historical or current `fight` document
 /// read-only to the active pack's build for `convert` and playback hosts.
 ///
-/// Applies `catalogs/aliases.json` to starting entities, refreshes unit `exp`
+/// Applies `compat/aliases.json` to starting entities, refreshes unit `exp`
 /// bars, drops stale `outcome`/`asserts`/trajectory fields without running any
 /// combat simulation, and compiles the resulting starting layout.
 ///
@@ -245,20 +247,17 @@ pub fn migrate_fight_layout(bytes: &[u8]) -> Result<Layout, String> {
         .get("round")
         .cloned()
         .ok_or("fight document is missing `round`")?;
-    let mut blue = root
-        .get("blue")
+    let mut sides = root
+        .get("sides")
         .cloned()
-        .ok_or("fight document is missing `blue`")?;
-    let mut red = root
-        .get("red")
-        .cloned()
-        .ok_or("fight document is missing `red`")?;
+        .ok_or("fight document is missing `sides`")?;
     let mut collector = ReportCollector::default();
-    if let Some(map) = blue.as_mapping_mut() {
-        rewrite_layout_side(map, aliases, &mut collector);
-    }
-    if let Some(map) = red.as_mapping_mut() {
-        rewrite_layout_side(map, aliases, &mut collector);
+    if let Some(sides_map) = sides.as_mapping_mut() {
+        for (_, side_val) in sides_map.iter_mut() {
+            if let Some(side_map) = side_val.as_mapping_mut() {
+                rewrite_layout_side(side_map, aliases, &mut collector);
+            }
+        }
     }
     let mut layout_map = Mapping::new();
     layout_map.insert(Value::String("kind".into()), Value::String("layout".into()));
@@ -266,13 +265,18 @@ pub fn migrate_fight_layout(bytes: &[u8]) -> Result<Layout, String> {
         Value::String("game_build".into()),
         Value::String(crate::economy::this_build()),
     );
-    if let Some(map_id) = root.get("map_id") {
-        layout_map.insert(Value::String("map_id".into()), map_id.clone());
+    if let Some(map_slug) = root.get("map") {
+        layout_map.insert(Value::String("map".into()), map_slug.clone());
     }
     layout_map.insert(Value::String("seed".into()), seed);
     layout_map.insert(Value::String("round".into()), round);
-    layout_map.insert(Value::String("blue".into()), blue);
-    layout_map.insert(Value::String("red".into()), red);
+    layout_map.insert(Value::String("sides".into()), sides);
+    if let Some(structure_levels) = root.get("structure_levels") {
+        layout_map.insert(
+            Value::String("structure_levels".into()),
+            structure_levels.clone(),
+        );
+    }
 
     let layout: Layout = yaml_serde::from_value(Value::Mapping(layout_map))
         .map_err(|error| format!("invalid migrated fight layout: {error}"))?;
@@ -1279,31 +1283,31 @@ fn rewrite_layout_side(
     aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) {
-    rewrite_string_seq(
-        side,
-        "officers",
-        "officers",
-        aliases,
-        AliasesCatalog::officer,
-        collector,
-    );
+    if let Some(modifiers) = side.get_mut("modifiers").and_then(Value::as_sequence_mut) {
+        for item in modifiers {
+            if let Some(name) = item.as_str() {
+                let mapped = if aliases.specialist(name) != name {
+                    let to = aliases.specialist(name);
+                    collector.record_alias("specialists", name, to);
+                    to
+                } else if aliases.facility_upgrade(name) != name {
+                    let to = aliases.facility_upgrade(name);
+                    collector.record_alias("facility_upgrades", name, to);
+                    to
+                } else if aliases.facility_action(name) != name {
+                    let to = aliases.facility_action(name);
+                    collector.record_alias("facility_actions", name, to);
+                    to
+                } else {
+                    name
+                };
+                if mapped != name {
+                    *item = Value::String(mapped.to_owned());
+                }
+            }
+        }
+    }
     rewrite_techs_map(side, aliases, collector);
-    rewrite_string_seq(
-        side,
-        "blueprints",
-        "blueprints",
-        aliases,
-        AliasesCatalog::blueprint,
-        collector,
-    );
-    rewrite_string_seq(
-        side,
-        "energy_tower_skills",
-        "energy_tower_skills",
-        aliases,
-        AliasesCatalog::energy_tower_skill,
-        collector,
-    );
     if let Some(units) = side.get_mut("units").and_then(Value::as_sequence_mut) {
         for unit in units {
             if let Some(unit_map) = unit.as_mapping_mut() {
@@ -1317,18 +1321,15 @@ fn rewrite_layout_side(
     if let Some(contraptions) = side.get_mut("contraptions") {
         rewrite_contraptions_seq(contraptions, aliases, collector);
     }
-    if let Some(skills) = side
-        .get_mut("battle_skills")
-        .and_then(Value::as_sequence_mut)
-    {
+    if let Some(skills) = side.get_mut("tactics").and_then(Value::as_sequence_mut) {
         for skill in skills {
             if let Some(skill_map) = skill.as_mapping_mut() {
                 rewrite_string_field(
                     skill_map,
                     "name",
-                    "commander_skills",
+                    "tactics",
                     aliases,
-                    AliasesCatalog::commander_skill,
+                    AliasesCatalog::power,
                     collector,
                 );
                 // Strip any expanded sub_effects from historical builds so current
@@ -2030,14 +2031,16 @@ kind: layout
 game_build: {OLD_BUILD}
 seed: 7
 round: 2
-blue:
-  officers: [secondary_equipment_expert]
-  units:
-  - {{name: fang, index: 0, position: {{x: 5, y: -120}}, exp: 100/9999, equipments: [small_amplifying_core]}}
-red:
-  officers: [mass_production_heavy_armor]
-  units:
-  - {{name: marksman, index: 0, position: {{x: 0, y: -120}}, equipments: [secondary_heavy_armor]}}
+sides:
+  south:
+    team: blue
+    modifiers: [aerial_specialist]
+    units:
+    - {{name: fang, index: 0, position: {{x: 5, y: -120}}, exp: 100/9999, equipments: [small_amplifying_core]}}
+  north:
+    team: red
+    units:
+    - {{name: marksman, index: 0, position: {{x: 0, y: -120}}, equipments: [secondary_heavy_armor]}}
 "
         )
     }
@@ -2051,7 +2054,7 @@ red:
         assert_eq!(stated.as_deref(), Some(OLD_BUILD));
         assert!(!is_current_build(stated.as_deref()));
 
-        let implicit = "kind: layout\nround: 1\nblue:\n  units: []\nred:\n  units: []\n";
+        let implicit = "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: []\n  north:\n    team: red\n    units: []\n";
         assert_eq!(peek_build(implicit.as_bytes()).unwrap(), None);
         assert!(is_current_build(None));
         assert!(is_current_build(Some(
@@ -2069,17 +2072,16 @@ red:
             crate::CompiledCatalog::test_mechabellum().build.as_str()
         );
         let catalog = crate::CompiledCatalog::test_mechabellum();
-        let expected_officer = catalog
-            .names
-            .officers
-            .id("basic_equipment_specialist")
-            .unwrap();
         let expected_equip = catalog.names.equipment.id("basic_amplifying_core").unwrap();
-        assert_eq!(layout.blue.officers, vec![expected_officer]);
-        assert_eq!(layout.blue.units[0].equipments, vec![expected_equip]);
+        let expected_red_equip = catalog.names.equipment.id("basic_heavy_armor").unwrap();
+        let blue = layout.blue().unwrap();
+        let red = layout.red().unwrap();
+        assert_eq!(blue.modifiers, vec!["aerial_specialist".to_owned()]);
+        assert_eq!(blue.units[0].equipments, vec![expected_equip]);
+        assert_eq!(red.units[0].equipments, vec![expected_red_equip]);
         let expected_max = crate::experience::full("fang", 1).unwrap();
         assert_eq!(
-            layout.blue.units[0].exp,
+            blue.units[0].exp,
             Some(Experience {
                 current: 100,
                 maximum: expected_max,
@@ -2100,14 +2102,9 @@ red:
             to: "basic_amplifying_core".into(),
         }));
         assert!(report.aliases_applied.contains(&AppliedAlias {
-            namespace: "officers".into(),
-            from: "secondary_equipment_expert".into(),
-            to: "basic_equipment_specialist".into(),
-        }));
-        assert!(report.aliases_applied.contains(&AppliedAlias {
-            namespace: "officers".into(),
-            from: "mass_production_heavy_armor".into(),
-            to: "mass_produced_heavy_armor".into(),
+            namespace: "equipments".into(),
+            from: "secondary_heavy_armor".into(),
+            to: "basic_heavy_armor".into(),
         }));
     }
 
@@ -2122,13 +2119,16 @@ source: game
 game_build: {OLD_BUILD}
 seed: 7
 round: 1
-blue:
-  officers: [secondary_equipment_expert]
-  units:
-  - {{name: fang, index: 0, position: {{x: 5, y: -120}}, equipments: [small_amplifying_core]}}
-red:
-  units:
-  - {{name: marksman, index: 0, position: {{x: 0, y: -120}}}}
+sides:
+  south:
+    team: blue
+    modifiers: [aerial_specialist]
+    units:
+    - {{name: fang, index: 0, position: {{x: 5, y: -120}}, equipments: [small_amplifying_core]}}
+  north:
+    team: red
+    units:
+    - {{name: marksman, index: 0, position: {{x: 0, y: -120}}}}
 outcome:
   blue:
     core_damage: 0
@@ -2151,7 +2151,7 @@ hash: 25:0000000000000000000000000000000000000000000000000000000000000000
         assert_eq!(layout.round, 1);
         let catalog = crate::CompiledCatalog::test_mechabellum();
         assert_eq!(
-            layout.blue.units[0].equipments,
+            layout.blue().unwrap().units[0].equipments,
             vec![catalog.names.equipment.id("basic_amplifying_core").unwrap()]
         );
     }

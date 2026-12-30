@@ -23,23 +23,71 @@ use crate::layout::{OilArea, Position};
 use std::fmt::Write as _;
 
 mod read;
-pub use read::read;
+pub use read::{read, read_with_context};
 
-/// Writes `plan` as a replay whose round `plan.round` is the layout's fight.
+/// Per-side non-combat provenance needed by native `.grbr` layout replay export.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LayoutReplaySideContext {
+    /// Pure-economic officers omitted from `Layout.sides.<slot>.modifiers`
+    /// (e.g. unit-delivering specialists or `equipment_expansion`).
+    pub extra_officers: Vec<i32>,
+    /// Delivered squad indices recovered during deployment.
+    pub recovered: Vec<i32>,
+}
+
+/// Non-combat provenance carried alongside a pure [`crate::Layout`] when
+/// exporting from a `Match` or `State` to native `.grbr` replay format.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LayoutReplayContext {
+    /// Explicit native scenario `MapID` when multiple mode scenarios share one
+    /// physical map (e.g. `railway_town` -> 1001 / 1031 / 1032).
+    pub map_id: Option<i32>,
+    pub blue: LayoutReplaySideContext,
+    pub red: LayoutReplaySideContext,
+}
+
+/// Writes a pure `plan` as a replay whose round `plan.round` is the layout's
+/// fight. Fails closed with an explicit loss report whenever native replay
+/// reconstruction requires non-combat provenance omitted from a pure layout
+/// (ambiguous physical-map scenario ID, pure-economic delivering specialists,
+/// recovered squad indices, or slot-expanding officers).
 ///
 /// # Errors
 ///
-/// Returns an error when the plan holds anything this writer has not been
-/// measured against, or when it names no seed.
+/// Returns an error when the plan holds anything this writer cannot
+/// reconstruct uniquely, or when it names no seed.
 pub fn layout_replay(plan: &Plan, game_build: &str) -> Result<Vec<u8>, String> {
+    layout_replay_with_context(plan, game_build, &LayoutReplayContext::default())
+}
+
+/// Writes `plan` as a native `.grbr` layout replay using explicit non-combat
+/// provenance from `context` (typically derived from a `Match` or `State`).
+///
+/// # Errors
+///
+/// Returns an error when the plan or context is inconsistent, lacks a seed, or
+/// omits provenance required by the native replay format.
+pub fn layout_replay_with_context(
+    plan: &Plan,
+    game_build: &str,
+    context: &LayoutReplayContext,
+) -> Result<Vec<u8>, String> {
     crate::economy::require_current_build(Some(game_build))?;
     let catalog = crate::CompiledCatalog::active()?;
     let economy = &catalog.economy;
+    let map_id = resolve_replay_map_id(&catalog, &plan.map, context.map_id)?;
     let mut refusals = Vec::new();
     let mut deployments = Vec::new();
-    for (name, side) in [("blue", &plan.blue), ("red", &plan.red)] {
-        refusals.extend(side_refusals(name, side));
-        match deployment(economy, side, plan.round) {
+    let mut merged_officers = Vec::new();
+    for (name, side, side_ctx) in [
+        ("blue", &plan.blue, &context.blue),
+        ("red", &plan.red, &context.red),
+    ] {
+        let mut officers = side.techs.officers.clone();
+        officers.extend_from_slice(&side_ctx.extra_officers);
+        officers.sort_unstable();
+        refusals.extend(side_refusals(economy, name, side, &officers));
+        match deployment(economy, side, &officers, &side_ctx.recovered, plan.round) {
             Ok(deployment) => deployments.push(deployment),
             Err(reasons) => {
                 refusals.extend(
@@ -50,6 +98,7 @@ pub fn layout_replay(plan: &Plan, game_build: &str) -> Result<Vec<u8>, String> {
                 deployments.push(Deployment::default());
             }
         }
+        merged_officers.push(officers);
     }
     if !refusals.is_empty() {
         return Err(format!(
@@ -60,14 +109,59 @@ pub fn layout_replay(plan: &Plan, game_build: &str) -> Result<Vec<u8>, String> {
     let seed = plan
         .seed
         .ok_or("a layout replay needs a seed: the game seeds the fight from it")?;
-    let map_id = plan.map_id.unwrap_or_else(|| catalog.default_map_id());
     let version = build_number(game_build)?;
     let mut xml = String::from("\u{feff}");
-    write_record(&mut xml, plan, &deployments, seed, map_id, version);
+    write_record(
+        &mut xml,
+        plan,
+        &deployments,
+        [&merged_officers[0], &merged_officers[1]],
+        seed,
+        map_id,
+        version,
+    );
     Ok(binary_formatter(BATTLE_ID, version, map_id, xml.as_bytes()))
 }
 
-fn side_refusals(name: &str, side: &SidePlan) -> Vec<String> {
+fn resolve_replay_map_id(
+    catalog: &crate::CompiledCatalog,
+    physical_map: &str,
+    explicit_map_id: Option<i32>,
+) -> Result<i32, String> {
+    if let Some(id) = explicit_map_id {
+        let bound = catalog.resolve_1v1_map(Some(id))?;
+        if bound.map_slug != physical_map {
+            return Err(format!(
+                "layout replay context map_id {id} resolves to map {:?}, not layout map {physical_map:?}",
+                bound.map_slug
+            ));
+        }
+        return Ok(id);
+    }
+    let scenarios = catalog.scenario_ids_for_physical_map(physical_map);
+    match scenarios.as_slice() {
+        [only] => Ok(*only),
+        [] => catalog
+            .physical_map_id_for_slug(physical_map)
+            .ok_or_else(|| {
+                format!(
+                    "physical map {physical_map:?} has no native MapID for layout replay export"
+                )
+            }),
+        many => Err(format!(
+            "physical map {physical_map:?} maps to multiple native scenario MapIDs ({many:?}): \
+             pure layout does not record which scenario variant produced it; pass explicit \
+             LayoutReplayContext::map_id from match/state context instead of guessing"
+        )),
+    }
+}
+
+fn side_refusals(
+    economy: &crate::economy::Economy,
+    name: &str,
+    side: &SidePlan,
+    officers: &[i32],
+) -> Vec<String> {
     let mut refusals = Vec::new();
     let mut refuse = |present: bool, what: &str| {
         if present {
@@ -79,6 +173,18 @@ fn side_refusals(name: &str, side: &SidePlan) -> Vec<String> {
             crate::names::technology_owner(*technology).is_none(),
             &format!("technology {technology}, which names no unit"),
         );
+    }
+    let slots = economy.equipment_slots(officers);
+    for unit in &side.units {
+        if unit.equipment.len() > slots {
+            refusals.push(format!(
+                "side {name} unit {:?} (index {:?}) wearing {} equipment(s) above native slot limit {slots}: \
+                 pure layout omits pure-economic slot-expanding officers required by native replay",
+                unit.type_name,
+                unit.index,
+                unit.equipment.len()
+            ));
+        }
     }
     refusals
 }
@@ -96,6 +202,7 @@ fn write_record(
     xml: &mut String,
     plan: &Plan,
     deployments: &[Deployment],
+    officers: [&[i32]; 2],
     seed: i32,
     map_id: i32,
     version: i32,
@@ -106,9 +213,21 @@ fn write_record(
          xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><playerRecords>",
     );
     // Both sides are written in the board's frame, which is blue's own.
-    let sides = [(1, "blue", &plan.blue, 1), (2, "red", &plan.red, -1)];
-    for ((id, name, side, sign), deployment) in sides.into_iter().zip(deployments) {
-        write_player(xml, id, name, side, deployment, sign, plan.round);
+    let sides = [
+        (1, "blue", &plan.blue, officers[0], 1),
+        (2, "red", &plan.red, officers[1], -1),
+    ];
+    for ((id, name, side, side_officers, sign), deployment) in sides.into_iter().zip(deployments) {
+        write_player(
+            xml,
+            id,
+            name,
+            side,
+            side_officers,
+            deployment,
+            sign,
+            plan.round,
+        );
     }
     xml.push_str("</playerRecords><matchDatas>");
     for round in 0..=plan.round {
@@ -140,11 +259,13 @@ const BATTLE_ID: &str = "layout";
 const UPGRADE_SUPPLY: i32 = 10_000;
 const EMPTY_RANDOM: &str = "<randomStateData><randomStates /></randomStateData>";
 
+#[allow(clippy::too_many_arguments)]
 fn write_player(
     xml: &mut String,
     id: u64,
     name: &str,
     side: &SidePlan,
+    officers: &[i32],
     deployment: &Deployment,
     sign: i32,
     round: i32,
@@ -176,7 +297,7 @@ fn write_player(
             }
         );
         if snapshot == round {
-            write_side(xml, side, deployment, sign, round);
+            write_side(xml, side, officers, deployment, sign, round);
             xml.push_str("</playerData>");
             write_actions(xml, side, deployment, sign);
             xml.push_str("</PlayerRoundRecord>");
@@ -184,6 +305,7 @@ fn write_player(
             write_side(
                 xml,
                 &SidePlan::default(),
+                &[],
                 &Deployment::default(),
                 sign,
                 round,
@@ -196,7 +318,14 @@ fn write_player(
 
 /// One side's `PlayerSnapshotData` after its random state, reactor, supply
 /// and last result, in the order `XmlSerializer` writes its members.
-fn write_side(xml: &mut String, side: &SidePlan, deployment: &Deployment, sign: i32, round: i32) {
+fn write_side(
+    xml: &mut String,
+    side: &SidePlan,
+    officers: &[i32],
+    deployment: &Deployment,
+    sign: i32,
+    round: i32,
+) {
     // Every legacy unit opens at its actual preparation position.
     let settled: Vec<(&Placement, Position)> = deployment
         .settled
@@ -209,7 +338,7 @@ fn write_side(xml: &mut String, side: &SidePlan, deployment: &Deployment, sign: 
         .collect();
     write_units(xml, &settled, sign, round);
     let _ = write!(xml, "<unitIndex>{}</unitIndex>", deployment.next_unit);
-    write_ints(xml, "officers", &side.techs.officers);
+    write_ints(xml, "officers", officers);
     xml.push_str("<mainEffects /><lastRoundSupply>0</lastRoundSupply><reinforceShopStrengthens />");
     write_battle_skill_panel(xml, side, deployment, sign, round);
     write_technologies(xml, &side.techs.units);
@@ -245,9 +374,7 @@ fn write_side(xml: &mut String, side: &SidePlan, deployment: &Deployment, sign: 
         "<contraptionIndex>{}</contraptionIndex>",
         next_index(&side.contraptions)
     );
-    let blueprints: Vec<i32> = side
-        .techs
-        .officers
+    let blueprints: Vec<i32> = officers
         .iter()
         .filter_map(|officer| crate::catalog::chain_blueprint(*officer))
         .collect();
@@ -650,11 +777,13 @@ struct Squad {
 fn delivered_squads(
     economy: &crate::economy::Economy,
     side: &SidePlan,
+    officers: &[i32],
+    recovered: &[i32],
     round: i32,
 ) -> Result<Vec<Squad>, Vec<String>> {
     let mut squads: Vec<(i32, i32, i32)> = Vec::new();
     let mut delivering_officers: Vec<i32> = Vec::new();
-    for officer in &side.techs.officers {
+    for officer in officers {
         let Some(row) = economy.officer(*officer) else {
             continue;
         };
@@ -689,13 +818,14 @@ fn delivered_squads(
     let mut stated: Vec<(i32, Option<usize>)> = (0..side.units.len())
         .filter(|at| side.units[*at].source == crate::layout::UnitSource::Delivered)
         .map(|at| (self::index(&side.units[at]), Some(at)))
-        .chain(side.recovered.iter().map(|&index| (index, None)))
+        .chain(recovered.iter().map(|&index| (index, None)))
         .collect();
     stated.sort_by_key(|(index, _)| *index);
     if stated.len() != squads.len() {
         return Err(vec![format!(
             "{} delivered unit(s) and recovered index(es) for {} officer(s) delivering a squad \
-             as round {round} opens: each delivery is stated once",
+             as round {round} opens: pure layout omits pure-economic delivering specialists and \
+             recovered squad indices required for native replay reconstruction",
             stated.len(),
             squads.len()
         )]);
@@ -733,13 +863,17 @@ fn delivered_squads(
 fn deployment(
     economy: &crate::economy::Economy,
     side: &SidePlan,
+    officers: &[i32],
+    recovered_ctx: &[i32],
     round: i32,
 ) -> Result<Deployment, Vec<String>> {
     let mut reasons = Vec::new();
-    let squads = delivered_squads(economy, side, round).unwrap_or_else(|mut refused| {
-        reasons.append(&mut refused);
-        Vec::new()
-    });
+    let squads = delivered_squads(economy, side, officers, recovered_ctx, round).unwrap_or_else(
+        |mut refused| {
+            reasons.append(&mut refused);
+            Vec::new()
+        },
+    );
     // The game delivers a squad on top of the snapshot, so one the layout
     // no longer holds is recovered by a decision.
     let recovered: Vec<i32> = squads
@@ -820,7 +954,7 @@ fn deployment(
         .zip(legacy..)
         .all(|(at, next)| index(&side.units[*at]) == next);
     if !allocated {
-        for officer in delivering(economy, side, round + 1) {
+        for officer in delivering(economy, officers, round + 1) {
             reasons.push(format!(
                 "officer {officer}, who delivers a squad as round {} opens: the units that join \
                  skip an index, so they state theirs, which leaves the allocator where the \
@@ -845,9 +979,8 @@ fn deployment(
 }
 
 /// The side's officers whose schedule delivers a squad as `round` opens.
-fn delivering(economy: &crate::economy::Economy, side: &SidePlan, round: i32) -> Vec<i32> {
-    side.techs
-        .officers
+fn delivering(economy: &crate::economy::Economy, officers: &[i32], round: i32) -> Vec<i32> {
+    officers
         .iter()
         .copied()
         .filter(|officer| {
@@ -1234,11 +1367,13 @@ mod tests {
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let value = json!({
             "kind": "layout", "seed": 4242, "round": 7,
-            "blue": {"units": [{"name": "marksman", "index": 0,
-                "position": {"x": 100, "y": -100},
-                "recordPosition": {"x": -100, "y": -100}}]},
-            "red": {"units": [{"name": "arclight", "index": 0,
-                "position": {"x": 0, "y": -100}}]}
+            "sides": {
+                "south": {"team": "blue", "units": [{"name": "marksman", "index": 0,
+                    "position": {"x": 100, "y": -100},
+                    "recordPosition": {"x": -100, "y": -100}}]},
+                "north": {"team": "red", "units": [{"name": "arclight", "index": 0,
+                    "position": {"x": 0, "y": -100}}]}
+            }
         });
         let compiled = plan(&value);
         assert_eq!(
@@ -1254,12 +1389,12 @@ mod tests {
         assert!(xml.contains("<Position><x>-100</x><y>-100</y></Position>"));
         assert!(xml.contains("<position><x>100</x><y>-100</y></position>"));
         assert_eq!(
-            read(&replay, 7).unwrap().blue.units[0].record_position,
+            read(&replay, 7).unwrap().blue().unwrap().units[0].record_position,
             Some(Position { x: -100, y: -100 })
         );
         for source in ["joined", "delivered"] {
             let mut invalid = value.clone();
-            invalid["blue"]["units"][0]["source"] = source.into();
+            invalid["sides"]["south"]["units"][0]["source"] = source.into();
             assert!(
                 compile(&invalid)
                     .unwrap_err()
@@ -1267,25 +1402,32 @@ mod tests {
             );
         }
         let mut equal: crate::Layout = serde_json::from_value(value).unwrap();
-        equal.blue.units[0].record_position = Some(equal.blue.units[0].position);
-        assert!(equal.normalized().blue.units[0].record_position.is_none());
+        let pos = equal.blue().unwrap().units[0].position;
+        equal.blue_mut().unwrap().units[0].record_position = Some(pos);
+        assert!(
+            equal.normalized().blue().unwrap().units[0]
+                .record_position
+                .is_none()
+        );
     }
 
     #[test]
     fn historical_rotation_is_explicit_even_when_both_footprints_fit() {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        for side in ["blue", "red"] {
+        for slot in ["south", "north"] {
             for rotated in [false, true] {
                 for travelling in [false, true] {
                     let mut value = json!({
-                        "kind": "layout", "map_id": 1012, "seed": 4242, "round": 7,
-                        "blue": {"units": [{"name": "typhoon", "index": 0,
-                            "position": {"x": 0, "y": -100}}]},
-                        "red": {"units": [{"name": "typhoon", "index": 0,
-                            "position": {"x": 0, "y": -100}}]}
+                        "kind": "layout", "map": "forest_eye", "seed": 4242, "round": 7,
+                        "sides": {
+                            "south": {"team": "blue", "units": [{"name": "typhoon", "index": 0,
+                                "position": {"x": 0, "y": -100}}]},
+                            "north": {"team": "red", "units": [{"name": "typhoon", "index": 0,
+                                "position": {"x": 0, "y": -100}}]}
+                        }
                     });
-                    let unit = &mut value[side]["units"][0];
+                    let unit = &mut value["sides"][slot]["units"][0];
                     if travelling {
                         unit["position"] = json!({"x": 340, "y": 280});
                         unit["travelling"] = json!(true);
@@ -1295,32 +1437,53 @@ mod tests {
                     // recover which member grid the round opened with.
                     unit["recordRotated"] = json!(!rotated);
                     let compiled = plan(&value);
-                    let replay = layout_replay(
+                    // Pure layout on multi-scenario `forest_eye` (1011/1012) refuses
+                    // without explicit scenario context instead of guessing.
+                    let ambiguous_err = layout_replay(
                         &compiled,
                         crate::CompiledCatalog::test_mechabellum().build.as_str(),
+                    )
+                    .unwrap_err();
+                    assert!(
+                        ambiguous_err.contains("multiple native scenario MapIDs"),
+                        "{ambiguous_err}"
+                    );
+                    let ctx = LayoutReplayContext {
+                        map_id: Some(1012),
+                        ..LayoutReplayContext::default()
+                    };
+                    let replay = layout_replay_with_context(
+                        &compiled,
+                        crate::CompiledCatalog::test_mechabellum().build.as_str(),
+                        &ctx,
                     )
                     .unwrap();
                     let xml = embedded_xml(&replay);
                     assert!(xml.contains(&format!("<rotateRecord>{}</rotateRecord>", !rotated)));
                     {
-                        let restored = read(&replay, 7).unwrap().normalized();
+                        let (restored, restored_ctx) = read_with_context(&replay, 7).unwrap();
+                        assert_eq!(restored_ctx.map_id, Some(1012));
                         let expected: crate::Layout =
                             serde_json::from_value(value.clone()).unwrap();
-                        assert_eq!(restored, expected.normalized());
+                        assert_eq!(restored.normalized(), expected.normalized());
                     }
                     for source in ["joined", "delivered"] {
                         let mut invalid = value.clone();
-                        invalid[side]["units"][0]["source"] = json!(source);
+                        invalid["sides"][slot]["units"][0]["source"] = json!(source);
                         assert!(
                             compile(&invalid)
                                 .unwrap_err()
                                 .contains("recordRotated is only valid for legacy")
                         );
                     }
-                    value[side]["units"][0]["recordRotated"] = json!(rotated);
+                    value["sides"][slot]["units"][0]["recordRotated"] = json!(rotated);
                     let redundant: crate::Layout = serde_json::from_value(value).unwrap();
                     let normalized = serde_json::to_value(redundant.normalized()).unwrap();
-                    assert!(normalized[side]["units"][0].get("recordRotated").is_none());
+                    assert!(
+                        normalized["sides"][slot]["units"][0]
+                            .get("recordRotated")
+                            .is_none()
+                    );
                 }
             }
         }
@@ -1331,23 +1494,30 @@ mod tests {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut value = json!({
-            "kind": "layout", "map_id": 1012, "seed": 4242, "round": 9,
-            "blue": {"units": [{"name": "arclight", "index": 0,
-                "position": {"x": 0, "y": -50}}]},
-            "red": {"units": [{"name": "sledgehammer", "index": 22,
-                "position": {"x": 90, "y": -35}, "rotated": true,
-                "recordPosition": {"x": -350, "y": 285}}]}
+            "kind": "layout", "map": "forest_eye", "seed": 4242, "round": 9,
+            "sides": {
+                "south": {"team": "blue", "units": [{"name": "arclight", "index": 0,
+                    "position": {"x": 0, "y": -50}}]},
+                "north": {"team": "red", "units": [{"name": "sledgehammer", "index": 22,
+                    "position": {"x": 90, "y": -35}, "rotated": true,
+                    "recordPosition": {"x": -350, "y": 285}}]}
+            }
         });
         assert!(
             compile(&value)
                 .unwrap_err()
                 .contains("recordPosition/recordRotated")
         );
-        value["red"]["units"][0]["recordRotated"] = json!(false);
+        value["sides"]["north"]["units"][0]["recordRotated"] = json!(false);
         let compiled = plan(&value);
-        let replay = layout_replay(
+        let ctx = LayoutReplayContext {
+            map_id: Some(1012),
+            ..LayoutReplayContext::default()
+        };
+        let replay = layout_replay_with_context(
             &compiled,
             crate::CompiledCatalog::test_mechabellum().build.as_str(),
+            &ctx,
         )
         .unwrap();
         let expected: crate::Layout = serde_json::from_value(value).unwrap();
@@ -1395,8 +1565,10 @@ mod tests {
             "kind": "layout",
             "seed": 4242,
             "round": 1,
-            "blue": {"units": [{"name": "rhino", "index": 0, "position": {"x": 5, "y": -95}, "source": "joined"}]},
-            "red": {"units": [{"name": "rhino", "index": 0, "position": {"x": 5, "y": -95}, "source": "joined"}]},
+            "sides": {
+                "south": {"team": "blue", "units": [{"name": "rhino", "index": 0, "position": {"x": 5, "y": -95}, "source": "joined"}]},
+                "north": {"team": "red", "units": [{"name": "rhino", "index": 0, "position": {"x": 5, "y": -95}, "source": "joined"}]}
+            }
         })
     }
 
@@ -1411,8 +1583,8 @@ mod tests {
         for (round, expected) in [(1, 1), (2, 0)] {
             let mut layout = rhino_mirror();
             layout["round"] = round.into();
-            for side in ["blue", "red"] {
-                layout[side]["units"][0]["source"] = "legacy".into();
+            for slot in ["south", "north"] {
+                layout["sides"][slot]["units"][0]["source"] = "legacy".into();
             }
             let replay = layout_replay(
                 &plan(&layout),
@@ -1490,7 +1662,7 @@ mod tests {
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut layout = rhino_mirror();
         layout["round"] = json!(3);
-        layout["blue"]["units"] = json!([{
+        layout["sides"]["south"]["units"] = json!([{
             "name": "marksman", "index": 0, "travelling": true, "exp": "100/650",
             "position": {"x": -330, "y": 100}, "source": "joined",
         }]);
@@ -1527,41 +1699,53 @@ mod tests {
 
     #[test]
     fn a_squad_an_officer_delivers_is_a_unit_of_the_layout() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let catalog = crate::CompiledCatalog::test_mechabellum();
+        let _scope = crate::CompiledCatalog::enter_scope(catalog);
+        let marksman_spec = catalog.names.officers.id("marksman_specialist").unwrap();
         let legacy = json!({"name": "marksman", "index": 0, "position": {"x": 0, "y": -50}, "source": "legacy"});
-        let layout = |units: serde_json::Value, recovered: serde_json::Value| {
+        let layout = |units: serde_json::Value| {
             json!({
                 "kind": "layout",
                 "seed": 4242,
                 "round": 2,
-                "blue": {"officers": ["marksman_specialist"], "units": units, "recovered": recovered},
-                "red": {"units": [{"name": "arclight", "index": 0, "position": {"x": 0, "y": -50}, "source": "joined"}]},
+                "sides": {
+                    "south": {"team": "blue", "units": units},
+                    "north": {"team": "red", "units": [{"name": "arclight", "index": 0, "position": {"x": 0, "y": -50}, "source": "joined"}]}
+                }
             })
         };
-        // A squad the layout lists as recovered: the round's first decision
+        let ctx_with = |recovered: Vec<i32>| LayoutReplayContext {
+            map_id: None,
+            blue: LayoutReplaySideContext {
+                extra_officers: vec![marksman_spec],
+                recovered,
+            },
+            red: LayoutReplaySideContext::default(),
+        };
+        // A squad the context lists as recovered: the round's first decision
         // recovers it from a Field Recovery slot, the panel's last.
-        let lone = layout(json!([legacy.clone()]), json!([1]));
-        let replay = layout_replay(
-            &plan(&lone),
-            crate::CompiledCatalog::test_mechabellum().build.as_str(),
-        )
-        .unwrap();
+        let lone = layout(json!([legacy.clone()]));
+        let replay =
+            layout_replay_with_context(&plan(&lone), &catalog.build, &ctx_with(vec![1])).unwrap();
         let xml = embedded_xml(&replay);
         assert!(xml.contains("<index>0</index><id>900001</id>"), "{xml}");
         assert!(xml.contains("<SkillIndex>0</SkillIndex><Positions /><UnitIndex>1</UnitIndex>"));
-        let held = layout(
-            json!([
-                legacy.clone(),
-                {"name": "marksman", "index": 1, "level": 4, "position": {"x": -100, "y": -100}, "source": "delivered"},
-            ]),
-            json!([]),
+        let (_, restored_ctx) = read_with_context(&replay, 2).unwrap();
+        assert_eq!(restored_ctx.blue.extra_officers, vec![marksman_spec]);
+        assert_eq!(restored_ctx.blue.recovered, vec![1]);
+
+        let held = layout(json!([
+            legacy.clone(),
+            {"name": "marksman", "index": 1, "level": 4, "position": {"x": -100, "y": -100}, "source": "delivered"},
+        ]));
+        // Pure layout without delivering-officer context fails closed with explicit loss.
+        let pure_err = layout_replay(&plan(&held), &catalog.build).unwrap_err();
+        assert!(
+            pure_err.contains("pure layout omits pure-economic delivering specialists"),
+            "{pure_err}"
         );
-        let replay = layout_replay(
-            &plan(&held),
-            crate::CompiledCatalog::test_mechabellum().build.as_str(),
-        )
-        .unwrap();
+        let replay =
+            layout_replay_with_context(&plan(&held), &catalog.build, &ctx_with(vec![])).unwrap();
         let xml = embedded_xml(&replay);
         // The round opens with the allocator at the squad's index, which the
         // delivery takes, and the round upgrades and moves it.
@@ -1571,20 +1755,14 @@ mod tests {
         // A delivered unit that cannot be the officer's squad is refused, and
         // so is a delivery the layout does not state.
         let mut wrong = held.clone();
-        wrong["blue"]["units"][1]["name"] = json!("arclight");
-        let error = layout_replay(
-            &plan(&wrong),
-            crate::CompiledCatalog::test_mechabellum().build.as_str(),
-        )
-        .unwrap_err();
+        wrong["sides"]["south"]["units"][1]["name"] = json!("arclight");
+        let error = layout_replay_with_context(&plan(&wrong), &catalog.build, &ctx_with(vec![]))
+            .unwrap_err();
         assert!(error.contains("level 3 marksman squad"), "{error}");
-        let unstated = layout(json!([legacy]), json!([]));
-        let error = layout_replay(
-            &plan(&unstated),
-            crate::CompiledCatalog::test_mechabellum().build.as_str(),
-        )
-        .unwrap_err();
-        assert!(error.contains("each delivery is stated once"), "{error}");
+        let unstated = layout(json!([legacy]));
+        let error = layout_replay_with_context(&plan(&unstated), &catalog.build, &ctx_with(vec![]))
+            .unwrap_err();
+        assert!(error.contains("0 delivered unit(s)"), "{error}");
     }
 
     #[test]
@@ -1593,11 +1771,13 @@ mod tests {
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let layout = json!({
             "kind": "layout", "seed": 4242, "round": 1,
-            "blue": {"units": [
-                {"name": "marksman", "index": 0, "position": {"x": 0, "y": -100}, "source": "joined"},
-                {"name": "marksman", "index": 1, "position": {"x": 40, "y": -100}, "source": "joined"}
-            ]},
-            "red": {"units": [{"name": "arclight", "index": 0, "position": {"x": 0, "y": -100}, "source": "joined"}]}
+            "sides": {
+                "south": {"team": "blue", "units": [
+                    {"name": "marksman", "index": 0, "position": {"x": 0, "y": -100}, "source": "joined"},
+                    {"name": "marksman", "index": 1, "position": {"x": 40, "y": -100}, "source": "joined"}
+                ]},
+                "north": {"team": "red", "units": [{"name": "arclight", "index": 0, "position": {"x": 0, "y": -100}, "source": "joined"}]}
+            }
         });
         let replay = layout_replay(
             &plan(&layout),
@@ -1618,13 +1798,15 @@ mod tests {
         let travelling = |index: i32, x: i32, y: i32| json!({"name": "marksman", "index": index, "travelling": true, "position": {"x": x, "y": y}, "source": "joined"});
         let layout = json!({
             "kind": "layout", "seed": 4242, "round": 3,
-            "blue": {"units": [
-                {"name": "marksman", "index": 0, "position": {"x": 0, "y": -50}, "source": "legacy"},
-                travelling(1, -330, 100),
-                {"name": "marksman", "index": 2, "position": {"x": 100, "y": -60}, "source": "joined"},
-                travelling(3, 330, 100),
-            ]},
-            "red": {"units": [{"name": "arclight", "index": 0, "position": {"x": 0, "y": -50}, "source": "legacy"}]},
+            "sides": {
+                "south": {"team": "blue", "units": [
+                    {"name": "marksman", "index": 0, "position": {"x": 0, "y": -50}, "source": "legacy"},
+                    travelling(1, -330, 100),
+                    {"name": "marksman", "index": 2, "position": {"x": 100, "y": -60}, "source": "joined"},
+                    travelling(3, 330, 100),
+                ]},
+                "north": {"team": "red", "units": [{"name": "arclight", "index": 0, "position": {"x": 0, "y": -50}, "source": "legacy"}]}
+            }
         });
         let replay = layout_replay(
             &plan(&layout),
@@ -1652,32 +1834,32 @@ mod tests {
     /// take an index one of them stands at.
     #[test]
     fn units_that_skip_an_index_state_theirs() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let catalog = crate::CompiledCatalog::test_mechabellum();
+        let _scope = crate::CompiledCatalog::enter_scope(catalog);
+        let marksman_spec = catalog.names.officers.id("marksman_specialist").unwrap();
         let unit = |index: i32, x: i32| json!({"name": "marksman", "index": index, "position": {"x": x, "y": -60}, "source": "joined"});
-        let layout = |officers: serde_json::Value| {
-            json!({
-                "kind": "layout", "seed": 4242, "round": 1,
-                "blue": {"officers": officers, "units": [unit(0, 0), unit(2, 100)]},
-                "red": {"units": [{"name": "arclight", "index": 0, "position": {"x": 0, "y": -50}, "source": "joined"}]},
-            })
-        };
-        let replay = layout_replay(
-            &plan(&layout(json!([]))),
-            crate::CompiledCatalog::test_mechabellum().build.as_str(),
-        )
-        .unwrap();
+        let layout = json!({
+            "kind": "layout", "seed": 4242, "round": 1,
+            "sides": {
+                "south": {"team": "blue", "units": [unit(0, 0), unit(2, 100)]},
+                "north": {"team": "red", "units": [{"name": "arclight", "index": 0, "position": {"x": 0, "y": -50}, "source": "joined"}]}
+            }
+        });
+        let replay = layout_replay(&plan(&layout), &catalog.build).unwrap();
         let xml = embedded_xml(&replay);
         for index in [0, 2] {
             assert!(xml.contains(&format!("<UIDX>{index}</UIDX><IsFixedPosition>")));
         }
         // Red's one unit takes the allocator's first index.
         assert!(xml.contains("<UIDX>-1</UIDX><IsFixedPosition>"));
-        let error = layout_replay(
-            &plan(&layout(json!(["marksman_specialist"]))),
-            crate::CompiledCatalog::test_mechabellum().build.as_str(),
-        )
-        .unwrap_err();
+        let ctx = LayoutReplayContext {
+            blue: LayoutReplaySideContext {
+                extra_officers: vec![marksman_spec],
+                recovered: Vec::new(),
+            },
+            ..LayoutReplayContext::default()
+        };
+        let error = layout_replay_with_context(&plan(&layout), &catalog.build, &ctx).unwrap_err();
         assert!(
             error.contains("delivers a squad as round 2 opens"),
             "{error}"
@@ -1693,10 +1875,12 @@ mod tests {
         let layout = |equipment: serde_json::Value| {
             json!({
                 "kind": "layout", "seed": 4242, "round": 3,
-                "blue": {"units": [
-                    {"name": "wasp", "index": 0, "travelling": true, "equipments": equipment, "position": {"x": 330, "y": 285}, "source": "legacy"},
-                ]},
-                "red": {"units": [{"name": "arclight", "index": 0, "position": {"x": 0, "y": -50}, "source": "legacy"}]},
+                "sides": {
+                    "south": {"team": "blue", "units": [
+                        {"name": "wasp", "index": 0, "travelling": true, "equipments": equipment, "position": {"x": 330, "y": 285}, "source": "legacy"},
+                    ]},
+                    "north": {"team": "red", "units": [{"name": "arclight", "index": 0, "position": {"x": 0, "y": -50}, "source": "legacy"}]}
+                }
             })
         };
         let replay = layout_replay(
@@ -1723,7 +1907,8 @@ mod tests {
         assert!(!xml.contains("<id>1000001</id>"));
         for record in [Position { x: -330, y: 285 }, Position { x: 330, y: 255 }] {
             let mut explicit = layout(json!([]));
-            explicit["blue"]["units"][0]["recordPosition"] = serde_json::to_value(record).unwrap();
+            explicit["sides"]["south"]["units"][0]["recordPosition"] =
+                serde_json::to_value(record).unwrap();
             let replay = layout_replay(
                 &plan(&explicit),
                 crate::CompiledCatalog::test_mechabellum().build.as_str(),
@@ -1734,7 +1919,7 @@ mod tests {
                 record.x, record.y
             )));
             assert_eq!(
-                read(&replay, 3).unwrap().blue.units[0].record_position,
+                read(&replay, 3).unwrap().blue().unwrap().units[0].record_position,
                 Some(record)
             );
         }
@@ -1742,24 +1927,30 @@ mod tests {
 
     #[test]
     fn delivered_and_joined_full_bars_are_restored_after_creation_and_upgrades() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let catalog = crate::CompiledCatalog::test_mechabellum();
+        let _scope = crate::CompiledCatalog::enter_scope(catalog);
+        let marksman_spec = catalog.names.officers.id("marksman_specialist").unwrap();
         let layout = json!({
             "kind": "layout", "seed": 4242, "round": 2,
-            "blue": {"officers": ["marksman_specialist"], "units": [
-                {"name": "marksman", "index": 0, "level": 4, "exp": "2919/2919",
-                 "position": {"x": -100, "y": -100}, "source": "delivered"},
-                {"name": "marksman", "index": 1, "exp": "650/650",
-                 "position": {"x": 100, "y": -100}, "source": "joined"}
-            ]},
-            "red": {"units": [{"name": "arclight", "index": 0,
-                     "position": {"x": 0, "y": -50}}]}
+            "sides": {
+                "south": {"team": "blue", "units": [
+                    {"name": "marksman", "index": 0, "level": 4, "exp": "2919/2919",
+                     "position": {"x": -100, "y": -100}, "source": "delivered"},
+                    {"name": "marksman", "index": 1, "exp": "650/650",
+                     "position": {"x": 100, "y": -100}, "source": "joined"}
+                ]},
+                "north": {"team": "red", "units": [{"name": "arclight", "index": 0,
+                         "position": {"x": 0, "y": -50}}]}
+            }
         });
-        let replay = layout_replay(
-            &plan(&layout),
-            crate::CompiledCatalog::test_mechabellum().build.as_str(),
-        )
-        .unwrap();
+        let ctx = LayoutReplayContext {
+            blue: LayoutReplaySideContext {
+                extra_officers: vec![marksman_spec],
+                recovered: Vec::new(),
+            },
+            ..LayoutReplayContext::default()
+        };
+        let replay = layout_replay_with_context(&plan(&layout), &catalog.build, &ctx).unwrap();
         let xml = embedded_xml(&replay);
         assert_eq!(xml.matches("<id>1100001</id>").count(), 2);
         assert_eq!(
@@ -1783,24 +1974,30 @@ mod tests {
 
     #[test]
     fn training_slots_follow_fight_and_recovery_slots() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let catalog = crate::CompiledCatalog::test_mechabellum();
+        let _scope = crate::CompiledCatalog::enter_scope(catalog);
+        let marksman_spec = catalog.names.officers.id("marksman_specialist").unwrap();
         let layout = json!({
             "kind": "layout", "seed": 4242, "round": 2,
-            "blue": {
-                "officers": ["marksman_specialist"], "recovered": [0],
-                "units": [{"name": "marksman", "index": 1, "exp": "650/650",
-                           "position": {"x": 0, "y": -100}, "source": "joined"}],
-                "battle_skills": [{"name": "shield_airdrop", "positions": [{"x": 0, "y": -100}]}]
-            },
-            "red": {"units": [{"name": "arclight", "index": 0,
-                     "position": {"x": 0, "y": -50}}]}
+            "sides": {
+                "south": {
+                    "team": "blue",
+                    "units": [{"name": "marksman", "index": 1, "exp": "650/650",
+                               "position": {"x": 0, "y": -100}, "source": "joined"}],
+                    "tactics": [{"name": "shield_airdrop", "positions": [{"x": 0, "y": -100}]}]
+                },
+                "north": {"team": "red", "units": [{"name": "arclight", "index": 0,
+                         "position": {"x": 0, "y": -50}}]}
+            }
         });
-        let replay = layout_replay(
-            &plan(&layout),
-            crate::CompiledCatalog::test_mechabellum().build.as_str(),
-        )
-        .unwrap();
+        let ctx = LayoutReplayContext {
+            blue: LayoutReplaySideContext {
+                extra_officers: vec![marksman_spec],
+                recovered: vec![0],
+            },
+            ..LayoutReplayContext::default()
+        };
+        let replay = layout_replay_with_context(&plan(&layout), &catalog.build, &ctx).unwrap();
         let xml = embedded_xml(&replay);
         assert!(xml.contains("<index>1</index><id>900001</id>"));
         assert!(xml.contains("<index>2</index><id>1100001</id>"));
@@ -1815,9 +2012,9 @@ mod tests {
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut layout = rhino_mirror();
         layout["round"] = json!(3);
-        layout["blue"]["units"][0]["level"] = json!(9);
+        layout["sides"]["south"]["units"][0]["level"] = json!(9);
         let full = crate::experience::full("rhino", 9).unwrap();
-        layout["blue"]["units"][0]["exp"] = json!(format!("{full}/{full}"));
+        layout["sides"]["south"]["units"][0]["exp"] = json!(format!("{full}/{full}"));
         let error = layout_replay(
             &plan(&layout),
             crate::CompiledCatalog::test_mechabellum().build.as_str(),

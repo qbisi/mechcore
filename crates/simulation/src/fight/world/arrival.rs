@@ -389,13 +389,16 @@ mod tests {
         let yaml = br"kind: layout
 round: 2
 seed: 42
-blue:
-  officers: [fast_flank]
-  units:
-  - {name: sniper, index: 0, position: {x: -330, y: 260}, travelling: true}
-red:
-  units:
-  - {name: brawler, index: 0, position: {x: -265, y: -285}}
+sides:
+  south:
+    team: blue
+    modifiers: [fast_flank]
+    units:
+    - {name: sniper, index: 0, position: {x: -330, y: 260}, travelling: true}
+  north:
+    team: red
+    units:
+    - {name: brawler, index: 0, position: {x: -265, y: -285}}
 ";
         let layout = sim.document.parse_layout_yaml(yaml).expect("parse layout");
         let result = record_layout(&sim, &layout, &SimulationOptions::default())
@@ -443,12 +446,15 @@ red:
         let yaml = br"kind: layout
 round: 2
 seed: 42
-blue:
-  units:
-  - {name: sniper, index: 0, position: {x: -330, y: 260}, travelling: true}
-red:
-  units:
-  - {name: brawler, index: 0, position: {x: -265, y: -285}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: sniper, index: 0, position: {x: -330, y: 260}, travelling: true}
+  north:
+    team: red
+    units:
+    - {name: brawler, index: 0, position: {x: -265, y: -285}}
 ";
         let layout = sim.document.parse_layout_yaml(yaml).expect("parse layout");
 
@@ -557,12 +563,15 @@ red:
         let struck_yaml = br"kind: layout
 round: 2
 seed: 42
-blue:
-  units:
-  - {name: sniper, index: 0, position: {x: -330, y: 150}, travelling: true}
-red:
-  units:
-  - {name: sniper, index: 0, position: {x: 280, y: -150}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: sniper, index: 0, position: {x: -330, y: 150}, travelling: true}
+  north:
+    team: red
+    units:
+    - {name: sniper, index: 0, position: {x: 280, y: -150}}
 ";
         let struck_layout = sim
             .document
@@ -582,13 +591,16 @@ red:
         let early_end_yaml = br"kind: layout
 round: 2
 seed: 42
-blue:
-  units:
-  - {name: sniper, index: 0, position: {x: -330, y: 260}, travelling: true}
-  - {name: guardian, index: 1, position: {x: 0, y: -30}}
-red:
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -30}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: sniper, index: 0, position: {x: -330, y: 260}, travelling: true}
+    - {name: guardian, index: 1, position: {x: 0, y: -30}}
+  north:
+    team: red
+    units:
+    - {name: sniper, index: 0, position: {x: 0, y: -30}}
 ";
         let early_layout = sim
             .document

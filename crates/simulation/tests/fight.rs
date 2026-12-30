@@ -123,12 +123,15 @@ fn catalog() -> &'static SimulationCatalog {
 const DUEL_LAYOUT: &str = "\
 kind: layout
 round: 1
-blue:
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -50}}
-red:
-  units:
-  - {name: brawler, index: 0, position: {x: 5, y: -55}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: sniper, index: 0, position: {x: 0, y: -50}}
+  north:
+    team: red
+    units:
+    - {name: brawler, index: 0, position: {x: 5, y: -55}}
 ";
 
 fn parse_layout(yaml: &str) -> mechcore_document::Layout {
@@ -343,11 +346,11 @@ fn simulate_validates_layout_before_normalization_and_supports_cancel() {
     .unwrap_err();
     assert!(err.is_cancelled());
 
-    // Normalization drops all-zero levels. An invalid length must fail first.
-    layout.blue.tower_strengthen_levels = vec![0];
+    // Normalization drops zero levels. An unknown structure instance must fail first.
+    layout.structure_levels.insert("bogus_tower".into(), 0);
     assert!(matches!(
         simulate_hash(&layout, &SimulationOptions::default()),
-        Err(error) if error.to_string().contains("tower_strengthen_levels")
+        Err(error) if error.to_string().contains("bogus_tower")
     ));
 }
 
@@ -394,14 +397,17 @@ fn immediate_production_follows_every_deployed_id() {
     let fight = memory(
         r"kind: layout
 round: 1
-blue:
-  techs: {guardian: [escort_spawn]}
-  units:
-  - {name: guardian, index: 7, position: {x: 0, y: -150}}
-red:
-  units:
-  - {name: brawler, index: 2, position: {x: 5, y: -55}}
-  - {name: sniper, index: 8, position: {x: 0, y: -150}}
+sides:
+  south:
+    team: blue
+    techs: {guardian: [escort_spawn]}
+    units:
+    - {name: guardian, index: 7, position: {x: 0, y: -150}}
+  north:
+    team: red
+    units:
+    - {name: brawler, index: 2, position: {x: 5, y: -55}}
+    - {name: sniper, index: 8, position: {x: 0, y: -150}}
 ",
     );
     let identities = fight.identities();
@@ -441,18 +447,21 @@ fn an_ignited_oil_keeps_its_original_side_and_the_direct_igniter() {
     let fight = memory(
         r"kind: layout
 round: 3
-blue:
-  units:
-  - {name: sniper, index: 3, position: {x: -20, y: -150}}
-  - {name: sniper, index: 5, position: {x: 20, y: -150}}
-  battle_skills:
-  - {name: oil_line, standing: {control_points: [{x: -50, y: -40}, {x: 55, y: -40}], grid_rows: {0: [], 1: [], 2: [], 4: [], 5: [], 6: []}}}
-red:
-  units:
-  - {name: tank, index: 1, position: {x: 5, y: -60}}
-  - {name: trooper, index: 6, position: {x: 5, y: -110}}
-  battle_skills:
-  - {name: fire_line, positions: [{x: -60, y: 160}, {x: -60, y: 20}]}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: sniper, index: 3, position: {x: -20, y: -150}}
+    - {name: sniper, index: 5, position: {x: 20, y: -150}}
+    tactics:
+    - {name: oil_line, standing: {control_points: [{x: -50, y: -40}, {x: 55, y: -40}], grid_rows: {0: [], 1: [], 2: [], 4: [], 5: [], 6: []}}}
+  north:
+    team: red
+    units:
+    - {name: tank, index: 1, position: {x: 5, y: -60}}
+    - {name: trooper, index: 6, position: {x: 5, y: -110}}
+    tactics:
+    - {name: fire_line, positions: [{x: -60, y: 160}, {x: -60, y: 20}]}
 ",
     );
     let identities = fight.identities();
@@ -487,16 +496,19 @@ fn simultaneous_missiles_use_projectile_ids_even_when_deployment_order_is_revers
     let observation = stream_and_read(
         r"kind: layout
 round: 1
-blue:
-  units:
-  - {name: trooper, index: 3, position: {x: -95, y: -20}}
-  - {name: trooper, index: 5, position: {x: 105, y: -20}}
-red:
-  units:
-  - {name: brawler, index: 0, position: {x: 5, y: -295}}
-  contraptions:
-  - {name: missile, index: 2, position: {x: -100, y: -40}}
-  - {name: missile, index: 9, position: {x: 100, y: -40}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: trooper, index: 3, position: {x: -95, y: -20}}
+    - {name: trooper, index: 5, position: {x: 105, y: -20}}
+  north:
+    team: red
+    units:
+    - {name: brawler, index: 0, position: {x: 5, y: -295}}
+    contraptions:
+    - {name: missile, index: 2, position: {x: -100, y: -40}}
+    - {name: missile, index: 9, position: {x: 100, y: -40}}
 ",
     );
     let evidence = observation.evidence.unwrap();
@@ -520,12 +532,15 @@ fn capture_drops_the_formation_without_creating_a_recorder_formation() {
     let observation = stream_and_read(
         r"kind: layout
 round: 1
-blue:
-  units:
-  - {name: beam_controller, index: 0, position: {x: 0, y: -100}}
-red:
-  units:
-  - {name: trooper, index: 0, position: {x: 5, y: -100}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: beam_controller, index: 0, position: {x: 0, y: -100}}
+  north:
+    team: red
+    units:
+    - {name: trooper, index: 0, position: {x: 5, y: -100}}
 ",
     );
     let changes = observation.values["changes"].as_array().unwrap();
@@ -553,20 +568,23 @@ fn wall_building_identity_members_and_skill_effect_geometry() {
     let fight = memory(
         r"kind: layout
 round: 1
-blue:
-  units:
-  - {name: sniper, index: 3, position: {x: 0, y: -200}}
-  constructions:
-  - {name: defensive_wall, index: 2, position: {x: -140, y: -55}}
-  battle_skills:
-  - {name: brawler_drop, positions: [{x: 100, y: -170}]}
-red:
-  units:
-  - {name: sniper, index: 6, position: {x: 0, y: -200}}
-  constructions:
-  - {name: defensive_wall, index: 4, position: {x: -140, y: -55}}
-  battle_skills:
-  - {name: shield_drop, positions: [{x: 0, y: -100}]}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: sniper, index: 3, position: {x: 0, y: -200}}
+    constructions:
+    - {name: defensive_wall, index: 2, position: {x: -140, y: -55}}
+    tactics:
+    - {name: brawler_drop, positions: [{x: 100, y: -170}]}
+  north:
+    team: red
+    units:
+    - {name: sniper, index: 6, position: {x: 0, y: -200}}
+    constructions:
+    - {name: defensive_wall, index: 4, position: {x: -140, y: -55}}
+    tactics:
+    - {name: shield_drop, positions: [{x: 0, y: -100}]}
 ",
     );
     let identities = fight.identities();
@@ -615,14 +633,17 @@ fn turret_magazine_empties_reloads_and_resumes_firing() {
     let fight = memory(
         r"kind: layout
 round: 1
-blue:
-  units:
-  - {name: guardian, index: 0, level: 5, position: {x: 140, y: -30}}
-red:
-  units:
-  - {name: guardian, index: 0, level: 5, position: {x: -140, y: -30}}
-  constructions:
-  - {name: sentry_turret, index: 0, position: {x: -140, y: -100}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: guardian, index: 0, level: 5, position: {x: 140, y: -30}}
+  north:
+    team: red
+    units:
+    - {name: guardian, index: 0, level: 5, position: {x: -140, y: -30}}
+    constructions:
+    - {name: sentry_turret, index: 0, position: {x: -140, y: -100}}
 ",
     );
     let turret_id = fight
@@ -677,15 +698,18 @@ fn turret_tower_loss_debuff_amplifies_damage_and_clears_before_destruction() {
     let fight = memory(
         r"kind: layout
 round: 1
-blue:
-  units:
-  - {name: guardian, index: 0, level: 5, position: {x: -260, y: -260}}
-  constructions:
-  - {name: sentry_turret, index: 0, position: {x: -140, y: -100}}
-red:
-  units:
-  - {name: brawler, index: 0, level: 3, position: {x: -145, y: -25}}
-  - {name: sniper, index: 1, position: {x: 140, y: -140}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: guardian, index: 0, level: 5, position: {x: -260, y: -260}}
+    constructions:
+    - {name: sentry_turret, index: 0, position: {x: -140, y: -100}}
+  north:
+    team: red
+    units:
+    - {name: brawler, index: 0, level: 3, position: {x: -145, y: -25}}
+    - {name: sniper, index: 1, position: {x: 140, y: -140}}
 ",
     );
     let turret_id = fight
@@ -757,17 +781,20 @@ fn turret_tower_loss_debuff_clears_on_terminal_tick_when_surviving() {
     let fight = memory(
         r"kind: layout
 round: 1
-blue:
-  units:
-  - {name: sniper, index: 0, level: 5, position: {x: -180, y: -210}}
-  - {name: sniper, index: 1, level: 5, position: {x: -160, y: -210}}
-  - {name: sniper, index: 2, level: 5, position: {x: -120, y: -210}}
-  - {name: sniper, index: 3, level: 5, position: {x: -100, y: -210}}
-  constructions:
-  - {name: sentry_turret, index: 0, position: {x: 260, y: -260}}
-red:
-  units:
-  - {name: sniper, index: 0, level: 2, position: {x: 140, y: -20}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: sniper, index: 0, level: 5, position: {x: -180, y: -210}}
+    - {name: sniper, index: 1, level: 5, position: {x: -160, y: -210}}
+    - {name: sniper, index: 2, level: 5, position: {x: -120, y: -210}}
+    - {name: sniper, index: 3, level: 5, position: {x: -100, y: -210}}
+    constructions:
+    - {name: sentry_turret, index: 0, position: {x: 260, y: -260}}
+  north:
+    team: red
+    units:
+    - {name: sniper, index: 0, level: 2, position: {x: 140, y: -20}}
 ",
     );
     let turret_id = fight
@@ -817,14 +844,17 @@ fn wall_obstructs_ground_line_of_fire_until_destroyed() {
     let fight = memory(
         r"kind: layout
 round: 1
-blue:
-  units:
-  - {name: sniper, index: 0, level: 3, position: {x: -140, y: -30}}
-red:
-  units:
-  - {name: sniper, index: 0, position: {x: 140, y: -100}}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: sniper, index: 0, level: 3, position: {x: -140, y: -30}}
+  north:
+    team: red
+    units:
+    - {name: sniper, index: 0, position: {x: 140, y: -100}}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
 ",
     );
     let wall_ids: std::collections::BTreeSet<u64> = fight

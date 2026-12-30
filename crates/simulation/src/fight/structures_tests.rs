@@ -91,12 +91,17 @@ fn heterogeneous_towers_apply_per_tower_life_and_stack_shared_divide_losses() {
     let sim_cat = heterogeneous_sim_catalog(false);
     let yaml = br"kind: layout
 round: 1
-blue:
-  tower_strengthen_levels: [1, 2]
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-red:
-  tower_strengthen_levels: [0, 1]
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+sides:
+  south:
+    team: blue
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  north:
+    team: red
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+structure_levels:
+  south_energy: 1
+  south_research: 2
+  north_research: 1
 ";
     let parsed = sim_cat.document.parse_layout_yaml(yaml).unwrap();
     let (_, compiled, _) = prepare(parsed, &sim_cat).unwrap();
@@ -142,11 +147,16 @@ fn distinct_divide_towers_stack_independently_and_classify_in_damage_rules() {
     let sim_cat = heterogeneous_sim_catalog(true);
     let yaml = br"kind: layout
 round: 1
-blue:
-  tower_strengthen_levels: [1, 2]
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-red:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+sides:
+  south:
+    team: blue
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  north:
+    team: red
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+structure_levels:
+  south_energy: 1
+  south_research: 2
 ";
     let parsed = sim_cat.document.parse_layout_yaml(yaml).unwrap();
     let (_, compiled, _) = prepare(parsed, &sim_cat).unwrap();

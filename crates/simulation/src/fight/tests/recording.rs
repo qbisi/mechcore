@@ -120,12 +120,15 @@ fn turning_is_visible_at_the_transfer() {
     let probe = Probe::new(
         br"kind: layout
 round: 1
-blue:
-  units:
-  - {name: hacker, index: 0, position: {x: -5, y: -105}}
-red:
-  units:
-  - {name: crawler, index: 0, position: {x: 5, y: -100}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: hacker, index: 0, position: {x: -5, y: -105}}
+  north:
+    team: red
+    units:
+    - {name: crawler, index: 0, position: {x: 5, y: -100}}
 ",
     );
     let (at, event) = probe.first(EventKind::UnitTeamChanged);
@@ -181,12 +184,15 @@ fn a_laser_kill_is_followed_by_teardown_without_a_combat_attacker() {
     let probe = Probe::new(
         br"kind: layout
 round: 1
-blue:
-  units:
-  - {name: melting_point, index: 0, position: {x: 0, y: -60}}
-red:
-  units:
-  - {name: rhino, index: 0, position: {x: 5, y: -105}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: melting_point, index: 0, position: {x: 0, y: -60}}
+  north:
+    team: red
+    units:
+    - {name: rhino, index: 0, position: {x: 5, y: -105}}
 ",
     );
     let (at, _) = probe.first(EventKind::UnitDied);

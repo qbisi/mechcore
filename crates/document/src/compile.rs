@@ -4,7 +4,7 @@
 //! regions, collisions between placements, and where a battle skill may land.
 //! They are pinned to one build through [`crate::catalog`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::catalog::{
     BattleSkillMapRule, BattleSkillShape, BattleSkillSpec, NativeFormation,
@@ -17,7 +17,8 @@ use crate::layout::{
     Side, Standing, StandingBattleSkill, StaticPlacement, Techs, UnitPlacement, UnitSource,
     require_layout_kind,
 };
-use crate::territory::{CompiledMapStructure, Rect, Standard1v1Map, Territory};
+use crate::territory::{Rect, Standard1v1Map, Territory};
+use mechcore_modpack::SideModifierOrigin;
 use serde_json::Value;
 #[derive(Debug, PartialEq, Eq)]
 pub struct BattleSkill {
@@ -66,12 +67,12 @@ pub struct Placement {
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SidePlan {
+    /// Bound map slot slug (e.g. `"south"` or `"north"`).
+    pub slot: String,
     pub techs: Techs,
     pub energy_tower_skills: Vec<i32>,
     pub tower_strengthen_levels: Vec<i32>,
     pub units: Vec<Placement>,
-    /// The delivered squads the side recovered before the fight, by index.
-    pub recovered: Vec<i32>,
     pub constructions: Vec<Placement>,
     pub contraptions: Vec<Placement>,
     /// The standing shields earlier releases left behind, installed after the
@@ -86,9 +87,10 @@ pub struct SidePlan {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Plan {
-    /// Physical map slug resolved from `map_id` (or the default map).
+    /// Physical map slug resolved from `layout.map` (or the default physical map).
     pub map: String,
-    pub map_id: Option<i32>,
+    /// Bound 1v1 slot slugs `[blue_slot, red_slot]`.
+    pub slots: [String; 2],
     pub seed: Option<i32>,
     pub round: i32,
     /// Non-zero map tower strengthen levels keyed by unique structure instance ID.
@@ -165,27 +167,24 @@ pub fn compile_placement_layout(layout: Layout) -> Result<Plan, String> {
 /// Validates one side's projected deployment (allowing an empty side before
 /// purchases) without cloning or compiling the opposing side.
 pub(crate) fn compile_side_placement(
-    side_name: &str,
+    slot_name: &str,
     side: Side,
-    round: i32,
-    map_id: Option<i32>,
+    map: &Standard1v1Map,
+    structure_levels: &BTreeMap<String, i32>,
 ) -> Result<SidePlan, String> {
-    if round < 1 {
-        return Err("layout round must be at least 1".to_owned());
-    }
-    let map = crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(map_id))?;
-    let red = side_name == "red";
+    let red = side.team.is_red();
+    let side_label = side.team.name();
     let territory = map.side_territory(red);
-    let plan = compile_side(side_name, side, round, true, &map)?;
-    validate_record_positions(side_name, &plan.units, territory)?;
-    validate_placement_footprints(side_name, &plan.units, territory)?;
-    validate_placement_footprints(side_name, &plan.constructions, territory)?;
-    validate_placement_footprints(side_name, &plan.contraptions, territory)?;
+    let plan = compile_side(slot_name, side, true, map, structure_levels)?;
+    validate_record_positions(side_label, &plan.units, territory)?;
+    validate_placement_footprints(side_label, &plan.units, territory)?;
+    validate_placement_footprints(side_label, &plan.constructions, territory)?;
+    validate_placement_footprints(side_label, &plan.contraptions, territory)?;
     let empty = SidePlan::default();
     if red {
-        validate_placement_collisions(&empty, &plan, &map)?;
+        validate_placement_collisions(&empty, &plan, map)?;
     } else {
-        validate_placement_collisions(&plan, &empty, &map)?;
+        validate_placement_collisions(&plan, &empty, map)?;
     }
     Ok(plan)
 }
@@ -206,15 +205,20 @@ fn compile_layout_scoped(layout: Layout, allow_empty: bool) -> Result<Plan, Stri
                 .to_owned(),
         );
     }
-    if layout.map_id.is_some_and(|id| id <= 0) {
-        return Err("layout map_id must be positive".into());
+    if layout.map.as_deref() == Some("") {
+        return Err("layout map must not be empty".into());
     }
-    let map = crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(layout.map_id))?;
-    let blue_doc_levels = layout.blue.tower_strengthen_levels.clone();
-    let red_doc_levels = layout.red.tower_strengthen_levels.clone();
-    let blue = compile_side("blue", layout.blue, layout.round, allow_empty, &map)?;
-    let red = compile_side("red", layout.red, layout.round, allow_empty, &map)?;
-    let structure_levels = map.structure_levels_from_sides(&blue_doc_levels, &red_doc_levels)?;
+    let ((blue_slot, _), (red_slot, _)) = layout.blue_red_slots()?;
+    let slots = [blue_slot.to_owned(), red_slot.to_owned()];
+    let map = crate::CompiledCatalog::try_with_current(|c| {
+        c.resolve_1v1_physical_map(layout.map.as_deref(), Some(&slots))
+    })?;
+    let structure_levels = map.validate_structure_levels(&layout.structure_levels)?;
+    let mut sides = layout.sides;
+    let blue_side = sides.remove(&slots[0]).expect("validated blue slot exists");
+    let red_side = sides.remove(&slots[1]).expect("validated red slot exists");
+    let blue = compile_side(&slots[0], blue_side, allow_empty, &map, &structure_levels)?;
+    let red = compile_side(&slots[1], red_side, allow_empty, &map, &structure_levels)?;
     let blue_territory = map.side_territory(false);
     let red_territory = map.side_territory(true);
     validate_record_positions("blue", &blue.units, blue_territory)?;
@@ -228,7 +232,7 @@ fn compile_layout_scoped(layout: Layout, allow_empty: bool) -> Result<Plan, Stri
     validate_placement_collisions(&blue, &red, &map)?;
     Ok(Plan {
         map: map.map_slug,
-        map_id: layout.map_id,
+        slots,
         seed: layout.seed,
         round: layout.round,
         structure_levels,
@@ -238,58 +242,40 @@ fn compile_layout_scoped(layout: Layout, allow_empty: bool) -> Result<Plan, Stri
 }
 
 fn compile_side(
-    side_name: &str,
+    slot_name: &str,
     side: Side,
-    round: i32,
     allow_empty: bool,
     map: &Standard1v1Map,
+    structure_levels: &BTreeMap<String, i32>,
 ) -> Result<SidePlan, String> {
-    let red = side_name == "red";
+    let red = side.team.is_red();
+    let side_label = side.team.name();
     let territory = map.side_territory(red);
-    validate_techs(side_name, &side)?;
-    validate_side_modifiers(side_name, &side, map.doc_structures(red))?;
+    validate_unique_positive_ids(side_label, "techs", &side.techs)?;
+    let (officers, energy_tower_skills) = compile_side_modifiers(slot_name, &side.modifiers)?;
     let Side {
-        officers,
         techs,
-        blueprints,
-        energy_tower_skills,
-        tower_strengthen_levels,
         units,
-        recovered,
         constructions,
         contraptions,
-        battle_skills,
+        tactics,
+        ..
     } = side;
-    let tower_strengthen_levels = if tower_strengthen_levels.iter().all(|level| *level == 0) {
-        Vec::new()
-    } else {
-        map.native_tower_levels(red, &tower_strengthen_levels)?
-    };
-    // A chain blueprint is applied as the officer it hands out, which is what
-    // a fight reads.
-    let mut officers = officers;
-    officers.extend(
-        blueprints
-            .iter()
-            .filter_map(|blueprint| crate::catalog::chain_officer(*blueprint)),
-    );
-    officers.sort_unstable();
-    let slots = crate::CompiledCatalog::try_with_current(|catalog| {
-        Ok(catalog.economy.equipment_slots(&officers))
-    })?;
-    let units = compile_units(side_name, units, round, slots, allow_empty, territory)?;
-    validate_sources(side_name, &units, &recovered, territory)?;
-    let constructions = compile_constructions(side_name, constructions)?;
-    let contraptions = compile_contraptions(side_name, contraptions)?;
+    let tower_strengthen_levels =
+        map.native_tower_levels_from_structure_levels(red, structure_levels);
+    let units = compile_units(side_label, units, allow_empty, territory)?;
+    validate_sources(side_label, &units)?;
+    let constructions = compile_constructions(side_label, constructions)?;
+    let contraptions = compile_contraptions(side_label, contraptions)?;
     let mut standing_entries: Vec<StandingBattleSkill> = Vec::new();
     let mut releases = Vec::new();
-    for entry in battle_skills {
+    for entry in tactics {
         match entry {
             BattleSkillEntry::Standing(standing) => standing_entries.push(standing),
             BattleSkillEntry::Release(release) => releases.push(release),
         }
     }
-    compile_standing_entries(side_name, &standing_entries, territory.bound)?;
+    compile_standing_entries(side_label, &standing_entries, territory.bound)?;
     // Normal form orders standing entries by `(type_name, points)` rather than
     // keeping them as written, so they are restored in that order with their
     // exact normalized `layout_ordinal`, and a layout and its normal form fight
@@ -301,7 +287,7 @@ fn compile_side(
         let commander_skill_id = resolve_battle_skill_type(&entry.type_name)
             .ok_or_else(|| {
                 format!(
-                    "side {side_name} standing battle skill type {:?} is unknown",
+                    "side {side_label} standing tactic type {:?} is unknown",
                     entry.type_name
                 )
             })?
@@ -321,8 +307,9 @@ fn compile_side(
             }),
         }
     }
-    let battle_skills = compile_battle_skills(side_name, releases, map, red)?;
+    let battle_skills = compile_battle_skills(side_label, releases, map, red)?;
     Ok(SidePlan {
+        slot: slot_name.to_owned(),
         techs: Techs {
             officers,
             units: techs,
@@ -330,7 +317,6 @@ fn compile_side(
         energy_tower_skills,
         tower_strengthen_levels,
         units,
-        recovered,
         constructions,
         contraptions,
         standing_shields,
@@ -339,33 +325,11 @@ fn compile_side(
     })
 }
 
-/// The allocator names units in the order they are created, so every legacy
-/// unit's index is below every delivered or recovered squad's, and those below
-/// every joined unit's. A unit reaches a flank during the round only by
-/// travelling there, so one that stands on a flank without travelling is
-/// legacy.
-fn validate_sources(
-    side_name: &str,
-    units: &[Placement],
-    recovered: &[i32],
-    territory: Territory,
-) -> Result<(), String> {
-    if let Some(index) = recovered.iter().find(|index| **index < 0) {
-        return Err(format!(
-            "{side_name} recovered index {index} must not be negative"
-        ));
-    }
-    if !recovered.windows(2).all(|pair| pair[0] < pair[1]) {
-        return Err(format!("{side_name} recovered must list ascending indices"));
-    }
-    if let Some(index) = recovered
-        .iter()
-        .find(|index| units.iter().any(|unit| unit.index == Some(**index)))
-    {
-        return Err(format!(
-            "{side_name} recovered index {index} is a unit's: a recovered squad has no entry"
-        ));
-    }
+/// Validates unit source monotonic allocator ordering (`legacy < delivered < joined`).
+///
+/// Standalone layouts execute strictly by each unit's `travelling` flag without
+/// enforcing mode-specific round or deployment-history rules.
+fn validate_sources(side_name: &str, units: &[Placement]) -> Result<(), String> {
     let rank = |source: UnitSource| match source {
         UnitSource::Legacy => 0,
         UnitSource::Delivered => 1,
@@ -377,11 +341,6 @@ fn validate_sources(
             unit.index
                 .map(|index| (index, rank(unit.source), format!("{:?}", unit.source)))
         })
-        .chain(
-            recovered
-                .iter()
-                .map(|&index| (index, 1, "recovered".to_owned())),
-        )
         .collect();
     ranked.sort_unstable();
     if let Some(pair) = ranked.windows(2).find(|pair| pair[0].1 > pair[1].1) {
@@ -392,17 +351,6 @@ fn validate_sources(
             pair[0].2.to_lowercase(),
             pair[1].0,
             pair[1].2.to_lowercase()
-        ));
-    }
-    if let Some(unit) = units.iter().find(|unit| {
-        !unit.travelling
-            && territory.region_of(unit.position).is_flank()
-            && unit.source != UnitSource::Legacy
-    }) {
-        return Err(format!(
-            "{side_name} unit {} at ({}, {}) stands on a flank without travelling, and is not \
-             legacy: a unit that joins during the round reaches a flank by travelling",
-            unit.type_name, unit.position.x, unit.position.y
         ));
     }
     Ok(())
@@ -469,8 +417,6 @@ pub fn wears(type_name: &str, unit_id: i32, equipment: i32) -> Result<(), String
 fn compile_units(
     side_name: &str,
     definitions: Vec<UnitPlacement>,
-    round: i32,
-    slots: usize,
     allow_empty: bool,
     territory: Territory,
 ) -> Result<Vec<Placement>, String> {
@@ -559,15 +505,6 @@ fn compile_units(
                     position.x, position.y
                 ));
             }
-            if equipment.len() > slots {
-                return Err(format!(
-                    "side {side_name} unit type {type_name:?} at ({}, {}) wears {} equipment, and its \
-                     side's officers give a formation {slots} slot(s)",
-                    position.x,
-                    position.y,
-                    equipment.len()
-                ));
-            }
             for &item in &equipment {
                 wears(&type_name, unit_id, item).map_err(|why| {
                     format!(
@@ -583,7 +520,7 @@ fn compile_units(
             if record_rotated.is_some() && source != UnitSource::Legacy {
                 return Err(format!("side {side_name} unit {index}: recordRotated is only valid for legacy units"));
             }
-            validate_unit_placement(side_name, &type_name, position, travelling, round, territory)?;
+            validate_unit_placement(side_name, &type_name, position, travelling, territory)?;
             Ok(Placement {
                 type_name,
                 native: NativeFormation::Unit(unit_id),
@@ -1634,7 +1571,6 @@ fn validate_unit_placement(
     type_name: &str,
     position: Position,
     travelling: bool,
-    round: i32,
     territory: Territory,
 ) -> Result<(), String> {
     let in_ambush = territory.region_of(position).is_flank();
@@ -1644,67 +1580,73 @@ fn validate_unit_placement(
             position.x, position.y
         ));
     }
-    if !in_ambush {
-        return Ok(());
-    }
-    if round == 1 {
-        return Err(format!(
-            "side {side_name} unit type {type_name:?} at ({}, {}) cannot occupy an ambush zone in round 1",
-            position.x, position.y
-        ));
-    }
-    if round == 2 && !travelling {
-        return Err(format!(
-            "side {side_name} unit type {type_name:?} at ({}, {}) must set travelling=true: a round 2 ambush unit is always a first flank deployment",
-            position.x, position.y
-        ));
-    }
     Ok(())
 }
 
-fn validate_techs(side_name: &str, side: &Side) -> Result<(), String> {
-    // An Officer may repeat. Some Officer cards can be taken again, and taking
-    // one twice stacks it rather than doing nothing: two copies of Advanced
-    // Offensive Tactics are +60% damage, which a fight plainly sees. A unit
-    // technology has no second copy to hold.
-    for (index, &id) in side.officers.iter().enumerate() {
-        if id <= 0 {
-            return Err(format!(
-                "side {side_name} officers[{index}] must be a positive integer"
-            ));
+/// Resolves and validates one side's unified named combat `modifiers`,
+/// partitioning them into `(specialist_and_upgrade_source_ids, facility_action_ids)`
+/// in ascending native ID order so combat overlay assembly and behavior source
+/// identities remain bit-exact regardless of serialization order.
+fn compile_side_modifiers(
+    slot_name: &str,
+    modifiers: &[String],
+) -> Result<(Vec<i32>, Vec<i32>), String> {
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        let mut officers = Vec::new();
+        let mut facility_actions = Vec::new();
+        let mut seen_upgrades: BTreeSet<&str> = BTreeSet::new();
+        let mut seen_actions: BTreeSet<&str> = BTreeSet::new();
+        let mut upgrade_ids: Vec<i32> = Vec::new();
+
+        for slug in modifiers {
+            let Some(entry) = catalog.side_modifier(slug) else {
+                if catalog.is_economy_only_side_entity(slug) {
+                    return Err(format!(
+                        "side {slot_name} modifier {slug:?} is economy-only and has no combat effects"
+                    ));
+                }
+                return Err(format!("side {slot_name} modifier {slug:?} is unknown"));
+            };
+            match entry.origin {
+                SideModifierOrigin::Specialist => {
+                    officers.push(entry.source_id);
+                }
+                SideModifierOrigin::FacilityUpgrade => {
+                    if !seen_upgrades.insert(slug.as_str()) {
+                        return Err(format!(
+                            "side {slot_name} modifiers contains duplicate facility upgrade {slug:?}"
+                        ));
+                    }
+                    if let Some(upg_id) = entry.upgrade_id {
+                        upgrade_ids.push(upg_id);
+                    }
+                    officers.push(entry.source_id);
+                }
+                SideModifierOrigin::FacilityAction => {
+                    if !seen_actions.insert(slug.as_str()) {
+                        return Err(format!(
+                            "side {slot_name} modifiers contains duplicate facility action {slug:?}"
+                        ));
+                    }
+                    facility_actions.push(entry.source_id);
+                }
+            }
         }
-        // A chain's officer is stated by its blueprint, once.
-        if crate::catalog::chain_blueprint(id).is_some() {
-            return Err(format!(
-                "side {side_name} officers[{index}] is a chain blueprint's officer; \
-                 name its blueprint in blueprints instead"
-            ));
-        }
-    }
-    validate_unique_positive_ids(side_name, "techs", &side.techs)?;
-    validate_unique_positive_ids(side_name, "blueprints", &side.blueprints)?;
-    for &blueprint in &side.blueprints {
-        if crate::catalog::chain_officer(blueprint).is_none() {
-            return Err(format!(
-                "side {side_name} blueprints holds {blueprint}, which is not an \
-                 enhancement chain; a layout lists only the chains a fight sees"
-            ));
-        }
-    }
-    // Any successor in an upgrade chain replaces all earlier stages.
-    let holds_superseded = crate::CompiledCatalog::with_current(|catalog| {
-        side.blueprints.iter().any(|&bp| {
+
+        if upgrade_ids.iter().any(|&upg| {
             catalog
                 .economy
-                .blueprint_has_held_successor(bp, &side.blueprints)
-        })
-    });
-    if holds_superseded {
-        return Err(format!(
-            "side {side_name} blueprints holds both levels of one chain"
-        ));
-    }
-    Ok(())
+                .blueprint_has_held_successor(upg, &upgrade_ids)
+        }) {
+            return Err(format!(
+                "side {slot_name} modifiers holds a superseded facility upgrade alongside its successor"
+            ));
+        }
+
+        officers.sort_unstable();
+        facility_actions.sort_unstable();
+        Ok((officers, facility_actions))
+    })
 }
 
 fn validate_unique_positive_ids(side_name: &str, field: &str, ids: &[i32]) -> Result<(), String> {
@@ -1717,86 +1659,6 @@ fn validate_unique_positive_ids(side_name: &str, field: &str, ids: &[i32]) -> Re
         if ids[..index].contains(&id) {
             return Err(format!(
                 "side {side_name} {field} contains duplicate ID {id}"
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn validate_side_modifiers(
-    side_name: &str,
-    side: &Side,
-    expected_towers: &[CompiledMapStructure],
-) -> Result<(), String> {
-    let named = |officer: i32| {
-        crate::CompiledCatalog::with_current(|catalog| {
-            let name = <crate::names::Officer as crate::names::Kind>::name(catalog, officer)
-                .unwrap_or("?");
-            format!("{name} ({officer})")
-        })
-    };
-    for (index, &officer) in side.officers.iter().enumerate() {
-        if side.officers[..index].contains(&officer) && !crate::reinforcement::repeatable(officer)?
-        {
-            return Err(format!(
-                "side {side_name} holds officer {} more than once: the pool deals it once, so no \
-                 side of a standard 1v1 holds it twice",
-                named(officer)
-            ));
-        }
-    }
-    // A side picks one opening in round 0, a team of units or a specialist.
-    let specialists: Vec<i32> = crate::CompiledCatalog::try_with_current(|catalog| {
-        Ok(side
-            .officers
-            .iter()
-            .copied()
-            .filter(|officer| {
-                catalog
-                    .economy
-                    .advance_team(*officer)
-                    .is_some_and(|team| team.kind == crate::economy::OpeningKind::Officer)
-            })
-            .collect())
-    })?;
-    if let [first, second, ..] = specialists[..] {
-        return Err(format!(
-            "side {side_name} holds opening specialists {} and {}: a side of a standard 1v1 picks \
-             one opening",
-            named(first),
-            named(second)
-        ));
-    }
-
-    let skills = &side.energy_tower_skills;
-    let visible = crate::CompiledCatalog::with_current(|c| {
-        c.bindings.fight_visible_energy_tower_skills.clone()
-    });
-    for (index, &skill) in skills.iter().enumerate() {
-        if !visible.contains(&skill) {
-            return Err(format!(
-                "side {side_name} energy_tower_skills[{index}] is {skill}, which no fight can see: a layout carries {visible:?}"
-            ));
-        }
-        if skills[..index].contains(&skill) {
-            return Err(format!(
-                "side {side_name} energy_tower_skills contains duplicate ID {skill}"
-            ));
-        }
-    }
-
-    let levels = &side.tower_strengthen_levels;
-    if !levels.is_empty() && levels.len() != expected_towers.len() {
-        return Err(format!(
-            "side {side_name} tower_strengthen_levels must hold {} levels, one per fixed tower, or none at all",
-            expected_towers.len()
-        ));
-    }
-    for (index, (&level, structure)) in levels.iter().zip(expected_towers.iter()).enumerate() {
-        let max_level = structure.max_level;
-        if !(0..=max_level).contains(&level) {
-            return Err(format!(
-                "side {side_name} tower_strengthen_levels[{index}] must be 0..={max_level}"
             ));
         }
     }
@@ -1825,7 +1687,7 @@ mod unit_tests {
         let catalog = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
         let compile = |unit: &str, extra: &str| {
             let yaml = format!(
-                "kind: layout\nround: 1\nblue:\n  units: [{{name: {unit}, index: 0, position: {{x: 0, y: -150}}{extra}}}]\nred:\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n"
+                "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{{name: {unit}, index: 0, position: {{x: 0, y: -150}}{extra}}}]\n  north:\n    team: red\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n"
             );
             catalog
                 .parse_layout_yaml(yaml.as_bytes())

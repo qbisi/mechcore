@@ -191,7 +191,7 @@ fn strip_battle_skill_sub_effects(
     Ok(())
 }
 
-/// Attaches expanded `battle_skills` `sub_effects` onto a serialized `layout::Side` mapping.
+/// Attaches expanded `tactics` `sub_effects` onto a serialized `layout::Side` mapping.
 pub(crate) fn expand_layout_side_yaml(
     side_map: &mut YamlMap,
     side: &crate::layout::Side,
@@ -199,13 +199,13 @@ pub(crate) fn expand_layout_side_yaml(
     team: u32,
 ) -> Result<(), String> {
     let Some(seq) = side_map
-        .get_mut(YamlValue::String("battle_skills".into()))
+        .get_mut(YamlValue::String("tactics".into()))
         .and_then(YamlValue::as_sequence_mut)
     else {
         return Ok(());
     };
     let expanded_releases =
-        crate::skill_effects::expand_layout_releases(round, team, &side.battle_skills)?;
+        crate::skill_effects::expand_layout_releases(round, team, &side.tactics)?;
     let key_sub = YamlValue::String("sub_effects".into());
     for (idx, item) in seq.iter_mut().enumerate() {
         let Some(map) = item.as_mapping_mut() else {
@@ -221,18 +221,18 @@ pub(crate) fn expand_layout_side_yaml(
     Ok(())
 }
 
-/// Attaches expanded `battle_skills` `sub_effects` onto a serialized `layout::Side` JSON object.
+/// Attaches expanded `tactics` `sub_effects` onto a serialized `layout::Side` JSON object.
 pub(crate) fn expand_layout_side_json(
     side_map: &mut JsonMap<String, JsonValue>,
     side: &crate::layout::Side,
     round: i32,
     team: u32,
 ) -> Result<(), String> {
-    let Some(JsonValue::Array(seq)) = side_map.get_mut("battle_skills") else {
+    let Some(JsonValue::Array(seq)) = side_map.get_mut("tactics") else {
         return Ok(());
     };
     let expanded_releases =
-        crate::skill_effects::expand_layout_releases(round, team, &side.battle_skills)?;
+        crate::skill_effects::expand_layout_releases(round, team, &side.tactics)?;
     for (idx, item) in seq.iter_mut().enumerate() {
         let Some(obj) = item.as_object_mut() else {
             continue;
@@ -247,7 +247,7 @@ pub(crate) fn expand_layout_side_json(
     Ok(())
 }
 
-/// Validates and strips expanded `battle_skills` `sub_effects` fields from `blue`/`red`
+/// Validates and strips expanded `tactics` `sub_effects` fields from `sides`
 /// in a `layout` or `fight` root YAML value before deserialization.
 pub(crate) fn normalize_expanded_layout_doc(root: &mut YamlValue) -> Result<(), String> {
     let Some(fields) = root.as_mapping_mut() else {
@@ -258,29 +258,35 @@ pub(crate) fn normalize_expanded_layout_doc(root: &mut YamlValue) -> Result<(), 
         .and_then(YamlValue::as_i64)
         .and_then(|n| i32::try_from(n).ok())
         .unwrap_or(0);
-    for (team, side_name) in ["blue", "red"].into_iter().enumerate() {
-        if let Some(side_map) = fields
-            .get_mut(YamlValue::String(side_name.into()))
-            .and_then(YamlValue::as_mapping_mut)
-        {
-            strip_layout_battle_skill_sub_effects(
-                side_map,
-                side_name,
-                round,
-                u32::try_from(team).unwrap_or(0),
-            )?;
+    let Some(sides_map) = fields
+        .get_mut(YamlValue::String("sides".into()))
+        .and_then(YamlValue::as_mapping_mut)
+    else {
+        return Ok(());
+    };
+    for (slot_key, side_val) in sides_map.iter_mut() {
+        let slot_name = slot_key.as_str().unwrap_or("side");
+        if let Some(side_map) = side_val.as_mapping_mut() {
+            let team = match side_map
+                .get(YamlValue::String("team".into()))
+                .and_then(YamlValue::as_str)
+            {
+                Some("red") => 1,
+                _ => 0,
+            };
+            strip_layout_tactic_sub_effects(side_map, slot_name, round, team)?;
         }
     }
     Ok(())
 }
 
-fn strip_layout_battle_skill_sub_effects(
+fn strip_layout_tactic_sub_effects(
     side_map: &mut YamlMap,
     side_name: &str,
     round: i32,
     team: u32,
 ) -> Result<(), String> {
-    let Some(skills_val) = side_map.get_mut(YamlValue::String("battle_skills".into())) else {
+    let Some(skills_val) = side_map.get_mut(YamlValue::String("tactics".into())) else {
         return Ok(());
     };
     let Some(seq) = skills_val.as_sequence_mut() else {
@@ -319,7 +325,7 @@ fn strip_layout_battle_skill_sub_effects(
     }
 
     let entries: Vec<crate::layout::BattleSkillEntry> = yaml_serde::from_value(skills_val.clone())
-        .map_err(|e| format!("{side_name} battle_skills: {e}"))?;
+        .map_err(|e| format!("{side_name} tactics: {e}"))?;
     let expected_releases = crate::skill_effects::expand_layout_releases(round, team, &entries)?;
 
     for (idx, (_entry, (top_sub, s_sub))) in entries
@@ -330,21 +336,21 @@ fn strip_layout_battle_skill_sub_effects(
         if let Some(raw_rel) = top_sub {
             let Some(expected) = expected_releases.get(idx).and_then(Option::as_ref) else {
                 return Err(format!(
-                    "{side_name} battle_skills[{idx}] must not carry sub_effects"
+                    "{side_name} tactics[{idx}] must not carry sub_effects"
                 ));
             };
             let actual: Vec<crate::skill_effects::ExpandedSubEffect> =
                 yaml_serde::from_value(raw_rel)
-                    .map_err(|e| format!("{side_name} battle_skills[{idx}].sub_effects: {e}"))?;
+                    .map_err(|e| format!("{side_name} tactics[{idx}].sub_effects: {e}"))?;
             crate::skill_effects::validate_sub_effects(
                 expected,
                 &actual,
-                &format!("{side_name} battle_skills[{idx}]"),
+                &format!("{side_name} tactics[{idx}]"),
             )?;
         }
         if s_sub.is_some() {
             return Err(format!(
-                "{side_name} battle_skills[{idx}].standing must not carry sub_effects"
+                "{side_name} tactics[{idx}].standing must not carry sub_effects"
             ));
         }
     }

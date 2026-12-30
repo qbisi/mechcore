@@ -691,8 +691,23 @@ impl<'a> SideDeployer<'a> {
         if self.round <= 0 {
             return Ok(());
         }
-        let projected = project_side_with_opening(&self.opened, position, self.side_name())?;
-        compile_side_placement(self.side_name(), projected, self.round, self.map_id).map(|_| ())
+        let active_map = CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(self.map_id))?;
+        position
+            .check_flank_round(self.round, &active_map, self.red)
+            .map_err(|e| format!("side {}: {e}", self.side_name()))?;
+        let team = if self.red {
+            crate::Team::Red
+        } else {
+            crate::Team::Blue
+        };
+        let slot_name = &active_map.slots[usize::from(self.red)];
+        let projected = project_side_with_opening(&self.opened, position, team, self.side_name())?;
+        let structure_levels = if self.red {
+            active_map.structure_levels_from_sides(&[], &position.tower_strengthen_levels)?
+        } else {
+            active_map.structure_levels_from_sides(&position.tower_strengthen_levels, &[])?
+        };
+        compile_side_placement(slot_name, projected, &active_map, &structure_levels).map(|_| ())
     }
 }
 

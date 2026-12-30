@@ -183,9 +183,10 @@ fn classify_units(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, UnitOwner>,
 }
 
 fn classify_buildings(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, BuildingOwner>, Error> {
+    let slots = ctx.layout.team_slots().ok();
     let map = ctx
         .catalog
-        .resolve_1v1_map(ctx.layout.map_id)
+        .resolve_1v1_physical_map(ctx.layout.map.as_deref(), slots.as_ref())
         .map_err(Error::invalid)?;
     let opened_pos: BTreeMap<u64, (i64, i64)> = ctx
         .opened
@@ -409,7 +410,7 @@ fn build_draft_side(
     unit_owners: &BTreeMap<u64, UnitOwner>,
     building_owners: &BTreeMap<u64, BuildingOwner>,
 ) -> Result<DraftSide, Error> {
-    let side_layout = scene::side_of(ctx.layout, side);
+    let side_layout = scene::side_of(ctx.layout, side)?;
     let ended_units: BTreeMap<u64, &LiveUnitState> = ctx
         .ended
         .live_units
@@ -545,7 +546,7 @@ fn build_summons(
     let mut out = Vec::new();
     let mut turned_total = 0_i64;
 
-    for (ordinal, entry) in side_layout.battle_skills.iter().enumerate() {
+    for (ordinal, entry) in side_layout.tactics.iter().enumerate() {
         let BattleSkillEntry::Release(release) = entry else {
             continue;
         };
@@ -807,7 +808,7 @@ fn collect_battle_skill_shields(
 ) -> Result<Vec<ShieldOutcome>, Error> {
     let team = team_of(side);
     let mut out = Vec::new();
-    for (ordinal, entry) in side_layout.battle_skills.iter().enumerate() {
+    for (ordinal, entry) in side_layout.tactics.iter().enumerate() {
         if !scene::is_shield_battle_skill_entry(ctx.catalog, entry) {
             continue;
         }

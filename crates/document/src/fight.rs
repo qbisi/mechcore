@@ -6,16 +6,16 @@
 //! [`parse_yaml`] validates that layout, the outcome invariants, and trajectory.
 
 use crate::compile::compile_layout;
-use crate::layout::{BattleSkillEntry, Layout, Side, Standing};
+use crate::layout::{BattleSkillEntry, Layout, Side, Standing, Team, resolve_blue_red_sides};
 use mechcore_modpack::ContraptionKind;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 const FIGHT_KIND: &str = "fight";
 
-/// A fight document: the layout it starts from (`blue`, `red`), what the
-/// fight decided (`outcome`), optional SQL assertions, and optional trajectory
-/// hash.
+/// A fight document: the layout it starts from (`map`, `sides`,
+/// `structure_levels`), what the fight decided (`outcome`), optional SQL
+/// assertions, and optional trajectory hash.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(try_from = "WrittenFight", into = "WrittenFight")]
 pub struct Fight {
@@ -23,14 +23,18 @@ pub struct Fight {
     /// The build whose tables this document is written against, which a
     /// document stating nothing inherits from the binary that reads it.
     pub game_build: String,
-    pub map_id: Option<i32>,
+    /// Physical map slug in `rules/maps/` (defaults to the active pack's
+    /// default physical map when omitted).
+    pub map: Option<String>,
     /// The match seed the fight was fought with: a result is one seed's.
     pub seed: i32,
     pub round: i32,
     /// Who fought it, and so what it may be checked against.
     pub source: Source,
-    pub blue: Side,
-    pub red: Side,
+    /// Per-slot combat sides keyed by map slot slug.
+    pub sides: BTreeMap<String, Side>,
+    /// Non-zero map tower strengthen levels keyed by unique structure instance ID.
+    pub structure_levels: BTreeMap<String, i32>,
     /// What the fight decided for both sides.
     pub outcome: FightOutcome,
     /// What the fixture claims about how the fight went, each a query of its
@@ -39,6 +43,69 @@ pub struct Fight {
     /// The fight's ticks and trajectory hash, which a document states
     /// together or not at all.
     pub trajectory: Option<Trajectory>,
+}
+
+impl Fight {
+    /// Extracts the standard 1v1 `((blue_slot, blue), (red_slot, red))` pair.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed if `sides` does not contain one `blue` side and one `red` side.
+    pub fn blue_red_slots(&self) -> Result<crate::layout::SidePair<'_>, String> {
+        resolve_blue_red_sides(&self.sides)
+    }
+
+    /// Returns the sole `blue` side of a standard 1v1 fight.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed if `sides` does not contain one `blue` side and one `red` side.
+    pub fn blue(&self) -> Result<&Side, String> {
+        Ok(self.blue_red_slots()?.0.1)
+    }
+
+    /// Returns the sole `red` side of a standard 1v1 fight.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed if `sides` does not contain one `blue` side and one `red` side.
+    pub fn red(&self) -> Result<&Side, String> {
+        Ok(self.blue_red_slots()?.1.1)
+    }
+
+    /// Returns a mutable reference to the sole side assigned to `team`.
+    #[must_use]
+    pub fn side_for_team_mut(&mut self, team: Team) -> Option<(&str, &mut Side)> {
+        if self.sides.values().filter(|s| s.team == team).count() != 1 {
+            return None;
+        }
+        self.sides
+            .iter_mut()
+            .find(|(_, side)| side.team == team)
+            .map(|(slot, side)| (slot.as_str(), side))
+    }
+
+    /// Returns a mutable reference to the sole `blue` side of a 1v1 fight.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed if `sides` does not contain exactly one `blue` side.
+    pub fn blue_mut(&mut self) -> Result<&mut Side, String> {
+        self.side_for_team_mut(Team::Blue)
+            .map(|(_, side)| side)
+            .ok_or_else(|| "fight does not contain a unique blue side".to_owned())
+    }
+
+    /// Returns a mutable reference to the sole `red` side of a 1v1 fight.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed if `sides` does not contain exactly one `red` side.
+    pub fn red_mut(&mut self) -> Result<&mut Side, String> {
+        self.side_for_team_mut(Team::Red)
+            .map(|(_, side)| side)
+            .ok_or_else(|| "fight does not contain a unique red side".to_owned())
+    }
 }
 
 /// Complete outcome for both sides of a fight.
@@ -992,11 +1059,12 @@ struct WrittenFight {
     )]
     game_build: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    map_id: Option<i32>,
+    map: Option<String>,
     seed: i32,
     round: i32,
-    blue: Side,
-    red: Side,
+    sides: BTreeMap<String, Side>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    structure_levels: BTreeMap<String, i32>,
     outcome: FightOutcome,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     asserts: Vec<Assert>,
@@ -1018,12 +1086,12 @@ impl TryFrom<WrittenFight> for Fight {
         Ok(Self {
             kind: written.kind,
             game_build: written.game_build,
-            map_id: written.map_id,
+            map: written.map,
             seed: written.seed,
             round: written.round,
             source: written.source,
-            blue: written.blue,
-            red: written.red,
+            sides: written.sides,
+            structure_levels: written.structure_levels,
             outcome: written.outcome,
             asserts: written.asserts,
             trajectory,
@@ -1040,11 +1108,11 @@ impl From<Fight> for WrittenFight {
             kind: fight.kind,
             source: fight.source,
             game_build: fight.game_build,
-            map_id: fight.map_id,
+            map: fight.map,
             seed: fight.seed,
             round: fight.round,
-            blue: fight.blue,
-            red: fight.red,
+            sides: fight.sides,
+            structure_levels: fight.structure_levels,
             outcome: fight.outcome,
             asserts: fight.asserts,
             ticks,
@@ -1132,11 +1200,11 @@ pub fn project(fight: &Fight) -> Layout {
     Layout {
         kind: crate::DocumentKind::Layout,
         game_build: fight.game_build.clone(),
-        map_id: fight.map_id,
+        map: fight.map.clone(),
         seed: Some(fight.seed),
         round: fight.round,
-        blue: fight.blue.clone(),
-        red: fight.red.clone(),
+        sides: fight.sides.clone(),
+        structure_levels: fight.structure_levels.clone(),
     }
 }
 
@@ -1145,10 +1213,20 @@ impl Fight {
     /// `outcome` statistics when present.
     #[must_use]
     pub fn normalized(mut self) -> Self {
-        let blue_map = crate::layout::normalize_side(&mut self.blue);
-        let red_map = crate::layout::normalize_side(&mut self.red);
-        normalize_outcome_side(&self.blue, &mut self.outcome.blue, &blue_map, &red_map);
-        normalize_outcome_side(&self.red, &mut self.outcome.red, &red_map, &blue_map);
+        self.structure_levels.retain(|_, level| *level != 0);
+        let mut blue_map = Vec::new();
+        let mut red_map = Vec::new();
+        for side in self.sides.values_mut() {
+            let map = crate::layout::normalize_side(side);
+            match side.team {
+                Team::Blue => blue_map = map,
+                Team::Red => red_map = map,
+            }
+        }
+        if let Ok(((_, blue), (_, red))) = resolve_blue_red_sides(&self.sides) {
+            normalize_outcome_side(blue, &mut self.outcome.blue, &blue_map, &red_map);
+            normalize_outcome_side(red, &mut self.outcome.red, &red_map, &blue_map);
+        }
         self
     }
 
@@ -1242,7 +1320,7 @@ fn normalize_outcome_side(
     for oil in &mut outcome.oils {
         oil.ordinal = own_map.get(oil.ordinal).copied().unwrap_or(oil.ordinal);
         let point_count = side
-            .battle_skills
+            .tactics
             .get(oil.ordinal)
             .and_then(|entry| match entry {
                 BattleSkillEntry::Release(r) => crate::CompiledCatalog::active()
@@ -1309,18 +1387,19 @@ pub fn validate(fight: &Fight) -> Result<(), String> {
     if blue_exp != red_exp {
         return Err("outcome.blue and outcome.red must both be compact or both be expanded".into());
     }
+    let ((_, blue_layout), (_, red_layout)) = fight.blue_red_slots()?;
     for (side_name, layout_side, opp_layout, outcome_side, opp_outcome) in [
         (
             "blue",
-            &fight.blue,
-            &fight.red,
+            blue_layout,
+            red_layout,
             &fight.outcome.blue,
             &fight.outcome.red,
         ),
         (
             "red",
-            &fight.red,
-            &fight.blue,
+            red_layout,
+            blue_layout,
             &fight.outcome.red,
             &fight.outcome.blue,
         ),
@@ -1378,22 +1457,17 @@ pub fn canonical_yaml_with(
     let mut value = yaml_serde::to_value(&fight)
         .map_err(|error| format!("cannot serialize fight YAML: {error}"))?;
     if format == crate::r#match::MatchFormat::Expanded
-        && let Some(root) = value.as_mapping_mut()
+        && let Some(sides_map) = value
+            .as_mapping_mut()
+            .and_then(|root| root.get_mut(yaml_serde::Value::String("sides".into())))
+            .and_then(yaml_serde::Value::as_mapping_mut)
     {
-        for (team, (side_name, side)) in [("blue", &fight.blue), ("red", &fight.red)]
-            .into_iter()
-            .enumerate()
-        {
-            if let Some(side_map) = root
-                .get_mut(yaml_serde::Value::String(side_name.into()))
+        for (slot_name, side) in &fight.sides {
+            if let Some(side_map) = sides_map
+                .get_mut(yaml_serde::Value::String(slot_name.clone()))
                 .and_then(yaml_serde::Value::as_mapping_mut)
             {
-                crate::board::expand_layout_side_yaml(
-                    side_map,
-                    side,
-                    fight.round,
-                    u32::try_from(team).unwrap_or(0),
-                )?;
+                crate::board::expand_layout_side_yaml(side_map, side, fight.round, side.team.id())?;
             }
         }
     }
@@ -1500,22 +1574,17 @@ pub fn to_json_value(
     let mut value = serde_json::to_value(&fight)
         .map_err(|error| format!("cannot serialize fight JSON: {error}"))?;
     if format == crate::r#match::MatchFormat::Expanded
-        && let Some(root) = value.as_object_mut()
+        && let Some(sides_map) = value
+            .as_object_mut()
+            .and_then(|root| root.get_mut("sides"))
+            .and_then(serde_json::Value::as_object_mut)
     {
-        for (team, (side_name, side)) in [("blue", &fight.blue), ("red", &fight.red)]
-            .into_iter()
-            .enumerate()
-        {
-            if let Some(side_map) = root
-                .get_mut(side_name)
+        for (slot_name, side) in &fight.sides {
+            if let Some(side_map) = sides_map
+                .get_mut(slot_name)
                 .and_then(serde_json::Value::as_object_mut)
             {
-                crate::board::expand_layout_side_json(
-                    side_map,
-                    side,
-                    fight.round,
-                    u32::try_from(team).unwrap_or(0),
-                )?;
+                crate::board::expand_layout_side_json(side_map, side, fight.round, side.team.id())?;
             }
         }
     }
@@ -1827,7 +1896,7 @@ fn validate_outcome_summons(
         ));
     }
     let mut expected_ordinals = Vec::new();
-    for (ordinal, entry) in layout_side.battle_skills.iter().enumerate() {
+    for (ordinal, entry) in layout_side.tactics.iter().enumerate() {
         if let BattleSkillEntry::Release(release) = entry
             && let Some(spec) = crate::catalog::resolve_battle_skill_type(&release.type_name)
             && crate::skill_effects::summon_skill_info(spec.commander_skill_id)?.is_some()
@@ -2020,7 +2089,7 @@ fn expected_shield_count(layout_side: &Side) -> usize {
         .count();
     let skills = crate::CompiledCatalog::with_current(|catalog| {
         layout_side
-            .battle_skills
+            .tactics
             .iter()
             .filter(|entry| {
                 matches!(
@@ -2080,7 +2149,7 @@ fn validate_outcome_shields(
                         "outcome.{side_name}.shields duplicates battle_skill ordinal {ordinal}"
                     ));
                 }
-                match layout_side.battle_skills.get(ordinal) {
+                match layout_side.tactics.get(ordinal) {
                     Some(BattleSkillEntry::Standing(s))
                         if matches!(s.standing, Standing::Shield { .. }) =>
                     {
@@ -2201,7 +2270,7 @@ fn validate_missile_target(
         MissileTarget::Unit(unit_idx) => opp_layout.units.iter().any(|u| u.index == *unit_idx),
         MissileTarget::Summon(ordinal) => {
             opp_layout
-                .battle_skills
+                .tactics
                 .get(*ordinal)
                 .is_some_and(|entry| match entry {
                     BattleSkillEntry::Release(r) => crate::catalog::resolve_battle_skill_type(
@@ -2362,7 +2431,7 @@ fn validate_outcome_oils(
                 oil.ordinal
             ));
         }
-        let release_name = match layout_side.battle_skills.get(oil.ordinal) {
+        let release_name = match layout_side.tactics.get(oil.ordinal) {
             Some(BattleSkillEntry::Release(r)) => r.type_name.as_str(),
             _ => {
                 return Err(format!(
@@ -2396,7 +2465,7 @@ fn validate_outcome_oils(
     if expanded {
         let expected = crate::CompiledCatalog::with_current(|catalog| {
             layout_side
-                .battle_skills
+                .tactics
                 .iter()
                 .filter(|entry| {
                     matches!(
@@ -2425,19 +2494,22 @@ mod tests {
 source: game
 seed: 4242
 round: 3
-blue:
-  officers: [extended_range_marksman]
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: 5, y: -95}}
-  battle_skills:
-  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
-red:
-  units:
-  - {name: arclight, index: 0, position: {x: 0, y: -100}}
-  battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
+sides:
+  north:
+    team: red
+    units:
+    - {name: arclight, index: 0, position: {x: 0, y: -100}}
+    tactics:
+    - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
+  south:
+    team: blue
+    modifiers: [extended_range_marksman]
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: 5, y: -95}}
+    tactics:
+    - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
 outcome:
   blue:
     core_damage: 0
@@ -2504,7 +2576,7 @@ hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let projected = project(&example());
         assert_eq!(
-            projected.blue.units[0].exp,
+            projected.blue().unwrap().units[0].exp,
             Some(Experience {
                 current: 12,
                 maximum: 650,
@@ -2523,14 +2595,17 @@ hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut fight = example();
-        fight.blue.units[0].rotated = Some(true);
-        fight.blue.units[0].record_rotated = Some(false);
+        fight.blue_mut().unwrap().units[0].rotated = Some(true);
+        fight.blue_mut().unwrap().units[0].record_rotated = Some(false);
         let text = canonical_yaml(fight).unwrap();
         assert!(text.contains("recordRotated: false"));
         let fight = parse_yaml(text.as_bytes()).unwrap();
-        assert_eq!(project(&fight).blue.units[0].record_rotated, Some(false));
+        assert_eq!(
+            project(&fight).blue().unwrap().units[0].record_rotated,
+            Some(false)
+        );
         let mut redundant = fight;
-        redundant.blue.units[0].record_rotated = Some(true);
+        redundant.blue_mut().unwrap().units[0].record_rotated = Some(true);
         assert!(!canonical_yaml(redundant).unwrap().contains("recordRotated"));
     }
 
@@ -2543,17 +2618,20 @@ kind: fight
 source: game
 seed: 4242
 round: 3
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
-  battle_skills:
-  - {name: shield_airdrop, standing: {position: {x: 150, y: -150}}}
-  - {name: shield_airdrop, positions: [{x: 0, y: -150}]}
-  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
-red:
-  units:
-  - {name: arclight, index: 0, position: {x: 0, y: -100}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
+    tactics:
+    - {name: shield_airdrop, standing: {position: {x: 150, y: -150}}}
+    - {name: shield_airdrop, positions: [{x: 0, y: -150}]}
+    - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
+    - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
+  north:
+    team: red
+    units:
+    - {name: arclight, index: 0, position: {x: 0, y: -100}}
 outcome:
   blue:
     core_damage: 0
@@ -2688,26 +2766,29 @@ kind: fight
 source: simulator
 seed: 4242
 round: 3
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -50}}
-  battle_skills:
-  - {name: orbital_bombardment, positions: [{x: -10, y: 120}]}
-  - {name: lightning_storm, positions: [{x: 20, y: 140}]}
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
-  - {name: wasp_swarm, positions: [{x: 0, y: 80}]}
-  - {name: mobile_beacon, positions: [{x: 0, y: -50}, {x: 0, y: 0}, {x: 0, y: 50}]}
-red:
-  units:
-  - {name: arclight, index: 0, position: {x: 0, y: -100}}
-  battle_skills:
-  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
-  - name: sticky_oil_bomb
-    standing:
-      control_points: [{x: -24, y: 11}, {x: 80, y: 1}]
-      grid_rows:
-        0: []
-        2: [240, 1020, 2046, 2046, 4095, 4095, 1023, 511, 254, 126, 60, 48]
+sides:
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -50}}
+    tactics:
+    - {name: orbital_bombardment, positions: [{x: -10, y: 120}]}
+    - {name: lightning_storm, positions: [{x: 20, y: 140}]}
+    - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
+    - {name: wasp_swarm, positions: [{x: 0, y: 80}]}
+    - {name: mobile_beacon, positions: [{x: 0, y: -50}, {x: 0, y: 0}, {x: 0, y: 50}]}
+  north:
+    team: red
+    units:
+    - {name: arclight, index: 0, position: {x: 0, y: -100}}
+    tactics:
+    - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
+    - name: sticky_oil_bomb
+      standing:
+        control_points: [{x: -24, y: 11}, {x: 80, y: 1}]
+        grid_rows:
+          0: []
+          2: [240, 1020, 2046, 2046, 4095, 4095, 1023, 511, 254, 126, 60, 48]
 outcome:
   blue:
     core_damage: 0
@@ -2742,26 +2823,26 @@ outcome:
         );
         let parsed_val: yaml_serde::Value = yaml_serde::from_str(&expanded_layout).unwrap();
         assert_eq!(
-            parsed_val["blue"]["battle_skills"][0]["sub_effects"]
+            parsed_val["sides"]["south"]["tactics"][0]["sub_effects"]
                 .as_sequence()
                 .unwrap()
                 .len(),
             15
         );
         assert_eq!(
-            parsed_val["blue"]["battle_skills"][1]["sub_effects"]
+            parsed_val["sides"]["south"]["tactics"][1]["sub_effects"]
                 .as_sequence()
                 .unwrap()
                 .len(),
             30
         );
         assert!(
-            parsed_val["blue"]["battle_skills"][2]
+            parsed_val["sides"]["south"]["tactics"][2]
                 .get("sub_effects")
                 .is_none()
         );
         assert!(
-            parsed_val["red"]["battle_skills"][1]["standing"]
+            parsed_val["sides"]["north"]["tactics"][1]["standing"]
                 .get("sub_effects")
                 .is_none()
         );
@@ -2857,25 +2938,28 @@ kind: fight
 source: simulator
 seed: 77
 round: 3
-blue:
-  units:
-  - {name: crawler, index: 0, position: {x: 5, y: -60}}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 0, y: -35}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -40, y: -90}}
-  - {name: interceptor, index: 1, position: {x: 45, y: -45}}
-  - {name: missile, index: 2, position: {x: 5, y: -45}}
-  battle_skills:
-  - {name: shield_airdrop, standing: {position: {x: 0, y: -80}}}
-  - {name: wasp_swarm, positions: [{x: 20, y: -70}]}
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: 120}, {x: 75, y: 120}]}
-red:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -80}}
-  battle_skills:
-  - {name: wasp_swarm, positions: [{x: 0, y: 70}]}
-  - {name: underground_threat, positions: [{x: -20, y: -20}]}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: crawler, index: 0, position: {x: 5, y: -60}}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 0, y: -35}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -40, y: -90}}
+    - {name: interceptor, index: 1, position: {x: 45, y: -45}}
+    - {name: missile, index: 2, position: {x: 5, y: -45}}
+    tactics:
+    - {name: shield_airdrop, standing: {position: {x: 0, y: -80}}}
+    - {name: wasp_swarm, positions: [{x: 20, y: -70}]}
+    - {name: sticky_oil_bomb, positions: [{x: -30, y: 120}, {x: 75, y: 120}]}
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -80}}
+    tactics:
+    - {name: wasp_swarm, positions: [{x: 0, y: 70}]}
+    - {name: underground_threat, positions: [{x: -20, y: -20}]}
 outcome:
   blue:
     core_damage: 100
@@ -2926,7 +3010,7 @@ outcome:
         // Insert a standing shield AFTER red's wasp_swarm (index 0), so normalization
         // partitions Standing before Release, moving wasp_swarm from 0 -> 1.
         let mut reordered = fight.clone();
-        reordered.red.battle_skills.insert(
+        reordered.red_mut().unwrap().tactics.insert(
             2,
             BattleSkillEntry::Standing(crate::layout::StandingBattleSkill {
                 type_name: "shield_airdrop".to_owned(),

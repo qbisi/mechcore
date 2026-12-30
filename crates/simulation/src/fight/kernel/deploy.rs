@@ -157,12 +157,12 @@ pub(in crate::fight) fn initialize_actors(
     document: &mechcore_document::CompiledCatalog,
     seed: i32,
 ) -> Result<ActorMap> {
-    let map = if layout.map.is_empty() {
-        document.resolve_1v1_map(Some(layout.map_id))
-    } else {
-        document.resolve_1v1_map_by_slug(&layout.map, None)
-    }
-    .map_err(Error::new)?;
+    let map = document
+        .resolve_1v1_physical_map(
+            (!layout.map.is_empty()).then_some(layout.map.as_str()),
+            None,
+        )
+        .map_err(Error::new)?;
     initialize_actors_with_record_positions(layout, configs, &map, seed)
         .map(|(actors, _, _)| actors)
 }

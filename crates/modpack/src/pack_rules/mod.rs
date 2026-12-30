@@ -225,6 +225,37 @@ fn deserialize_structures_map<'de, D: serde::Deserializer<'de>>(
     crate::skills::deserialize_named_map(deserializer, "structure")
 }
 
+/// Source table from which a combat side modifier was auto-derived.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SideModifierOrigin {
+    Specialist,
+    FacilityUpgrade,
+    FacilityAction,
+}
+
+impl SideModifierOrigin {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Specialist => "specialist",
+            Self::FacilityUpgrade => "facility_upgrade",
+            Self::FacilityAction => "facility_action",
+        }
+    }
+}
+
+/// Borrowed combat side-modifier entry auto-derived from a specialist,
+/// tower-hosted facility upgrade, or tower-hosted facility action with
+/// non-empty `effects`.
+#[derive(Debug, Clone, Copy)]
+pub struct SideModifierRef<'a> {
+    pub slug: &'a str,
+    pub origin: SideModifierOrigin,
+    pub filter: Option<&'a UnitFilter>,
+    pub effects: &'a [Effect],
+    pub deferred: bool,
+}
+
 /// Complete, merged, schema-validated `ModPack` v2 rules document.
 ///
 /// Assembled either from a `rules/` directory tree or parsed directly from a
@@ -385,6 +416,140 @@ impl PackRules {
             }
         }
         None
+    }
+
+    /// Auto-derives the combat side-modifier catalog from every specialist,
+    /// tower-hosted facility upgrade, and tower-hosted facility action that
+    /// declares non-empty `effects`. Fails closed on any cross-table combat
+    /// slug collision.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the same combat modifier slug appears in more than
+    /// one source table.
+    pub fn side_modifiers(&self) -> Result<BTreeMap<&str, SideModifierRef<'_>>, String> {
+        let mut out: BTreeMap<&str, SideModifierRef<'_>> = BTreeMap::new();
+        for (slug, spec) in &self.specialists {
+            if spec.effects.is_empty() {
+                continue;
+            }
+            out.insert(
+                slug.as_str(),
+                SideModifierRef {
+                    slug: slug.as_str(),
+                    origin: SideModifierOrigin::Specialist,
+                    filter: spec.filter.as_ref(),
+                    effects: &spec.effects,
+                    deferred: spec.deferred,
+                },
+            );
+        }
+        for (slug, (_, upgrade)) in self.facility_upgrades() {
+            if upgrade.effects.is_empty() {
+                continue;
+            }
+            if let Some(prev) = out.insert(
+                slug,
+                SideModifierRef {
+                    slug,
+                    origin: SideModifierOrigin::FacilityUpgrade,
+                    filter: None,
+                    effects: &upgrade.effects,
+                    deferred: false,
+                },
+            ) {
+                return Err(format!(
+                    "duplicate combat side modifier slug {slug:?} across {} and {}",
+                    prev.origin.as_str(),
+                    SideModifierOrigin::FacilityUpgrade.as_str()
+                ));
+            }
+        }
+        for (slug, (_, action)) in self.facility_actions() {
+            if action.effects.is_empty() {
+                continue;
+            }
+            if let Some(prev) = out.insert(
+                slug,
+                SideModifierRef {
+                    slug,
+                    origin: SideModifierOrigin::FacilityAction,
+                    filter: action.filter.as_ref(),
+                    effects: &action.effects,
+                    deferred: false,
+                },
+            ) {
+                return Err(format!(
+                    "duplicate combat side modifier slug {slug:?} across {} and {}",
+                    prev.origin.as_str(),
+                    SideModifierOrigin::FacilityAction.as_str()
+                ));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Looks up a single auto-derived combat side modifier by slug.
+    #[must_use]
+    pub fn side_modifier(&self, slug: &str) -> Option<SideModifierRef<'_>> {
+        if let Some((key, spec)) = self.specialists.get_key_value(slug)
+            && !spec.effects.is_empty()
+        {
+            return Some(SideModifierRef {
+                slug: key.as_str(),
+                origin: SideModifierOrigin::Specialist,
+                filter: spec.filter.as_ref(),
+                effects: &spec.effects,
+                deferred: spec.deferred,
+            });
+        }
+        for structure in self.structures.values() {
+            let StructureSpec::Tower {
+                actions, upgrades, ..
+            } = structure
+            else {
+                continue;
+            };
+            if let Some((key, upgrade)) = upgrades.get_key_value(slug)
+                && !upgrade.effects.is_empty()
+            {
+                return Some(SideModifierRef {
+                    slug: key.as_str(),
+                    origin: SideModifierOrigin::FacilityUpgrade,
+                    filter: None,
+                    effects: &upgrade.effects,
+                    deferred: false,
+                });
+            }
+            if let Some((key, action)) = actions.get_key_value(slug)
+                && !action.effects.is_empty()
+            {
+                return Some(SideModifierRef {
+                    slug: key.as_str(),
+                    origin: SideModifierOrigin::FacilityAction,
+                    filter: action.filter.as_ref(),
+                    effects: &action.effects,
+                    deferred: false,
+                });
+            }
+        }
+        None
+    }
+
+    /// Returns whether `slug` names a known specialist, facility upgrade, or
+    /// facility action whose `effects` list is empty (purely economic /
+    /// non-combat).
+    #[must_use]
+    pub fn is_economy_only_side_entity(&self, slug: &str) -> bool {
+        self.specialists
+            .get(slug)
+            .is_some_and(|spec| spec.effects.is_empty())
+            || self
+                .facility_upgrade(slug)
+                .is_some_and(|(_, upg)| upg.effects.is_empty())
+            || self
+                .facility_action(slug)
+                .is_some_and(|(_, act)| act.effects.is_empty())
     }
 
     /// Validates cross-table slug references, finite decimal ranges, and
@@ -663,6 +828,8 @@ impl PackRules {
                 self.validate_effect_refs(effect, &format!("specialist {slug}"))?;
             }
         }
+
+        let _ = self.side_modifiers()?;
 
         for (slug, tactic) in &self.tactics {
             if !is_valid_skill_slug(slug) {

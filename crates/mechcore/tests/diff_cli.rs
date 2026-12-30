@@ -345,7 +345,7 @@ fn recording_writer(path: &Path, seed: i32) -> McfrWriter {
         match_seed: seed,
     };
     let layout = format!(
-        "kind: layout\nseed: {seed}\nround: 1\nblue:\n  units:\n  - name: sniper\n    index: 0\n    position: {{x: 0, y: -50}}\nred:\n  units:\n  - name: sniper\n    index: 0\n    position: {{x: 0, y: -50}}\n"
+        "kind: layout\nseed: {seed}\nround: 1\nsides:\n  south:\n    team: blue\n    units:\n    - name: sniper\n      index: 0\n      position: {{x: 0, y: -50}}\n  north:\n    team: red\n    units:\n    - name: sniper\n      index: 0\n      position: {{x: 0, y: -50}}\n"
     );
     let catalog = ref_catalog();
     let layout = catalog.parse_layout_yaml(layout.as_bytes()).unwrap();
@@ -437,14 +437,15 @@ fn write_shield_recording(path: &Path, source_kind: ShieldSourceKind) {
     };
     let catalog = ref_catalog();
     let mut layout = catalog
-        .parse_layout_yaml(b"kind: layout\nseed: 42\nround: 1\nblue:\n  units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n")
+        .parse_layout_yaml(b"kind: layout\nseed: 42\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n  north:\n    team: red\n    units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n")
         .unwrap();
     let (state, mut ids) = ref_deployment();
     let (origin, source) = if source_kind == ShieldSourceKind::CommanderSkill {
         let name = "shield_drop";
         layout
-            .red
-            .battle_skills
+            .red_mut()
+            .unwrap()
+            .tactics
             .push(mechcore_document::BattleSkillEntry::Release(
                 mechcore_document::BattleSkillRelease {
                     type_name: name.into(),

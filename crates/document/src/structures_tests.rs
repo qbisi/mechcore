@@ -157,15 +157,21 @@ fn heterogeneous_towers_enforce_per_tower_costs_and_max_levels_on_both_sides() {
             assert_eq!(dep.state().tower_strengthen_levels, vec![2, 4]);
         }
 
-        // Layout compiler accepts [2, 4] and rejects [3, 0] (energy_tower max is 2) on both sides.
+        // Layout compiler accepts [2, 4] via root structure_levels and rejects level 3 on energy_tower (max is 2).
         let ok_yaml = br"kind: layout
 round: 1
-blue:
-  tower_strengthen_levels: [2, 4]
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-red:
-  tower_strengthen_levels: [2, 4]
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+sides:
+  south:
+    team: blue
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  north:
+    team: red
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+structure_levels:
+  south_energy: 2
+  south_research: 4
+  north_energy: 2
+  north_research: 4
 ";
         let plan = catalog
             .parse_layout_yaml(ok_yaml)
@@ -176,11 +182,15 @@ red:
 
         let bad_yaml = br"kind: layout
 round: 1
-blue:
-  tower_strengthen_levels: [3, 0]
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-red:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+sides:
+  south:
+    team: blue
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  north:
+    team: red
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+structure_levels:
+  south_energy: 3
 ";
         let err = catalog
             .parse_layout_yaml(bad_yaml)
@@ -248,11 +258,14 @@ fn facility_actions_apply_buy_count_elite_debt_round_reset_and_visibility() {
         // Economy-only action (`effects: []`) is not fight-visible in layouts.
         let bad_layout = br"kind: layout
 round: 1
-blue:
-  energy_tower_skills: [double_recruit]
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-red:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+sides:
+  south:
+    team: blue
+    modifiers: [double_recruit]
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  north:
+    team: red
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
 ";
         assert!(
             catalog

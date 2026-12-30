@@ -43,12 +43,15 @@ fn sample_layout() -> Layout {
             br"kind: layout
 seed: 42
 round: 1
-blue:
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -50}}
-red:
-  units:
-  - {name: trooper, index: 0, position: {x: 5, y: -50}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: sniper, index: 0, position: {x: 0, y: -50}}
+  north:
+    team: red
+    units:
+    - {name: trooper, index: 0, position: {x: 5, y: -50}}
 ",
         )
         .unwrap()

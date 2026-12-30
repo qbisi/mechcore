@@ -779,7 +779,7 @@ fn contraption_missile_scaling_and_retention_work() {
             .blue_contraption("{name: missile, index: 2, position: {x: -150, y: -180}}")
             .red("guardian", 0, -30);
         if boosted {
-            layout = layout.blue_raw("officers: [boosted_mines]");
+            layout = layout.blue_raw("modifiers: [boosted_mines]");
         }
         layout.record(&sim)
     };
@@ -1040,7 +1040,7 @@ fn interceptor_contraption_preemptive_lock_multi_slot_and_specialist_refusal() {
         try_simulate(
             &sim,
             &LayoutDraft::new()
-                .blue_raw("officers: [bad_spec_am]")
+                .blue_raw("modifiers: [bad_spec_am]")
                 .blue("sniper", 0, -60)
                 .red("guardian", 0, -60)
         )

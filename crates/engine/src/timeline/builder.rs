@@ -999,12 +999,16 @@ impl<'a> TimelineBuilder<'a> {
         self.apply_terminal_identities(identities, settlement)?;
         let deployments = self.resolve_skills_and_deployments(identities)?;
 
-        let (layout_map_id, round) = {
+        let (layout_map, layout_slots, round) = {
             let layout_ref = self.layout.as_ref().expect("checked above");
-            (layout_ref.map_id, layout_ref.round)
+            (
+                layout_ref.map.clone(),
+                layout_ref.team_slots().ok(),
+                layout_ref.round,
+            )
         };
         let active_map = catalog
-            .resolve_1v1_map(layout_map_id)
+            .resolve_1v1_physical_map(layout_map.as_deref(), layout_slots.as_ref())
             .map_err(mechcore_frame::Error::invalid)?;
         let regions = deployment_regions(&active_map);
         for region in &regions {

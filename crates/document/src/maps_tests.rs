@@ -212,7 +212,7 @@ fn two_different_maps_and_four_slot_map_coexist_without_mode_dependency() {
     let catalog = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
     let compact_id = catalog.ids.maps["compact_twin"];
     let large_id = catalog.ids.maps["large_std"];
-    let quad_id = catalog.ids.maps["quad_ffa"];
+    assert!(catalog.ids.maps.contains_key("quad_ffa"));
 
     // Independent geometry and tower protection ranges per physical map.
     let c_map = catalog.resolve_1v1_map(Some(compact_id)).unwrap();
@@ -223,23 +223,37 @@ fn two_different_maps_and_four_slot_map_coexist_without_mode_dependency() {
     assert_eq!(l_map.enemy_tower_protection_range(false), 140);
 
     // A placement at x=220 is legal on large_std and rejected on compact_twin.
-    let compile_at = |map_id: i32, x: i32, y: i32| {
+    let compile_at = |map_slug: &str, x: i32, y: i32| {
         let yaml = format!(
-            "kind: layout\nmap_id: {map_id}\nround: 1\nblue:\n  units: [{{name: sniper, index: 0, position: {{x: {x}, y: {y}}}}}]\nred:\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n"
+            "kind: layout\nmap: {map_slug}\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{{name: sniper, index: 0, position: {{x: {x}, y: {y}}}}}]\n  north:\n    team: red\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n"
         );
         catalog
             .parse_layout_yaml(yaml.as_bytes())
             .and_then(|layout| catalog.compile_layout(layout))
     };
-    assert!(compile_at(large_id, 220, -100).is_ok());
-    assert!(compile_at(compact_id, 220, -100).is_err());
+    assert!(compile_at("large_std", 220, -100).is_ok());
+    assert!(compile_at("compact_twin", 220, -100).is_err());
     // Tower collision uses each map's own towers: (-100, -120) collides on compact_twin only.
-    assert!(compile_at(compact_id, -100, -120).is_err());
-    assert!(compile_at(large_id, -100, -120).is_ok());
+    assert!(compile_at("compact_twin", -100, -120).is_err());
+    assert!(compile_at("large_std", -100, -120).is_ok());
 
     // Four-slot shared-region map validates in rules and loads in catalog,
     // but fails closed when targeted by the 1v1 executor.
-    let quad_err = compile_at(quad_id, 0, -150).unwrap_err();
+    let quad_yaml = br"kind: layout
+map: quad_ffa
+round: 1
+sides:
+  sw:
+    team: blue
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  ne:
+    team: red
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+";
+    let quad_err = catalog
+        .parse_layout_yaml(quad_yaml)
+        .and_then(|layout| catalog.compile_layout(layout))
+        .unwrap_err();
     assert!(quad_err.contains("4 slots"), "{quad_err}");
 
     // Battle-skill landing bounds and tower-exclusion checks use each map's own
@@ -247,23 +261,23 @@ fn two_different_maps_and_four_slot_map_coexist_without_mode_dependency() {
     // tower exclusion; on `compact_twin` enemy towers sit at (±100, +120) with
     // protection radius 90+10=100, whereas on `large_std` they sit at (±140, +170)
     // with protection radius 140+10=150).
-    let compile_skill = |map_id: i32, sx: i32, sy: i32| {
+    let compile_skill = |map_slug: &str, sx: i32, sy: i32| {
         let yaml = format!(
-            "kind: layout\nmap_id: {map_id}\nround: 1\nblue:\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n  battle_skills: [{{name: orbital_strike, positions: [{{x: {sx}, y: {sy}}}]}}]\nred:\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n"
+            "kind: layout\nmap: {map_slug}\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n    tactics: [{{name: orbital_strike, positions: [{{x: {sx}, y: {sy}}}]}}]\n  north:\n    team: red\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n"
         );
         catalog
             .parse_layout_yaml(yaml.as_bytes())
             .and_then(|layout| catalog.compile_layout(layout))
     };
     // (0, -260) lies inside large_std's [-310, 310] bound but outside compact_twin's [-210, 210].
-    assert!(compile_skill(large_id, 0, -260).is_ok());
-    assert!(compile_skill(compact_id, 0, -260).is_err());
+    assert!(compile_skill("large_std", 0, -260).is_ok());
+    assert!(compile_skill("compact_twin", 0, -260).is_err());
     // (-50, 40): dist 94.3 < 100 on compact_twin (rejected), dist 158.1 > 150 on large_std (ok).
-    assert!(compile_skill(compact_id, -50, 40).is_err());
-    assert!(compile_skill(large_id, -50, 40).is_ok());
+    assert!(compile_skill("compact_twin", -50, 40).is_err());
+    assert!(compile_skill("large_std", -50, 40).is_ok());
     // (-250, 170): dist 110 < 150 on large_std (rejected), dist 158.1 > 100 on compact_twin (ok).
-    assert!(compile_skill(large_id, -250, 170).is_err());
-    assert!(compile_skill(compact_id, -250, 170).is_ok());
+    assert!(compile_skill("large_std", -250, 170).is_err());
+    assert!(compile_skill("compact_twin", -250, 170).is_ok());
 }
 
 #[test]
@@ -278,10 +292,13 @@ fn quad_only_pack_compiles_catalog_cleanly_and_fails_closed_on_1v1() {
 
     let yaml = br"kind: layout
 round: 1
-blue:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-red:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+sides:
+  sw:
+    team: blue
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  ne:
+    team: red
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
 ";
     let err = catalog
         .parse_layout_yaml(yaml)
@@ -352,15 +369,21 @@ fn same_type_towers_preserve_red_reversal_and_ignore_json_key_ordering() {
     assert_eq!(bound.native_tower_levels(true, &[1, 3]).unwrap(), [3, 1]);
     assert_eq!(bound.doc_tower_levels(true, &[3, 1]).unwrap(), [1, 3]);
 
-    // Compiling a layout maps each side's document levels to exact structure instance IDs.
+    // Compiling a layout maps root structure_levels to exact structure instance IDs
+    // and translates into per-side native tower order.
     let yaml = br"kind: layout
 round: 1
-blue:
-  tower_strengthen_levels: [2, 0]
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-red:
-  tower_strengthen_levels: [1, 4]
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+sides:
+  south:
+    team: blue
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  north:
+    team: red
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+structure_levels:
+  zzz_s_left: 2
+  aaa_n_world_right: 1
+  zzz_n_world_left: 4
 ";
     let layout = catalog.parse_layout_yaml(yaml).unwrap();
     let plan = catalog.compile_layout(layout).unwrap();
@@ -371,6 +394,8 @@ red:
     assert_eq!(plan.structure_levels.get("aaa_n_world_right"), Some(&1));
     // Red doc 1 is local right = world (-100, +120) = `zzz_n_world_left`.
     assert_eq!(plan.structure_levels.get("zzz_n_world_left"), Some(&4));
+    assert_eq!(plan.blue.tower_strengthen_levels, vec![2, 0]);
+    assert_eq!(plan.red.tower_strengthen_levels, vec![4, 1]);
 }
 
 fn lateral_asymmetric_map() -> MapSpec {
@@ -422,9 +447,7 @@ fn lateral_flanks_asymmetric_landing_and_three_tower_rejection_work_cleanly() {
         lat_map.region_of(false, crate::Position { x: -230, y: -110 }),
         crate::Region::LeftFlank
     );
-    let lat_yaml = format!(
-        "kind: layout\nmap_id: {lat_id}\nround: 1\nblue:\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -110}}}}]\nred:\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -110}}}}]\n"
-    );
+    let lat_yaml = "kind: layout\nmap: lateral_asym\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: sniper, index: 0, position: {x: 0, y: -110}}]\n  north:\n    team: red\n    units: [{name: sniper, index: 0, position: {x: 0, y: -110}}]\n";
     let compiled = catalog
         .parse_layout_yaml(lat_yaml.as_bytes())
         .and_then(|l| catalog.compile_layout(l))

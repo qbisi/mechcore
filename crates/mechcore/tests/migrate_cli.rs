@@ -26,16 +26,18 @@ kind: layout
 game_build: {OLD_BUILD}
 seed: 7
 round: 2
-blue:
-  officers: [secondary_equipment_expert]
-  units:
-  - {{name: fang, index: 0, position: {{x: 5, y: -120}}, exp: 100/9999, equipments: [small_amplifying_core]}}
-  battle_skills:
-  - {{name: orbital_bombardment, positions: [{{x: 0, y: 120}}]}}
-red:
-  officers: [mass_production_heavy_armor]
-  units:
-  - {{name: marksman, index: 0, position: {{x: 0, y: -120}}, equipments: [secondary_heavy_armor]}}
+sides:
+  south:
+    team: blue
+    modifiers: [aerial_specialist]
+    units:
+    - {{name: fang, index: 0, position: {{x: 5, y: -120}}, exp: 100/9999, equipments: [small_amplifying_core]}}
+    tactics:
+    - {{name: orbital_bombardment, positions: [{{x: 0, y: 120}}]}}
+  north:
+    team: red
+    units:
+    - {{name: marksman, index: 0, position: {{x: 0, y: -120}}, equipments: [secondary_heavy_armor]}}
 "
     )
 }
@@ -125,8 +127,7 @@ fn migrate_and_convert_old_layout_end_to_end() {
     assert!(written.starts_with("# preserved layout comment\n"));
     assert!(!written.contains(OLD_BUILD));
     assert!(written.contains("basic_amplifying_core"));
-    assert!(written.contains("basic_equipment_specialist"));
-    assert!(written.contains("mass_produced_heavy_armor"));
+    assert!(written.contains("aerial_specialist"));
     assert!(written.contains("basic_heavy_armor"));
     assert!(written.contains("sub_effects:"));
 
@@ -145,9 +146,9 @@ fn migrate_and_convert_old_layout_end_to_end() {
             && entry["to"] == "basic_amplifying_core"
     }));
     assert!(aliases.iter().any(|entry| {
-        entry["namespace"] == "officers"
-            && entry["from"] == "secondary_equipment_expert"
-            && entry["to"] == "basic_equipment_specialist"
+        entry["namespace"] == "equipments"
+            && entry["from"] == "secondary_heavy_armor"
+            && entry["to"] == "basic_heavy_armor"
     }));
 
     let verify_new = mechcore().args(["verify"]).arg(&path).output().unwrap();
@@ -171,13 +172,16 @@ source: game
 game_build: {OLD_BUILD}
 seed: 7
 round: 1
-blue:
-  officers: [secondary_equipment_expert]
-  units:
-  - {{name: fang, index: 0, position: {{x: 5, y: -120}}, equipments: [small_amplifying_core]}}
-red:
-  units:
-  - {{name: marksman, index: 0, position: {{x: 0, y: -120}}}}
+sides:
+  south:
+    team: blue
+    modifiers: [aerial_specialist]
+    units:
+    - {{name: fang, index: 0, position: {{x: 5, y: -120}}, equipments: [small_amplifying_core]}}
+  north:
+    team: red
+    units:
+    - {{name: marksman, index: 0, position: {{x: 0, y: -120}}}}
 outcome:
   blue: {{core_damage: 9999}}
   red: {{core_damage: 9999}}
@@ -240,7 +244,7 @@ hash: 25:0000000000000000000000000000000000000000000000000000000000000000
     assert!(resimulated_yaml.contains("source: simulator"));
     assert!(!resimulated_yaml.contains(OLD_BUILD));
     assert!(resimulated_yaml.contains("basic_amplifying_core"));
-    assert!(resimulated_yaml.contains("basic_equipment_specialist"));
+    assert!(resimulated_yaml.contains("aerial_specialist"));
     assert!(!resimulated_yaml.contains("core_damage: 9999"));
 
     let resimulated_path = dir.path().join("resimulated_fight.yaml");

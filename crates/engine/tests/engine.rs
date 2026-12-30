@@ -146,15 +146,17 @@ fn prepare_and_compute_layout_session_produces_html_free_timeline() {
 kind: layout
 seed: 7
 round: 1
-blue:
-  officers: [supply_enhancement]
-  units:
-  - {name: arclight, index: 0, position: {x: 0, y: -40}}
-  battle_skills:
-  - {name: missile_strike, positions: [{x: 0, y: 40}]}
-red:
-  units:
-  - {name: fang, index: 0, position: {x: 5, y: -40}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: arclight, index: 0, position: {x: 0, y: -40}}
+    tactics:
+    - {name: missile_strike, positions: [{x: 0, y: 40}]}
+  north:
+    team: red
+    units:
+    - {name: fang, index: 0, position: {x: 5, y: -40}}
 ";
     let kind = identify(layout_yaml).unwrap();
     assert_eq!(kind, DocumentKind::Layout);
@@ -254,14 +256,17 @@ fn random_strike_timeline_reads_native_mcfr_trigger_tick_and_resolved_cues() {
 kind: layout
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -180}}
-  battle_skills:
-  - {name: orbital_bombardment, positions: [{x: 0, y: 30}]}
-red:
-  units:
-  - {name: fortress, index: 0, position: {x: 0, y: -180}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -180}}
+    tactics:
+    - {name: orbital_bombardment, positions: [{x: 0, y: 30}]}
+  north:
+    team: red
+    units:
+    - {name: fortress, index: 0, position: {x: 0, y: -180}}
 ";
     let session = engine
         .prepare_session(
@@ -309,18 +314,21 @@ fn sandworm_and_rhino_whirlwind_emit_authoritative_skills_and_attack_cycles() {
 kind: layout
 seed: 4242
 round: 1
-blue:
-  techs:
-    sandworm: [replicate, strike]
-    rhino: [whirlwind]
-  units:
-  - {name: sandworm, index: 0, position: {x: -40, y: -60}}
-  - {name: rhino, index: 1, position: {x: 45, y: -45}}
-red:
-  units:
-  - {name: crawler, index: 0, position: {x: -45, y: -50}}
-  - {name: sledgehammer, index: 1, position: {x: 45, y: -50}}
-  - {name: fang, index: 2, position: {x: 45, y: -80}}
+sides:
+  south:
+    team: blue
+    techs:
+      sandworm: [replicate, strike]
+      rhino: [whirlwind]
+    units:
+    - {name: sandworm, index: 0, position: {x: -40, y: -60}}
+    - {name: rhino, index: 1, position: {x: 45, y: -45}}
+  north:
+    team: red
+    units:
+    - {name: crawler, index: 0, position: {x: -45, y: -50}}
+    - {name: sledgehammer, index: 1, position: {x: 45, y: -50}}
+    - {name: fang, index: 2, position: {x: 45, y: -80}}
 ";
     let session = engine
         .prepare_session(
@@ -454,19 +462,22 @@ fn multi_tech_melting_point_and_independent_weapon_rotations() {
 kind: layout
 seed: 77
 round: 1
-blue:
-  techs:
-    melting_point: [electromagnetic_barrage, energy_diffraction]
-  units:
-  - {name: melting_point, index: 0, position: {x: -60, y: -80}}
-  - {name: war_factory, index: 1, position: {x: 65, y: -95}}
-  constructions:
-  - {name: anti_armor_turret, index: 0, position: {x: 0, y: -40}}
-red:
-  units:
-  - {name: fortress, index: 0, position: {x: -60, y: -80}}
-  - {name: sledgehammer, index: 1, position: {x: 65, y: -60}}
-  - {name: fang, index: 2, position: {x: 5, y: -60}}
+sides:
+  south:
+    team: blue
+    techs:
+      melting_point: [electromagnetic_barrage, energy_diffraction]
+    units:
+    - {name: melting_point, index: 0, position: {x: -60, y: -80}}
+    - {name: war_factory, index: 1, position: {x: 65, y: -95}}
+    constructions:
+    - {name: anti_armor_turret, index: 0, position: {x: 0, y: -40}}
+  north:
+    team: red
+    units:
+    - {name: fortress, index: 0, position: {x: -60, y: -80}}
+    - {name: sledgehammer, index: 1, position: {x: 65, y: -60}}
+    - {name: fang, index: 2, position: {x: 5, y: -60}}
 ";
     let session = engine()
         .prepare_session(
@@ -548,14 +559,17 @@ fn mind_control_emits_team_spans_controls_and_team_changed_event() {
 kind: layout
 seed: 101
 round: 1
-blue:
-  units:
-  - {name: hacker, index: 0, level: 3, position: {x: 5, y: -95}}
-  - {name: fang, index: 1, position: {x: -65, y: -150}}
-red:
-  units:
-  - {name: sledgehammer, index: 0, position: {x: 5, y: -50}}
-  - {name: marksman, index: 1, position: {x: 120, y: -160}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: hacker, index: 0, level: 3, position: {x: 5, y: -95}}
+    - {name: fang, index: 1, position: {x: -65, y: -150}}
+  north:
+    team: red
+    units:
+    - {name: sledgehammer, index: 0, position: {x: 5, y: -50}}
+    - {name: marksman, index: 1, position: {x: 120, y: -160}}
 ";
     let session = engine()
         .prepare_session(
@@ -613,18 +627,21 @@ fn phoenix_rebirth_splits_unit_spans_and_populates_rebirth_track() {
 kind: layout
 seed: 202
 round: 1
-blue:
-  techs:
-    phoenix: [quantum_reassembly]
-  units:
-  - {name: phoenix, index: 0, position: {x: 0, y: -50}}
-  - {name: phoenix, index: 1, position: {x: -220, y: -260}}
-  - {name: fortress, index: 2, position: {x: -220, y: -220}}
-red:
-  units:
-  - {name: marksman, index: 0, level: 2, position: {x: -20, y: -60}}
-  - {name: marksman, index: 1, level: 2, position: {x: 20, y: -60}}
-  - {name: fortress, index: 2, position: {x: 220, y: -260}}
+sides:
+  south:
+    team: blue
+    techs:
+      phoenix: [quantum_reassembly]
+    units:
+    - {name: phoenix, index: 0, position: {x: 0, y: -50}}
+    - {name: phoenix, index: 1, position: {x: -220, y: -260}}
+    - {name: fortress, index: 2, position: {x: -220, y: -220}}
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, level: 2, position: {x: -20, y: -60}}
+    - {name: marksman, index: 1, level: 2, position: {x: 20, y: -60}}
+    - {name: fortress, index: 2, position: {x: 220, y: -260}}
 ";
     let session = engine()
         .prepare_session(
@@ -675,16 +692,19 @@ fn formations_experience_and_statistics_tracks_match_recording_and_settlement() 
 kind: layout
 seed: 7
 round: 1
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -120}}
-  - {name: crawler, index: 1, position: {x: 5, y: -50}}
-  constructions:
-  - {name: anti_armor_turret, index: 0, position: {x: -60, y: -80}}
-red:
-  units:
-  - {name: fang, index: 0, position: {x: 5, y: -50}}
-  - {name: arclight, index: 1, position: {x: 0, y: -120}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -120}}
+    - {name: crawler, index: 1, position: {x: 5, y: -50}}
+    constructions:
+    - {name: anti_armor_turret, index: 0, position: {x: -60, y: -80}}
+  north:
+    team: red
+    units:
+    - {name: fang, index: 0, position: {x: 5, y: -50}}
+    - {name: arclight, index: 1, position: {x: 0, y: -120}}
 ";
     let engine = engine();
     let layout = engine.parse_layout(layout_yaml).unwrap();
@@ -775,17 +795,18 @@ fn abyss_horizontal_vertical_and_emp_sweep_strokes_project_onto_attack_cycles() 
 kind: layout
 seed: 4242
 round: 1
-blue:
-  techs:
-    marksman: [electromagnetic_shot]
-  units:
-  - {name: abyss, index: 0, position: {x: 5, y: -125}}
-  - {name: marksman, index: 1, position: {x: 0, y: -200}}
-red:
-  techs:
-    abyss: [vertical_sweep]
-  units:
-  - {name: abyss, index: 0, position: {x: 5, y: -125}}
+sides:
+  south:
+    team: blue
+    techs: {marksman: [electromagnetic_shot]}
+    units:
+    - {name: abyss, index: 0, position: {x: 5, y: -125}}
+    - {name: marksman, index: 1, position: {x: 0, y: -200}}
+  north:
+    team: red
+    techs: {abyss: [vertical_sweep]}
+    units:
+    - {name: abyss, index: 0, position: {x: 5, y: -125}}
 ";
     let session = engine()
         .prepare_session(
@@ -885,17 +906,20 @@ fn centurion_melee_preemptive_span_and_skill_timings_project_accurately() {
 kind: layout
 seed: 777
 round: 1
-blue:
-  techs:
-    centurion: [dual_wield, melee_mode]
-  units:
-  - {name: centurion, index: 0, level: 4, position: {x: 5, y: -125}}
-red:
-  units:
-  - {name: crawler, index: 0, position: {x: 5, y: -80}}
-  - {name: crawler, index: 1, position: {x: 5, y: -130}}
-  - {name: fortress, index: 2, level: 2, position: {x: 0, y: -180}}
-  - {name: fortress, index: 3, level: 2, position: {x: 50, y: -180}}
+sides:
+  south:
+    team: blue
+    techs:
+      centurion: [dual_wield, melee_mode]
+    units:
+    - {name: centurion, index: 0, level: 4, position: {x: 5, y: -125}}
+  north:
+    team: red
+    units:
+    - {name: crawler, index: 0, position: {x: 5, y: -80}}
+    - {name: crawler, index: 1, position: {x: 5, y: -130}}
+    - {name: fortress, index: 2, level: 2, position: {x: 0, y: -180}}
+    - {name: fortress, index: 3, level: 2, position: {x: 50, y: -180}}
 ";
     let session = engine()
         .prepare_session(
@@ -977,17 +1001,20 @@ fn aerial_mode_void_eye_under_emp_emits_dynamic_domain_and_tech_disabled() {
 kind: layout
 seed: 909
 round: 1
-blue:
-  techs:
-    void_eye: [aerial_mode]
-  units:
-  - {name: void_eye, index: 0, level: 3, position: {x: 0, y: -120}}
-red:
-  techs:
-    marksman: [electromagnetic_shot]
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -160}}
-  - {name: fortress, index: 1, position: {x: 0, y: -120}}
+sides:
+  south:
+    team: blue
+    techs:
+      void_eye: [aerial_mode]
+    units:
+    - {name: void_eye, index: 0, level: 3, position: {x: 0, y: -120}}
+  north:
+    team: red
+    techs:
+      marksman: [electromagnetic_shot]
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -160}}
+    - {name: fortress, index: 1, position: {x: 0, y: -120}}
 ";
     let session = engine()
         .prepare_session(
@@ -1044,14 +1071,17 @@ fn production_line_track_resolves_semantic_source_key() {
 kind: layout
 seed: 42
 round: 1
-blue:
-  techs:
-    fortress: [fang_production]
-  units:
-  - {name: fortress, index: 0, position: {x: 0, y: -150}}
-red:
-  units:
-  - {name: fortress, index: 0, position: {x: 0, y: -150}}
+sides:
+  south:
+    team: blue
+    techs:
+      fortress: [fang_production]
+    units:
+    - {name: fortress, index: 0, position: {x: 0, y: -150}}
+  north:
+    team: red
+    units:
+    - {name: fortress, index: 0, position: {x: 0, y: -150}}
 ";
     let session = engine()
         .prepare_session(
@@ -1096,24 +1126,27 @@ fn simulate_expanded_outcome_json(layout_yaml: &str) -> serde_json::Value {
 fn expanded_outcome_rebirth_mind_control_and_score_conservation() {
     let layout = "\
 kind: layout
-map_id: 1021
+map: training_base
 seed: 536648839
 round: 2
-blue:
-  officers: [fortified_hacker]
-  techs:
-    phoenix: [quantum_reassembly]
-  units:
-  - {name: hacker, index: 0, position: {x: 5, y: -25}, level: 9}
-  - {name: phoenix, index: 1, position: {x: -60, y: -40}}
-  - {name: phoenix, index: 2, position: {x: 120, y: -260}}
-red:
-  techs:
-    fortress: [anti_air_barrage]
-  units:
-  - {name: hacker, index: 0, position: {x: 5, y: -25}, equipments: [dominion_core]}
-  - {name: steel_ball, index: 1, position: {x: 105, y: -50}}
-  - {name: fortress, index: 2, position: {x: -40, y: -40}}
+sides:
+  south:
+    team: blue
+    modifiers: [fortified_hacker]
+    techs:
+      phoenix: [quantum_reassembly]
+    units:
+    - {name: hacker, index: 0, position: {x: 5, y: -25}, level: 9}
+    - {name: phoenix, index: 1, position: {x: -60, y: -40}}
+    - {name: phoenix, index: 2, position: {x: 120, y: -260}}
+  north:
+    team: red
+    techs:
+      fortress: [anti_air_barrage]
+    units:
+    - {name: hacker, index: 0, position: {x: 5, y: -25}, equipments: [dominion_core]}
+    - {name: steel_ball, index: 1, position: {x: 105, y: -50}}
+    - {name: fortress, index: 2, position: {x: -40, y: -40}}
 ";
     let outcome = simulate_expanded_outcome_json(layout);
     for (side, opp) in [("blue", "red"), ("red", "blue")] {
@@ -1187,20 +1220,23 @@ red:
 fn expanded_outcome_rebirth_death_ticks() {
     let layout = "\
 kind: layout
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  techs:
-    phoenix: [quantum_reassembly]
-  units:
-  - {name: phoenix, index: 0, position: {x: -60, y: -40}}
-  - {name: phoenix, index: 1, position: {x: 120, y: -260}}
-red:
-  techs:
-    fortress: [anti_air_barrage]
-  units:
-  - {name: fortress, index: 0, position: {x: 0, y: -40}}
+sides:
+  south:
+    team: blue
+    techs:
+      phoenix: [quantum_reassembly]
+    units:
+    - {name: phoenix, index: 0, position: {x: -60, y: -40}}
+    - {name: phoenix, index: 1, position: {x: 120, y: -260}}
+  north:
+    team: red
+    techs:
+      fortress: [anti_air_barrage]
+    units:
+    - {name: fortress, index: 0, position: {x: 0, y: -40}}
 ";
     let outcome = simulate_expanded_outcome_json(layout);
     let near = &outcome["blue"]["units"][0];
@@ -1229,36 +1265,39 @@ red:
 fn expanded_outcome_constructions_shields_missiles_summons_and_oils() {
     let layout = "\
 kind: layout
-map_id: 1021
+map: training_base
 seed: 4242
 round: 3
-blue:
-  units:
-  - {name: crawler, index: 0, position: {x: 5, y: -80}}
-  - {name: mustang, index: 1, position: {x: 55, y: -120}}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 0, y: -35}}
-  - {name: rapid_fire_turret, index: 1, position: {x: 80, y: -60}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -50, y: -110}}
-  - {name: interceptor, index: 1, position: {x: 55, y: -65}}
-  - {name: missile, index: 2, position: {x: 5, y: -65}}
-  - {name: missile, index: 3, position: {x: 205, y: -255}}
-  battle_skills:
-  - {name: shield_airdrop, standing: {position: {x: -140, y: -140}}}
-  - {name: wasp_swarm, positions: [{x: 0, y: -90}]}
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: -120}, {x: 75, y: -120}]}
-red:
-  units:
-  - {name: crawler, index: 0, position: {x: 5, y: -40}}
-  - {name: marksman, index: 1, position: {x: -60, y: -180}}
-  constructions:
-  - {name: anti_armor_turret, index: 0, position: {x: -80, y: -60}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: -55, y: -65}}
-  - {name: missile, index: 1, position: {x: -5, y: -65}}
-  battle_skills:
-  - {name: shield_airdrop, positions: [{x: 40, y: -90}]}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: crawler, index: 0, position: {x: 5, y: -80}}
+    - {name: mustang, index: 1, position: {x: 55, y: -120}}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 0, y: -35}}
+    - {name: rapid_fire_turret, index: 1, position: {x: 80, y: -60}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -50, y: -110}}
+    - {name: interceptor, index: 1, position: {x: 55, y: -65}}
+    - {name: missile, index: 2, position: {x: 5, y: -65}}
+    - {name: missile, index: 3, position: {x: 205, y: -255}}
+    tactics:
+    - {name: shield_airdrop, standing: {position: {x: -140, y: -140}}}
+    - {name: wasp_swarm, positions: [{x: 0, y: -90}]}
+    - {name: sticky_oil_bomb, positions: [{x: -30, y: -120}, {x: 75, y: -120}]}
+  north:
+    team: red
+    units:
+    - {name: crawler, index: 0, position: {x: 5, y: -40}}
+    - {name: marksman, index: 1, position: {x: -60, y: -180}}
+    constructions:
+    - {name: anti_armor_turret, index: 0, position: {x: -80, y: -60}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: -55, y: -65}}
+    - {name: missile, index: 1, position: {x: -5, y: -65}}
+    tactics:
+    - {name: shield_airdrop, positions: [{x: 40, y: -90}]}
 ";
     let outcome = simulate_expanded_outcome_json(layout);
     assert_eq!(
@@ -1296,18 +1335,21 @@ red:
 fn expanded_outcome_summon_square_scatter_all_assigned() {
     let layout = "\
 kind: layout
-map_id: 1021
+map: training_base
 seed: 4242
 round: 3
-blue:
-  units:
-  - {name: fortress, index: 0, position: {x: 0, y: -260}}
-  battle_skills:
-  - {name: wasp_swarm, positions: [{x: -180, y: -200}]}
-  - {name: underground_threat, positions: [{x: 180, y: -200}]}
-red:
-  units:
-  - {name: fortress, index: 0, position: {x: 0, y: -260}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: fortress, index: 0, position: {x: 0, y: -260}}
+    tactics:
+    - {name: wasp_swarm, positions: [{x: -180, y: -200}]}
+    - {name: underground_threat, positions: [{x: 180, y: -200}]}
+  north:
+    team: red
+    units:
+    - {name: fortress, index: 0, position: {x: 0, y: -260}}
 ";
     let outcome = simulate_expanded_outcome_json(layout);
     let blue = &outcome["blue"];
@@ -1326,21 +1368,24 @@ red:
 fn expanded_outcome_same_tick_missile_absorbed_on_spawn() {
     let layout = "\
 kind: layout
-map_id: 1021
+map: training_base
 seed: 4242
 round: 3
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 290, y: -10}}
-  battle_skills:
-  - {name: lightning_storm, positions: [{x: 0, y: 100}]}
-red:
-  units:
-  - {name: crawler, index: 0, position: {x: -275, y: -20}}
-  battle_skills:
-  - {name: shield_airdrop, standing: {position: {x: -255, y: -10}}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -150}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 290, y: -10}}
+    tactics:
+    - {name: lightning_storm, positions: [{x: 0, y: 100}]}
+  north:
+    team: red
+    units:
+    - {name: crawler, index: 0, position: {x: -275, y: -20}}
+    tactics:
+    - {name: shield_airdrop, standing: {position: {x: -255, y: -10}}}
 ";
     let outcome = simulate_expanded_outcome_json(layout);
     let missiles = outcome["blue"]["missiles"].as_array().unwrap();
@@ -1372,26 +1417,29 @@ fn timeline_projects_emp_immune_preemptive_duration_and_custom_states() {
     let engine = engine();
     let layout_modes = "\
 kind: layout
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  techs:
-    centurion: [dual_wield, melee_mode]
-    scorpion: [siege_mode]
-    sabertooth: [field_entrenchment]
-  units:
-  - {name: centurion, index: 0, position: {x: 5, y: -75}}
-  - {name: scorpion, index: 1, position: {x: -245, y: -255}}
-  - {name: sabertooth, index: 2, position: {x: 245, y: -255}}
-red:
-  techs:
-    marksman: [electromagnetic_shot]
-  units:
-  - {name: arclight, index: 0, position: {x: 0, y: -30}}
-  - {name: marksman, index: 1, position: {x: 0, y: -260}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 0, y: -100}}
+sides:
+  south:
+    team: blue
+    techs:
+      centurion: [dual_wield, melee_mode]
+      scorpion: [siege_mode]
+      sabertooth: [field_entrenchment]
+    units:
+    - {name: centurion, index: 0, position: {x: 5, y: -75}}
+    - {name: scorpion, index: 1, position: {x: -245, y: -255}}
+    - {name: sabertooth, index: 2, position: {x: 245, y: -255}}
+  north:
+    team: red
+    techs:
+      marksman: [electromagnetic_shot]
+    units:
+    - {name: arclight, index: 0, position: {x: 0, y: -30}}
+    - {name: marksman, index: 1, position: {x: 0, y: -260}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 0, y: -100}}
 ";
     let tl_json = compute_layout_timeline_json(&engine, "modes.yaml", layout_modes);
 
@@ -1422,19 +1470,22 @@ fn timeline_projects_domain_transition_custom_states_and_death_explosion_radius(
     let engine = engine();
     let layout_fly = "\
 kind: layout
-map_id: 1021
+map: training_base
 seed: 202
 round: 1
-blue:
-  techs:
-    wraith: [land_cruiser]
-  units:
-  - {name: wraith, index: 0, position: {x: 5, y: -55}}
-red:
-  techs:
-    marksman: [electromagnetic_shot]
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -50}}
+sides:
+  south:
+    team: blue
+    techs:
+      wraith: [land_cruiser]
+    units:
+    - {name: wraith, index: 0, position: {x: 5, y: -55}}
+  north:
+    team: red
+    techs:
+      marksman: [electromagnetic_shot]
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -50}}
 ";
     let fly_json = compute_layout_timeline_json(&engine, "fly.yaml", layout_fly);
     let wraith = fly_json["units"]
@@ -1453,17 +1504,20 @@ red:
 
     let layout_suicide = "\
 kind: layout
-map_id: 1021
+map: training_base
 seed: 303
 round: 1
-blue:
-  techs:
-    fire_badger: [scorching_charge]
-  units:
-  - {name: fire_badger, index: 0, position: {x: 5, y: -30}}
-red:
-  units:
-  - {name: fortress, index: 0, position: {x: 0, y: -40}}
+sides:
+  south:
+    team: blue
+    techs:
+      fire_badger: [scorching_charge]
+    units:
+    - {name: fire_badger, index: 0, position: {x: 5, y: -30}}
+  north:
+    team: red
+    units:
+    - {name: fortress, index: 0, position: {x: 0, y: -40}}
 ";
     let su_json = compute_layout_timeline_json(&engine, "suicide.yaml", layout_suicide);
     let badger = su_json["units"]

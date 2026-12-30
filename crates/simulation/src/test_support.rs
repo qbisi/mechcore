@@ -401,49 +401,39 @@ impl SideDraft {
         ));
     }
 
-    fn write_yaml(&self, out: &mut String, label: &str) {
-        if self.units.is_empty()
-            && self.techs.is_empty()
-            && self.battle_skills.is_empty()
-            && self.contraptions.is_empty()
-            && self.constructions.is_empty()
-            && self.extra_lines.is_empty()
-        {
-            return;
-        }
-        let _ = writeln!(out, "{label}:");
+    fn write_yaml(&self, out: &mut String, slot: &str, team: &str) {
+        let _ = writeln!(out, "  {slot}:");
+        let _ = writeln!(out, "    team: {team}");
         if !self.techs.is_empty() {
-            let _ = writeln!(out, "  techs:");
+            let _ = writeln!(out, "    techs:");
             for (unit, list) in &self.techs {
-                let _ = writeln!(out, "    {unit}: [{}]", list.join(", "));
+                let _ = writeln!(out, "      {unit}: [{}]", list.join(", "));
             }
         }
-        if !self.units.is_empty() {
-            let _ = writeln!(out, "  units:");
-            for entry in &self.units {
-                let _ = writeln!(out, "    - {entry}");
-            }
+        let _ = writeln!(out, "    units:");
+        for entry in &self.units {
+            let _ = writeln!(out, "      - {entry}");
         }
         if !self.battle_skills.is_empty() {
-            let _ = writeln!(out, "  battle_skills:");
+            let _ = writeln!(out, "    tactics:");
             for entry in &self.battle_skills {
-                let _ = writeln!(out, "    - {entry}");
+                let _ = writeln!(out, "      - {entry}");
             }
         }
         if !self.contraptions.is_empty() {
-            let _ = writeln!(out, "  contraptions:");
+            let _ = writeln!(out, "    contraptions:");
             for entry in &self.contraptions {
-                let _ = writeln!(out, "    - {entry}");
+                let _ = writeln!(out, "      - {entry}");
             }
         }
         if !self.constructions.is_empty() {
-            let _ = writeln!(out, "  constructions:");
+            let _ = writeln!(out, "    constructions:");
             for entry in &self.constructions {
-                let _ = writeln!(out, "    - {entry}");
+                let _ = writeln!(out, "      - {entry}");
             }
         }
         for line in &self.extra_lines {
-            let _ = writeln!(out, "  {line}");
+            let _ = writeln!(out, "    {line}");
         }
     }
 }
@@ -555,9 +545,12 @@ impl LayoutDraft {
     }
 
     pub(crate) fn to_yaml(&self) -> String {
-        let mut out = format!("kind: layout\nround: {}\nseed: {}\n", self.round, self.seed);
-        self.blue.write_yaml(&mut out, "blue");
-        self.red.write_yaml(&mut out, "red");
+        let mut out = format!(
+            "kind: layout\nround: {}\nseed: {}\nsides:\n",
+            self.round, self.seed
+        );
+        self.blue.write_yaml(&mut out, "south", "blue");
+        self.red.write_yaml(&mut out, "north", "red");
         out
     }
 

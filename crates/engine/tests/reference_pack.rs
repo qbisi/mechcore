@@ -80,15 +80,18 @@ fn reference_pack_layout_simulation_and_timeline_roundtrip() {
 kind: layout
 seed: 42
 round: 1
-blue:
-  officers: [supply_officer]
-  techs:
-    sniper: [long_barrel]
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -50}, equipments: [range_optic]}
-red:
-  units:
-  - {name: trooper, index: 0, position: {x: 5, y: -50}}
+sides:
+  south:
+    team: blue
+    modifiers: [tactical_officer]
+    techs:
+      sniper: [long_barrel]
+    units:
+    - {name: sniper, index: 0, position: {x: 0, y: -50}, equipments: [range_optic]}
+  north:
+    team: red
+    units:
+    - {name: trooper, index: 0, position: {x: 5, y: -50}}
 ";
     let layout = engine.parse_layout(layout_yaml).unwrap();
 
@@ -181,15 +184,18 @@ fn streaming_timeline_builder_inline_pipelined_and_identity_delta_match_byte_for
 kind: layout
 seed: 77
 round: 1
-blue:
-  officers: [supply_officer]
-  techs:
-    sniper: [long_barrel]
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -50}, equipments: [range_optic]}
-red:
-  units:
-  - {name: trooper, index: 0, position: {x: 5, y: -50}}
+sides:
+  south:
+    team: blue
+    modifiers: [tactical_officer]
+    techs:
+      sniper: [long_barrel]
+    units:
+    - {name: sniper, index: 0, position: {x: 0, y: -50}, equipments: [range_optic]}
+  north:
+    team: red
+    units:
+    - {name: trooper, index: 0, position: {x: 5, y: -50}}
 ";
     let layout = engine.parse_layout(layout_yaml).unwrap();
 
@@ -290,12 +296,15 @@ fn timeline_builder_rejects_mismatched_terminal_formations() {
 kind: layout
 seed: 77
 round: 1
-blue:
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -50}}
-red:
-  units:
-  - {name: trooper, index: 0, position: {x: 5, y: -50}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: sniper, index: 0, position: {x: 0, y: -50}}
+  north:
+    team: red
+    units:
+    - {name: trooper, index: 0, position: {x: 5, y: -50}}
 ",
         )
         .unwrap();

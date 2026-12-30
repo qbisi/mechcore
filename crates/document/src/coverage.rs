@@ -814,44 +814,61 @@ pub fn fights(
                 continue;
             }
         };
-        let mut differences = Vec::new();
-        for (side, red) in [("blue", false), ("red", true)] {
-            let (deployed, layout_side, outcome_side) = if red {
-                (&position.red, &fought.red, &fought.outcome.red)
-            } else {
-                (&position.blue, &fought.blue, &fought.outcome.blue)
-            };
-            if let Some(next) = next {
-                let recorded = if red {
-                    &next.state.red
-                } else {
-                    &next.state.blue
-                };
-                differences.extend(settled_differences(
-                    economy,
-                    turn.round,
-                    (deployed, layout_side, outcome_side, recorded),
-                    (side, red),
-                    Stream::from_state(deployed.random_state).ok(),
-                ));
-            } else if let Some(result) = result {
-                let recorded = if red {
-                    result.red.reactor_core
-                } else {
-                    result.blue.reactor_core
-                };
-                core_difference(
-                    &mut differences,
-                    turn.round,
-                    side,
-                    deployed.reactor_core - outcome_side.core_damage,
-                    recorded,
-                );
-            }
-        }
-        found.rounds.push(fight_comparison(turn.round, differences));
+        found.rounds.push(compare_round_fight(
+            economy, turn.round, &position, &fought, next, result,
+        ));
     }
     found
+}
+
+fn compare_round_fight(
+    economy: &Economy,
+    round: i32,
+    position: &crate::r#match::State,
+    fought: &crate::fight::Fight,
+    next: Option<&Turn>,
+    result: Option<&crate::r#match::MatchResult>,
+) -> Fought {
+    let (fought_blue, fought_red) = match (fought.blue(), fought.red()) {
+        (Ok(blue), Ok(red)) => (blue, red),
+        (Err(reason), _) | (_, Err(reason)) => return Fought::Unsupported { round, reason },
+    };
+    let mut differences = Vec::new();
+    for (side, red) in [("blue", false), ("red", true)] {
+        let (deployed, layout_side, outcome_side) = if red {
+            (&position.red, fought_red, &fought.outcome.red)
+        } else {
+            (&position.blue, fought_blue, &fought.outcome.blue)
+        };
+        if let Some(next) = next {
+            let recorded = if red {
+                &next.state.red
+            } else {
+                &next.state.blue
+            };
+            differences.extend(settled_differences(
+                economy,
+                round,
+                (deployed, layout_side, outcome_side, recorded),
+                (side, red),
+                Stream::from_state(deployed.random_state).ok(),
+            ));
+        } else if let Some(result) = result {
+            let recorded = if red {
+                result.red.reactor_core
+            } else {
+                result.blue.reactor_core
+            };
+            core_difference(
+                &mut differences,
+                round,
+                side,
+                deployed.reactor_core - outcome_side.core_damage,
+                recorded,
+            );
+        }
+    }
+    fight_comparison(round, differences)
 }
 
 fn concession_comparison(turn: &Turn, result: &crate::r#match::MatchResult) -> Fought {

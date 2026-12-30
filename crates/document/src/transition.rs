@@ -1608,11 +1608,11 @@ fn apply_battle_skill_outcomes(
     use crate::fight::ShieldSource;
     use crate::layout::{BattleSkillEntry, OilArea, Standing};
 
-    // Match standing and released battle skills from the layout side using
-    // their original 0-based `layout.battle_skills` ordinals.
+    // Match standing and released tactics from the layout side using
+    // their original 0-based `layout.tactics` ordinals.
     let mut standing = Vec::new();
     let mut fought_releases = Vec::new();
-    for (ordinal, entry) in layout.battle_skills.iter().enumerate() {
+    for (ordinal, entry) in layout.tactics.iter().enumerate() {
         match entry {
             BattleSkillEntry::Standing(object) => standing.push((ordinal, object)),
             BattleSkillEntry::Release(release) => fought_releases.push((ordinal, release)),
@@ -1875,23 +1875,26 @@ kind: fight
 source: game
 seed: 4242
 round: 3
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650, source: joined}
-  - {name: arclight, index: 1, position: {x: 60, y: -50}, source: joined}
-  - {name: arclight, index: 2, position: {x: -60, y: -50}, source: joined}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: 5, y: -95}}
-  - {name: missile, index: 1, position: {x: -95, y: -95}}
-  battle_skills:
-  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
-  - {name: shield_airdrop, standing: {position: {x: 150, y: -150}}}
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: -24, y: 11}, {x: 80, y: 1}]}}
-  - {name: shield_airdrop, positions: [{x: 0, y: -150}]}
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
-red:
-  units:
-  - {name: arclight, index: 0, position: {x: 0, y: -100}, source: joined}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650, source: joined}
+    - {name: arclight, index: 1, position: {x: 60, y: -50}, source: joined}
+    - {name: arclight, index: 2, position: {x: -60, y: -50}, source: joined}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: 5, y: -95}}
+    - {name: missile, index: 1, position: {x: -95, y: -95}}
+    tactics:
+    - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
+    - {name: shield_airdrop, standing: {position: {x: 150, y: -150}}}
+    - {name: sticky_oil_bomb, standing: {control_points: [{x: -24, y: 11}, {x: 80, y: 1}]}}
+    - {name: shield_airdrop, positions: [{x: 0, y: -150}]}
+    - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
+  north:
+    team: red
+    units:
+    - {name: arclight, index: 0, position: {x: 0, y: -100}, source: joined}
 outcome:
   blue:
     core_damage: 37
@@ -1914,10 +1917,10 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         let position = fixture_position();
         // The fixture is what the position projects to.
         assert_eq!(
-            crate::project::project_side(&position, "blue").unwrap(),
-            crate::fight::project(&fight).blue
+            crate::project::project_side(&position, crate::Team::Blue, "blue").unwrap(),
+            *crate::fight::project(&fight).blue().unwrap()
         );
-        (fight.blue, fight.outcome.blue, position)
+        (fight.blue().unwrap().clone(), fight.outcome.blue, position)
     }
 
     /// Each field a fight decides is written back onto the position it was
@@ -3106,8 +3109,8 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
             closed.battle_skills[1].release.as_ref().unwrap().target,
             SkillTarget::Unit(0)
         );
-        let projected = crate::project::project_side(&closed, "blue").unwrap();
-        assert_eq!(projected.battle_skills.len(), 2);
+        let projected = crate::project::project_side(&closed, crate::Team::Blue, "blue").unwrap();
+        assert_eq!(projected.tactics.len(), 2);
     }
 
     #[test]
@@ -3237,9 +3240,8 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         assert!(next.battle_skills[0].release.is_some());
         assert_eq!(next.units[0].exp, None);
         assert_eq!(next.units[0].value, Some(400));
-        let layout = crate::project::project_side(&next, "blue").unwrap();
+        let layout = crate::project::project_side(&next, crate::Team::Blue, "blue").unwrap();
         assert_eq!(layout.units.as_slice(), []);
-        assert_eq!(layout.recovered, [5]);
         assert_ne!(
             crate::landing::landing(&state, "marksman", false),
             crate::landing::landing(&next, "marksman", false)

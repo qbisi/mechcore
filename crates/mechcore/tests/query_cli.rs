@@ -53,7 +53,7 @@ fn build_recording_with_seed(directory: &Path, seed: u32) -> PathBuf {
     if !layout.exists() {
         fs::write(
             &layout,
-            "kind: layout\nround: 1\nblue:\n  units:\n  - {name: sniper, index: 0, position: {x: 0, y: -50}}\nred:\n  units:\n  - {name: guardian, index: 0, position: {x: 0, y: -50}}\n",
+            "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units:\n    - {name: sniper, index: 0, position: {x: 0, y: -50}}\n  north:\n    team: red\n    units:\n    - {name: guardian, index: 0, position: {x: 0, y: -50}}\n",
         )
         .unwrap();
     }

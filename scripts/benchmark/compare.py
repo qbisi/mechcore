@@ -123,33 +123,15 @@ def reply(line):
     return message["id"], message["result"]
 
 
-def fight_state(fight):
-    """Supply the state-only fields needed to simulate a fixed deployment without actions."""
+def fight_layout(fight):
+    """Extract the starting layout document from a fight document."""
     if not isinstance(fight, dict) or fight.get("kind") != "fight":
         raise ValueError("--fight requires a fight document")
-    state = dict(kind="state", round=fight["round"], seed=fight["seed"])
-    if "game_build" in fight:
-        state["build"] = fight["game_build"]
-    if "map_id" in fight:
-        state["map_id"] = fight["map_id"]
-    for color in ("blue", "red"):
-        side = dict(fight[color])
-        # Indices can have gaps after a sale. No purchases or other actions
-        # use the economy fields during this benchmark.
-        side.update(reactor_core=4500, supply=0, next_index={
-            kind: 1 + max((item["index"] for item in side.get(kind + "s", [])), default=-1)
-            for kind in ("unit", "contraption")
-        })
-        if "battle_skills" in side:
-            releases = []
-            for order, skill in enumerate(side["battle_skills"]):
-                if set(skill) != {"name", "positions"}:
-                    raise ValueError("--fight supports only this round's area releases")
-                release = dict(order=order, target={"area": skill["positions"]})
-                releases.append(dict(index=order, name=skill["name"], cooldown=0, release=release))
-            side["battle_skills"] = releases
-        state[color] = side
-    return state
+    layout = dict(kind="layout", round=fight["round"], seed=fight["seed"], sides=fight["sides"])
+    for key in ("game_build", "map", "structure_levels"):
+        if key in fight:
+            layout[key] = fight[key]
+    return layout
 
 
 def read_fight(text, binaries):
@@ -178,9 +160,11 @@ def check_fight(fight, result):
 
 def simulation(binary, workers, args, stack, *, fight=None):
     if fight is not None:
-        document = json.dumps(fight_state(fight))
+        document = json.dumps(fight_layout(fight))
+        target_kind = "layout"
     else:
         document = args.input.read_text(encoding="utf-8")
+        target_kind = "state"
     pack = str(mechcore_rpc.find_pack())
     process = stack.enter_context(
         subprocess.Popen(
@@ -194,14 +178,14 @@ def simulation(binary, workers, args, stack, *, fight=None):
         process.stdin.write(data)
         process.stdin.flush()
 
-    params = dict(input=document, to="state", expanded=False)
+    params = dict(input=document, to=target_kind, expanded=False)
     if args.round is not None:
         params.update(round=args.round, apply_actions=True)
     send(request("convert", params, 0))
     index, result = reply(process.stdout.readline())
     if index != 0:
         raise ValueError("unexpected RPC conversion reply ID")
-    params = dict(context={"state": result["state"]})
+    params = dict(context={target_kind: result[target_kind]})
     if args.ticks is not None:
         params.update(until={"tick": args.ticks})
     ids = range(1, args.batch + 1)

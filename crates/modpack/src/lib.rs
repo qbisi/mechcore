@@ -61,6 +61,6 @@ pub use pack_profile::{
 };
 pub use pack_rules::{
     AliasesCatalog, BuffDuration, ContraptionKind, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules,
-    ResolvedIds, SemanticBindings,
+    ResolvedIds, SemanticBindings, SideModifierOrigin, SideModifierRef,
 };
 pub use types::{Category, Position, RoundSupply, UnitSize};

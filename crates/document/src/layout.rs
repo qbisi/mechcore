@@ -54,6 +54,37 @@ pub const TOWER_COUNT: usize = 2;
 /// The build catalog prices levels 1 through 4 in `tower.levels`.
 pub const MAX_TOWER_STRENGTHEN_LEVEL: i32 = 4;
 
+/// Combat faction allegiance assigned to a map slot in a [`Layout`] or [`Fight`].
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Team {
+    Blue,
+    Red,
+}
+
+impl Team {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Blue => "blue",
+            Self::Red => "red",
+        }
+    }
+
+    #[must_use]
+    pub const fn is_red(self) -> bool {
+        matches!(self, Self::Red)
+    }
+
+    #[must_use]
+    pub const fn id(self) -> u32 {
+        match self {
+            Self::Blue => 0,
+            Self::Red => 1,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
@@ -65,26 +96,29 @@ pub struct Layout {
         skip_serializing_if = "crate::economy::is_this_build"
     )]
     pub game_build: String,
+    /// Physical map slug in `rules/maps/` (defaults to the active pack's
+    /// default physical map when omitted).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub map_id: Option<i32>,
+    pub map: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<i32>,
     pub round: i32,
-    pub blue: Side,
-    pub red: Side,
+    /// Per-slot combat sides keyed by map slot slug (e.g. `"south"`, `"north"`).
+    pub sides: BTreeMap<String, Side>,
+    /// Non-zero map tower strengthen levels keyed by unique structure instance ID.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub structure_levels: BTreeMap<String, i32>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Side {
-    /// The officers the side holds, by name, a multiset in ascending ID. A
-    /// chain blueprint's officer is not one: `blueprints` states it.
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        with = "crate::names::officer::many"
-    )]
-    pub officers: Vec<i32>,
+    /// Team allegiance governing friend-or-foe combat relationships.
+    pub team: Team,
+    /// Combat side modifiers (combat specialists, facility upgrades, and
+    /// facility actions auto-derived from pack rules), preserving stacking counts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modifiers: Vec<String>,
     /// Unit technologies, written grouped by the unit type they belong to.
     #[serde(
         default,
@@ -92,36 +126,15 @@ pub struct Side {
         with = "crate::names::technologies"
     )]
     pub techs: Vec<i32>,
-    /// The Research Center's enhancement chains the side holds, by name: the
-    /// blueprints a fight sees (configured in `CompiledCatalog::bindings`).
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        with = "crate::names::blueprint::many"
-    )]
-    pub blueprints: Vec<i32>,
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        with = "crate::names::energy_tower_skill::many"
-    )]
-    pub energy_tower_skills: Vec<i32>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tower_strengthen_levels: Vec<i32>,
     pub units: Vec<UnitPlacement>,
-    /// The index of each squad an officer delivered as the round opened that
-    /// the side recovered during the deployment, in ascending order: the fight
-    /// sees nothing of it, and a layout replay recovers it by this index.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub recovered: Vec<i32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub constructions: Vec<StaticPlacement>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contraptions: Vec<ContraptionPlacement>,
-    /// The side's battle skills: what earlier releases left standing, then
+    /// The side's battlefield tactics: what earlier releases left standing, then
     /// this round's releases in release order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub battle_skills: Vec<BattleSkillEntry>,
+    pub tactics: Vec<BattleSkillEntry>,
 }
 
 /// A compiled side holds every officer, including those granted by chain
@@ -747,39 +760,158 @@ impl Region {
 }
 
 impl Layout {
-    /// Rewrites a layout into the one document that denotes its state.
+    /// Returns the sole `(slot, side)` assigned to `team` if unambiguous.
+    #[must_use]
+    pub fn side_for_team(&self, team: Team) -> Option<(&str, &Side)> {
+        let mut matches = self
+            .sides
+            .iter()
+            .filter(|(_, side)| side.team == team)
+            .map(|(slot, side)| (slot.as_str(), side));
+        let first = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        Some(first)
+    }
+
+    /// Returns a mutable reference to the sole `(slot, side)` assigned to `team`.
+    #[must_use]
+    pub fn side_for_team_mut(&mut self, team: Team) -> Option<(&str, &mut Side)> {
+        let count = self.sides.values().filter(|s| s.team == team).count();
+        if count != 1 {
+            return None;
+        }
+        self.sides
+            .iter_mut()
+            .find(|(_, side)| side.team == team)
+            .map(|(slot, side)| (slot.as_str(), side))
+    }
+
+    /// Extracts the standard 1v1 `((blue_slot, blue), (red_slot, red))` pair,
+    /// failing closed when `sides` does not contain exactly one `blue` side
+    /// and one `red` side.
     ///
-    /// Two rules make up the normal form. Syntax equivalent to a public default
-    /// is dropped, and every collection whose order carries no meaning is put in
-    /// its defined order: indexed placements by deployment identity, technology
-    /// and Officer IDs and Energy Tower skills ascending, and the standing
-    /// `battle_skills` entries first, by skill name and then by where they
-    /// stand. The releases after them are the one exception, because release
-    /// order is what they record, and `tower_strengthen_levels` is not a
-    /// collection whose order is free: index `0` is the Energy Tower and index
-    /// `1` is the Research Center, so an all-zero list is dropped as a default
-    /// rather than sorted.
+    /// # Errors
+    ///
+    /// Returns a descriptive error if `sides.len() != 2` or either team is
+    /// missing or duplicated.
+    pub fn blue_red_slots(&self) -> Result<SidePair<'_>, String> {
+        resolve_blue_red_sides(&self.sides)
+    }
+
+    /// Returns `[blue_slot, red_slot]` for a valid 1v1 layout.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same error as [`Self::blue_red_slots`].
+    pub fn team_slots(&self) -> Result<[String; 2], String> {
+        let ((blue_slot, _), (red_slot, _)) = self.blue_red_slots()?;
+        Ok([blue_slot.to_owned(), red_slot.to_owned()])
+    }
+
+    /// Returns the sole `blue` side of a standard 1v1 layout.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the layout does not declare exactly one `blue` and
+    /// one `red` side.
+    pub fn blue(&self) -> Result<&Side, String> {
+        Ok(self.blue_red_slots()?.0.1)
+    }
+
+    /// Returns the sole `red` side of a standard 1v1 layout.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the layout does not declare exactly one `blue` and
+    /// one `red` side.
+    pub fn red(&self) -> Result<&Side, String> {
+        Ok(self.blue_red_slots()?.1.1)
+    }
+
+    /// Returns a mutable reference to the sole `blue` side.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the layout does not declare a unique `blue` side.
+    pub fn blue_mut(&mut self) -> Result<&mut Side, String> {
+        self.side_for_team_mut(Team::Blue)
+            .map(|(_, side)| side)
+            .ok_or_else(|| "layout must declare exactly one blue side".to_owned())
+    }
+
+    /// Returns a mutable reference to the sole `red` side.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the layout does not declare a unique `red` side.
+    pub fn red_mut(&mut self) -> Result<&mut Side, String> {
+        self.side_for_team_mut(Team::Red)
+            .map(|(_, side)| side)
+            .ok_or_else(|| "layout must declare exactly one red side".to_owned())
+    }
+
+    /// Rewrites a layout into the one document that denotes its state.
     ///
     /// Applying this twice changes nothing the first pass did not already do.
     #[must_use]
     pub fn normalized(mut self) -> Self {
-        for side in [&mut self.blue, &mut self.red] {
+        self.structure_levels.retain(|_, level| *level != 0);
+        for side in self.sides.values_mut() {
             let _ = normalize_side(side);
         }
         self
     }
 }
 
-/// Normalizes one side of a layout in place, returning the mapping from old to
-/// new `battle_skills` ordinals.
-pub(crate) fn normalize_side(side: &mut Side) -> Vec<usize> {
-    side.officers.sort_unstable();
-    side.techs.sort_unstable();
-    side.blueprints.sort_unstable();
-    side.energy_tower_skills.sort_unstable();
-    if side.tower_strengthen_levels.iter().all(|level| *level == 0) {
-        side.tower_strengthen_levels.clear();
+/// Standard 1v1 `((blue_slot, blue_side), (red_slot, red_side))` pair.
+pub type SidePair<'a> = ((&'a str, &'a Side), (&'a str, &'a Side));
+
+/// Validates and extracts `((blue_slot, blue_side), (red_slot, red_side))` from
+/// a `sides` mapping for standard 2-side 1v1 execution.
+///
+/// # Errors
+///
+/// Fails closed if `sides.len() != 2` or teams are not `{blue, red}`.
+pub(crate) fn resolve_blue_red_sides(
+    sides: &BTreeMap<String, Side>,
+) -> Result<SidePair<'_>, String> {
+    if sides.len() != 2 {
+        let names: Vec<&str> = sides.keys().map(String::as_str).collect();
+        return Err(format!(
+            "standard 1v1 layout requires exactly 2 sides, got {} ({})",
+            sides.len(),
+            names.join(", ")
+        ));
     }
+    let mut blue = None;
+    let mut red = None;
+    for (slot, side) in sides {
+        match side.team {
+            Team::Blue => {
+                if blue.replace((slot.as_str(), side)).is_some() {
+                    return Err("standard 1v1 layout assigns team `blue` to multiple sides".into());
+                }
+            }
+            Team::Red => {
+                if red.replace((slot.as_str(), side)).is_some() {
+                    return Err("standard 1v1 layout assigns team `red` to multiple sides".into());
+                }
+            }
+        }
+    }
+    match (blue, red) {
+        (Some(b), Some(r)) => Ok((b, r)),
+        _ => Err("standard 1v1 layout requires one `blue` side and one `red` side".into()),
+    }
+}
+
+/// Normalizes one side of a layout in place, returning the mapping from old to
+/// new `tactics` ordinals.
+pub(crate) fn normalize_side(side: &mut Side) -> Vec<usize> {
+    side.modifiers.sort();
+    side.techs.sort_unstable();
     side.units.sort_by_key(|formation| formation.index);
     side.constructions
         .sort_by_key(|construction| construction.index);
@@ -787,7 +919,7 @@ pub(crate) fn normalize_side(side: &mut Side) -> Vec<usize> {
         .sort_by_key(|contraption| contraption.index);
     // Standing entries come first, in their defined order; the
     // releases follow in the order written, which is release order.
-    let raw_skills = std::mem::take(&mut side.battle_skills);
+    let raw_skills = std::mem::take(&mut side.tactics);
     let mut old_to_new = vec![0; raw_skills.len()];
     let (mut standing, releases): (Vec<_>, Vec<_>) = raw_skills
         .into_iter()
@@ -797,7 +929,7 @@ pub(crate) fn normalize_side(side: &mut Side) -> Vec<usize> {
         BattleSkillEntry::Standing(standing) => standing.sort_key(),
         BattleSkillEntry::Release(_) => unreachable!("partitioned out"),
     });
-    side.battle_skills = standing
+    side.tactics = standing
         .into_iter()
         .chain(releases)
         .enumerate()
@@ -826,7 +958,7 @@ pub(crate) fn normalize_side(side: &mut Side) -> Vec<usize> {
             formation.travelling = None;
         }
     }
-    for entry in &mut side.battle_skills {
+    for entry in &mut side.tactics {
         if let BattleSkillEntry::Standing(standing_entry) = entry
             && let Standing::Oil(area) = &mut standing_entry.standing
         {
@@ -842,7 +974,7 @@ pub(crate) fn normalize_side(side: &mut Side) -> Vec<usize> {
 
 const MAX_EMBEDDED_BYTES: usize = 1 << 20;
 
-/// Writes the complete, compact MCFR layout with the resolved seed and build.
+/// Writes the complete, compact MCFR layout with the resolved seed, map, and build.
 ///
 /// # Errors
 ///
@@ -853,8 +985,10 @@ pub fn canonical_json(layout: &Layout) -> Result<String, String> {
         return Err("layout.json requires kind layout and a resolved nonzero seed".into());
     }
     validate_embedded_categories(layout)?;
-    compile_layout(layout.clone())?;
-    let mut value = serde_json::to_value(layout.clone().normalized())
+    let plan = compile_layout(layout.clone())?;
+    let mut normalized = layout.clone().normalized();
+    normalized.map = Some(plan.map);
+    let mut value = serde_json::to_value(normalized)
         .map_err(|error| format!("cannot serialize layout.json: {error}"))?;
     // Public documents omit the current build. A recording must be self-contained.
     value["game_build"] = serde_json::Value::String(layout.game_build.clone());
@@ -923,19 +1057,18 @@ pub fn parse_json_self_contained(bytes: &[u8]) -> Result<Layout, String> {
     {
         return Err("layout.json is not canonical".into());
     }
-    // Strip the 5 catalog-ID-mapped fields before deserializing the structural
-    // `Layout` so pack-free MCFR readers (`diff`, `query`) never query an active
-    // catalog. The full verbatim `layout.json` remains intact in the archive.
-    if let Some(root) = value.as_object_mut() {
-        for side_key in ["blue", "red"] {
-            if let Some(side) = root
-                .get_mut(side_key)
-                .and_then(serde_json::Value::as_object_mut)
-            {
-                for field in ["officers", "techs", "blueprints", "energy_tower_skills"] {
-                    side.remove(field);
-                }
-                if let Some(units) = side
+    // Strip catalog-ID-mapped fields (`techs`, `units[].equipments`) and
+    // standing tactic entries (which validate against catalog standing skills)
+    // before deserializing the structural `Layout` so pack-free MCFR readers
+    // (`diff`, `query`) never query an active catalog.
+    if let Some(sides) = value
+        .get_mut("sides")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        for side in sides.values_mut() {
+            if let Some(side_obj) = side.as_object_mut() {
+                side_obj.remove("techs");
+                if let Some(units) = side_obj
                     .get_mut("units")
                     .and_then(serde_json::Value::as_array_mut)
                 {
@@ -953,6 +1086,10 @@ pub fn parse_json_self_contained(bytes: &[u8]) -> Result<Layout, String> {
     if layout.kind != DocumentKind::Layout || layout.seed.is_none_or(|seed| seed == 0) {
         return Err("layout.json requires kind layout and a resolved nonzero seed".into());
     }
+    if layout.map.as_deref().is_none_or(str::is_empty) {
+        return Err("layout.json lacks map".into());
+    }
+    let _ = layout.blue_red_slots()?;
     Ok(layout)
 }
 
@@ -1048,7 +1185,7 @@ pub(crate) fn require_layout_kind(kind: Option<&str>) -> Result<(), String> {
 }
 
 fn validate_embedded_categories(layout: &Layout) -> Result<(), String> {
-    for (side_name, side) in [("blue", &layout.blue), ("red", &layout.red)] {
+    for (slot_name, side) in &layout.sides {
         for formation in &side.units {
             if resolve_unit_type(&formation.type_name).is_none() {
                 let destination = if resolve_construction_type(&formation.type_name).is_some() {
@@ -1057,12 +1194,12 @@ fn validate_embedded_categories(layout: &Layout) -> Result<(), String> {
                     "contraptions"
                 } else {
                     return Err(format!(
-                        "side {side_name} unit type {:?} is unknown",
+                        "side {slot_name} unit type {:?} is unknown",
                         formation.type_name
                     ));
                 };
                 return Err(format!(
-                    "side {side_name} unit type {:?} belongs in {destination}",
+                    "side {slot_name} unit type {:?} belongs in {destination}",
                     formation.type_name,
                 ));
             }
@@ -1070,7 +1207,7 @@ fn validate_embedded_categories(layout: &Layout) -> Result<(), String> {
         for construction in &side.constructions {
             if resolve_construction_type(&construction.type_name).is_none() {
                 return Err(format!(
-                    "side {side_name} construction type {:?} is unknown",
+                    "side {slot_name} construction type {:?} is unknown",
                     construction.type_name
                 ));
             }
@@ -1078,7 +1215,7 @@ fn validate_embedded_categories(layout: &Layout) -> Result<(), String> {
         for contraption in &side.contraptions {
             if resolve_contraption_type(&contraption.type_name).is_none() {
                 return Err(format!(
-                    "side {side_name} contraption type {:?} is unknown",
+                    "side {slot_name} contraption type {:?} is unknown",
                     contraption.type_name
                 ));
             }
@@ -1131,20 +1268,21 @@ pub fn canonical_yaml_with(
     let layout = normalize_for_output(layout)?;
     let mut value = yaml_serde::to_value(&layout)
         .map_err(|error| format!("cannot serialize layout YAML: {error}"))?;
-    if let Some(root) = value.as_mapping_mut() {
-        for (team, (side_name, side)) in [("blue", &layout.blue), ("red", &layout.red)]
-            .into_iter()
-            .enumerate()
-        {
-            if let Some(side_map) = root
-                .get_mut(yaml_serde::Value::String(side_name.into()))
+    if let Some(sides_map) = value
+        .as_mapping_mut()
+        .and_then(|root| root.get_mut(yaml_serde::Value::String("sides".into())))
+        .and_then(yaml_serde::Value::as_mapping_mut)
+    {
+        for (slot_name, side) in &layout.sides {
+            if let Some(side_map) = sides_map
+                .get_mut(yaml_serde::Value::String(slot_name.clone()))
                 .and_then(yaml_serde::Value::as_mapping_mut)
             {
                 crate::board::expand_layout_side_yaml(
                     side_map,
                     side,
                     layout.round,
-                    u32::try_from(team).unwrap_or(0),
+                    side.team.id(),
                 )?;
             }
         }
@@ -1166,21 +1304,21 @@ pub fn to_json_value(
     let mut value = serde_json::to_value(&layout)
         .map_err(|error| format!("cannot serialize layout JSON: {error}"))?;
     if format == crate::r#match::MatchFormat::Expanded
-        && let Some(root) = value.as_object_mut()
+        && let Some(sides_map) = value
+            .as_object_mut()
+            .and_then(|root| root.get_mut("sides"))
+            .and_then(serde_json::Value::as_object_mut)
     {
-        for (team, (side_name, side)) in [("blue", &layout.blue), ("red", &layout.red)]
-            .into_iter()
-            .enumerate()
-        {
-            if let Some(side_map) = root
-                .get_mut(side_name)
+        for (slot_name, side) in &layout.sides {
+            if let Some(side_map) = sides_map
+                .get_mut(slot_name)
                 .and_then(serde_json::Value::as_object_mut)
             {
                 crate::board::expand_layout_side_json(
                     side_map,
                     side,
                     layout.round,
-                    u32::try_from(team).unwrap_or(0),
+                    side.team.id(),
                 )?;
             }
         }
@@ -1211,15 +1349,18 @@ mod recording_json {
             br"kind: layout
 seed: -42
 round: 1
-blue:
-  units:
-  - {name: marksman, index: 9, position: {x: 0, y: -250}, level: 1}
-  battle_skills:
-  - {name: missile_strike, positions: [{x: 25, y: 100}]}
-  - {name: missile_strike, positions: [{x: -25, y: 100}]}
-red:
-  units:
-  - {name: marksman, index: 4, position: {x: 150, y: -230}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 9, position: {x: 0, y: -250}, level: 1}
+    tactics:
+    - {name: missile_strike, positions: [{x: 25, y: 100}]}
+    - {name: missile_strike, positions: [{x: -25, y: 100}]}
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 4, position: {x: 150, y: -230}}
 ",
         )
         .unwrap()
@@ -1231,16 +1372,17 @@ red:
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let input = layout();
         let json = canonical_json(&input).unwrap();
-        assert!(json.starts_with(
-            r#"{"blue":{"battle_skills":[{"name":"missile_strike","positions":[{"x":25,"y":100}]}"#
-        ));
         assert!(json.contains(&format!(
-            r#""game_build":"{}","kind":"layout""#,
+            r#""game_build":"{}","kind":"layout","map":"training_base","round":1,"seed":-42"#,
             input.game_build
         )));
-        assert!(json.ends_with(r#""round":1,"seed":-42}"#));
+        assert!(json.contains(
+            r#""tactics":[{"name":"missile_strike","positions":[{"x":25,"y":100}]},{"name":"missile_strike","positions":[{"x":-25,"y":100}]}]"#
+        ));
         assert!(!json.contains("level"));
-        assert_eq!(parse_json(json.as_bytes()).unwrap(), input.normalized());
+        let mut expected = input.normalized();
+        expected.map = Some("training_base".to_owned());
+        assert_eq!(parse_json(json.as_bytes()).unwrap(), expected);
     }
 
     #[test]

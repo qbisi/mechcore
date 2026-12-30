@@ -142,12 +142,10 @@ pub(crate) struct CompiledLayout {
     pub(crate) travel_time_rates: BTreeMap<u32, i64>,
     /// Non-zero map tower strengthen levels keyed by unique structure instance ID.
     pub(crate) structure_levels: BTreeMap<String, u8>,
-    /// Physical map slug for this round (empty only in legacy test helpers that resolve from `map_id`).
+    /// Physical map slug for this round.
     pub(crate) map: String,
     /// Map slot slug -> combat team ID (`0 = blue`, `1 = red`).
     pub(crate) slot_teams: BTreeMap<String, u32>,
-    /// Legacy map ID for recording/scenario metadata until Phase 05.
-    pub(crate) map_id: i32,
     /// Per-formation bound reactive damage-pipeline rules keyed by
     /// `(team, formation_index)` (populated only for formations with rules).
     pub(crate) damage_rules: BTreeMap<(u32, i32), Vec<BoundDamageRule>>,
@@ -202,9 +200,9 @@ pub(crate) struct CompiledLayout {
 
 #[cfg(test)]
 impl CompiledLayout {
-    /// A layout of units and nothing else on a specific map, for focused kernel tests.
+    /// A layout of units and nothing else on a specific physical map, for focused kernel tests.
     #[cfg(any(feature = "parallel", feature = "mechabellum-tests"))]
-    pub(crate) fn of_units_on(round: u32, map_id: i32, placements: Vec<Placement>) -> Self {
+    pub(crate) fn of_units_on(round: u32, map: &str, placements: Vec<Placement>) -> Self {
         Self {
             round,
             placements,
@@ -220,9 +218,8 @@ impl CompiledLayout {
             delivered: BTreeSet::new(),
             travel_time_rates: BTreeMap::new(),
             structure_levels: BTreeMap::new(),
-            map: String::new(),
+            map: map.to_owned(),
             slot_teams: BTreeMap::new(),
-            map_id,
             damage_rules: BTreeMap::new(),
             squad_links: BTreeMap::new(),
             unit_interceptors: BTreeMap::new(),
@@ -252,7 +249,7 @@ impl CompiledLayout {
             round,
             crate::SimulationCatalog::test_mechabellum()
                 .document
-                .default_map_id(),
+                .default_physical_map(),
             placements,
         )
     }
@@ -411,7 +408,7 @@ fn compile_plan_with_units(
 ) -> Result<(Option<i32>, CompiledLayout)> {
     let map_1v1 = catalog
         .document
-        .resolve_1v1_map(plan.map_id)
+        .resolve_1v1_physical_map(Some(&plan.map), Some(&plan.slots))
         .map_err(Error::new)?;
     let sides = [("blue", 0_u32, &plan.blue), ("red", 1_u32, &plan.red)];
     let mut refused = Refusals::default();
@@ -663,9 +660,6 @@ fn compile_plan_with_units(
             structure_levels,
             map: map_1v1.map_slug.clone(),
             slot_teams: map_1v1.slot_teams(),
-            map_id: plan
-                .map_id
-                .unwrap_or_else(|| catalog.document.default_map_id()),
             damage_rules,
             squad_links,
             unit_interceptors,

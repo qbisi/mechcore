@@ -3255,7 +3255,7 @@ mod tests {
     fn sample_layout() -> mechcore_document::Layout {
         let catalog = ref_catalog();
         let yaml = format!(
-            "kind: layout\ngame_build: {}\nseed: 42\nround: 1\nblue:\n  units:\n  - {{name: sniper, index: 0, position: {{x: 0, y: -50}}}}\nred:\n  units:\n  - {{name: trooper, index: 0, position: {{x: 5, y: -50}}}}\n",
+            "kind: layout\ngame_build: {}\nseed: 42\nround: 1\nsides:\n  south:\n    team: blue\n    units:\n    - {{name: sniper, index: 0, position: {{x: 0, y: -50}}}}\n  north:\n    team: red\n    units:\n    - {{name: trooper, index: 0, position: {{x: 5, y: -50}}}}\n",
             catalog.build
         );
         catalog.parse_layout_yaml(yaml.as_bytes()).unwrap()

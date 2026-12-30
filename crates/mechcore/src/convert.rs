@@ -583,6 +583,7 @@ fn match_to_replay(
 struct LayoutReplayReport {
     schema: &'static str,
     replay: String,
+    map: String,
     map_id: i32,
     seed: i32,
     round: i32,
@@ -605,20 +606,21 @@ fn layout_to_replay(
     let replay = engine
         .scope(|| mechcore_document::layout_replay::layout_replay(&plan, &build))
         .map_err(Failure::refused)?;
+    let map_id = mechcore_document::record::read(&replay)
+        .map(|record| record.info.map_id)
+        .map_err(Failure::failed)?;
     write(destination, replay)?;
     let written = LayoutReplayReport {
         schema: "mechcore.replay-convert-layout-result",
         replay: destination.display().to_string(),
-        map_id: plan
-            .map_id
-            .or_else(|| engine.default_map_id())
-            .unwrap_or_default(),
+        map: plan.map,
+        map_id,
         seed: plan.seed.unwrap_or_default(),
         round: plan.round,
     };
     let text = format!(
-        "{} map {} seed {} round {}",
-        written.replay, written.map_id, written.seed, written.round
+        "{} map {} ({}) seed {} round {}",
+        written.replay, written.map, written.map_id, written.seed, written.round
     );
     report(&written, Some(text))
 }

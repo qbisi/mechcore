@@ -40,23 +40,28 @@ fn game_build() -> &'static str {
 }
 
 fn layout() -> Layout {
-    ref_catalog()
+    let mut parsed = ref_catalog()
         .parse_layout_yaml(
             br"kind: layout
 seed: 42
 round: 1
-blue:
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -50}}
-  contraptions:
-  - {name: shield, index: 2, position: {x: 5, y: -95}}
-  - {name: shield, index: 7, position: {x: -105, y: -95}}
-red:
-  units:
-  - {name: gunship, index: 0, position: {x: 0, y: -55}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: sniper, index: 0, position: {x: 0, y: -50}}
+    contraptions:
+    - {name: shield, index: 2, position: {x: 5, y: -95}}
+    - {name: shield, index: 7, position: {x: -105, y: -95}}
+  north:
+    team: red
+    units:
+    - {name: gunship, index: 0, position: {x: 0, y: -55}}
 ",
         )
-        .unwrap()
+        .unwrap();
+    parsed.map = Some(ref_catalog().default_physical_map().to_owned());
+    parsed
 }
 
 fn unit_type(team: u32) -> u32 {
@@ -147,7 +152,7 @@ fn writes_and_reads_every_table() {
     let hashes = write_fight(&path, final_state.clone(), &events);
 
     let reader = McfrReader::open_with(&path, ref_catalog()).unwrap();
-    assert_eq!(MCFR_FORMAT, "0.30.0");
+    assert_eq!(MCFR_FORMAT, "0.31.0");
     assert_eq!(reader.producer(), Producer::Game);
     assert_eq!(reader.tick_count(), 1);
     assert_eq!(reader.terminal_tick(), 1);
@@ -741,8 +746,9 @@ fn a_summon_without_a_live_row_needs_its_native_maximum() {
     let mut layout = layout();
     let name = "orbital_strike";
     layout
-        .blue
-        .battle_skills
+        .blue_mut()
+        .unwrap()
+        .tactics
         .push(BattleSkillEntry::Release(BattleSkillRelease {
             type_name: name.into(),
             positions: vec![Position { x: 0, y: 0 }],
@@ -839,8 +845,9 @@ fn battle_skill_and_death_reasons_round_trip_in_their_own_namespaces() {
     let mut layout = layout();
     let name = "orbital_strike";
     layout
-        .blue
-        .battle_skills
+        .blue_mut()
+        .unwrap()
+        .tactics
         .push(BattleSkillEntry::Release(BattleSkillRelease {
             type_name: name.into(),
             positions: vec![Position { x: 0, y: 0 }],
@@ -1028,7 +1035,7 @@ fn hash_preserves_native_event_order() {
 #[test]
 fn embedded_layout_is_not_a_hash_input() {
     let mut other = layout();
-    other.blue.units[0].position.x = 20;
+    other.blue_mut().unwrap().units[0].position.x = 20;
     let directory = tempfile::tempdir().unwrap();
     let events = damage_events();
     let left = write_fight(&directory.path().join("left.mcfr"), state(75), &events);
@@ -1053,8 +1060,8 @@ fn embedded_layout_is_not_a_hash_input() {
 #[test]
 fn embedded_layout_rejects_invalid_placements() {
     let mut bad = layout();
-    bad.blue.units[0].position.x = -310;
-    bad.blue.units[0].position.y = 20;
+    bad.blue_mut().unwrap().units[0].position.x = -999;
+    bad.blue_mut().unwrap().units[0].position.y = 20;
     assert!(McfrWriter::in_memory_with(Producer::Game, ref_catalog(), &context(), &bad).is_err());
 }
 
@@ -1235,7 +1242,7 @@ fn writer_rejects_partial_projectile_channel() {
 
 fn sentry(projectile_id: u64) -> (Layout, WorldSnapshot, Identities, TransitionEvents) {
     let mut layout = layout();
-    layout.blue.contraptions[1].type_name = "missile".into();
+    layout.blue_mut().unwrap().contraptions[1].type_name = "missile".into();
     let mut snapshot = state(75);
     let target = Some(ObjectRef::new(ObjectKind::Unit, 2));
     snapshot.projectiles.push(ProjectileState {
@@ -2228,4 +2235,75 @@ fn settlement_requires_unambiguous_deployment_indices() {
         .unwrap()
         .remove("retained_contraptions");
     assert!(serde_json::from_value::<mechcore_mcfr::Settlement>(encoded).is_err());
+}
+
+#[test]
+fn mcfr_0_31_rejects_legacy_0_30_and_malformed_layout_json() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("v031.mcfr");
+    write_fight(&path, state(75), &damage_events());
+
+    // Self-contained open succeeds and preserves explicit resolved physical `map`.
+    let self_reader = McfrReader::open_self_contained(&path).unwrap();
+    assert_eq!(
+        self_reader.layout().map.as_deref(),
+        Some(ref_catalog().default_physical_map())
+    );
+    assert_eq!(HASH_PROFILE, "30");
+
+    let rewrite = |out_name: &str, target_member: &str, replace: &dyn Fn(&[u8]) -> Vec<u8>| {
+        let out = directory.path().join(out_name);
+        let mut src = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut dst = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for i in 0..src.len() {
+            let mut entry = src.by_index(i).unwrap();
+            let name = entry.name().unwrap().into_owned();
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).unwrap();
+            if name == target_member {
+                bytes = replace(&bytes);
+            }
+            dst.start_file(name, opts).unwrap();
+            dst.write_all(&bytes).unwrap();
+        }
+        dst.finish().unwrap();
+        out
+    };
+
+    // Legacy 0.30.0 container version fails closed under both openers.
+    let legacy_ver = rewrite("legacy-030.mcfr", "meta.json", &|bytes| {
+        let mut meta: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+        meta["mcfr_format"] = json!("0.30.0");
+        serde_json::to_vec(&meta).unwrap()
+    });
+    assert!(McfrReader::open_with(&legacy_ver, ref_catalog()).is_err());
+    assert!(McfrReader::open_self_contained(&legacy_ver).is_err());
+
+    // layout.json missing `map` fails closed.
+    let no_map = rewrite("no-map.mcfr", "layout.json", &|bytes| {
+        let mut val: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+        val.as_object_mut().unwrap().remove("map");
+        val.sort_all_objects();
+        serde_json::to_vec(&val).unwrap()
+    });
+    assert!(McfrReader::open_with(&no_map, ref_catalog()).is_err());
+    assert!(McfrReader::open_self_contained(&no_map).is_err());
+
+    // Legacy top-level `blue`/`red` layout.json fails closed.
+    let legacy_layout = rewrite("legacy-layout.mcfr", "layout.json", &|_bytes| {
+        let mut val = json!({
+            "kind": "layout",
+            "game_build": game_build(),
+            "seed": 42,
+            "round": 1,
+            "blue": {"units": []},
+            "red": {"units": []}
+        });
+        val.sort_all_objects();
+        serde_json::to_vec(&val).unwrap()
+    });
+    assert!(McfrReader::open_with(&legacy_layout, ref_catalog()).is_err());
+    assert!(McfrReader::open_self_contained(&legacy_layout).is_err());
 }

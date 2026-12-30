@@ -167,7 +167,7 @@ fn verify_layout(engine: &Arc<MechEngine>, path: &Path, bytes: &[u8]) -> Result<
         error: None,
         detail: serde_json::json!({
             "seed": plan.seed,
-            "map_id": plan.map_id,
+            "map": plan.map,
             "round": plan.round,
             "unit_count": plan.unit_count(),
             "construction_count": plan.construction_count(),
@@ -449,7 +449,7 @@ fn checked_recordings(
         }
         .map_err(|failure| failure.reason().to_owned())?
         .normalized();
-        fight.map_id = document.map_id;
+        fight.map.clone_from(&document.map);
         fight.asserts = answered(engine, &document.asserts, path)?;
         Ok::<_, String>(fight)
     };
@@ -651,10 +651,9 @@ fn checked_pair(
         }
         let mut embedded = reader.layout().clone();
         let mut expected = layout.clone();
-        if let Some(default_map) = engine.default_map_id() {
-            for layout in [&mut embedded, &mut expected] {
-                layout.map_id.get_or_insert(default_map);
-            }
+        let default_map = engine.catalog().default_physical_map().to_owned();
+        for layout in [&mut embedded, &mut expected] {
+            layout.map.get_or_insert_with(|| default_map.clone());
         }
         if let Some(diff) = engine
             .scope(|| mechcore_document::diff::layout_differences(expected, embedded))?

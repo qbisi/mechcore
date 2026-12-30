@@ -18,7 +18,7 @@ fn test_catalog() -> std::sync::Arc<CompiledCatalog> {
 fn simple_layout(catalog: &std::sync::Arc<CompiledCatalog>) -> Layout {
     catalog
         .parse_layout_yaml(
-            b"kind: layout\nround: 1\nblue:\n  units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n",
+            b"kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n  north:\n    team: red\n    units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n",
         )
         .expect("parse test layout")
 }
@@ -567,7 +567,7 @@ fn builder_normalizes_layout_so_standing_skills_precede_release_ordinals() {
 
     let catalog = test_catalog();
     let mut layout = simple_layout(&catalog);
-    layout.blue.battle_skills = vec![
+    layout.blue_mut().unwrap().tactics = vec![
         BattleSkillEntry::Release(BattleSkillRelease {
             type_name: "orbital_strike".to_owned(),
             positions: vec![Position { x: 0, y: -50 }],
@@ -582,12 +582,13 @@ fn builder_normalizes_layout_so_standing_skills_precede_release_ordinals() {
 
     let builder = TimelineBuilder::new(&catalog, layout);
     let stored = builder.layout.as_ref().expect("layout stored");
+    let stored_blue = stored.blue().unwrap();
     assert!(matches!(
-        stored.blue.battle_skills[0],
+        stored_blue.tactics[0],
         BattleSkillEntry::Standing(_)
     ));
     assert!(matches!(
-        stored.blue.battle_skills[1],
+        stored_blue.tactics[1],
         BattleSkillEntry::Release(_)
     ));
 }

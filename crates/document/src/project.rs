@@ -12,13 +12,15 @@
 //! the skill panel, of which it keeps what earlier releases left standing and
 //! what this round released.
 
+use std::collections::BTreeMap;
+
 use crate::DocumentKind;
 use crate::catalog::battle_skill_type_from_id;
-use crate::layout::{BattleSkillEntry, BattleSkillRelease, Layout, Side, UnitSource};
+use crate::layout::{BattleSkillEntry, BattleSkillRelease, Layout, Side, Team, UnitSource};
 use crate::r#match::{Action, Offers, SideState, SkillTarget, State, TurnActions};
 
-/// Reads and projects a standalone state, preserving its optional map and seed.
-/// Unit reinforcement names are interpreted in the state's stated round.
+/// Reads and projects a standalone state, preserving its resolved physical map
+/// and seed. Unit reinforcement names are interpreted in the state's stated round.
 ///
 /// # Errors
 ///
@@ -29,14 +31,89 @@ pub fn read_state(bytes: &[u8]) -> Result<Layout, String> {
     let crate::standalone::StandaloneBody::Round(round_body) = standalone.body else {
         return Err("state needs round >= 1".into());
     };
+    project_state(
+        &round_body.state,
+        standalone.round,
+        &build,
+        standalone.map_id,
+        Some(standalone.seed),
+    )
+}
+
+fn project_state(
+    state: &State,
+    round: i32,
+    build: &str,
+    map_id: Option<i32>,
+    seed: Option<i32>,
+) -> Result<Layout, String> {
+    let map = crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(map_id))?;
+    state
+        .blue
+        .check_flank_round(round, &map, false)
+        .map_err(|e| format!("side blue: {e}"))?;
+    state
+        .red
+        .check_flank_round(round, &map, true)
+        .map_err(|e| format!("side red: {e}"))?;
+    let structure_levels = map.structure_levels_from_sides(
+        &state.blue.tower_strengthen_levels,
+        &state.red.tower_strengthen_levels,
+    )?;
+    let blue = project_side(&state.blue, Team::Blue, "blue")?;
+    let red = project_side(&state.red, Team::Red, "red")?;
+    let sides = BTreeMap::from([(map.slots[0].clone(), blue), (map.slots[1].clone(), red)]);
     Ok(Layout {
         kind: DocumentKind::Layout,
-        game_build: build,
-        map_id: standalone.map_id,
-        seed: Some(standalone.seed),
-        round: standalone.round,
-        blue: project_side(&round_body.state.blue, "blue")?,
-        red: project_side(&round_body.state.red, "red")?,
+        game_build: build.to_owned(),
+        map: Some(map.map_slug),
+        seed,
+        round,
+        sides,
+        structure_levels,
+    })
+}
+
+/// Extracts non-combat provenance from a [`State`] (explicit scenario `map_id`,
+/// pure-economic officers such as delivering specialists / `equipment_expansion`,
+/// and recovered delivered squad indices) for lossless external layout
+/// replay export.
+///
+/// # Errors
+///
+/// Returns an error if no active catalog is scoped.
+#[cfg(feature = "convert")]
+pub fn replay_context(
+    state: &State,
+    map_id: Option<i32>,
+) -> Result<crate::layout_replay::LayoutReplayContext, String> {
+    let side_ctx =
+        |side: &SideState| -> Result<crate::layout_replay::LayoutReplaySideContext, String> {
+            let mut extra_officers = crate::CompiledCatalog::try_with_current(|catalog| {
+                Ok(side
+                    .officers
+                    .iter()
+                    .copied()
+                    .filter(|&id| catalog.side_modifier_for_specialist(id).is_none())
+                    .collect::<Vec<_>>())
+            })?;
+            extra_officers.sort_unstable();
+            let mut recovered: Vec<i32> = side
+                .units
+                .iter()
+                .filter(|u| u.recovered && u.source == UnitSource::Delivered)
+                .map(|u| u.index)
+                .collect();
+            recovered.sort_unstable();
+            Ok(crate::layout_replay::LayoutReplaySideContext {
+                extra_officers,
+                recovered,
+            })
+        };
+    Ok(crate::layout_replay::LayoutReplayContext {
+        map_id,
+        blue: side_ctx(&state.blue)?,
+        red: side_ctx(&state.red)?,
     })
 }
 
@@ -433,14 +510,30 @@ pub fn project_standalone(
     seed: Option<i32>,
 ) -> Result<Layout, String> {
     crate::economy::require_current_build(Some(build))?;
+    let map = crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(map_id))?;
+    state
+        .blue
+        .check_flank_round(round, &map, false)
+        .map_err(|e| format!("side blue: {e}"))?;
+    state
+        .red
+        .check_flank_round(round, &map, true)
+        .map_err(|e| format!("side red: {e}"))?;
+    let structure_levels = map.structure_levels_from_sides(
+        &state.blue.tower_strengthen_levels,
+        &state.red.tower_strengthen_levels,
+    )?;
+    let blue = with_opening(&opening.blue, &state.blue, Team::Blue, "blue")?;
+    let red = with_opening(&opening.red, &state.red, Team::Red, "red")?;
+    let sides = BTreeMap::from([(map.slots[0].clone(), blue), (map.slots[1].clone(), red)]);
     Ok(Layout {
         kind: DocumentKind::Layout,
         game_build: build.to_owned(),
-        map_id,
+        map: Some(map.map_slug),
         seed,
         round,
-        blue: with_opening(&opening.blue, &state.blue, "blue")?,
-        red: with_opening(&opening.red, &state.red, "red")?,
+        sides,
+        structure_levels,
     })
 }
 
@@ -448,9 +541,10 @@ pub fn project_standalone(
 pub(crate) fn project_side_with_opening(
     opening: &SideState,
     state: &SideState,
+    team: Team,
     side: &str,
 ) -> Result<Side, String> {
-    with_opening(opening, state, side)
+    with_opening(opening, state, team, side)
 }
 
 /// Preserves original round-opening pose on moved `Legacy` units across
@@ -487,11 +581,23 @@ pub fn record_legacy_pose(before: &SideState, after: &mut SideState) {
 /// # Errors
 ///
 /// Returns an error when the build's officer table cannot be read.
-pub fn assign_sources(side: &mut Side, allocator: i32, round: i32) -> Result<(), String> {
+/// Assigns unit sources (`legacy` / `delivered` / `joined`) on a [`Side`] from
+/// where the unit allocator stood as its round opened, given the full set of
+/// officers (including pure-economic delivering specialists) held by that side,
+/// and returns any delivered squad indices that were recovered during deployment.
+///
+/// # Errors
+///
+/// Returns an error when no active catalog is scoped.
+pub fn assign_sources(
+    side: &mut Side,
+    officers: &[i32],
+    allocator: i32,
+    round: i32,
+) -> Result<Vec<i32>, String> {
     crate::CompiledCatalog::try_with_current(|catalog| {
         let economy = &catalog.economy;
-        let deliveries = side
-            .officers
+        let deliveries = officers
             .iter()
             .filter_map(|officer| economy.officer(*officer))
             .flat_map(|row| row.grants.iter())
@@ -514,15 +620,20 @@ pub fn assign_sources(side: &mut Side, allocator: i32, round: i32) -> Result<(),
                 UnitSource::Legacy
             };
         }
-        side.recovered = (delivered_from..allocator)
+        let recovered = (delivered_from..allocator)
             .filter(|index| side.units.iter().all(|unit| unit.index != *index))
             .collect();
-        Ok(())
+        Ok(recovered)
     })
 }
 
-fn with_opening(opening: &SideState, closed: &SideState, side_name: &str) -> Result<Side, String> {
-    let mut side = project_side(closed, side_name)?;
+fn with_opening(
+    opening: &SideState,
+    closed: &SideState,
+    team: Team,
+    side_name: &str,
+) -> Result<Side, String> {
+    let mut side = project_side(closed, team, side_name)?;
     let earlier: std::collections::BTreeMap<_, _> = opening
         .units
         .iter()
@@ -610,44 +721,70 @@ pub fn every_round(
     Ok(layouts)
 }
 
-/// Projects one side of a position, every unit joining it during the round:
-/// the units' sources are the round's opening position's to say.
+/// Projects one side of a position into a combat layout [`Side`], merging
+/// combat-visible specialists, facility upgrades, and facility actions into
+/// `modifiers` while filtering pure-economic entries out.
 ///
 /// # Errors
 ///
-/// Returns an error when a released skill has no layout type or aims at a
-/// target a layout cannot state.
-pub fn project_side(state: &SideState, side_name: &str) -> Result<Side, String> {
+/// Returns an error when the side violates board invariants or a released skill
+/// has no layout type or aims at a target a layout cannot state.
+pub fn project_side(state: &SideState, team: Team, side_name: &str) -> Result<Side, String> {
     state
         .check_board(false)
         .map_err(|error| format!("side {side_name}: {error}"))?;
     let mut techs = state.techs.clone();
     techs.sort_unstable();
-    let mut officers = state.officers.clone();
-    officers.sort_unstable();
-
-    let mut recovered: Vec<_> = state
-        .units
-        .iter()
-        .filter(|unit| unit.recovered && unit.source == UnitSource::Delivered)
-        .map(|unit| unit.index)
-        .collect();
-    recovered.sort_unstable();
+    let modifiers = project_modifiers(
+        &state.officers,
+        &state.blueprints,
+        &state.energy_tower_skills,
+    )?;
 
     Ok(Side {
-        officers,
+        team,
+        modifiers,
         techs,
-        blueprints: chain_blueprints(&state.blueprints),
-        energy_tower_skills: energy_tower_skills(&state.energy_tower_skills),
-        tower_strengthen_levels: tower_strengthen_levels(&state.tower_strengthen_levels),
-        recovered,
         units: state
             .active_units()
             .map(crate::r#match::StateUnit::placement)
             .collect::<Result<_, _>>()?,
         constructions: state.constructions.clone(),
         contraptions: state.contraptions.clone(),
-        battle_skills: project_battle_skills(state, side_name)?,
+        tactics: project_battle_skills(state, side_name)?,
+    })
+}
+
+/// Projects combat-visible specialists, facility upgrades, and facility actions
+/// into sorted named `modifiers`, filtering out pure-economic entries.
+///
+/// # Errors
+///
+/// Returns an error if no active catalog is scoped.
+pub fn project_modifiers(
+    officers: &[i32],
+    blueprints: &[i32],
+    energy_tower_skills: &[i32],
+) -> Result<Vec<String>, String> {
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        let mut modifiers = Vec::new();
+        for &id in officers {
+            if let Some(slug) = catalog.side_modifier_for_specialist(id) {
+                modifiers.push(slug.to_owned());
+            }
+        }
+        for &id in blueprints {
+            if let Some(slug) = catalog.side_modifier_for_upgrade(id) {
+                modifiers.push(slug.to_owned());
+            }
+        }
+        for &id in energy_tower_skills {
+            if let Some(slug) = catalog.side_modifier_for_action(id) {
+                modifiers.push(slug.to_owned());
+            }
+        }
+        modifiers.sort();
+        Ok(modifiers)
     })
 }
 
@@ -773,12 +910,15 @@ mod tests {
     use serde_json::json;
 
     fn side() -> Side {
-        serde_json::from_value(json!({"units": [
-            {"name": "marksman", "index": 0, "position": {"x": 0, "y": -100}},
-            {"name": "marksman", "index": 4, "position": {"x": 40, "y": -100}},
-            {"name": "marksman", "index": 5, "position": {"x": 80, "y": -100}},
-            {"name": "marksman", "index": 6, "position": {"x": 120, "y": -100}}
-        ]}))
+        serde_json::from_value(json!({
+            "team": "blue",
+            "units": [
+                {"name": "marksman", "index": 0, "position": {"x": 0, "y": -100}},
+                {"name": "marksman", "index": 4, "position": {"x": 40, "y": -100}},
+                {"name": "marksman", "index": 5, "position": {"x": 80, "y": -100}},
+                {"name": "marksman", "index": 6, "position": {"x": 120, "y": -100}}
+            ]
+        }))
         .unwrap()
     }
 
@@ -810,7 +950,7 @@ mod tests {
             units: moved.units.iter().map(as_state).collect(),
             ..Default::default()
         };
-        let projected = with_opening(&opening, &closed, "blue").unwrap();
+        let projected = with_opening(&opening, &closed, Team::Blue, "blue").unwrap();
         assert_eq!(projected.units[1].record_position, Some(units[1].position));
         assert!(projected.units[0].record_position.is_none());
         assert_eq!(projected.units[0].record_rotated, Some(false));
@@ -1066,15 +1206,15 @@ mod tests {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut side = side();
-        assign_sources(&mut side, 5, 1).unwrap();
+        let recovered = assign_sources(&mut side, &[], 5, 1).unwrap();
         assert!(
             side.units
                 .iter()
                 .all(|unit| unit.source == UnitSource::Joined)
         );
-        assert_eq!(side.recovered, [] as [i32; 0]);
+        assert_eq!(recovered, [] as [i32; 0]);
 
-        assign_sources(&mut side, 6, 2).unwrap();
+        assign_sources(&mut side, &[], 6, 2).unwrap();
         assert_eq!(
             side.units
                 .iter()
@@ -1094,8 +1234,8 @@ mod tests {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut side = side();
-        side.officers = vec![20029]; // Marksman Specialist delivers in round 2.
-        assign_sources(&mut side, 6, 2).unwrap();
+        let officers = [20029]; // Marksman Specialist delivers in round 2.
+        let recovered = assign_sources(&mut side, &officers, 6, 2).unwrap();
         assert_eq!(
             side.units
                 .iter()
@@ -1108,10 +1248,10 @@ mod tests {
                 UnitSource::Joined
             ]
         );
-        assert_eq!(side.recovered, [] as [i32; 0]);
+        assert_eq!(recovered, [] as [i32; 0]);
         side.units.retain(|unit| unit.index != 5);
-        assign_sources(&mut side, 6, 2).unwrap();
-        assert_eq!(side.recovered, [5]);
+        let recovered = assign_sources(&mut side, &officers, 6, 2).unwrap();
+        assert_eq!(recovered, [5]);
     }
 
     #[test]
@@ -1138,7 +1278,7 @@ mod tests {
             layout.game_build,
             crate::CompiledCatalog::test_mechabellum().build.as_str()
         );
-        assert_eq!(layout.map_id, Some(1012));
+        assert_eq!(layout.map.as_deref(), Some("forest_eye"));
         assert_eq!(layout.seed, Some(42));
         assert_eq!(layout.round, 3);
 
