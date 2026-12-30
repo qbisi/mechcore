@@ -12,7 +12,7 @@
 //! [`crate::coverage`] measures it against a match's recorded positions.
 
 use crate::catalog::{contraption_type_from_id, unit_id_from_type, unit_type_from_id};
-use crate::economy::{CardKind, Economy, OpeningKind};
+use crate::economy::{CardKind, CompiledGrantPayload, CompiledGrantTiming, Economy, OpeningKind};
 use crate::layout::{ContraptionPlacement, Experience, Position, Region, StaticPlacement};
 use crate::ledger::Purse;
 use crate::r#match::{
@@ -246,12 +246,7 @@ fn step_placing_inner(
             match economy.card_kind(*card) {
                 Some(CardKind::Officer) => {
                     if let Some(officer) = economy.officer(*card) {
-                        next.supply += officer.granted_supply;
-                        // An officer with no round to hand out in hands out
-                        // as it is taken.
-                        if officer.active_round.is_empty() {
-                            hand_out_round(economy, &mut next, officer, None, granted)?;
-                        }
+                        apply_acquire_grants(economy, &mut next, officer, placement, granted)?;
                         if officer.shop_buy_count != 0 {
                             next.shop.buys_remaining =
                                 (next.shop.buys_remaining + officer.shop_buy_count).max(0);
@@ -324,12 +319,14 @@ fn step_placing_inner(
                 .ok_or(Unsettled::Unpriced("unit"))?;
             next.shop.buys_remaining -= 1;
             if let Some(position) = position {
-                place(&mut next, *unit, level, price, &mut |_, _| Some(*position))?;
+                place(&mut next, *unit, level, Some(price), &mut |_, _| {
+                    Some(*position)
+                })?;
             } else {
                 if *rotated {
                     return Err(Unsettled::Refused("a default purchase cannot be rotated"));
                 }
-                place(&mut next, *unit, level, price, placement)?;
+                place(&mut next, *unit, level, Some(price), placement)?;
             }
             // The position is where the formation's moves this round end, and
             // one that ends on a flank arrived there from the main half.
@@ -731,8 +728,13 @@ fn recover_formation(economy: &Economy, next: &mut SideState, index: i32) -> Res
         .find(|unit| unit.index == index && !unit.recovered)
         .ok_or(Unsettled::Missing("unit"))?;
     let unit = unit_id_from_type(&entry.type_name).ok_or(Unsettled::Unpriced("unit"))?;
-    let upgrade = purse.upgrade(unit).ok_or(Unsettled::Unpriced("upgrade"))?;
-    next.supply += entry.value.unwrap_or(0) + (entry.level.unwrap_or(1) - 1) * upgrade;
+    let upgrade_refund = if economy.unit(unit).is_some() {
+        let upgrade = purse.upgrade(unit).ok_or(Unsettled::Unpriced("upgrade"))?;
+        (entry.level.unwrap_or(1) - 1) * upgrade
+    } else {
+        0
+    };
+    next.supply += entry.value.unwrap_or(0) + upgrade_refund;
     let returned = std::mem::take(&mut entry.equipments);
     entry.mark_recovered();
     next.equipments.extend(returned);
@@ -752,14 +754,12 @@ fn hand_out(
     level: i32,
     placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
 ) -> Result<(), Unsettled> {
-    // Recovering one pays back the unit's own price: the side never bought it,
-    // so no officer discount ever applied to it.
-    let price = economy
-        .unit(unit)
-        .ok_or(Unsettled::Unpriced("unit"))?
-        .supply;
+    // Recovering one pays back the unit's own base price (0 for a reward-only
+    // unpriced unit, matching replay snapshot serialization): the side never
+    // bought it, so no officer discount ever applied to it.
+    let price = economy.unit(unit).map_or(0, |row| row.supply);
     for _ in 0..squads {
-        place(next, unit, level, price, placement)?;
+        place(next, unit, level, Some(price), placement)?;
     }
     Ok(())
 }
@@ -769,10 +769,20 @@ fn place(
     next: &mut SideState,
     unit: i32,
     level: i32,
-    value: i32,
+    value: Option<i32>,
     placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
 ) -> Result<(), Unsettled> {
     let (type_name, _) = unit_type_from_id(unit).ok_or(Unsettled::Unpriced("unit"))?;
+    let deployable = crate::CompiledCatalog::with_current(|catalog| {
+        catalog
+            .rules
+            .units
+            .get(&type_name)
+            .is_some_and(|spec| spec.deployable)
+    });
+    if !deployable {
+        return Err(Unsettled::Refused("placing a non-deployable unit"));
+    }
     let Some(position) = placement(next, &type_name) else {
         return Err(Unsettled::GrantedPosition);
     };
@@ -792,7 +802,7 @@ fn place(
         travelling: None,
         source: crate::layout::UnitSource::Joined,
         recovered: false,
-        value: Some(value),
+        value,
     });
     next.units.sort_by_key(|entry| entry.index);
     Ok(())
@@ -1013,26 +1023,47 @@ pub(crate) fn open_round_with_spent(
         let Some(row) = economy.officer(officer) else {
             continue;
         };
-        if let Some(opening) = row.opening_unit
-            && opening.unlock_round == round
-        {
-            unlock(&mut next, opening.unit);
+        for grant in &row.grants {
+            if grant.timing.fires_on_round(round)
+                && let CompiledGrantPayload::Unlock { unit } = grant.payload
+            {
+                unlock(&mut next, unit);
+            }
         }
-        if !row.active_round.contains(&round) {
-            continue;
+        for grant in &row.grants {
+            if !grant.timing.fires_on_round(round) {
+                continue;
+            }
+            match &grant.payload {
+                CompiledGrantPayload::Tactic { tactic } => {
+                    panel_add(economy, &mut next, *tactic)?;
+                }
+                CompiledGrantPayload::Equipment { equipment, count } => {
+                    let items = vec![*equipment; *count];
+                    granted(&items);
+                    next.equipments.extend_from_slice(&items);
+                    next.equipments.sort_unstable();
+                }
+                CompiledGrantPayload::RandomEquipment { pool } => {
+                    let stream = stream
+                        .as_mut()
+                        .ok_or(Unsettled::Unpriced("player stream"))?;
+                    let item = pool[stream.pick(0, pool.len())];
+                    granted(std::slice::from_ref(&item));
+                    next.equipments.push(item);
+                    next.equipments.sort_unstable();
+                }
+                CompiledGrantPayload::Unlock { .. } | CompiledGrantPayload::Unit { .. } => {}
+            }
         }
-        hand_out_round(economy, &mut next, row, stream.as_mut(), granted)?;
-        if let Some(opening) = row.opening_unit {
-            let index = next.next_index.unit;
-            hand_out(
-                economy,
-                &mut next,
-                opening.unit,
-                1,
-                opening.level,
-                placement,
-            )?;
-            formation_mut(&mut next, index)?.source = crate::layout::UnitSource::Delivered;
+        for grant in &row.grants {
+            if grant.timing.fires_on_round(round)
+                && let CompiledGrantPayload::Unit { unit, level } = grant.payload
+            {
+                let index = next.next_index.unit;
+                hand_out(economy, &mut next, unit, 1, level, placement)?;
+                formation_mut(&mut next, index)?.source = crate::layout::UnitSource::Delivered;
+            }
         }
     }
     if let Some(stream) = stream {
@@ -1041,43 +1072,51 @@ pub(crate) fn open_round_with_spent(
     Ok(next)
 }
 
-/// Applies an officer's scheduled round grant: its commander skills join the
-/// panel and its equipment joins the inventory (or one random item drawn from
-/// the side's stream when `random_equipment` is set).
-fn hand_out_round(
+/// Applies an officer's `on: "acquire"` grants when the card is taken during a
+/// deployment round.
+fn apply_acquire_grants(
     economy: &Economy,
     next: &mut SideState,
     officer: &crate::economy::Officer,
-    stream: Option<&mut Stream>,
+    placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
     granted: &mut dyn FnMut(&[i32]),
 ) -> Result<(), Unsettled> {
-    for skill in &officer.commander_skills {
-        panel_add(economy, next, *skill)?;
+    for grant in &officer.grants {
+        if grant.timing != CompiledGrantTiming::OnAcquire {
+            continue;
+        }
+        match &grant.payload {
+            CompiledGrantPayload::Unlock { unit } => unlock(next, *unit),
+            CompiledGrantPayload::Tactic { tactic } => panel_add(economy, next, *tactic)?,
+            CompiledGrantPayload::Equipment { equipment, count } => {
+                let items = vec![*equipment; *count];
+                granted(&items);
+                next.equipments.extend_from_slice(&items);
+                next.equipments.sort_unstable();
+            }
+            CompiledGrantPayload::Unit { unit, level } => {
+                hand_out(economy, next, *unit, 1, *level, placement)?;
+            }
+            CompiledGrantPayload::RandomEquipment { .. } => {
+                return Err(Unsettled::Unpriced("player stream"));
+            }
+        }
     }
-    let drawn;
-    let items = if officer.random_equipment && !officer.equipment.is_empty() {
-        let stream = stream.ok_or(Unsettled::Unpriced("player stream"))?;
-        drawn = [officer.equipment[stream.pick(0, officer.equipment.len())]];
-        &drawn[..]
-    } else {
-        &officer.equipment[..]
-    };
-    granted(items);
-    next.equipments.extend_from_slice(items);
-    next.equipments.sort_unstable();
     Ok(())
 }
 
 /// How many values the side's own stream gives up as `round` opens on a
-/// side holding `officers`: one for each officer that draws what it hands
-/// out that round. Nothing else in a standard match draws from it.
+/// side holding `officers`: one for each `random_equipment` grant firing in
+/// that round. Nothing else in a standard match draws from it.
 #[must_use]
 pub fn player_draws(economy: &Economy, officers: &[i32], round: i32) -> u32 {
     let drawing = officers
         .iter()
         .filter_map(|officer| economy.officer(*officer))
-        .filter(|row| {
-            row.random_equipment && !row.equipment.is_empty() && row.active_round.contains(&round)
+        .flat_map(|row| row.grants.iter())
+        .filter(|grant| {
+            grant.timing.fires_on_round(round)
+                && matches!(grant.payload, CompiledGrantPayload::RandomEquipment { .. })
         })
         .count();
     u32::try_from(drawing).unwrap_or(u32::MAX)

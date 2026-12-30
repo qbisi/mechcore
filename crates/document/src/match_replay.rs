@@ -357,55 +357,64 @@ fn take_back_deliveries(
 ) -> Result<SideState, String> {
     let mut snapshot = state.clone();
     let mut squads = 0;
-    // The officers that draw what they hand out draw in the officers' order,
-    // one value each, from the side's stream as the round opens.
+    // The officers that draw what they hand out draw in officers' order and
+    // grant order, one value each, from the side's stream as the round opens.
     let mut picker = stream;
-    let handed_out: Vec<(i32, i32)> = state
-        .officers
-        .iter()
-        .filter_map(|officer| {
-            let row = economy.officer(*officer)?;
-            (row.random_equipment && !row.equipment.is_empty() && row.active_round.contains(&round))
-                .then(|| (*officer, row.equipment[picker.pick(0, row.equipment.len())]))
-        })
-        .collect();
+    let mut handed_out = std::collections::VecDeque::new();
     for officer in &state.officers {
         let Some(row) = economy.officer(*officer) else {
             continue;
         };
-        if let Some(squad) = row.opening_unit
-            && squad.unlock_round == round
-        {
-            snapshot.unlocked_units.retain(|unit| *unit != squad.unit);
-        }
-        if !row.active_round.contains(&round) {
-            continue;
-        }
-        for skill in &row.commander_skills {
-            let slot = snapshot
-                .battle_skills
-                .iter()
-                .rposition(|slot| slot.id == *skill && slot.cooldown == 0)
-                .ok_or_else(|| {
-                    format!("officer {officer} delivers skill {skill}, which the panel lacks")
-                })?;
-            snapshot.battle_skills.remove(slot);
-        }
-        if row.random_equipment && !row.equipment.is_empty() {
-            // Which item the draw handed out is the side's stream's to say.
-            let item = handed_out
-                .iter()
-                .find(|(drawer, _)| drawer == officer)
-                .map(|(_, item)| *item)
-                .ok_or_else(|| format!("officer {officer} draws no item"))?;
-            take_item(&mut snapshot, item, *officer)?;
-        } else {
-            for item in &row.equipment {
-                take_item(&mut snapshot, *item, *officer)?;
+        for grant in &row.grants {
+            if grant.timing.fires_on_round(round)
+                && let crate::economy::CompiledGrantPayload::RandomEquipment { pool } =
+                    &grant.payload
+            {
+                handed_out.push_back(pool[picker.pick(0, pool.len())]);
             }
         }
-        if row.opening_unit.is_some() {
-            squads += 1;
+    }
+    for officer in &state.officers {
+        let Some(row) = economy.officer(*officer) else {
+            continue;
+        };
+        for grant in &row.grants {
+            if !grant.timing.fires_on_round(round) {
+                continue;
+            }
+            match &grant.payload {
+                crate::economy::CompiledGrantPayload::Unlock { unit } => {
+                    snapshot.unlocked_units.retain(|u| u != unit);
+                }
+                crate::economy::CompiledGrantPayload::Tactic { tactic } => {
+                    let expected_cooldown = economy.cooldown(*tactic).map_or(0, |c| c.initial);
+                    let slot = snapshot
+                        .battle_skills
+                        .iter()
+                        .rposition(|slot| slot.id == *tactic && slot.cooldown == expected_cooldown)
+                        .ok_or_else(|| {
+                            format!(
+                                "officer {officer} delivers skill {tactic}, which the panel lacks"
+                            )
+                        })?;
+                    snapshot.battle_skills.remove(slot);
+                }
+                crate::economy::CompiledGrantPayload::Equipment { equipment, count } => {
+                    for _ in 0..*count {
+                        take_item(&mut snapshot, *equipment, *officer)?;
+                    }
+                }
+                crate::economy::CompiledGrantPayload::RandomEquipment { .. } => {
+                    // Which item the draw handed out is the side's stream's to say.
+                    let item = handed_out
+                        .pop_front()
+                        .ok_or_else(|| format!("officer {officer} draws no item"))?;
+                    take_item(&mut snapshot, item, *officer)?;
+                }
+                crate::economy::CompiledGrantPayload::Unit { .. } => {
+                    squads += 1;
+                }
+            }
         }
     }
     snapshot.next_index.unit -= squads;

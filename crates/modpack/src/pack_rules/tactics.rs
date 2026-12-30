@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    BuffSpec, Effect, TerrainKind, TerrainSpec, UnitFilter, UnitSpec, decimal_to_q32_trunc,
-    default_one_u32, is_false, is_one_u32, is_zero_f64, is_zero_i32, validate_finite_f64,
+    BuffSpec, Effect, PackRules, TerrainKind, TerrainSpec, UnitFilter, UnitSpec,
+    decimal_to_q32_trunc, default_one_u32, is_false, is_one_u32, is_zero_f64, is_zero_i32,
+    validate_finite_f64,
 };
 
 // ============================================================================
@@ -17,17 +18,24 @@ use super::{
 #[serde(deny_unknown_fields)]
 pub struct CardEconomy {
     pub supply: i32,
-    #[serde(default, skip_serializing_if = "is_zero_i32")]
-    pub upgrade_supply: i32,
-    #[serde(default, skip_serializing_if = "is_zero_i32")]
-    pub round_supply: i32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EquipmentEconomySpec {
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub round_supply: i32,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub upgrade_supply: i32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EquipmentSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<CardEconomy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub economy: Option<EquipmentEconomySpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<UnitFilter>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -36,12 +44,311 @@ pub struct EquipmentSpec {
     pub effects: Vec<Effect>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// When a [`GrantSpec`] triggers in match progression.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GrantTiming {
+    /// Fires when deployment `round` opens (`round >= 1`).
+    Round(i32),
+    /// Fires at the opening of every deployment round (`round >= 1`).
+    EveryRound,
+    /// Fires immediately when the owning specialist card or facility upgrade is
+    /// acquired.
+    OnAcquire,
+}
+
+/// What a [`GrantSpec`] awards when its [`GrantTiming`] triggers.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum GrantPayload {
+    Unlock { unit: String },
+    Unit { unit: String, level: u32 },
+    Equipment { equipment: String, count: u32 },
+    RandomEquipment { pool: Vec<String> },
+    Tactic { tactic: String },
+}
+
+/// Maximum number of equipment copies allowed in a single [`GrantSpec`].
+pub const MAX_GRANT_EQUIPMENT_COUNT: u32 = 64;
+
+/// Strongly-typed timed grant shared by specialists and facility upgrades.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct GrantSpec {
+    pub timing: GrantTiming,
+    pub payload: GrantPayload,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum GrantOnEvent {
+    Acquire,
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SpecialistOpeningUnitSpec {
-    pub unit: String,
-    pub level: i32,
-    pub unlock_round: i32,
+struct GrantSpecWire {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    round: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    every_round: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    on: Option<GrantOnEvent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unlock: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    level: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    equipment: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    random_equipment: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tactic: Option<String>,
+}
+
+impl Serialize for GrantSpec {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let (round, every_round, on) = match self.timing {
+            GrantTiming::Round(r) => (Some(r), None, None),
+            GrantTiming::EveryRound => (None, Some(true), None),
+            GrantTiming::OnAcquire => (None, None, Some(GrantOnEvent::Acquire)),
+        };
+        let mut wire = GrantSpecWire {
+            round,
+            every_round,
+            on,
+            unlock: None,
+            unit: None,
+            level: None,
+            equipment: None,
+            count: None,
+            random_equipment: None,
+            tactic: None,
+        };
+        match &self.payload {
+            GrantPayload::Unlock { unit } => wire.unlock = Some(unit.clone()),
+            GrantPayload::Unit { unit, level } => {
+                wire.unit = Some(unit.clone());
+                if *level != 1 {
+                    wire.level = Some(*level);
+                }
+            }
+            GrantPayload::Equipment { equipment, count } => {
+                wire.equipment = Some(equipment.clone());
+                if *count != 1 {
+                    wire.count = Some(*count);
+                }
+            }
+            GrantPayload::RandomEquipment { pool } => wire.random_equipment = Some(pool.clone()),
+            GrantPayload::Tactic { tactic } => wire.tactic = Some(tactic.clone()),
+        }
+        wire.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for GrantSpec {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = GrantSpecWire::deserialize(deserializer)?;
+        if wire.every_round == Some(false) {
+            return Err(serde::de::Error::custom(
+                "grant `every_round` must be `true` when specified",
+            ));
+        }
+        let timing_count = usize::from(wire.round.is_some())
+            + usize::from(wire.every_round.is_some())
+            + usize::from(wire.on.is_some());
+        if timing_count == 0 {
+            return Err(serde::de::Error::custom(
+                "grant must declare exactly one timing (`round`, `every_round: true`, or `on: \"acquire\"`)",
+            ));
+        }
+        if timing_count > 1 {
+            return Err(serde::de::Error::custom(
+                "grant declares conflicting timing fields (`round`, `every_round`, `on` are mutually exclusive)",
+            ));
+        }
+        let timing = if let Some(r) = wire.round {
+            if r < 1 {
+                return Err(serde::de::Error::custom(format!(
+                    "grant `round` must be >= 1, got {r}"
+                )));
+            }
+            GrantTiming::Round(r)
+        } else if wire.every_round == Some(true) {
+            GrantTiming::EveryRound
+        } else {
+            GrantTiming::OnAcquire
+        };
+
+        let payload_count = usize::from(wire.unlock.is_some())
+            + usize::from(wire.unit.is_some())
+            + usize::from(wire.equipment.is_some())
+            + usize::from(wire.random_equipment.is_some())
+            + usize::from(wire.tactic.is_some());
+        if payload_count == 0 {
+            return Err(serde::de::Error::custom(
+                "grant must declare exactly one reward (`unlock`, `unit`, `equipment`, `random_equipment`, or `tactic`)",
+            ));
+        }
+        if payload_count > 1 {
+            return Err(serde::de::Error::custom(
+                "grant declares multiple rewards (`unlock`, `unit`, `equipment`, `random_equipment`, `tactic` are mutually exclusive)",
+            ));
+        }
+        if wire.level.is_some() && wire.unit.is_none() {
+            return Err(serde::de::Error::custom(
+                "grant field `level` is only valid with `unit`",
+            ));
+        }
+        if wire.count.is_some() && wire.equipment.is_none() {
+            return Err(serde::de::Error::custom(
+                "grant field `count` is only valid with `equipment`",
+            ));
+        }
+
+        let payload = if let Some(unit) = wire.unlock {
+            GrantPayload::Unlock { unit }
+        } else if let Some(unit) = wire.unit {
+            let level = wire.level.unwrap_or(1);
+            if level == 0 {
+                return Err(serde::de::Error::custom("grant `unit` level must be >= 1"));
+            }
+            GrantPayload::Unit { unit, level }
+        } else if let Some(equipment) = wire.equipment {
+            let count = wire.count.unwrap_or(1);
+            if count == 0 || count > MAX_GRANT_EQUIPMENT_COUNT {
+                return Err(serde::de::Error::custom(format!(
+                    "grant `equipment` count must be in 1..={MAX_GRANT_EQUIPMENT_COUNT}, got {count}"
+                )));
+            }
+            GrantPayload::Equipment { equipment, count }
+        } else if let Some(pool) = wire.random_equipment {
+            if pool.is_empty() {
+                return Err(serde::de::Error::custom(
+                    "grant `random_equipment` pool must not be empty",
+                ));
+            }
+            GrantPayload::RandomEquipment { pool }
+        } else if let Some(tactic) = wire.tactic {
+            GrantPayload::Tactic { tactic }
+        } else {
+            unreachable!("payload_count == 1 guaranteed above")
+        };
+
+        Ok(Self { timing, payload })
+    }
+}
+
+impl GrantSpec {
+    /// Validates cross-table entity references, numeric bounds, and standard
+    /// executor support for this grant.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(
+        &self,
+        rules: &PackRules,
+        who: &str,
+        allow_on_acquire: bool,
+    ) -> Result<(), String> {
+        match self.timing {
+            GrantTiming::Round(r) if r < 1 => {
+                return Err(format!("{who}: grant round must be >= 1, got {r}"));
+            }
+            GrantTiming::OnAcquire if !allow_on_acquire => {
+                return Err(format!(
+                    "{who}: `on: \"acquire\"` grants are not supported on opening specialists (use `round: 1`)"
+                ));
+            }
+            GrantTiming::OnAcquire
+                if matches!(self.payload, GrantPayload::RandomEquipment { .. }) =>
+            {
+                return Err(format!(
+                    "{who}: `on: \"acquire\"` with `random_equipment` is not supported by the standard executor"
+                ));
+            }
+            GrantTiming::EveryRound if matches!(self.payload, GrantPayload::Unlock { .. }) => {
+                return Err(format!(
+                    "{who}: `every_round: true` with `unlock` is not supported by the standard executor"
+                ));
+            }
+            _ => {}
+        }
+
+        match &self.payload {
+            GrantPayload::Unlock { unit } => {
+                let Some(spec) = rules.units.get(unit) else {
+                    return Err(format!(
+                        "{who}: grant unlock references unknown unit {unit:?}"
+                    ));
+                };
+                if !spec.deployable {
+                    return Err(format!(
+                        "{who}: grant unlock references non-deployable unit {unit:?}"
+                    ));
+                }
+                if spec.price.is_none() {
+                    return Err(format!(
+                        "{who}: grant unlock references unpriced unit {unit:?}"
+                    ));
+                }
+            }
+            GrantPayload::Unit { unit, level } => {
+                let Some(spec) = rules.units.get(unit) else {
+                    return Err(format!(
+                        "{who}: grant unit references unknown unit {unit:?}"
+                    ));
+                };
+                if !spec.deployable {
+                    return Err(format!(
+                        "{who}: grant unit references non-deployable unit {unit:?}"
+                    ));
+                }
+                if *level == 0 || *level > spec.max_level {
+                    return Err(format!(
+                        "{who}: grant unit {unit:?} level {level} is out of 1..={} range",
+                        spec.max_level
+                    ));
+                }
+            }
+            GrantPayload::Equipment { equipment, count } => {
+                if !rules.equipments.contains_key(equipment) {
+                    return Err(format!(
+                        "{who}: grant equipment references unknown equipment {equipment:?}"
+                    ));
+                }
+                if *count == 0 || *count > MAX_GRANT_EQUIPMENT_COUNT {
+                    return Err(format!(
+                        "{who}: grant equipment count must be in 1..={MAX_GRANT_EQUIPMENT_COUNT}, got {count}"
+                    ));
+                }
+            }
+            GrantPayload::RandomEquipment { pool } => {
+                if pool.is_empty() {
+                    return Err(format!(
+                        "{who}: grant random_equipment pool must not be empty"
+                    ));
+                }
+                for equip in pool {
+                    if !rules.equipments.contains_key(equip) {
+                        return Err(format!(
+                            "{who}: grant random_equipment references unknown equipment {equip:?}"
+                        ));
+                    }
+                }
+            }
+            GrantPayload::Tactic { tactic } => {
+                if !rules.tactics.contains_key(tactic) {
+                    return Err(format!(
+                        "{who}: grant tactic references unknown tactic {tactic:?}"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,21 +372,11 @@ pub struct SpecialistEconomySpec {
     pub upgrade_supply: i32,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub technology_supply: i32,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub random_equipment: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub active_round: Vec<i32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub units: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub equipments: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tactics: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub opening_unit: Option<SpecialistOpeningUnitSpec>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpecialistSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -88,6 +385,8 @@ pub struct SpecialistSpec {
     pub card: Option<CardEconomy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub economy: Option<SpecialistEconomySpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grants: Vec<GrantSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<UnitFilter>,
     #[serde(default, skip_serializing_if = "is_false")]

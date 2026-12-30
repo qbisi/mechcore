@@ -120,22 +120,27 @@ struct UnitCost {
 /// does not say whether the unit was already unlocked and the deal reads the
 /// unlocks. No officer of this build unlocks after round 1, which deals none.
 fn delivered_before(economy: &Economy, side: &SideState, round: i32) -> Result<i32, String> {
-    let mut squads = 0;
+    let mut squads = 0i32;
     for officer in &side.officers {
         let Some(row) = economy.officer(*officer) else {
             continue;
         };
-        let Some(opening) = row.opening_unit else {
-            continue;
-        };
-        if opening.unlock_round == round && round > 1 {
-            return Err(format!(
-                "officer {officer} unlocks a unit as round {round} opens, which the deal does \
-                 not separate from an earlier unlock"
-            ));
-        }
-        if row.active_round.contains(&round) {
-            squads += 1;
+        for grant in &row.grants {
+            if !grant.timing.fires_on_round(round) {
+                continue;
+            }
+            match grant.payload {
+                crate::economy::CompiledGrantPayload::Unlock { .. } if round > 1 => {
+                    return Err(format!(
+                        "officer {officer} unlocks a unit as round {round} opens, which the deal does \
+                         not separate from an earlier unlock"
+                    ));
+                }
+                crate::economy::CompiledGrantPayload::Unit { .. } => {
+                    squads += 1;
+                }
+                _ => {}
+            }
         }
     }
     Ok(side.next_index.unit - squads)
@@ -298,16 +303,24 @@ impl Config {
 
         let mut unit_costs = BTreeMap::new();
         for (slug, unit) in &rules.units {
-            let Some(price) = unit.price else {
+            if !unit.deployable && unit.price.is_none() {
                 continue;
-            };
+            }
             let uid = unit_i32(slug)?;
+            let (supply, unlock, upgrade) = match unit.price {
+                Some(price) => (
+                    price.supply,
+                    price.unlock_supply,
+                    price.upgrade_supply.unwrap_or(price.supply / 2),
+                ),
+                None => (0, 0, 0),
+            };
             unit_costs.insert(
                 uid,
                 UnitCost {
-                    supply: price.supply,
-                    unlock: price.unlock_supply,
-                    upgrade: price.effective_upgrade_supply(),
+                    supply,
+                    unlock,
+                    upgrade,
                     tech_step: 0,
                     tech_cap: 0,
                 },
@@ -338,6 +351,12 @@ impl Config {
             prevented,
             unit_costs,
         })
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn has_unit_cost(&self, unit: i32) -> bool {
+        self.unit_costs.contains_key(&unit)
     }
 
     fn decline_supply(&self, economy: &Economy, pool: i32, round: i32) -> Result<i32, String> {

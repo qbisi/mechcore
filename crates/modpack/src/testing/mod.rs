@@ -146,6 +146,7 @@ impl TestPackBuilder {
                 opening_core_hp: None,
                 card: None,
                 economy: None,
+                grants: Vec::new(),
                 filter: None,
                 deferred: false,
                 effects: Vec::new(),
@@ -411,6 +412,7 @@ impl TestUnitBuilder {
         Self {
             spec: UnitSpec {
                 deployable: true,
+                wears_equipment: true,
                 max_level: 9,
                 research_limit: None,
                 formation: FormationConfig {
@@ -442,7 +444,6 @@ impl TestUnitBuilder {
                     supply: 200,
                     upgrade_supply: None,
                     unlock_supply: 0,
-                    wears_equipment: true,
                 }),
                 experience: default_experience(),
                 core_score: ScalarOrByLevel::Scalar(200),
@@ -469,6 +470,7 @@ impl TestUnitBuilder {
         Self {
             spec: UnitSpec {
                 deployable: true,
+                wears_equipment: true,
                 max_level: 9,
                 research_limit: None,
                 formation: FormationConfig {
@@ -500,7 +502,6 @@ impl TestUnitBuilder {
                     supply: 100,
                     upgrade_supply: None,
                     unlock_supply: 0,
-                    wears_equipment: true,
                 }),
                 experience: default_experience(),
                 core_score: ScalarOrByLevel::Scalar(100),

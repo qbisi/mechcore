@@ -652,25 +652,32 @@ fn delivered_squads(
     side: &SidePlan,
     round: i32,
 ) -> Result<Vec<Squad>, Vec<String>> {
-    let squads: Vec<(i32, crate::economy::OpeningUnit)> = side
-        .techs
-        .officers
-        .iter()
-        .filter_map(|officer| {
-            let row = economy.officer(*officer)?;
-            let squad = row
-                .opening_unit
-                .filter(|_| row.active_round.contains(&round))?;
-            Some((*officer, squad))
-        })
-        .collect();
+    let mut squads: Vec<(i32, i32, i32)> = Vec::new();
+    let mut delivering_officers: Vec<i32> = Vec::new();
+    for officer in &side.techs.officers {
+        let Some(row) = economy.officer(*officer) else {
+            continue;
+        };
+        let mut officer_delivered = false;
+        for grant in &row.grants {
+            if grant.timing.fires_on_round(round)
+                && let crate::economy::CompiledGrantPayload::Unit { unit, level } = grant.payload
+            {
+                squads.push((*officer, unit, level));
+                officer_delivered = true;
+            }
+        }
+        if officer_delivered {
+            delivering_officers.push(*officer);
+        }
+    }
     // Which of two officers delivers first is the game's, not the layout's,
     // and a standard 1v1 never deals a side two officers that deliver in the
     // same round.
-    if squads.len() > 1 {
-        let officers: Vec<String> = squads
+    if delivering_officers.len() > 1 {
+        let officers: Vec<String> = delivering_officers
             .iter()
-            .map(|(officer, _)| officer.to_string())
+            .map(ToString::to_string)
             .collect();
         return Err(vec![format!(
             "officers {} each deliver a squad as round {round} opens: a standard 1v1 never \
@@ -695,24 +702,24 @@ fn delivered_squads(
     }
     let mut reasons = Vec::new();
     let mut delivered = Vec::new();
-    for ((officer, squad), (index, at)) in squads.into_iter().zip(stated) {
+    for ((officer, squad_unit, squad_level), (index, at)) in squads.into_iter().zip(stated) {
         if let Some(at) = at {
             let unit = &side.units[at];
-            if unit_type(unit) != squad.unit || unit.level.unwrap_or(1) < squad.level {
+            if unit_type(unit) != squad_unit || unit.level.unwrap_or(1) < squad_level {
                 reasons.push(format!(
                     "delivered unit {} at index {index}, which officer {officer}'s level {} {} \
                      squad becomes as round {round} opens: the squad's unit is of that type, at \
                      that level or above",
                     unit.type_name,
-                    squad.level,
-                    crate::catalog::unit_type_from_id(squad.unit)
+                    squad_level,
+                    crate::catalog::unit_type_from_id(squad_unit)
                         .map_or_else(|| "unknown".to_owned(), |(name, _)| name)
                 ));
             }
         }
         delivered.push(Squad {
             index,
-            unit: at.map(|at| (at, squad.level)),
+            unit: at.map(|at| (at, squad_level)),
         });
     }
     if reasons.is_empty() {
@@ -844,9 +851,15 @@ fn delivering(economy: &crate::economy::Economy, side: &SidePlan, round: i32) ->
         .iter()
         .copied()
         .filter(|officer| {
-            economy
-                .officer(*officer)
-                .is_some_and(|row| row.opening_unit.is_some() && row.active_round.contains(&round))
+            economy.officer(*officer).is_some_and(|row| {
+                row.grants.iter().any(|grant| {
+                    grant.timing.fires_on_round(round)
+                        && matches!(
+                            grant.payload,
+                            crate::economy::CompiledGrantPayload::Unit { .. }
+                        )
+                })
+            })
         })
         .collect()
 }

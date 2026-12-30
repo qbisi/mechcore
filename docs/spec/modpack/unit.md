@@ -85,7 +85,8 @@
 
 | 字段 | 类型 | 要求 | 说明 |
 | --- | --- | --- | --- |
-| `deployable` | `bool` | 必填 | 是否为商店/布局可直接部署的基础单位；`false` 表示仅能由产兵或召唤衍生的单位。 |
+| `deployable` | `bool` | 必填 | 是否为布局/奖励可直接部署的基础单位（独立于是否可在商店购买）；`false` 表示仅能由产兵或召唤衍生的单位。 |
+| `wears_equipment` | `bool` | 可选（默认 `true`） | 本单位编队是否允许穿戴装备（独立于是否具有商店售价 `price`；值为 `true` 时省略）。 |
 | `max_level` | `u32` | 推荐显式声明（`>= 1`） | 本单位允许达到的最高等级；缺省时由 `experience.upgrade_exp.len() + 1` 推导。作为布局单位等级校验（`1..=max_level`）、对局升级/训练上限、运行时经验条/击杀掉落边界与固定等级产兵上限（`level == 1` 或 `< max_level`）的单一真值来源。 |
 | `research_limit` | `u32` | 可选 | 本单位同时可研究的科技上限；省略时回退至 `rules/world.json` 的 `default_research_limit`。 |
 | `formation` | `{ members, slot_size, footprint }` | 必填 | 编队成员数 `members`（须 `> 0`）、单成员网格槽位尺寸 `slot_size`（米）与编队占地 `footprint`（须有限；`deployable: true` 时须为正整米，同时作为部署格占地）。 |
@@ -100,7 +101,7 @@
 | `mech_search` | `bool` | 可选（默认 `false`） | 单位自身是否运行独立索敌（移动跟随该索敌且不由技能槽改写）；与 `locomotion` 及非 `single` 主槽联用时要求主槽 `range - 1.0 > min_range`。 |
 | `locomotion` | `UnitLocomotionSpec` | 可选 | 单位固有特殊过渡运动能力（详见下方 [特殊过渡运动配置](#特殊过渡运动配置locomotion)）。 |
 | `rvo` | `{ outer_radius, inner_radius, size, collider_priority, priority }` | 必填 | 局部避障（RVO）内外半径（米）、体型档（`xs`/`s`/`m`/`l`/`xl`/`xxl`）、碰撞优先级与避让权重。 |
-| `price` | `{ supply, upgrade_supply?, unlock_supply?, wears_equipment? }` | 可部署单位必填 | 购买/升级/解锁费用（补给）及是否可穿戴装备（`upgrade_supply` 省略时默认 `supply / 2`，`unlock_supply` 默认 `0`，`wears_equipment` 默认 `true`）。 |
+| `price` | `{ supply, upgrade_supply?, unlock_supply? }` | 可购买单位必填 | 商店购买、升级与解锁的基础补给费用（`upgrade_supply` 省略时由标准模式按 `supply / 2` 解释，`unlock_supply` 默认 `0`）；奖励专属无售价单位可省略。 |
 | `experience` | `{ upgrade_exp: i64[], loot_exp: i64[] }` | 必填 | 按等级升序排列的升级经验表与击杀掉落经验表，**二者均不得为空**；在 `1..=max_level` 范围内按 `level - 1` 查表并钳制于末项（击杀 `loot_exp` 先将动态等级钳制至 `1..=max_level` 再钳制于末项，以兼容 `"parent"` 继承召唤物）。 |
 | `core_score` | `i32` \| `i32[]` | 必填 | 战后单名存活成员的核心伤害分值（单值表示全等级一致，或按等级升序排列的非空数组，超出末项按末项钳制）。 |
 | `main_weapon` | `AuthorWeaponSpec` | 主武器推荐声明 | 展开为固定槽位 `"main"`（`primary`、`order = 0`，默认 `mounts = [0]`，允许显式 `[]`），不得与 `skill_slots.main` 重复定义。详见 [`skills.md`](skills.md)。 |
@@ -177,7 +178,7 @@
 - 每个实体文件名为 `<slug>.json`，`slug` 全包同类别内唯一；
 - 单位内 `skill_slots` 按 `order` 升序排列，`technologies` 按 `tech_slug` 字典序排列；
 - 等级索引数组从 Lv1 起升序排列；炮口 `indices` 与 `arcs` 严格保持硬件声明顺序；
-- 所有默认 `false` 的可选布尔字段值为 `false` 时省略（`deployable`、`has_body` 与防御建筑显式标志除外）；默认 `true` 的可选布尔字段（如 `price.wears_equipment`）值为 `true` 时省略；所有量纲采用米、秒、度与无量纲小数倍率。
+- 所有默认 `false` 的可选布尔字段值为 `false` 时省略（`deployable`、`has_body` 与防御建筑显式标志除外）；默认 `true` 的可选布尔字段（如 `wears_equipment`）值为 `true` 时省略；所有量纲采用米、秒、度与无量纲小数倍率。
 
 ---
 

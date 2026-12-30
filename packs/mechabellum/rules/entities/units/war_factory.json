@@ -1,5 +1,6 @@
 {
   "deployable": true,
+  "wears_equipment": false,
   "max_level": 9,
   "research_limit": 6,
   "formation": {
@@ -27,8 +28,7 @@
   },
   "price": {
     "supply": 800,
-    "unlock_supply": 350,
-    "wears_equipment": false
+    "unlock_supply": 350
   },
   "experience": {
     "upgrade_exp": [

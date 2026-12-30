@@ -1,6 +1,8 @@
 {
   "card": {
-    "supply": 50,
+    "supply": 50
+  },
+  "economy": {
     "round_supply": 50
   },
   "effects": [

@@ -2,11 +2,11 @@
   "card": {
     "supply": 100
   },
-  "economy": {
-    "equipments": [
-      "basic_heavy_armor",
-      "basic_heavy_armor",
-      "basic_heavy_armor"
-    ]
-  }
+  "grants": [
+    {
+      "on": "acquire",
+      "equipment": "basic_heavy_armor",
+      "count": 3
+    }
+  ]
 }
