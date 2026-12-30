@@ -508,9 +508,13 @@ fn compile_units(
             let level = level.unwrap_or(1);
             let rotated = rotated.unwrap_or(false);
             let travelling = travelling.unwrap_or(false);
-            if !(1..=9).contains(&level) {
+            let max_level = crate::CompiledCatalog::with_current(|catalog| {
+                catalog.unit_max_level(&type_name)
+            })
+            .unwrap_or(crate::experience::MAX_LEVEL);
+            if !(1..=max_level).contains(&level) {
                 return Err(format!(
-                    "side {side_name} unit type {type_name:?} at ({}, {}) level must be 1..=9",
+                    "side {side_name} unit type {type_name:?} at ({}, {}) level must be 1..={max_level}",
                     position.x, position.y
                 ));
             }
@@ -1759,6 +1763,66 @@ fn validate_side_modifiers(side_name: &str, side: &Side) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use std::sync::Arc;
+
+    use crate::CompiledCatalog;
+
+    #[test]
+    fn compile_units_enforces_per_unit_max_level_bounds() {
+        let mut rules = (*CompiledCatalog::test_reference().rules).clone();
+        let guardian = rules.units.get_mut("guardian").unwrap();
+        guardian.max_level = 3;
+        guardian.experience.upgrade_exp = vec![800, 1600];
+        guardian.experience.loot_exp = vec![200, 400, 600];
+
+        let sniper = rules.units.get_mut("sniper").unwrap();
+        sniper.max_level = 12;
+        sniper.experience.upgrade_exp = (1..=11).map(|n| n * 100).collect();
+        sniper.experience.loot_exp = (1..=12).map(|n| n * 50).collect();
+
+        let catalog = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
+        let compile = |unit: &str, extra: &str| {
+            let yaml = format!(
+                "kind: layout\nround: 1\nblue:\n  units: [{{name: {unit}, index: 0, position: {{x: 0, y: -150}}{extra}}}]\nred:\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n"
+            );
+            catalog
+                .parse_layout_yaml(yaml.as_bytes())
+                .and_then(|layout| catalog.compile_layout(layout))
+        };
+
+        // `max_level < 9`: level 3 accepted (with or without explicit exp), level 4/5/0 rejected.
+        compile("guardian", ", level: 3").unwrap();
+        compile("guardian", ", level: 3, exp: 0/1600").unwrap();
+        assert!(
+            compile("guardian", ", level: 4")
+                .unwrap_err()
+                .contains("1..=3")
+        );
+        assert!(
+            compile("guardian", ", level: 5")
+                .unwrap_err()
+                .contains("1..=3")
+        );
+        assert!(
+            compile("guardian", ", level: 0")
+                .unwrap_err()
+                .contains("1..=3")
+        );
+
+        // `max_level > 9`: levels 10 and 12 accepted (matching tail-clamped exp bars), 13 rejected.
+        compile("sniper", ", level: 10").unwrap();
+        compile("sniper", ", level: 10, exp: 0/1000").unwrap();
+        compile("sniper", ", level: 12, exp: 0/1100").unwrap();
+        assert!(
+            compile("sniper", ", level: 13")
+                .unwrap_err()
+                .contains("1..=12")
+        );
+    }
 }
 
 #[cfg(all(test, feature = "mechabellum-tests"))]

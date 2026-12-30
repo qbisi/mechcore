@@ -1024,3 +1024,33 @@ fn production_rebirth_schema_cleanup_and_unit_max_level_bounds() {
     );
     assert!(bad_gate.validate().unwrap_err().contains("max_level"));
 }
+
+#[test]
+fn unit_experience_tables_must_be_non_empty() {
+    let rules = (*crate::testing::sandbox_pack().rules).clone();
+
+    let mut empty_upgrade = rules.clone();
+    empty_upgrade
+        .units
+        .get_mut("trooper")
+        .unwrap()
+        .experience
+        .upgrade_exp
+        .clear();
+    assert!(
+        empty_upgrade
+            .validate()
+            .unwrap_err()
+            .contains("upgrade_exp")
+    );
+
+    let mut empty_loot = rules;
+    empty_loot
+        .units
+        .get_mut("trooper")
+        .unwrap()
+        .experience
+        .loot_exp
+        .clear();
+    assert!(empty_loot.validate().unwrap_err().contains("loot_exp"));
+}

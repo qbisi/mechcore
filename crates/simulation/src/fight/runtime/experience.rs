@@ -50,6 +50,7 @@ impl ExpSystem {
 }
 
 struct ExperienceRow {
+    max_level: i64,
     upgrade_exp: Vec<i64>,
     loot_exp: Vec<i64>,
 }
@@ -78,6 +79,7 @@ impl ExperienceTable {
                     (
                         name.clone(),
                         ExperienceRow {
+                            max_level: i64::from(spec.max_level),
                             upgrade_exp: spec.experience.upgrade_exp.clone(),
                             loot_exp: spec.experience.loot_exp.clone(),
                         },
@@ -93,25 +95,41 @@ impl ExperienceTable {
             .ok_or_else(|| Error::new(format!("{type_name:?} has no experience row")))
     }
 
-    /// Experience required to level up from `level` (levels 1..=8, with level 9
-    /// clamping to level 8's threshold).
+    /// Experience required to level up from `level`, bounded by the unit's
+    /// declared `max_level` and clamping to the last entry of `upgrade_exp`
+    /// (matching [`CompiledCatalog::experience_full`]).
     fn bar(&self, type_name: &str, level: i64) -> Result<i64> {
         let row = self.row(type_name)?;
-        let index = usize::try_from(level.clamp(1, 8) - 1).unwrap_or_default();
-        row.upgrade_exp
-            .get(index)
-            .copied()
-            .ok_or_else(|| Error::new(format!("{type_name:?} has no bar at level {level}")))
+        if !(1..=row.max_level).contains(&level) {
+            return Err(Error::new(format!(
+                "{type_name:?} has no bar at level {level} (max_level={})",
+                row.max_level
+            )));
+        }
+        let last = row
+            .upgrade_exp
+            .len()
+            .checked_sub(1)
+            .ok_or_else(|| Error::new(format!("{type_name:?} has no bar at level {level}")))?;
+        let index = usize::try_from(level - 1).unwrap_or_default().min(last);
+        Ok(row.upgrade_exp[index])
     }
 
-    /// What one unit of this level hands out when it is killed.
+    /// What one unit of this level hands out when it is killed, clamped into
+    /// `1..=max_level` and tail-clamped to the last `loot_exp` entry.
     fn loot(&self, type_name: &str, level: i64) -> Result<i64> {
         let row = self.row(type_name)?;
-        let index = usize::try_from(level.clamp(1, 9) - 1).unwrap_or_default();
-        row.loot_exp
-            .get(index)
-            .copied()
-            .ok_or_else(|| Error::new(format!("{type_name:?} hands out nothing at level {level}")))
+        if row.max_level < 1 {
+            return Err(Error::new(format!(
+                "{type_name:?} hands out nothing at level {level}"
+            )));
+        }
+        let last = row.loot_exp.len().checked_sub(1).ok_or_else(|| {
+            Error::new(format!("{type_name:?} hands out nothing at level {level}"))
+        })?;
+        let clamped = level.clamp(1, row.max_level);
+        let index = usize::try_from(clamped - 1).unwrap_or_default().min(last);
+        Ok(row.loot_exp[index])
     }
 }
 
@@ -434,5 +452,79 @@ impl Simulation {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ExperienceTable;
+    use crate::test_support::{LayoutDraft, PackDraft};
+
+    #[test]
+    fn experience_table_and_seeding_align_with_per_unit_max_level() {
+        let mut draft = PackDraft::sandbox();
+        draft.rules_mut(|rules| {
+            let trooper = rules.units.get_mut("trooper").unwrap();
+            trooper.max_level = 3;
+            trooper.experience.upgrade_exp = vec![800, 1600];
+            trooper.experience.loot_exp = vec![200, 400, 600];
+
+            let brawler = rules.units.get_mut("brawler").unwrap();
+            brawler.max_level = 4;
+            brawler.experience.upgrade_exp = vec![500];
+            brawler.experience.loot_exp = vec![100, 200];
+
+            let sniper = rules.units.get_mut("sniper").unwrap();
+            sniper.max_level = 12;
+            sniper.experience.upgrade_exp = (1..=11).map(|n| n * 100).collect();
+            sniper.experience.loot_exp = (1..=12).map(|n| n * 50).collect();
+        });
+        let catalog = draft.compile();
+        let table = ExperienceTable::from_document(&catalog.document).unwrap();
+
+        // `max_level < 9`: level 3 tail-clamps `upgrade_exp`, level 4 rejected in `bar`,
+        // `loot` clamps parent-inherited high levels to `max_level`.
+        for level in 1..=3 {
+            assert_eq!(
+                table.bar("trooper", i64::from(level)).unwrap(),
+                i64::from(catalog.document.experience_full("trooper", level).unwrap())
+            );
+        }
+        assert!(table.bar("trooper", 0).is_err());
+        assert!(table.bar("trooper", 4).is_err());
+        assert_eq!(table.loot("trooper", 1).unwrap(), 200);
+        assert_eq!(table.loot("trooper", 3).unwrap(), 600);
+        assert_eq!(table.loot("trooper", 5).unwrap(), 600);
+
+        // Short tables tail-clamp cleanly within `1..=max_level`.
+        assert_eq!(table.bar("brawler", 4).unwrap(), 500);
+        assert_eq!(table.loot("brawler", 4).unwrap(), 200);
+
+        // `max_level > 9`: levels 9..=12 read entries 8..=10 instead of clamping at 8/9.
+        for level in 1..=12 {
+            assert_eq!(
+                table.bar("sniper", i64::from(level)).unwrap(),
+                i64::from(catalog.document.experience_full("sniper", level).unwrap())
+            );
+        }
+        assert_eq!(table.bar("sniper", 9).unwrap(), 900);
+        assert_eq!(table.bar("sniper", 10).unwrap(), 1000);
+        assert_eq!(table.bar("sniper", 12).unwrap(), 1100);
+        assert!(table.bar("sniper", 13).is_err());
+        assert_eq!(table.loot("sniper", 10).unwrap(), 500);
+        assert_eq!(table.loot("sniper", 12).unwrap(), 600);
+        assert_eq!(table.loot("sniper", 13).unwrap(), 600);
+
+        // End-to-end `seed_experience` succeeds for both `max_level < 9` and `max_level > 9`.
+        let sim = LayoutDraft::new()
+            .blue_opts("trooper", 5, -40, "level: 3")
+            .red_opts("sniper", 0, -200, "level: 10")
+            .sim(&catalog);
+        let bars: Vec<i64> = sim
+            .formation_states()
+            .into_iter()
+            .map(|state| state.max_experience >> 32)
+            .collect();
+        assert_eq!(bars, vec![1600, 1000]);
     }
 }
