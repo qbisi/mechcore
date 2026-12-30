@@ -711,6 +711,69 @@ impl Simulation {
         }
     }
 
+    /// Resolves a runtime attack member `(slot, member)` on `unit_id` back to
+    /// its declared logical `slot_id` (distinguishing `join_group` members from
+    /// `"main"`).
+    pub(in crate::fight) fn member_slot_id(
+        &self,
+        unit_id: u64,
+        slot: SkillSlot,
+        member: usize,
+    ) -> Option<&str> {
+        match slot {
+            SkillSlot::Main => {
+                let actor = self.actors.get(&unit_id)?;
+                if member >= actor.skills.main_slots() {
+                    return None;
+                }
+                Some(
+                    actor
+                        .skills
+                        .main
+                        .joined(member)
+                        .map_or("main", |joined| joined.slot_id.as_str()),
+                )
+            }
+            SkillSlot::Extra(index) => self
+                .extra_skills
+                .get(&unit_id)
+                .and_then(|list| list.get(index))
+                .map(|extra| extra.slot_id.as_str()),
+        }
+    }
+
+    /// Maps an MCFR flat skill slot index on `unit_id` back to its
+    /// `(logical_slot_id, SkillSlot, member_offset)` identity.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(in crate::fight) fn flat_slot_identity(
+        &self,
+        unit_id: u64,
+        flat_slot: usize,
+    ) -> Option<(&str, SkillSlot, usize)> {
+        let actor = self.actors.get(&unit_id)?;
+        if flat_slot >= actor.skills.total_slots() {
+            return None;
+        }
+        let (held_by, member) = actor.skills.at_slot(flat_slot);
+        let slot_id = self.member_slot_id(unit_id, held_by, member)?;
+        Some((slot_id, held_by, member))
+    }
+
+    /// Returns all MCFR flat skill slot indices on `unit_id` belonging to the
+    /// declared logical `slot_id` (in ascending MCFR order).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(in crate::fight) fn slot_mcfr_indices(&self, unit_id: u64, slot_id: &str) -> Vec<usize> {
+        let Some(actor) = self.actors.get(&unit_id) else {
+            return Vec::new();
+        };
+        (0..actor.skills.total_slots())
+            .filter(|&flat_slot| {
+                self.flat_slot_identity(unit_id, flat_slot)
+                    .is_some_and(|(id, _, _)| id == slot_id)
+            })
+            .collect()
+    }
+
     /// An owner's skill manager.
     pub(in crate::fight) fn skills(&self, owner: FightActorRef) -> &SkillManager {
         match owner {

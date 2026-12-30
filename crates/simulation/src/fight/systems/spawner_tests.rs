@@ -238,15 +238,17 @@ fn gate_production_fixed_level_multi_slot_matching_and_surfacing_owner_cleanup()
     .to_string();
     assert!(err.contains("fixed level 3"), "{err}");
 
-    // 2. Two gate_production extra slots match their own lines; dead owner drops surfacing creator.
+    // 2. Two gate_production extra slots (including two sharing the same unlocking
+    //    technology, 36-E) get distinct production source_ids, match their own clocks,
+    //    and report strictly ascending MCFR production_lines.
     let mut draft = PackDraft::sandbox();
-    add_gate_slot(&mut draft, "slow_gate", "slow_gate_tech", 1, 1, 10.0);
-    add_gate_slot(&mut draft, "fast_gate", "fast_gate_tech", 2, 1, 0.5);
+    add_gate_slot(&mut draft, "slow_gate", "shared_gate_tech", 1, 1, 10.0);
+    add_gate_slot(&mut draft, "fast_gate", "shared_gate_tech", 2, 1, 0.5);
     add_burrow_surface_spawn(&mut draft, "1");
     let catalog = draft.compile();
 
     let mut sim_multi = LayoutDraft::new()
-        .blue_tech("guardian", &["slow_gate_tech", "fast_gate_tech"])
+        .blue_tech("guardian", &["shared_gate_tech"])
         .blue("guardian", 0, -200)
         .red("guardian", 0, -200)
         .sim(&catalog);
@@ -256,6 +258,9 @@ fn gate_production_fixed_level_multi_slot_matching_and_surfacing_owner_cleanup()
             creator.counter = if creator.interval_ticks == 10 { 9 } else { 0 };
         }
     }
+    let lines = sim_multi.production_line_states(blue);
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].source_id < lines[1].source_id);
     assert!(!sim_multi.support_gate(blue, SkillSlot::Extra(0)));
     assert!(sim_multi.support_gate(blue, SkillSlot::Extra(1)));
 

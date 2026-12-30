@@ -706,3 +706,84 @@ fn unit_locomotion_post_milestone_metadata_and_cross_field_range_validation() {
         );
     }
 }
+
+#[test]
+fn production_source_ids_avoid_cross_source_collisions_and_reject_pinned_conflicts() {
+    let mut rules = (*reference_pack().rules).clone();
+    let prod_effect: Effect = serde_json::from_str(
+        r#"{"type":"production","trigger":"periodic","spec":{"unit":"trooper","level":1,"max_batch":1,"max_alive":1,"per_time":1,"interval":5,"appear":"immediate"}}"#,
+    )
+    .unwrap();
+    let gate_slot = |order: i32| -> crate::skills::SkillSlotSpec {
+        serde_json::from_str(&format!(
+            r#"{{"order":{order},"unlock":{{"tech":"prod_tech"}},"scheduling":{{"kind":"transient_preemptive","preempts":"main"}},"topology":{{"layout":"single","indices":[]}},"skill":{{"targeting":{{"targets":{{"ground":false,"air":false}},"range":50,"attack_half_angle":360,"lock_target":false,"quick_switch_target":false}},"cadence":{{"timing":{{"prepare":0.2}}}},"delivery":{{"type":"gate_production","line":{{"unit":"trooper","level":1,"max_batch":1,"max_alive":1,"per_time":1,"interval":5,"appear":0.2,"frame":"parent_body","offsets":[{{"x":0,"y":15}}]}}}}}}}}"#
+        ))
+        .unwrap()
+    };
+
+    let guardian = rules.units.get_mut("guardian").unwrap();
+    guardian.technologies.insert(
+        "prod_tech".into(),
+        TechSpec {
+            supply: 200,
+            emp_immune: false,
+            deferred: false,
+            init_order: None,
+            effects: vec![prod_effect.clone()],
+        },
+    );
+    guardian.skill_slots.insert("gate_a".into(), gate_slot(10));
+    guardian.skill_slots.insert("gate_b".into(), gate_slot(20));
+    rules.equipments.insert(
+        "prod_equip".into(),
+        EquipmentSpec {
+            card: None,
+            filter: None,
+            deferred: false,
+            effects: vec![prod_effect],
+        },
+    );
+
+    // Without native_ids: all four actual production sources receive distinct source_ids.
+    let ids = ResolvedIds::resolve(&rules, None).unwrap();
+    let all_ids = [
+        ids.technology_id("guardian", "prod_tech").unwrap(),
+        ids.equipments["prod_equip"],
+        ids.skill_production_source_id("guardian", "gate_a")
+            .unwrap(),
+        ids.skill_production_source_id("guardian", "gate_b")
+            .unwrap(),
+    ];
+    let unique: std::collections::BTreeSet<i32> = all_ids.iter().copied().collect();
+    assert_eq!(
+        unique.len(),
+        4,
+        "expected 4 distinct production source_ids: {all_ids:?}"
+    );
+
+    // With explicit native_ids conflict between producing tech and producing equipment: fails closed.
+    let mut native = NativeIds::default();
+    native
+        .technologies
+        .entry("guardian".into())
+        .or_default()
+        .insert("prod_tech".into(), 777);
+    native.equipments.insert("prod_equip".into(), 777);
+    let err = ResolvedIds::resolve(&rules, Some(&native)).unwrap_err();
+    assert!(err.contains("production source_id conflict"), "{err}");
+
+    // With explicit native_ids conflict between gate_a and gate_b: fails closed.
+    native.equipments.insert("prod_equip".into(), 778);
+    native
+        .skill_production_sources
+        .entry("guardian".into())
+        .or_default()
+        .insert("gate_a".into(), 779);
+    native
+        .skill_production_sources
+        .entry("guardian".into())
+        .or_default()
+        .insert("gate_b".into(), 779);
+    let err = ResolvedIds::resolve(&rules, Some(&native)).unwrap_err();
+    assert!(err.contains("production source_id conflict"), "{err}");
+}

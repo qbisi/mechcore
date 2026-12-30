@@ -350,11 +350,25 @@ impl Simulation {
                     }
                 }
                 CompiledBehaviorAction::ResetSlot { slot } => {
-                    let Some(target) = self.resolve_behavior_slot(unit_id, slot) else {
+                    let Some(resolved) = self.resolve_behavior_slot_members(unit_id, slot) else {
                         continue;
                     };
                     if let Some(actor) = self.actors.get_mut(&unit_id) {
-                        actor.skills.reset_slot(target);
+                        match resolved {
+                            super::ResolvedBehaviorSlot::Main => {
+                                actor.skills.reset_slot(SkillSlot::Main);
+                            }
+                            super::ResolvedBehaviorSlot::MainJoined(members) => {
+                                for member in members {
+                                    actor.skills.reset_member(SkillSlot::Main, member);
+                                }
+                            }
+                            super::ResolvedBehaviorSlot::Extra(indices) => {
+                                for idx in indices {
+                                    actor.skills.reset_slot(SkillSlot::Extra(idx));
+                                }
+                            }
+                        }
                     }
                 }
                 CompiledBehaviorAction::SetMotionDriver { slot } => {
@@ -435,17 +449,45 @@ impl Simulation {
                     self.cancel_behavior_timer(unit_id, idx);
                 }
                 CompiledBehaviorAction::LockSlot { slot } => {
-                    if let Some(target) = self.resolve_behavior_slot(unit_id, slot)
+                    if let Some(resolved) = self.resolve_behavior_slot_members(unit_id, slot)
                         && let Some(actor) = self.actors.get_mut(&unit_id)
                     {
-                        actor.skills.lock_slot(target);
+                        match resolved {
+                            super::ResolvedBehaviorSlot::Main => {
+                                actor.skills.lock_slot(SkillSlot::Main);
+                            }
+                            super::ResolvedBehaviorSlot::MainJoined(members) => {
+                                for member in members {
+                                    actor.skills.lock_member(SkillSlot::Main, member);
+                                }
+                            }
+                            super::ResolvedBehaviorSlot::Extra(indices) => {
+                                for idx in indices {
+                                    actor.skills.lock_slot(SkillSlot::Extra(idx));
+                                }
+                            }
+                        }
                     }
                 }
                 CompiledBehaviorAction::UnlockSlot { slot } => {
-                    if let Some(target) = self.resolve_behavior_slot(unit_id, slot)
+                    if let Some(resolved) = self.resolve_behavior_slot_members(unit_id, slot)
                         && let Some(actor) = self.actors.get_mut(&unit_id)
                     {
-                        actor.skills.unlock_slot(target);
+                        match resolved {
+                            super::ResolvedBehaviorSlot::Main => {
+                                actor.skills.unlock_slot(SkillSlot::Main);
+                            }
+                            super::ResolvedBehaviorSlot::MainJoined(members) => {
+                                for member in members {
+                                    actor.skills.unlock_member(SkillSlot::Main, member);
+                                }
+                            }
+                            super::ResolvedBehaviorSlot::Extra(indices) => {
+                                for idx in indices {
+                                    actor.skills.unlock_slot(SkillSlot::Extra(idx));
+                                }
+                            }
+                        }
                     }
                 }
                 CompiledBehaviorAction::SetBodyEnabled { enabled } => {

@@ -215,6 +215,7 @@ enum BehaviorHookContext {
     },
     Slot {
         slot: SkillSlot,
+        member: usize,
     },
     UnitJoined {
         from_travel: bool,
@@ -222,6 +223,15 @@ enum BehaviorHookContext {
     MovementEvent {
         event_id: MovementEventId,
     },
+}
+
+/// Runtime member resolution for a declared logical skill slot slug on a unit.
+pub(super) enum ResolvedBehaviorSlot {
+    Main,
+    /// One or more `join_group` members inside `SkillSlot::Main` (1-based offsets).
+    MainJoined(Vec<usize>),
+    /// One or more `SkillSlot::Extra(index)` instances sharing the same `slot_id`.
+    Extra(Vec<usize>),
 }
 
 /// Sparse side-table managing per-unit L3 combat behavior state machines.
@@ -1417,27 +1427,63 @@ impl Simulation {
                 .contains_key(&unit_id)
     }
 
-    /// Resolves a skill slot slug (`"main"` or extra slot ID) on `unit_id`.
-    pub(super) fn resolve_behavior_slot(&self, unit_id: u64, slot_id: &str) -> Option<SkillSlot> {
+    /// Resolves a declared logical skill slot slug (`"main"`, a `join_group`
+    /// slot ID, or an extra slot ID) on `unit_id` into its runtime member(s).
+    pub(super) fn resolve_behavior_slot_members(
+        &self,
+        unit_id: u64,
+        slot_id: &str,
+    ) -> Option<ResolvedBehaviorSlot> {
+        let actor = self.actors.get(&unit_id)?;
         if slot_id == "main" {
-            return Some(SkillSlot::Main);
+            return Some(ResolvedBehaviorSlot::Main);
         }
-        self.extra_skills
+        if let Some(group) = &actor.skills.main.group {
+            let joined: Vec<usize> = group
+                .joined
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, slot)| {
+                    slot.as_ref()
+                        .is_some_and(|j| j.slot_id == slot_id)
+                        .then_some(idx + 1)
+                })
+                .collect();
+            if !joined.is_empty() {
+                return Some(ResolvedBehaviorSlot::MainJoined(joined));
+            }
+        }
+        let extras: Vec<usize> = self
+            .extra_skills
             .get(&unit_id)?
             .iter()
-            .position(|extra| extra.slot_id == slot_id)
-            .map(SkillSlot::Extra)
+            .enumerate()
+            .filter_map(|(idx, extra)| (extra.slot_id == slot_id).then_some(idx))
+            .collect();
+        if extras.is_empty() {
+            None
+        } else {
+            Some(ResolvedBehaviorSlot::Extra(extras))
+        }
     }
 
-    fn behavior_slot_matches(&self, unit_id: u64, actual: SkillSlot, expected: &str) -> bool {
-        match actual {
-            SkillSlot::Main => expected == "main",
-            SkillSlot::Extra(index) => self
-                .extra_skills
-                .get(&unit_id)
-                .and_then(|list| list.get(index))
-                .is_some_and(|extra| extra.slot_id == expected),
+    /// Resolves a skill slot slug (`"main"` or first extra slot ID) on `unit_id`.
+    pub(super) fn resolve_behavior_slot(&self, unit_id: u64, slot_id: &str) -> Option<SkillSlot> {
+        match self.resolve_behavior_slot_members(unit_id, slot_id)? {
+            ResolvedBehaviorSlot::Main => Some(SkillSlot::Main),
+            ResolvedBehaviorSlot::Extra(indices) => indices.first().copied().map(SkillSlot::Extra),
+            ResolvedBehaviorSlot::MainJoined(_) => None,
         }
+    }
+
+    fn behavior_slot_matches(
+        &self,
+        unit_id: u64,
+        actual: SkillSlot,
+        member: usize,
+        expected: &str,
+    ) -> bool {
+        self.member_slot_id(unit_id, actual, member) == Some(expected)
     }
 
     /// Returns whether `skill_ref` has any behavior instance subscribing to
@@ -1457,7 +1503,7 @@ impl Simulation {
                 && inst.machine.transitions.iter().any(|tr| {
                     tr.on == CompiledTrigger::Hook(BehaviorHook::OnSlotStartCheck)
                         && guard_may_match_slot(&tr.guard, |slot_id| {
-                            self.behavior_slot_matches(unit_id, skill_ref.slot, slot_id)
+                            self.behavior_slot_matches(unit_id, skill_ref.slot, 0, slot_id)
                         })
                 })
         })
@@ -1481,6 +1527,7 @@ impl Simulation {
             BehaviorHook::OnSlotStartCheck,
             BehaviorHookContext::Slot {
                 slot: skill_ref.slot,
+                member: 0,
             },
             None,
             None,
@@ -1489,12 +1536,13 @@ impl Simulation {
         Ok(std::mem::take(&mut self.behaviors.slot_start_authorized))
     }
 
-    /// Dispatches `OnSlotAttackStarted` right before `slot` on `unit_id`
+    /// Dispatches `OnSlotAttackStarted` right before `(slot, member)` on `unit_id`
     /// schedules a new blow windup.
     pub(in crate::fight) fn on_behaviors_slot_attack_started(
         &mut self,
         unit_id: u64,
         slot: SkillSlot,
+        member: usize,
     ) -> Result<()> {
         if !self.behaviors.has_hook(HOOK_SLOT_ATTACK_STARTED) || !self.behaviors.has_unit(unit_id) {
             return Ok(());
@@ -1502,7 +1550,7 @@ impl Simulation {
         let _ = self.dispatch_behavior_hook(
             unit_id,
             BehaviorHook::OnSlotAttackStarted,
-            BehaviorHookContext::Slot { slot },
+            BehaviorHookContext::Slot { slot, member },
             None,
             None,
             None,
@@ -1510,12 +1558,13 @@ impl Simulation {
         Ok(())
     }
 
-    /// Dispatches `OnSlotReset` when `slot` on `unit_id` resets its in-fight
-    /// attack state (for example on fight exit).
+    /// Dispatches `OnSlotReset` when `(slot, member)` on `unit_id` resets its
+    /// in-fight attack state (for example on fight exit).
     pub(in crate::fight) fn on_behaviors_slot_reset(
         &mut self,
         unit_id: u64,
         slot: SkillSlot,
+        member: usize,
     ) -> Result<()> {
         if !self.behaviors.has_hook(HOOK_SLOT_RESET) || !self.behaviors.has_unit(unit_id) {
             return Ok(());
@@ -1523,7 +1572,7 @@ impl Simulation {
         let _ = self.dispatch_behavior_hook(
             unit_id,
             BehaviorHook::OnSlotReset,
-            BehaviorHookContext::Slot { slot },
+            BehaviorHookContext::Slot { slot, member },
             None,
             None,
             None,
@@ -1531,11 +1580,12 @@ impl Simulation {
         Ok(())
     }
 
-    /// Dispatches `OnSlotBlowCommitted` when `slot` on `unit_id` commits a blow.
+    /// Dispatches `OnSlotBlowCommitted` when `(slot, member)` on `unit_id` commits a blow.
     pub(in crate::fight) fn on_behaviors_slot_blow_committed(
         &mut self,
         unit_id: u64,
         slot: SkillSlot,
+        member: usize,
     ) -> Result<()> {
         if !self.behaviors.has_hook(HOOK_SLOT_BLOW_COMMITTED) || !self.behaviors.has_unit(unit_id) {
             return Ok(());
@@ -1543,7 +1593,7 @@ impl Simulation {
         let _ = self.dispatch_behavior_hook(
             unit_id,
             BehaviorHook::OnSlotBlowCommitted,
-            BehaviorHookContext::Slot { slot },
+            BehaviorHookContext::Slot { slot, member },
             None,
             None,
             None,
@@ -1551,11 +1601,12 @@ impl Simulation {
         Ok(())
     }
 
-    /// Dispatches `OnSlotCycleCompleted` when a skill slot completes an attack
+    /// Dispatches `OnSlotCycleCompleted` when a skill member completes an attack
     /// blow cycle (`perform_count` advanced since the start of its tick update).
     pub(in crate::fight) fn notify_slot_cycle_completed(
         &mut self,
         skill_ref: SkillRef,
+        member: usize,
         performed_before: u32,
         events: &mut Vec<Event>,
     ) -> Result<()> {
@@ -1566,7 +1617,7 @@ impl Simulation {
             return Ok(());
         };
         if !self.behaviors.has_unit(unit_id)
-            || self.skill(skill_ref).perform_count <= performed_before
+            || self.skill(skill_ref).group_skill(member).perform_count <= performed_before
         {
             return Ok(());
         }
@@ -1575,6 +1626,7 @@ impl Simulation {
             BehaviorHook::OnSlotCycleCompleted,
             BehaviorHookContext::Slot {
                 slot: skill_ref.slot,
+                member,
             },
             Some(events),
             None,
@@ -1638,6 +1690,7 @@ impl Simulation {
             BehaviorHook::OnSlotLeaveIdle,
             BehaviorHookContext::Slot {
                 slot: skill_ref.slot,
+                member: 0,
             },
             None,
             None,
@@ -1656,7 +1709,7 @@ impl Simulation {
             let _ = self.dispatch_behavior_hook(
                 unit_id,
                 BehaviorHook::OnSlotEnterIdle,
-                BehaviorHookContext::Slot { slot },
+                BehaviorHookContext::Slot { slot, member: 0 },
                 None,
                 None,
                 None,
@@ -2454,8 +2507,10 @@ impl Simulation {
             },
             CompiledGuard::SlotIs { slot } => matches!(
                 ctx,
-                BehaviorHookContext::Slot { slot: actual }
-                    if self.behavior_slot_matches(unit_id, actual, slot)
+                BehaviorHookContext::Slot {
+                    slot: actual,
+                    member,
+                } if self.behavior_slot_matches(unit_id, actual, member, slot)
             ),
             CompiledGuard::CanPreempt => self.actors[&unit_id].skills.can_preempt(),
             CompiledGuard::HasPermanentPreemption => {
@@ -2463,15 +2518,38 @@ impl Simulation {
             }
             CompiledGuard::MainAtRest => self.main_skill_at_rest(unit_id),
             CompiledGuard::SlotTargetInRange { slot } => self
-                .resolve_behavior_slot(unit_id, slot)
-                .is_some_and(|slot| {
-                    let skill_ref = SkillRef {
-                        owner: FightActorRef::Unit(unit_id),
-                        slot,
-                    };
-                    self.skill(skill_ref)
-                        .attack_target()
-                        .is_some_and(|target| self.target_in_attack_range(skill_ref, target))
+                .resolve_behavior_slot_members(unit_id, slot)
+                .is_some_and(|resolved| {
+                    let owner = FightActorRef::Unit(unit_id);
+                    match resolved {
+                        ResolvedBehaviorSlot::Main => {
+                            let skill_ref = SkillRef::main(owner);
+                            self.skill(skill_ref).attack_target().is_some_and(|target| {
+                                self.target_in_attack_range(skill_ref, target)
+                            })
+                        }
+                        ResolvedBehaviorSlot::MainJoined(members) => {
+                            let skill_ref = SkillRef::main(owner);
+                            members.into_iter().any(|member| {
+                                self.skill(skill_ref)
+                                    .group_skill(member)
+                                    .attack_target()
+                                    .is_some_and(|target| {
+                                        self.slot_target_in_attack_range(
+                                            skill_ref,
+                                            Some(member),
+                                            target,
+                                        )
+                                    })
+                            })
+                        }
+                        ResolvedBehaviorSlot::Extra(indices) => indices.into_iter().any(|idx| {
+                            let skill_ref = SkillRef::extra(owner, idx);
+                            self.skill(skill_ref).attack_target().is_some_and(|target| {
+                                self.target_in_attack_range(skill_ref, target)
+                            })
+                        }),
+                    }
                 }),
             CompiledGuard::Alive => self.actors.get(&unit_id).is_some_and(Actor::alive),
             CompiledGuard::MainSearcherActive => !self.actors[&unit_id].skills.main.idle,
@@ -2516,7 +2594,9 @@ impl Simulation {
                 };
                 compare_q32(*op, dist_q32, rhs_q32)
             }
-            CompiledGuard::HasSlot { slot } => self.resolve_behavior_slot(unit_id, slot).is_some(),
+            CompiledGuard::HasSlot { slot } => {
+                self.resolve_behavior_slot_members(unit_id, slot).is_some()
+            }
             CompiledGuard::DomainIs { domain } => {
                 let actor = &self.actors[&unit_id];
                 actor.domain == resolve_behavior_domain(actor.rules.domain, *domain)

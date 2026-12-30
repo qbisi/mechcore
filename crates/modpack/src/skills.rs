@@ -1942,6 +1942,16 @@ fn validate_unit_slots(unit_slug: &str, unit: &UnitSpec, rules: &PackRules) -> R
             | SlotScheduling::Independent
             | SlotScheduling::FsmControlled => {}
             SlotScheduling::JoinGroup { target_slot } => {
+                if slot.deferred_on_travel {
+                    return Err(format!(
+                        "{ctx}: `join_group` slot does not support `deferred_on_travel`"
+                    ));
+                }
+                if slot.initial_state != SlotInitialState::Active {
+                    return Err(format!(
+                        "{ctx}: `join_group` slot requires `initial_state = \"active\"`"
+                    ));
+                }
                 let target = &unit.skill_slots[target_slot];
                 if target.role() != SkillSlotRole::Main
                     || target.topology.layout != WeaponLayout::Group

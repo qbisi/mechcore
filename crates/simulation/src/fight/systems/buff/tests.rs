@@ -435,7 +435,7 @@ fn siege_mode_entrench_idle_exit_unpacking_and_emp_exit() {
     let be = unit_on(&sim_emp, 0);
     sim_emp.set_tech_disabled(be, true).unwrap();
     sim_emp
-        .on_behaviors_slot_blow_committed(be, crate::fight::SkillSlot::Main)
+        .on_behaviors_slot_blow_committed(be, crate::fight::SkillSlot::Main, 0)
         .unwrap();
     sim_emp.step_post_terrain_behaviors().unwrap();
     assert_eq!(

@@ -294,7 +294,11 @@ impl Simulation {
 
     /// Toggles `disabled` on non-`emp_immune` extra skills (including grouped
     /// siblings) and joined main-group slots.
-    fn sync_extra_and_joined_skills_for_emp(&mut self, actor_id: u64, now_disabled: bool) {
+    pub(in crate::fight) fn sync_extra_and_joined_skills_for_emp(
+        &mut self,
+        actor_id: u64,
+        now_disabled: bool,
+    ) {
         if let Some(extras) = self.extra_skills.get(&actor_id) {
             let actor = self
                 .actors

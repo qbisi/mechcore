@@ -1750,7 +1750,7 @@ impl Simulation {
                     joined.half_angle_mdeg
                 });
             let rotation = if skill.standalone() {
-                skill.weapon_rotations_q32[slot]
+                skill.weapon_rotations_q32[attack.weapons.first_weapon_for_member(slot)]
             } else {
                 actor.slot_main_rotation_q32(attack, skill, slot)
             };

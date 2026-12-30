@@ -567,3 +567,97 @@ fn expands_slot_policy_presets_and_sparse_patches() {
         )
     );
 }
+
+#[test]
+fn join_group_rejects_deferred_and_non_active_and_resolves_per_skill_members() {
+    let make_group_slot = |order: i32, indices: Vec<i32>, scheduling: SlotScheduling| {
+        let mut slot = sample_slot(
+            order,
+            matches!(scheduling, SlotScheduling::Primary).then(|| base_instant_skill(100)),
+            scheduling,
+            indices,
+        );
+        slot.topology.layout = WeaponLayout::Group;
+        slot.topology.per_skill = Some(2);
+        slot.topology.fusillade = Some(false);
+        slot.topology.allow_same_target = Some(true);
+        slot
+    };
+    let make_join = || {
+        make_group_slot(
+            10,
+            vec![4, 5],
+            SlotScheduling::JoinGroup {
+                target_slot: "main".into(),
+            },
+        )
+    };
+
+    for (deferred, locked, needle) in [
+        (true, false, "does not support `deferred_on_travel`"),
+        (false, true, "requires `initial_state = \"active\"`"),
+    ] {
+        expect_invalid(
+            |r| {
+                let u = r.units.get_mut("sniper").unwrap();
+                u.skill_slots.insert(
+                    "main".into(),
+                    make_group_slot(0, vec![0, 1, 2, 3], SlotScheduling::Primary),
+                );
+                let mut j = make_join();
+                j.deferred_on_travel = deferred;
+                if locked {
+                    j.initial_state = SlotInitialState::Locked;
+                }
+                u.skill_slots.insert("extra_pod".into(), j);
+            },
+            needle,
+        );
+    }
+
+    let mut rules = reference_rules();
+    let u = rules.units.get_mut("sniper").unwrap();
+    u.skill_slots.insert(
+        "main".into(),
+        make_group_slot(0, vec![0, 1, 2, 3], SlotScheduling::Primary),
+    );
+    u.technologies.insert(
+        "twin_pod".into(),
+        crate::pack_rules::TechSpec {
+            supply: 200,
+            emp_immune: false,
+            deferred: false,
+            init_order: None,
+            effects: Vec::new(),
+        },
+    );
+    let mut j = make_join();
+    j.unlock = SlotUnlock::Tech {
+        tech: "twin_pod".into(),
+    };
+    u.skill_slots.insert("twin_pod".into(), j);
+    validate_pack_skills(&rules).unwrap();
+
+    let ids = ResolvedIds::resolve(&rules, None).unwrap();
+    let tid = ids.technology_id("sniper", "twin_pod").unwrap();
+    let resolved = resolve_unit_skill_slots(&rules, &ids, "sniper", &HashSet::from([tid]));
+    let summary: Vec<(u16, &str, bool, &[i32])> = resolved
+        .iter()
+        .map(|s| {
+            (
+                s.slot,
+                s.slot_id,
+                s.joins_main_group,
+                s.weapon_indices.as_slice(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            (0, "main", false, &[0, 1][..]),
+            (1, "main", false, &[2, 3][..]),
+            (2, "twin_pod", true, &[4, 5][..]),
+        ]
+    );
+}

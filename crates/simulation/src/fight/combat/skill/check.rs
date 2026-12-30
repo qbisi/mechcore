@@ -343,7 +343,7 @@ impl Simulation {
                 joined.half_angle_mdeg
             });
         let rotation = if skill.standalone() {
-            skill.weapon_rotations_q32[slot]
+            skill.weapon_rotations_q32[attack.weapons.first_weapon_for_member(slot)]
         } else {
             actor.slot_main_rotation_q32(attack, skill, slot)
         };
@@ -527,25 +527,31 @@ impl Simulation {
         let actor = &self.actors[&actor_id];
         let slot = slot.unwrap_or(0);
         let (arc, rotation, mount) = match skill_ref.slot {
-            SkillSlot::Main => (
-                actor
-                    .rules
-                    .attack
-                    .weapons
-                    .arcs
-                    .as_ref()
-                    .and_then(|arcs| arcs.get(slot)),
-                actor.skills.main.weapon_rotations_q32.get(slot),
-                actor.rules.attack.weapons.mount,
-            ),
+            SkillSlot::Main => {
+                let weapon_idx = actor.rules.attack.weapons.first_weapon_for_member(slot);
+                (
+                    actor
+                        .rules
+                        .attack
+                        .weapons
+                        .arcs
+                        .as_ref()
+                        .and_then(|arcs| arcs.get(weapon_idx)),
+                    actor.skills.main.weapon_rotations_q32.get(weapon_idx),
+                    actor.rules.attack.weapons.mount,
+                )
+            }
             SkillSlot::Extra(index) => {
                 let Some(extra) = self.extra_skills.get(&actor_id).and_then(|v| v.get(index))
                 else {
                     return false;
                 };
+                let weapon_idx = extra.attack.weapons.first_weapon_for_member(slot);
                 (
-                    extra.arc(slot),
-                    actor.skills.extras[index].weapon_rotations_q32.get(slot),
+                    extra.arc(weapon_idx),
+                    actor.skills.extras[index]
+                        .weapon_rotations_q32
+                        .get(weapon_idx),
                     extra.attack.weapons.mount,
                 )
             }

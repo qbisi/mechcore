@@ -1056,22 +1056,30 @@ pub(in crate::fight) fn build_actor_extra_skills(
     }
     let init_rot = mdeg_to_degrees_q32(actor.placement.rotation);
     let mut joined_slots: Vec<skill::JoinedSlot> = Vec::new();
-    let own_main_weapons = actor.rules.attack.weapons.indices.len();
+    let main_per_skill = actor.rules.attack.weapons.weapons_per_member();
+    let own_main_members = actor.rules.attack.weapons.indices.len() / main_per_skill;
     let mut runtime_extras: Vec<skill::ExtraSkillRuntime> = Vec::new();
     for cfg in configs {
         match &cfg.kind {
             crate::rules::CompiledSlotKind::JoinMainGroup { indices, overrides } => {
+                debug_assert_eq!(
+                    indices.len() % main_per_skill,
+                    0,
+                    "join_group weapon count must be a multiple of main per_skill"
+                );
+                let added_members = indices.len() / main_per_skill;
                 actor.rules.attack.weapons.indices.extend(indices);
                 let half_angle_mdeg = overrides
                     .attack_half_angle_mdeg
                     .unwrap_or_else(|| actor.rules.attack.attack_half_angle_mdeg());
                 let slot = skill::JoinedSlot {
+                    slot_id: cfg.slot_id.clone(),
                     range: overrides.range_offset_mm,
                     half_angle_mdeg,
                     emp_immune: cfg.emp_immune,
                     tech_id: cfg.tech_id,
                 };
-                joined_slots.extend(std::iter::repeat_n(slot, indices.len()));
+                joined_slots.extend(std::iter::repeat_n(slot, added_members));
             }
             crate::rules::CompiledSlotKind::Extra(slot) => {
                 let crate::rules::CompiledExtraSlot {
@@ -1155,7 +1163,7 @@ pub(in crate::fight) fn build_actor_extra_skills(
     if !joined_slots.is_empty() {
         let mut rebuilt = combat::mech::main_skill(&actor.rules, &actor.placement);
         if let Some(group) = rebuilt.group.as_mut() {
-            group.joined = (1..own_main_weapons)
+            group.joined = (1..own_main_members)
                 .map(|_| None)
                 .chain(joined_slots.into_iter().map(Some))
                 .collect();
