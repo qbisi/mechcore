@@ -165,13 +165,6 @@
     },
     "sticky_oil_bomb": {
       "supply": 100,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "fire_range_add": 40,
-          "fire_life_time_add": 7
-        }
-      ],
       "weapon": {
         "mounts": [
           1

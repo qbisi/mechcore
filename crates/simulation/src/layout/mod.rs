@@ -11,7 +11,7 @@ use mechcore_document::{NativeFormation, SidePlan};
 
 use crate::{
     Error, Result,
-    data::{Channel, Entry, ExperienceRate, Stats},
+    data::{Channel, Correction, Entry, ExperienceRate, Index, Stats},
     modifier::{
         BoundBehavior, BoundBuffDeathSummon, BoundBuffImmunity, BoundBuffTrigger,
         BoundCarriedShield, BoundDamageRule, BoundDeathSummon, BoundPersonalShield,
@@ -977,6 +977,7 @@ fn assemble_unit_loadout(
             .then_with(|| a.slot_id.cmp(&b.slot_id))
     });
     append_gate_production_lines(&draft.extra_skills, &mut draft.production_lines);
+    append_extra_weapon_ground_fire_corrections(&draft.extra_skills, &mut draft.corrections);
     if let Some(eq) = equip {
         applied_ok &= refused
             .hold(
@@ -1330,6 +1331,52 @@ fn push_intrinsic_skill_behaviors(
             machine_actions: Vec::new(),
         },
     });
+}
+
+fn extra_weapon_ground_fire(extra: &crate::rules::ExtraSkillConfig) -> Option<(i64, i64)> {
+    let CompiledSlotKind::Extra(slot) = &extra.kind else {
+        return None;
+    };
+    let terrain = slot.spawn_terrain.as_ref()?;
+    let life_q32 = match terrain.kind {
+        mechcore_modpack::pack_rules::TerrainKind::Fire => terrain.life_time_q32.unwrap_or(0),
+        mechcore_modpack::pack_rules::TerrainKind::Oil => terrain.fire_life_time_q32.unwrap_or(0),
+        mechcore_modpack::pack_rules::TerrainKind::Fog
+        | mechcore_modpack::pack_rules::TerrainKind::Acid
+        | mechcore_modpack::pack_rules::TerrainKind::Sandstorm => 0,
+    };
+    (life_q32 > 0).then_some((terrain.radius_q32, life_q32))
+}
+
+/// Automatically derives unit-channel ground-fire additions (`GroundFireRange`,
+/// `GroundFireLifeTime`) from burning/oil extra weapons during loadout
+/// assembly, matching original-game additive stacking without manual
+/// duplication in pack JSON.
+fn append_extra_weapon_ground_fire_corrections(
+    extra_skills: &[crate::rules::ExtraSkillConfig],
+    out: &mut Vec<(Channel, Entry)>,
+) {
+    const EXTRA_WEAPON_SOURCE: &str = "extra weapon";
+    for extra in extra_skills {
+        if let Some((range_q32, life_q32)) = extra_weapon_ground_fire(extra) {
+            out.push((
+                Channel::Unit,
+                Entry {
+                    index: Index::GroundFireRange,
+                    source: EXTRA_WEAPON_SOURCE.into(),
+                    correction: Correction::Value(range_q32),
+                },
+            ));
+            out.push((
+                Channel::Unit,
+                Entry {
+                    index: Index::GroundFireLifeTime,
+                    source: EXTRA_WEAPON_SOURCE.into(),
+                    correction: Correction::Value(life_q32),
+                },
+            ));
+        }
+    }
 }
 
 fn append_gate_production_lines(
