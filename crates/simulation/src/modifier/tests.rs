@@ -11,6 +11,7 @@ use mechcore_modpack::pack_rules::{
 use crate::{
     Record, SimulationCatalog, SimulationOptions,
     data::{Channel, Entry, ExperienceRate, Stats},
+    modifier::UnitLoadoutDraft,
     rules::{UnitConfig, UnitDomain},
     test_support::{LayoutDraft, PackDraft, sandbox_catalog},
 };
@@ -22,25 +23,11 @@ fn apply_equips(
     unit: &UnitConfig,
     entries: &mut Vec<(Channel, Entry)>,
 ) -> crate::Result<()> {
-    let mut exp = ExperienceRate::default();
-    let mut traits = super::UnitRuntimeTraits::default();
-    sim.modifiers.apply_equipments(
-        equips,
-        squad_count,
-        unit,
-        1,
-        entries,
-        &mut exp,
-        &mut traits,
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-    )
+    let mut draft = UnitLoadoutDraft::default();
+    sim.modifiers
+        .apply_equipments(equips, squad_count, unit, 1, &mut draft)?;
+    entries.extend(draft.corrections);
+    Ok(())
 }
 
 fn apply_techs(
@@ -50,31 +37,11 @@ fn apply_techs(
     unit: &UnitConfig,
     entries: &mut Vec<(Channel, Entry)>,
 ) -> crate::Result<()> {
-    let mut exp = ExperienceRate::default();
-    let mut traits = super::UnitRuntimeTraits::default();
-    sim.modifiers.apply_technologies(
-        techs,
-        unit_slug,
-        unit,
-        1,
-        entries,
-        &mut exp,
-        &mut traits,
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut None,
-        &mut None,
-        &mut Vec::new(),
-    )
+    let mut draft = UnitLoadoutDraft::default();
+    sim.modifiers
+        .apply_technologies(techs, unit_slug, unit, 1, &mut draft)?;
+    entries.extend(draft.corrections);
+    Ok(())
 }
 
 fn try_simulate(sim: &SimulationCatalog, draft: &LayoutDraft) -> crate::Result<()> {
@@ -129,20 +96,19 @@ fn reference_specialists_upgrades_and_free_redeploy_equipment_apply_cleanly() {
         sim.modifiers.check_specialist(id).unwrap();
     }
 
-    let mut entries = Vec::new();
-    let mut exp = ExperienceRate::default();
+    let mut draft = UnitLoadoutDraft::default();
     sim.modifiers
         .apply_specialists(
             &[elite_sniper, tactical, supply, attack_boost, defense_boost],
             sniper,
             1,
-            &mut entries,
-            &mut exp,
-            &mut Vec::new(),
+            &mut draft,
         )
         .unwrap();
-    apply_equips(sim, &[jump_thruster], 1, sniper, &mut entries).unwrap();
-    let buffed = Stats::corrected(sniper, 1, &entries).unwrap();
+    sim.modifiers
+        .apply_equipments(&[jump_thruster], 1, sniper, 1, &mut draft)
+        .unwrap();
+    let buffed = Stats::corrected(sniper, 1, &draft.corrections).unwrap();
     assert!(
         buffed.attack_damage_against(UnitDomain::Ground)
             > base_sniper.attack_damage_against(UnitDomain::Ground)
@@ -153,20 +119,13 @@ fn reference_specialists_upgrades_and_free_redeploy_equipment_apply_cleanly() {
         base_sniper.move_speed_q32() + (4_i64 << 32)
     );
 
-    let mut brawler_entries = Vec::new();
+    let mut brawler_draft = UnitLoadoutDraft::default();
     sim.modifiers
-        .apply_specialists(
-            &[elite_sniper],
-            brawler,
-            1,
-            &mut brawler_entries,
-            &mut exp,
-            &mut Vec::new(),
-        )
+        .apply_specialists(&[elite_sniper], brawler, 1, &mut brawler_draft)
         .unwrap();
-    assert_eq!(brawler_entries.len(), 0);
+    assert_eq!(brawler_draft.corrections.len(), 0);
     assert_eq!(
-        Stats::corrected(brawler, 1, &brawler_entries)
+        Stats::corrected(brawler, 1, &brawler_draft.corrections)
             .unwrap()
             .attack_damage_against(UnitDomain::Ground),
         base_brawler.attack_damage_against(UnitDomain::Ground)

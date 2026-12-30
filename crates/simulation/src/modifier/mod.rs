@@ -74,25 +74,198 @@ pub(crate) struct EmpTechSource {
     pub(crate) superseded_if: Option<EmpSingleSourceKind>,
 }
 
+/// Accumulator for all pre-battle modifiers, traits, shields, behaviors,
+/// buffs, extra skills, and production lines bound onto one unit or formation.
+#[derive(Debug, Default)]
+pub(crate) struct UnitLoadoutDraft {
+    pub(crate) corrections: Vec<(Channel, Entry)>,
+    pub(crate) experience_rate: ExperienceRate,
+    pub(crate) unit_experience_rate: ExperienceRate,
+    pub(crate) traits: UnitRuntimeTraits,
+    pub(crate) damage_rules: Vec<BoundDamageRule>,
+    pub(crate) squad_links: Vec<BoundSquadLink>,
+    pub(crate) unit_interceptors: Vec<BoundUnitInterceptor>,
+    pub(crate) behaviors: Vec<BoundBehavior>,
+    pub(crate) personal_shields: Vec<BoundPersonalShield>,
+    pub(crate) carried_shields: Vec<BoundCarriedShield>,
+    pub(crate) buff_triggers: Vec<BoundBuffTrigger>,
+    pub(crate) buff_immunities: Vec<BoundBuffImmunity>,
+    pub(crate) extra_skills: Vec<ExtraSkillConfig>,
+    pub(crate) production_lines: Vec<BoundProductionLine>,
+    pub(crate) movement_event_lines: Vec<(String, BoundProductionLine)>,
+    pub(crate) death_summon: Option<BoundDeathSummon>,
+    pub(crate) rebirth: Option<BoundRebirth>,
+    pub(crate) emp_tech_sources: Vec<EmpTechSource>,
+}
+
+/// Compiled combat effects shared verbatim by unit technologies and equipments.
 #[derive(Debug, Clone, Default)]
-struct CompiledTechnologyBody {
-    stat_modifiers: Vec<CompiledStatModifier>,
+struct CompiledCommonEffects {
     targeting_rules: Vec<CompiledTargetingRule>,
     sweep_overrides: Vec<CompiledSweepOverride>,
     rvo_team_group: bool,
     damage_rules: Vec<CompiledDamageRule>,
     squad_links: Vec<CompiledSquadLink>,
-    intercept_missiles: Vec<CompiledInterceptMissile>,
     behaviors: Vec<(Option<String>, CompiledBehavior)>,
     shields: Vec<CompiledShieldEffect>,
     buff_triggers: Vec<CompiledBuffTrigger>,
     buff_immunities: Vec<CompiledBuffImmunity>,
-    extra_skills: Vec<ExtraSkillConfig>,
     production_lines: Vec<BoundProductionLine>,
+}
+
+impl CompiledCommonEffects {
+    /// Compiles one effect belonging to the shared technology/equipment subset.
+    /// Returns `None` for caller-specific variants (`StatModifiers`,
+    /// `InterceptMissile`, `Behavior`, `Production`, `Rebirth`).
+    fn compile_shared(
+        &mut self,
+        who: &str,
+        effect: &Effect,
+        doc: &CompiledCatalog,
+    ) -> Option<std::result::Result<(), String>> {
+        let map_err = |reason: String| format!("{who}: {reason}");
+        match effect {
+            Effect::TargetingRule(rule) => Some(
+                CompiledTargetingRule::compile(rule)
+                    .map(|c| self.targeting_rules.push(c))
+                    .map_err(map_err),
+            ),
+            Effect::SweepOverride(sweep) => Some(
+                CompiledSweepOverride::compile(sweep)
+                    .map(|c| self.sweep_overrides.push(c))
+                    .map_err(map_err),
+            ),
+            Effect::DeploymentTrait {
+                trait_kind: DeploymentTraitKind::FreeRedeploy,
+            } => Some(Ok(())),
+            Effect::DeploymentTrait {
+                trait_kind: DeploymentTraitKind::RvoTeamGroup,
+            } => {
+                self.rvo_team_group = true;
+                Some(Ok(()))
+            }
+            Effect::DamageRule(rule) => Some(
+                CompiledDamageRule::compile(rule, doc)
+                    .map(|c| self.damage_rules.push(c))
+                    .map_err(map_err),
+            ),
+            Effect::SquadLink(link) => Some(
+                CompiledSquadLink::compile(link)
+                    .map(|c| self.squad_links.push(c))
+                    .map_err(map_err),
+            ),
+            Effect::Shield(shield) => Some(
+                CompiledShieldEffect::compile(shield)
+                    .map(|c| self.shields.push(c))
+                    .map_err(map_err),
+            ),
+            Effect::BuffTrigger(trigger) => Some(
+                CompiledBuffTrigger::compile(trigger, doc)
+                    .map(|c| self.buff_triggers.push(c))
+                    .map_err(map_err),
+            ),
+            Effect::BuffImmunity(immunity) => Some(
+                CompiledBuffImmunity::compile(immunity, doc)
+                    .map(|c| self.buff_immunities.push(c))
+                    .map_err(map_err),
+            ),
+            Effect::StatModifiers(_)
+            | Effect::InterceptMissile(_)
+            | Effect::Behavior(_)
+            | Effect::Production(_)
+            | Effect::Rebirth(_) => None,
+        }
+    }
+
+    fn apply_traits(
+        &self,
+        rules: &UnitConfig,
+        emp_affected: bool,
+        raw: &mut Vec<(Channel, Index, crate::data::Correction)>,
+        traits: &mut UnitRuntimeTraits,
+    ) -> Result<bool> {
+        let mut inverse_air_extra_skills = false;
+        for rule in &self.targeting_rules {
+            inverse_air_extra_skills |= rule.inverses_air_extra_skills();
+            rule.evaluate(rules, emp_affected, raw, traits)?;
+        }
+        for &sweep in &self.sweep_overrides {
+            traits.apply_sweep_override(sweep, emp_affected);
+        }
+        if self.rvo_team_group {
+            traits.rvo_team_group = true;
+        }
+        Ok(inverse_air_extra_skills)
+    }
+
+    fn bind(
+        &self,
+        source_kind: RuleSourceKind,
+        source_id: i32,
+        emp_immune: bool,
+        level: i64,
+        draft: &mut UnitLoadoutDraft,
+    ) -> Result<()> {
+        for rule in &self.damage_rules {
+            draft
+                .damage_rules
+                .push(rule.bind(source_kind, source_id, emp_immune, level));
+        }
+        for (decl_idx, link) in self.squad_links.iter().enumerate() {
+            let decl_index = u16::try_from(decl_idx)
+                .map_err(|_| Error::new("squad_link declaration index exceeds u16"))?;
+            draft
+                .squad_links
+                .push(link.bind(source_kind, source_id, decl_index, emp_immune));
+        }
+        for (template, machine) in &self.behaviors {
+            draft.behaviors.push(BoundBehavior {
+                source_kind,
+                source_id,
+                emp_immune,
+                level,
+                template: template.clone(),
+                machine: machine.clone(),
+            });
+        }
+        for shield in &self.shields {
+            shield.bind(
+                source_kind,
+                source_id,
+                emp_immune,
+                level,
+                &mut draft.personal_shields,
+                &mut draft.carried_shields,
+            );
+        }
+        for (decl_idx, trigger) in self.buff_triggers.iter().enumerate() {
+            let decl_index = u16::try_from(decl_idx)
+                .map_err(|_| Error::new("buff_trigger declaration index exceeds u16"))?;
+            draft
+                .buff_triggers
+                .push(trigger.bind(source_kind, source_id, decl_index, emp_immune));
+        }
+        for immunity in &self.buff_immunities {
+            draft
+                .buff_immunities
+                .push(immunity.bind(source_kind, source_id, emp_immune));
+        }
+        draft
+            .production_lines
+            .extend(self.production_lines.iter().cloned());
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct CompiledTechnologyBody {
+    stat_modifiers: Vec<CompiledStatModifier>,
+    common: CompiledCommonEffects,
+    intercept_missiles: Vec<CompiledInterceptMissile>,
+    extra_skills: Vec<ExtraSkillConfig>,
     movement_event_productions: Vec<(String, BoundProductionLine)>,
     death_summon: Option<CompiledDeathSummon>,
     rebirth: Option<BoundRebirth>,
-    free_redeploy: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -114,17 +287,7 @@ struct CompiledEquipmentBody {
     /// `(condition, reaches_extra_skills, modifier)`.
     self_modifiers: Vec<(Option<EffectCondition>, bool, CompiledStatModifier)>,
     allied_auras: Vec<AlliedAura>,
-    targeting_rules: Vec<CompiledTargetingRule>,
-    sweep_overrides: Vec<CompiledSweepOverride>,
-    rvo_team_group: bool,
-    damage_rules: Vec<CompiledDamageRule>,
-    squad_links: Vec<CompiledSquadLink>,
-    behaviors: Vec<(Option<String>, CompiledBehavior)>,
-    shields: Vec<CompiledShieldEffect>,
-    buff_triggers: Vec<CompiledBuffTrigger>,
-    buff_immunities: Vec<CompiledBuffImmunity>,
-    production_lines: Vec<BoundProductionLine>,
-    free_redeploy: bool,
+    common: CompiledCommonEffects,
 }
 
 #[derive(Debug, Clone)]
@@ -207,14 +370,16 @@ impl ModifierTable {
                     ))
                 } else {
                     compile_technology_body(
-                        &format!("technology {unit_slug}.{tech_slug}"),
-                        unit_slug,
-                        tech_slug,
-                        tech_id,
-                        tech.emp_immune,
+                        TechCompileTarget {
+                            who: &format!("technology {unit_slug}.{tech_slug}"),
+                            unit_slug,
+                            tech_slug,
+                            tech_id,
+                            emp_immune: tech.emp_immune,
+                            unit_movement,
+                        },
                         &tech.effects,
                         unlocked_slots,
-                        unit_movement,
                         doc,
                         &doc.behaviors,
                     )
@@ -365,16 +530,14 @@ impl ModifierTable {
     }
 
     /// Evaluates active specialists and expanded chain facility upgrades for a
-    /// unit matching `rules` at `level`, appending overlay entries, bound
-    /// behaviors, and updating formation-level `exp_rate`.
+    /// unit matching `rules` at `level`, populating overlay entries, bound
+    /// behaviors, and formation-level `experience_rate` in `draft`.
     pub(crate) fn apply_specialists(
         &self,
         specialist_ids: &[i32],
         rules: &UnitConfig,
         level: i64,
-        out: &mut Vec<(Channel, Entry)>,
-        exp_rate: &mut ExperienceRate,
-        behaviors: &mut Vec<BoundBehavior>,
+        draft: &mut UnitLoadoutDraft,
     ) -> Result<()> {
         let category = rules.category();
         for &specialist_id in specialist_ids {
@@ -394,20 +557,22 @@ impl ModifierTable {
             }
             let mut raw = Vec::new();
             for modifier in &body.unit_modifiers {
-                modifier.evaluate(level, &mut raw, exp_rate);
+                modifier.evaluate(level, &mut raw, &mut draft.experience_rate);
             }
-            out.extend(raw.into_iter().map(|(channel, index, correction)| {
-                (
-                    channel,
-                    Entry {
-                        index,
-                        source: MODIFIER_SOURCE.into(),
-                        correction,
-                    },
-                )
-            }));
+            draft
+                .corrections
+                .extend(raw.into_iter().map(|(channel, index, correction)| {
+                    (
+                        channel,
+                        Entry {
+                            index,
+                            source: MODIFIER_SOURCE.into(),
+                            correction,
+                        },
+                    )
+                }));
             for (template, machine) in &body.behaviors {
-                behaviors.push(BoundBehavior {
+                draft.behaviors.push(BoundBehavior {
                     source_kind: RuleSourceKind::Specialist,
                     source_id: specialist_id,
                     emp_immune: true,
@@ -479,33 +644,15 @@ impl ModifierTable {
     }
 
     /// Evaluates researched technologies belonging to `unit_slug` at `level`,
-    /// appending overlay entries, reactive damage rules, squad links, unit
-    /// interceptors, combat behaviors, updating `unit_exp_rate`, and populating
-    /// side-table `traits`.
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    /// populating overlays, traits, side-table rules, extra skills, and
+    /// EMP-suppression metadata in `draft`.
     pub(crate) fn apply_technologies(
         &self,
         tech_ids: &[i32],
         unit_slug: &str,
         rules: &UnitConfig,
         level: i64,
-        out: &mut Vec<(Channel, Entry)>,
-        unit_exp_rate: &mut ExperienceRate,
-        traits: &mut UnitRuntimeTraits,
-        damage_rules: &mut Vec<BoundDamageRule>,
-        squad_links: &mut Vec<BoundSquadLink>,
-        unit_interceptors: &mut Vec<BoundUnitInterceptor>,
-        behaviors: &mut Vec<BoundBehavior>,
-        personal_shields: &mut Vec<BoundPersonalShield>,
-        carried_shields: &mut Vec<BoundCarriedShield>,
-        buff_triggers: &mut Vec<BoundBuffTrigger>,
-        buff_immunities: &mut Vec<BoundBuffImmunity>,
-        extra_skills: &mut Vec<ExtraSkillConfig>,
-        production_lines: &mut Vec<BoundProductionLine>,
-        movement_event_productions: &mut Vec<(String, BoundProductionLine)>,
-        death_summon: &mut Option<BoundDeathSummon>,
-        rebirth: &mut Option<BoundRebirth>,
-        emp_tech_sources: &mut Vec<EmpTechSource>,
+        draft: &mut UnitLoadoutDraft,
     ) -> Result<()> {
         for &tech_id in tech_ids {
             let Some(entry) = self.technologies.get(&tech_id) else {
@@ -520,19 +667,11 @@ impl ModifierTable {
             let emp_affected = !entry.emp_immune;
             let mut raw = Vec::new();
             for modifier in &body.stat_modifiers {
-                modifier.evaluate(level, &mut raw, unit_exp_rate);
+                modifier.evaluate(level, &mut raw, &mut draft.unit_experience_rate);
             }
-            let mut inverse_air_extra_skills = false;
-            for rule in &body.targeting_rules {
-                inverse_air_extra_skills |= rule.inverses_air_extra_skills();
-                rule.evaluate(rules, emp_affected, &mut raw, traits)?;
-            }
-            for &sweep in &body.sweep_overrides {
-                traits.apply_sweep_override(sweep, emp_affected);
-            }
-            if body.rvo_team_group {
-                traits.rvo_team_group = true;
-            }
+            let inverse_air_extra_skills =
+                body.common
+                    .apply_traits(rules, emp_affected, &mut raw, &mut draft.traits)?;
             let source = if emp_affected {
                 TECH_MODIFIER_SOURCE
             } else {
@@ -563,170 +702,66 @@ impl ModifierTable {
                 })
                 .collect();
             if emp_affected {
-                let no_other_effects = body.targeting_rules.is_empty()
-                    && body.sweep_overrides.is_empty()
-                    && !body.rvo_team_group
-                    && body.squad_links.is_empty()
-                    && body.intercept_missiles.is_empty()
-                    && body.buff_triggers.is_empty()
-                    && body.buff_immunities.is_empty()
-                    && body.extra_skills.is_empty()
-                    && body.production_lines.is_empty()
-                    && body.movement_event_productions.is_empty()
-                    && body.death_summon.is_none()
-                    && body.rebirth.is_none();
-                let superseded_if = if no_other_effects
-                    && body.damage_rules.is_empty()
-                    && body.behaviors.is_empty()
-                    && body.shields.len() == 1
-                {
-                    match body.shields[0] {
-                        CompiledShieldEffect::Personal { .. } => {
-                            Some(EmpSingleSourceKind::PersonalShield)
-                        }
-                        CompiledShieldEffect::CarriedDome { .. } => {
-                            Some(EmpSingleSourceKind::CarriedShield)
-                        }
-                    }
-                } else if no_other_effects
-                    && body.shields.is_empty()
-                    && body.behaviors.is_empty()
-                    && body.damage_rules.len() == 1
-                    && matches!(
-                        body.damage_rules[0].action,
-                        effects::CompiledDamageAction::HealAttacker { .. }
-                    )
-                {
-                    Some(EmpSingleSourceKind::HealAttacker)
-                } else if no_other_effects
-                    && body.shields.is_empty()
-                    && body.damage_rules.is_empty()
-                    && body.behaviors.len() == 1
-                    && let Some(template) = &body.behaviors[0].0
-                {
-                    Some(EmpSingleSourceKind::BehaviorTemplate(template.clone()))
-                } else {
-                    None
-                };
-                let changes_domain = body.behaviors.iter().any(|(_, m)| m.changes_domain());
-                emp_tech_sources.push(EmpTechSource {
-                    source_id: tech_id,
-                    changes_domain,
-                    corrections: entries.clone(),
+                record_emp_tech_source(
+                    tech_id,
+                    body,
+                    &entries,
                     inverse_air_extra_skills,
-                    superseded_if,
-                });
-            }
-            out.extend(entries);
-            for rule in &body.damage_rules {
-                damage_rules.push(rule.bind(
-                    RuleSourceKind::Technology,
-                    tech_id,
-                    entry.emp_immune,
-                    level,
-                ));
-            }
-            for (decl_idx, link) in body.squad_links.iter().enumerate() {
-                let decl_index = u16::try_from(decl_idx)
-                    .map_err(|_| Error::new("squad_link declaration index exceeds u16"))?;
-                squad_links.push(link.bind(
-                    RuleSourceKind::Technology,
-                    tech_id,
-                    decl_index,
-                    entry.emp_immune,
-                ));
-            }
-            for &intercept in &body.intercept_missiles {
-                unit_interceptors.push(intercept.bind(tech_id, entry.emp_immune));
-            }
-            for (template, machine) in &body.behaviors {
-                behaviors.push(BoundBehavior {
-                    source_kind: RuleSourceKind::Technology,
-                    source_id: tech_id,
-                    emp_immune: entry.emp_immune,
-                    level,
-                    template: template.clone(),
-                    machine: machine.clone(),
-                });
-            }
-            for shield in &body.shields {
-                shield.bind(
-                    RuleSourceKind::Technology,
-                    tech_id,
-                    entry.emp_immune,
-                    level,
-                    personal_shields,
-                    carried_shields,
+                    &mut draft.emp_tech_sources,
                 );
             }
-            for (decl_idx, trigger) in body.buff_triggers.iter().enumerate() {
-                let decl_index = u16::try_from(decl_idx)
-                    .map_err(|_| Error::new("buff_trigger declaration index exceeds u16"))?;
-                buff_triggers.push(trigger.bind(
-                    RuleSourceKind::Technology,
-                    tech_id,
-                    decl_index,
-                    entry.emp_immune,
-                ));
-            }
-            for immunity in &body.buff_immunities {
-                buff_immunities.push(immunity.bind(
-                    RuleSourceKind::Technology,
-                    tech_id,
-                    entry.emp_immune,
-                ));
+            draft.corrections.extend(entries);
+            body.common.bind(
+                RuleSourceKind::Technology,
+                tech_id,
+                entry.emp_immune,
+                level,
+                draft,
+            )?;
+            for &intercept in &body.intercept_missiles {
+                draft
+                    .unit_interceptors
+                    .push(intercept.bind(tech_id, entry.emp_immune));
             }
             for extra in &body.extra_skills {
                 let mut bound = extra.clone();
                 bound
                     .tech_damage_reduce_rate_base
                     .extend_from_slice(&tech_damage_reduce_rate_base);
-                extra_skills.push(bound);
+                draft.extra_skills.push(bound);
             }
-            production_lines.extend(body.production_lines.iter().cloned());
-            movement_event_productions.extend(body.movement_event_productions.iter().cloned());
+            draft
+                .movement_event_lines
+                .extend(body.movement_event_productions.iter().cloned());
             if let Some(ds) = &body.death_summon {
-                if death_summon.is_some() {
+                if draft.death_summon.is_some() {
                     return Err(Error::new(format!(
                         "unit {unit_slug:?} has multiple on_death production technologies"
                     )));
                 }
-                *death_summon = Some(ds.bind(level));
+                draft.death_summon = Some(ds.bind(level));
             }
             if let Some(reb) = body.rebirth {
-                if rebirth.is_some() {
+                if draft.rebirth.is_some() {
                     return Err(Error::new(format!(
                         "unit {unit_slug:?} has multiple rebirth technologies"
                     )));
                 }
-                *rebirth = Some(reb);
+                draft.rebirth = Some(reb);
             }
         }
         Ok(())
     }
 
     /// Evaluates worn equipments for a unit matching `rules` at `level`,
-    /// gating conditional modifiers on `same_type_count`, appending overlay
-    /// entries, reactive damage rules, squad links, combat behaviors, updating
-    /// `exp_rate`, and populating side-table `traits`.
-    #[allow(clippy::too_many_arguments)]
+    /// gating conditional modifiers on `same_type_count` and populating `draft`.
     pub(crate) fn apply_equipments(
         &self,
         equip_ids: &[i32],
         same_type_count: usize,
         rules: &UnitConfig,
         level: i64,
-        out: &mut Vec<(Channel, Entry)>,
-        exp_rate: &mut ExperienceRate,
-        traits: &mut UnitRuntimeTraits,
-        damage_rules: &mut Vec<BoundDamageRule>,
-        squad_links: &mut Vec<BoundSquadLink>,
-        behaviors: &mut Vec<BoundBehavior>,
-        personal_shields: &mut Vec<BoundPersonalShield>,
-        carried_shields: &mut Vec<BoundCarriedShield>,
-        buff_triggers: &mut Vec<BoundBuffTrigger>,
-        buff_immunities: &mut Vec<BoundBuffImmunity>,
-        production_lines: &mut Vec<BoundProductionLine>,
+        draft: &mut UnitLoadoutDraft,
     ) -> Result<()> {
         let category = rules.category();
         for &equip_id in equip_ids {
@@ -746,70 +781,26 @@ impl ModifierTable {
             let mut raw = Vec::new();
             for (condition, _, modifier) in &body.self_modifiers {
                 if condition_holds(condition.as_ref(), same_type_count) {
-                    modifier.evaluate(level, &mut raw, exp_rate);
+                    modifier.evaluate(level, &mut raw, &mut draft.experience_rate);
                 }
             }
-            for rule in &body.targeting_rules {
-                rule.evaluate(rules, false, &mut raw, traits)?;
-            }
-            for &sweep in &body.sweep_overrides {
-                traits.apply_sweep_override(sweep, false);
-            }
-            if body.rvo_team_group {
-                traits.rvo_team_group = true;
-            }
-            out.extend(raw.into_iter().map(|(channel, index, correction)| {
-                (
-                    channel,
-                    Entry {
-                        index,
-                        source: MODIFIER_SOURCE.into(),
-                        correction,
-                    },
-                )
-            }));
-            for rule in &body.damage_rules {
-                damage_rules.push(rule.bind(RuleSourceKind::Equipment, equip_id, true, level));
-            }
-            for (decl_idx, link) in body.squad_links.iter().enumerate() {
-                let decl_index = u16::try_from(decl_idx)
-                    .map_err(|_| Error::new("squad_link declaration index exceeds u16"))?;
-                squad_links.push(link.bind(RuleSourceKind::Equipment, equip_id, decl_index, true));
-            }
-            for (template, machine) in &body.behaviors {
-                behaviors.push(BoundBehavior {
-                    source_kind: RuleSourceKind::Equipment,
-                    source_id: equip_id,
-                    emp_immune: true,
-                    level,
-                    template: template.clone(),
-                    machine: machine.clone(),
-                });
-            }
-            for shield in &body.shields {
-                shield.bind(
-                    RuleSourceKind::Equipment,
-                    equip_id,
-                    true,
-                    level,
-                    personal_shields,
-                    carried_shields,
-                );
-            }
-            for (decl_idx, trigger) in body.buff_triggers.iter().enumerate() {
-                let decl_index = u16::try_from(decl_idx)
-                    .map_err(|_| Error::new("buff_trigger declaration index exceeds u16"))?;
-                buff_triggers.push(trigger.bind(
-                    RuleSourceKind::Equipment,
-                    equip_id,
-                    decl_index,
-                    true,
-                ));
-            }
-            for immunity in &body.buff_immunities {
-                buff_immunities.push(immunity.bind(RuleSourceKind::Equipment, equip_id, true));
-            }
-            production_lines.extend(body.production_lines.iter().cloned());
+            let _ = body
+                .common
+                .apply_traits(rules, false, &mut raw, &mut draft.traits)?;
+            draft
+                .corrections
+                .extend(raw.into_iter().map(|(channel, index, correction)| {
+                    (
+                        channel,
+                        Entry {
+                            index,
+                            source: MODIFIER_SOURCE.into(),
+                            correction,
+                        },
+                    )
+                }));
+            body.common
+                .bind(RuleSourceKind::Equipment, equip_id, true, level, draft)?;
         }
         Ok(())
     }
@@ -1223,7 +1214,87 @@ fn validate_behavior_terrain_buffs(
     Ok(())
 }
 
-#[allow(clippy::too_many_lines)]
+fn record_emp_tech_source(
+    source_id: i32,
+    body: &CompiledTechnologyBody,
+    entries: &[(Channel, Entry)],
+    inverse_air_extra_skills: bool,
+    out: &mut Vec<EmpTechSource>,
+) {
+    let changes_domain = body
+        .common
+        .behaviors
+        .iter()
+        .any(|(_, m)| m.changes_domain());
+    out.push(EmpTechSource {
+        source_id,
+        changes_domain,
+        corrections: entries.to_vec(),
+        inverse_air_extra_skills,
+        superseded_if: emp_superseded_kind(body),
+    });
+}
+
+fn emp_superseded_kind(body: &CompiledTechnologyBody) -> Option<EmpSingleSourceKind> {
+    let common = &body.common;
+    let no_other_effects = common.targeting_rules.is_empty()
+        && common.sweep_overrides.is_empty()
+        && !common.rvo_team_group
+        && common.squad_links.is_empty()
+        && body.intercept_missiles.is_empty()
+        && common.buff_triggers.is_empty()
+        && common.buff_immunities.is_empty()
+        && body.extra_skills.is_empty()
+        && common.production_lines.is_empty()
+        && body.movement_event_productions.is_empty()
+        && body.death_summon.is_none()
+        && body.rebirth.is_none();
+    if !no_other_effects {
+        return None;
+    }
+    if common.damage_rules.is_empty() && common.behaviors.is_empty() && common.shields.len() == 1 {
+        return Some(match common.shields[0] {
+            CompiledShieldEffect::Personal { .. } => EmpSingleSourceKind::PersonalShield,
+            CompiledShieldEffect::CarriedDome { .. } => EmpSingleSourceKind::CarriedShield,
+        });
+    }
+    if common.shields.is_empty()
+        && common.behaviors.is_empty()
+        && common.damage_rules.len() == 1
+        && matches!(
+            common.damage_rules[0].action,
+            effects::CompiledDamageAction::HealAttacker { .. }
+        )
+    {
+        return Some(EmpSingleSourceKind::HealAttacker);
+    }
+    if common.shields.is_empty()
+        && common.damage_rules.is_empty()
+        && common.behaviors.len() == 1
+        && let Some(template) = &common.behaviors[0].0
+    {
+        return Some(EmpSingleSourceKind::BehaviorTemplate(template.clone()));
+    }
+    None
+}
+
+fn compile_behavior_effect(
+    who: &str,
+    idx: usize,
+    beh: &BehaviorEffect,
+    compiled: Option<&CompiledBehavior>,
+    doc: &CompiledCatalog,
+) -> std::result::Result<(Option<String>, CompiledBehavior), String> {
+    let compiled =
+        compiled.ok_or_else(|| format!("{who} effect[{idx}]: missing pre-compiled behavior IR"))?;
+    validate_behavior_terrain_buffs(who, compiled, doc)?;
+    let template = match beh {
+        BehaviorEffect::Template(t) => Some(t.template.clone()),
+        BehaviorEffect::Inline(_) => None,
+    };
+    Ok((template, compiled.clone()))
+}
+
 fn compile_specialist_effects(
     who: &str,
     specialist_slug: Option<&str>,
@@ -1253,95 +1324,62 @@ fn compile_specialist_effects(
                     body.unit_modifiers.push(compiled.modifier);
                 }
             }
-            Effect::TargetingRule(_) => {
-                return Err(format!(
-                    "{who} uses targeting_rule effect, which is not enabled on specialists"
-                ));
-            }
-            Effect::SweepOverride(_) => {
-                return Err(format!(
-                    "{who} uses sweep_override effect, which is not enabled on specialists"
-                ));
-            }
             Effect::Behavior(beh) => {
                 let Some(slug) = specialist_slug else {
                     return Err(format!(
                         "{who} uses behavior effect, which is not enabled on facility upgrades in this simulator stage"
                     ));
                 };
-                let compiled = compiled_behaviors
-                    .specialist_behavior(slug, idx)
-                    .ok_or_else(|| {
-                        format!("{who} effect[{idx}]: missing pre-compiled behavior IR")
-                    })?;
-                validate_behavior_terrain_buffs(who, compiled, doc)?;
-                let template = match beh {
-                    BehaviorEffect::Template(t) => Some(t.template.clone()),
-                    BehaviorEffect::Inline(_) => None,
-                };
-                body.behaviors.push((template, compiled.clone()));
-            }
-            Effect::DeploymentTrait { .. } => {
-                return Err(format!(
-                    "{who} uses deployment_trait effect, which is not enabled in this simulator stage"
-                ));
-            }
-            Effect::DamageRule(_) => {
-                return Err(format!(
-                    "{who} uses damage_rule effect, which is not enabled on specialists in this simulator stage"
-                ));
-            }
-            Effect::SquadLink(_) => {
-                return Err(format!(
-                    "{who} uses squad_link effect, which is not enabled on specialists in this simulator stage"
-                ));
+                body.behaviors.push(compile_behavior_effect(
+                    who,
+                    idx,
+                    beh,
+                    compiled_behaviors.specialist_behavior(slug, idx),
+                    doc,
+                )?);
             }
             Effect::InterceptMissile(_) => {
                 return Err(format!(
                     "{who} uses intercept_missile effect, which is only supported on unit technologies"
                 ));
             }
-            Effect::Shield(_) => {
+            other => {
+                let kind = match other {
+                    Effect::TargetingRule(_) => "targeting_rule",
+                    Effect::SweepOverride(_) => "sweep_override",
+                    Effect::DeploymentTrait { .. } => "deployment_trait",
+                    Effect::DamageRule(_) => "damage_rule",
+                    Effect::SquadLink(_) => "squad_link",
+                    Effect::Shield(_) => "shield",
+                    Effect::BuffTrigger(_) => "buff_trigger",
+                    Effect::BuffImmunity(_) => "buff_immunity",
+                    Effect::Production(_) | Effect::Rebirth(_) => "production/rebirth",
+                    Effect::StatModifiers(_)
+                    | Effect::Behavior(_)
+                    | Effect::InterceptMissile(_) => {
+                        unreachable!()
+                    }
+                };
                 return Err(format!(
-                    "{who} uses shield effect, which is not enabled on specialists in this simulator stage"
-                ));
-            }
-            Effect::BuffTrigger(_) => {
-                return Err(format!(
-                    "{who} uses buff_trigger effect, which is not enabled on specialists in this simulator stage"
-                ));
-            }
-            Effect::BuffImmunity(_) => {
-                return Err(format!(
-                    "{who} uses buff_immunity effect, which is not enabled on specialists in this simulator stage"
-                ));
-            }
-            Effect::Production(_) | Effect::Rebirth(_) => {
-                return Err(format!(
-                    "{who} uses production/rebirth effect, which is not enabled on specialists"
+                    "{who} uses {kind} effect, which is not enabled on specialists in this simulator stage"
                 ));
             }
         }
     }
-    if Q32_ONE.saturating_add(body.flank_travel_time_rate) <= 0 {
-        return Err(format!(
-            "{who}: combined flank travel time rate reduces travel duration to zero or below"
-        ));
-    }
-    if Q32_ONE.saturating_add(body.mine_damage_rate) <= 0 {
-        return Err(format!(
-            "{who}: combined mine damage rate reduces mine damage to zero or below"
-        ));
-    }
-    if Q32_ONE.saturating_add(body.shield_energy_rate) <= 0 {
-        return Err(format!(
-            "{who}: combined shield energy rate reduces shield energy to zero or below"
-        ));
+    for (rate, label) in [
+        (body.flank_travel_time_rate, "flank travel time"),
+        (body.mine_damage_rate, "mine damage"),
+        (body.shield_energy_rate, "shield energy"),
+    ] {
+        if Q32_ONE.saturating_add(rate) <= 0 {
+            return Err(format!(
+                "{who}: combined {label} rate reduces {label} to zero or below"
+            ));
+        }
     }
     Ok(body)
 }
 
-#[allow(clippy::too_many_lines)]
 fn compile_equipment_effects(
     who: &str,
     slug: &str,
@@ -1358,6 +1396,10 @@ fn compile_equipment_effects(
     }
     let mut body = CompiledEquipmentBody::default();
     for (idx, effect) in effects.iter().enumerate() {
+        if let Some(res) = body.common.compile_shared(who, effect, doc) {
+            res?;
+            continue;
+        }
         match effect {
             Effect::StatModifiers(stats) => {
                 let compiled = CompiledStatModifier::compile_for_equipment(stats)
@@ -1384,68 +1426,14 @@ fn compile_equipment_effects(
                     });
                 }
             }
-            Effect::TargetingRule(rule) => {
-                let compiled = CompiledTargetingRule::compile(rule)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.targeting_rules.push(compiled);
-            }
-            Effect::SweepOverride(sweep) => {
-                let compiled = CompiledSweepOverride::compile(sweep)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.sweep_overrides.push(compiled);
-            }
-            Effect::DeploymentTrait {
-                trait_kind: DeploymentTraitKind::FreeRedeploy,
-            } => {
-                body.free_redeploy = true;
-            }
-            Effect::DeploymentTrait {
-                trait_kind: DeploymentTraitKind::RvoTeamGroup,
-            } => {
-                body.rvo_team_group = true;
-            }
-            Effect::DamageRule(rule) => {
-                let compiled = CompiledDamageRule::compile(rule, doc)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.damage_rules.push(compiled);
-            }
-            Effect::SquadLink(link) => {
-                let compiled = CompiledSquadLink::compile(link)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.squad_links.push(compiled);
-            }
-            Effect::InterceptMissile(_) => {
-                return Err(format!(
-                    "{who} uses intercept_missile effect, which is only supported on unit technologies"
-                ));
-            }
             Effect::Behavior(beh) => {
-                let compiled = compiled_behaviors
-                    .equipment_behavior(slug, idx)
-                    .ok_or_else(|| {
-                        format!("{who} effect[{idx}]: missing pre-compiled behavior IR")
-                    })?;
-                validate_behavior_terrain_buffs(who, compiled, doc)?;
-                let template = match beh {
-                    BehaviorEffect::Template(t) => Some(t.template.clone()),
-                    BehaviorEffect::Inline(_) => None,
-                };
-                body.behaviors.push((template, compiled.clone()));
-            }
-            Effect::Shield(shield) => {
-                let compiled = CompiledShieldEffect::compile(shield)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.shields.push(compiled);
-            }
-            Effect::BuffTrigger(trigger) => {
-                let compiled = CompiledBuffTrigger::compile(trigger, doc)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.buff_triggers.push(compiled);
-            }
-            Effect::BuffImmunity(immunity) => {
-                let compiled = CompiledBuffImmunity::compile(immunity, doc)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.buff_immunities.push(compiled);
+                body.common.behaviors.push(compile_behavior_effect(
+                    who,
+                    idx,
+                    beh,
+                    compiled_behaviors.equipment_behavior(slug, idx),
+                    doc,
+                )?);
             }
             Effect::Production(prod) => {
                 let decl_index = u16::try_from(idx)
@@ -1454,7 +1442,7 @@ fn compile_equipment_effects(
                     CompiledProduction::compile(prod, equip_id, decl_index, None, true, doc)
                         .map_err(|reason| format!("{who}: {reason}"))?;
                 match compiled {
-                    CompiledProduction::Periodic(line) => body.production_lines.push(line),
+                    CompiledProduction::Periodic(line) => body.common.production_lines.push(line),
                     CompiledProduction::MovementEvent { .. } | CompiledProduction::OnDeath(_) => {
                         return Err(format!(
                             "{who} uses non-periodic production effect on equipment, which is not supported"
@@ -1462,29 +1450,47 @@ fn compile_equipment_effects(
                     }
                 }
             }
+            Effect::InterceptMissile(_) => {
+                return Err(format!(
+                    "{who} uses intercept_missile effect, which is only supported on unit technologies"
+                ));
+            }
             Effect::Rebirth(_) => {
                 return Err(format!(
                     "{who} uses rebirth effect on equipment, which is not supported"
                 ));
             }
+            _ => unreachable!("shared effect variants handled above"),
         }
     }
     Ok(body)
 }
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-fn compile_technology_body(
-    who: &str,
-    unit_slug: &str,
-    tech_slug: &str,
+#[derive(Clone, Copy)]
+struct TechCompileTarget<'a> {
+    who: &'a str,
+    unit_slug: &'a str,
+    tech_slug: &'a str,
     tech_id: i32,
     emp_immune: bool,
+    unit_movement: Option<&'a crate::rules::MovementAbilityDef>,
+}
+
+fn compile_technology_body(
+    target: TechCompileTarget<'_>,
     effects: &[Effect],
     unlocked_slots: &[(&str, &mechcore_modpack::skills::SkillSlotSpec)],
-    unit_movement: Option<&crate::rules::MovementAbilityDef>,
     doc: &CompiledCatalog,
     compiled_behaviors: &CompiledBehaviorSet,
 ) -> std::result::Result<CompiledTechnologyBody, String> {
+    let TechCompileTarget {
+        who,
+        unit_slug,
+        tech_slug,
+        tech_id,
+        emp_immune,
+        unit_movement,
+    } = target;
     if effects.is_empty() && unlocked_slots.is_empty() {
         return Err(format!(
             "{who} has no supported effects in this simulator stage"
@@ -1497,41 +1503,15 @@ fn compile_technology_body(
         body.extra_skills.push(extra);
     }
     for (idx, effect) in effects.iter().enumerate() {
+        if let Some(res) = body.common.compile_shared(who, effect, doc) {
+            res?;
+            continue;
+        }
         match effect {
             Effect::StatModifiers(stats) => {
                 let modifier = CompiledStatModifier::compile(stats)
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.stat_modifiers.push(modifier);
-            }
-            Effect::TargetingRule(rule) => {
-                let compiled = CompiledTargetingRule::compile(rule)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.targeting_rules.push(compiled);
-            }
-            Effect::SweepOverride(sweep) => {
-                let compiled = CompiledSweepOverride::compile(sweep)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.sweep_overrides.push(compiled);
-            }
-            Effect::DeploymentTrait {
-                trait_kind: DeploymentTraitKind::FreeRedeploy,
-            } => {
-                body.free_redeploy = true;
-            }
-            Effect::DeploymentTrait {
-                trait_kind: DeploymentTraitKind::RvoTeamGroup,
-            } => {
-                body.rvo_team_group = true;
-            }
-            Effect::DamageRule(rule) => {
-                let compiled = CompiledDamageRule::compile(rule, doc)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.damage_rules.push(compiled);
-            }
-            Effect::SquadLink(link) => {
-                let compiled = CompiledSquadLink::compile(link)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.squad_links.push(compiled);
             }
             Effect::InterceptMissile(intercept) => {
                 let compiled = CompiledInterceptMissile::compile(intercept)
@@ -1539,38 +1519,20 @@ fn compile_technology_body(
                 body.intercept_missiles.push(compiled);
             }
             Effect::Behavior(beh) => {
-                let compiled = compiled_behaviors
-                    .technology_behavior(unit_slug, tech_slug, idx)
-                    .ok_or_else(|| {
-                        format!("{who} effect[{idx}]: missing pre-compiled behavior IR")
-                    })?;
-                validate_behavior_terrain_buffs(who, compiled, doc)?;
-                let template = match beh {
-                    BehaviorEffect::Template(t) => Some(t.template.clone()),
-                    BehaviorEffect::Inline(_) => None,
-                };
+                let (template, compiled) = compile_behavior_effect(
+                    who,
+                    idx,
+                    beh,
+                    compiled_behaviors.technology_behavior(unit_slug, tech_slug, idx),
+                    doc,
+                )?;
                 let bind_who = match template.as_deref() {
                     Some(tpl) => format!("{who} effect[{idx}] (template {tpl:?})"),
                     None => format!("{who} effect[{idx}]"),
                 };
-                crate::rules::bind_behavior_to_movement(&bind_who, compiled, unit_movement)
+                crate::rules::bind_behavior_to_movement(&bind_who, &compiled, unit_movement)
                     .map_err(|err| err.to_string())?;
-                body.behaviors.push((template, compiled.clone()));
-            }
-            Effect::Shield(shield) => {
-                let compiled = CompiledShieldEffect::compile(shield)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.shields.push(compiled);
-            }
-            Effect::BuffTrigger(trigger) => {
-                let compiled = CompiledBuffTrigger::compile(trigger, doc)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.buff_triggers.push(compiled);
-            }
-            Effect::BuffImmunity(immunity) => {
-                let compiled = CompiledBuffImmunity::compile(immunity, doc)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.buff_immunities.push(compiled);
+                body.common.behaviors.push((template, compiled));
             }
             Effect::Production(prod) => {
                 let decl_index = u16::try_from(idx)
@@ -1585,7 +1547,7 @@ fn compile_technology_body(
                 )
                 .map_err(|reason| format!("{who}: {reason}"))?;
                 match compiled {
-                    CompiledProduction::Periodic(line) => body.production_lines.push(line),
+                    CompiledProduction::Periodic(line) => body.common.production_lines.push(line),
                     CompiledProduction::MovementEvent { event, line } => {
                         let Some(def) = unit_movement else {
                             return Err(format!(
@@ -1617,6 +1579,7 @@ fn compile_technology_body(
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.rebirth = Some(compiled);
             }
+            _ => unreachable!("shared effect variants handled above"),
         }
     }
     Ok(body)
