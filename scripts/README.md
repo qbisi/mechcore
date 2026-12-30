@@ -11,7 +11,7 @@ through `uv run --with`. `check/check-scripts.sh` is POSIX `sh`.
 | Directory | Scripts | What they work on |
 | --- | --- | --- |
 | [`arena/`](arena/) | `random-player.py`, `game-ai-player.py`, `bot_round.py` | Two reference bots and their shared pure-stdlib Python 3 JSON-RPC 2.0 client. The random bot buys legal placements; the game AI models the game's computer opponent over expanded pure-JSON `problem` inputs. |
-| [`check/`](check/) | `check-core-clean.py`, `check-docs.py`, `check-fixture-readers.py`, `check-scripts.sh` | the repository itself: core cleanliness / leak checks (`--report`, `--baseline`, `--strict`), doc/pack validation (auto-skipping optional commercial checks when absent), `check-fixture-readers.py` holding that no crate reads root `tests/`, and fixture verification (`--manifest` / `--expect-refused`) |
+| [`check/`](check/) | `check-core-clean.py`, `check-docs.py`, `check-fixture-readers.py`, `check-test-hygiene.py`, `check-scripts.sh` | the repository itself: core cleanliness / leak checks (`--report`, `--baseline`, `--strict`), doc/pack validation (auto-skipping optional commercial checks when absent), `check-fixture-readers.py` holding that no crate reads root `tests/`, `check-test-hygiene.py` enforcing zero retired/unscoped disk pack literals and anti-bloat test ratchets, and fixture verification (`--manifest` / `--expect-refused`) |
 | this directory | `mechcore_rpc.py` | pure-stdlib JSON-RPC 2.0 client for `mechcore rpc` |
 | [`benchmark/`](benchmark/) | `compare.py`, `suite.py`, `comment.py` | [performance comparisons](#performance-comparisons) for local binaries and the optional PR report |
 
