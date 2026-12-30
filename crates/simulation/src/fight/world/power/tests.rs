@@ -548,7 +548,6 @@ fn long_waypoint_corridor_avoids_squared_cross_overflow() {
                 .skill
                 .as_mut()
                 .unwrap()
-                .targeting
                 .range = 150.0;
         })
         .power(

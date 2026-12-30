@@ -50,140 +50,36 @@
     ]
   },
   "core_score": 200,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          4
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 110,
-          "attack_half_angle": 30,
-          "lock_target": true,
-          "quick_switch_target": false
-        },
-        "cadence": {
-          "timing": {
-            "interval": 0.3,
-            "prepare": 0.3,
-            "attack_point": 0.2,
-            "cooling": 0.1
-          }
-        },
-        "delivery": {
-          "type": "control_beam",
-          "keeps_buffs": [
-            "scorching_charge_rush",
-            "combat_evolvement",
-            "kinetic_charge",
-            "chamber_compression"
-          ]
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 600
-              }
-            }
-          ]
-        },
-        "damage_multipliers": [
-          0.001,
-          0.001,
-          0.001,
-          1
-        ]
-      }
+  "main_weapon": {
+    "mounts": [
+      4
+    ],
+    "targets": "ground",
+    "range": 110,
+    "attack_half_angle": 30,
+    "quick_switch_target": false,
+    "timing": {
+      "interval": 0.3,
+      "prepare": 0.3,
+      "attack_point": 0.2,
+      "cooling": 0.1
     },
-    "multi_control": {
-      "order": 10,
-      "unlock": {
-        "tech": "multi_control"
-      },
-      "scheduling": {
-        "kind": "independent"
-      },
-      "topology": {
-        "layout": "group",
-        "indices": [
-          0,
-          1,
-          2,
-          3
-        ],
-        "per_skill": 1,
-        "fusillade": false,
-        "allow_same_target": true
-      },
-      "policy": {
-        "modifiers": "main_corrected",
-        "range_source": {
-          "kind": "main_plus_offset",
-          "offset": 10
-        }
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 10,
-          "attack_half_angle": 360,
-          "lock_target": true,
-          "quick_switch_target": false
-        },
-        "cadence": {
-          "timing": {
-            "interval": 0.3,
-            "prepare": 0.3,
-            "attack_point": 0.2,
-            "cooling": 0.1
-          }
-        },
-        "delivery": {
-          "type": "control_beam",
-          "keeps_buffs": [
-            "scorching_charge_rush",
-            "combat_evolvement",
-            "kinetic_charge",
-            "chamber_compression"
-          ]
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "rate_of_main",
-                "rate": 1
-              }
-            }
-          ]
-        },
-        "damage_multipliers": [
-          0.001,
-          0.001,
-          0.001,
-          1
-        ]
-      },
-      "modifier_group": "main"
-    }
+    "delivery": {
+      "type": "control_beam",
+      "keeps_buffs": [
+        "scorching_charge_rush",
+        "combat_evolvement",
+        "kinetic_charge",
+        "chamber_compression"
+      ]
+    },
+    "damage_multipliers": [
+      0.001,
+      0.001,
+      0.001,
+      1
+    ],
+    "damage": 600
   },
   "technologies": {
     "barrier": {
@@ -247,7 +143,42 @@
           "damage_reduce_rate_base": -0.83,
           "attack_range_add": -25
         }
-      ]
+      ],
+      "weapon": {
+        "mounts": {
+          "layout": "group",
+          "indices": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "per_skill": 1,
+          "fusillade": false,
+          "allow_same_target": true
+        },
+        "modifier_group": "main",
+        "policy": {
+          "modifiers": "main_corrected"
+        },
+        "targets": "ground",
+        "range": {
+          "main_plus": 10
+        },
+        "attack_half_angle": 360,
+        "quick_switch_target": false,
+        "timing": "main",
+        "delivery": "main",
+        "damage_multipliers": [
+          0.001,
+          0.001,
+          0.001,
+          1
+        ],
+        "damage": {
+          "rate_of_main": 1
+        }
+      }
     },
     "range_enhancement": {
       "supply": 300,

@@ -20,7 +20,7 @@ fn add_gate_slot(
             rules.units.get_mut("guardian").unwrap().skill_slots.insert(
                 slot.to_owned(),
                 serde_json::from_str(&format!(
-                    r#"{{"order":{order},"unlock":{{"tech":"{tech}"}},"scheduling":{{"kind":"transient_preemptive","preempts":"main"}},"topology":{{"layout":"single","indices":[]}},"skill":{{"targeting":{{"targets":{{"ground":false,"air":false}},"range":50,"attack_half_angle":360,"lock_target":false,"quick_switch_target":false}},"cadence":{{"timing":{{"prepare":0.2}}}},"delivery":{{"type":"gate_production","line":{{"unit":"trooper","level":{level},"max_batch":1,"max_alive":1,"per_time":1,"interval":{interval},"appear":0.2,"frame":"parent_body","offsets":[{{"x":0,"y":15}}]}}}}}}}}"#
+                    r#"{{"order":{order},"unlock":{{"tech":"{tech}"}},"scheduling":"transient_preemptive","mounts":[],"targets":"none","range":50,"attack_half_angle":360,"lock_target":false,"quick_switch_target":false,"timing":{{"prepare":0.2}},"delivery":{{"type":"gate_production","line":{{"unit":"trooper","level":{level},"max_batch":1,"max_alive":1,"per_time":1,"interval":{interval},"appear":0.2,"frame":"parent_body","offsets":[{{"x":0,"y":15}}]}}}}}}"#
                 ))
                 .unwrap(),
             );

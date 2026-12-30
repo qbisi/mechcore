@@ -49,55 +49,20 @@
     ]
   },
   "core_score": 100,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 95,
-          "attack_half_angle": 20,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 0.9,
-            "interval_offset": 0.3
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "speed": 300
-        },
-        "impact": {
-          "splash_radius": 7
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 365
-              }
-            }
-          ]
-        }
-      }
-    }
+  "main_weapon": {
+    "targets": "ground",
+    "range": 95,
+    "attack_half_angle": 20,
+    "timing": {
+      "interval": 0.9,
+      "interval_offset": 0.3
+    },
+    "delivery": {
+      "type": "projectile",
+      "speed": 300
+    },
+    "splash_radius": 7,
+    "damage": 365
   },
   "technologies": {
     "anti_aircraft_ammunition": {

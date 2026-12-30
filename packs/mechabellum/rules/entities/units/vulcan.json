@@ -50,199 +50,33 @@
     ]
   },
   "core_score": 350,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0,
-          1
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 95,
-          "attack_half_angle": 30,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 0.1
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "speed": 450,
-          "simulated_motion": true
-        },
-        "impact": {
-          "splash_radius": 15
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 75
-              },
-              "ignites_oil": true
-            }
-          ]
-        }
-      }
+  "main_weapon": {
+    "mounts": [
+      0,
+      1
+    ],
+    "targets": "ground",
+    "range": 95,
+    "attack_half_angle": 30,
+    "timing": {
+      "interval": 0.1
     },
-    "incendiary_bomb": {
-      "order": 1,
-      "unlock": {
-        "tech": "incendiary_bomb"
-      },
-      "scheduling": {
-        "kind": "independent"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          2,
-          3
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "min_range": 40,
-          "range": 180,
-          "attack_half_angle": 180,
-          "lock_target": false,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 16
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "count": 10,
-          "release_interval": 0.12,
-          "speed": 60,
-          "target_offset_radius": 70,
-          "pre_flight_height": 60,
-          "interceptible": true,
-          "max_life": 145800
-        },
-        "impact": {
-          "splash_radius": 18
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 0
-              }
-            },
-            {
-              "type": "spawn_terrain",
-              "kind": "fire",
-              "radius": 18,
-              "life_time": 12
-            }
-          ]
-        }
-      }
+    "delivery": {
+      "type": "projectile",
+      "speed": 450,
+      "simulated_motion": true
     },
-    "sticky_oil_bomb": {
-      "order": 2,
-      "unlock": {
-        "tech": "sticky_oil_bomb"
-      },
-      "scheduling": {
-        "kind": "independent"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          2,
-          3
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "min_range": 40,
-          "range": 180,
-          "attack_half_angle": 180,
-          "lock_target": false,
-          "quick_switch_target": true
+    "splash_radius": 15,
+    "on_hit": [
+      {
+        "type": "damage",
+        "amount": {
+          "kind": "flat",
+          "value": 75
         },
-        "cadence": {
-          "timing": {
-            "interval": 16
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "count": 10,
-          "release_interval": 0.12,
-          "speed": 60,
-          "target_offset_radius": 70,
-          "pre_flight_height": 60,
-          "interceptible": true,
-          "max_life": 145800
-        },
-        "impact": {
-          "splash_radius": 18
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 0
-              }
-            },
-            {
-              "type": "apply_buff",
-              "buff": {
-                "slug": "sticky_oil_slow",
-                "duration": 1,
-                "move_speed_rate": -0.55
-              }
-            },
-            {
-              "type": "spawn_terrain",
-              "kind": "oil",
-              "radius": 18,
-              "fire_life_time": 12,
-              "rounds": 1,
-              "buff": {
-                "slug": "sticky_oil_slow",
-                "duration": 1,
-                "move_speed_rate": -0.55
-              }
-            }
-          ]
-        }
+        "ignites_oil": true
       }
-    }
+    ]
   },
   "technologies": {
     "armor_enhancement": {
@@ -319,7 +153,48 @@
           "fire_range_add": 18,
           "fire_life_time_add": 12
         }
-      ]
+      ],
+      "weapon": {
+        "order": 1,
+        "mounts": [
+          2,
+          3
+        ],
+        "targets": "ground",
+        "min_range": 40,
+        "range": 180,
+        "attack_half_angle": 180,
+        "lock_target": false,
+        "timing": {
+          "interval": 16
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 10,
+          "release_interval": 0.12,
+          "speed": 60,
+          "target_offset_radius": 70,
+          "pre_flight_height": 60,
+          "interceptible": true,
+          "max_life": 145800
+        },
+        "splash_radius": 18,
+        "on_hit": [
+          {
+            "type": "damage",
+            "amount": {
+              "kind": "flat",
+              "value": 0
+            }
+          },
+          {
+            "type": "spawn_terrain",
+            "kind": "fire",
+            "radius": 18,
+            "life_time": 12
+          }
+        ]
+      }
     },
     "range_enhancement": {
       "supply": 300,
@@ -347,7 +222,62 @@
           "fire_range_add": 18,
           "fire_life_time_add": 12
         }
-      ]
+      ],
+      "weapon": {
+        "order": 2,
+        "mounts": [
+          2,
+          3
+        ],
+        "targets": "ground",
+        "min_range": 40,
+        "range": 180,
+        "attack_half_angle": 180,
+        "lock_target": false,
+        "timing": {
+          "interval": 16
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 10,
+          "release_interval": 0.12,
+          "speed": 60,
+          "target_offset_radius": 70,
+          "pre_flight_height": 60,
+          "interceptible": true,
+          "max_life": 145800
+        },
+        "splash_radius": 18,
+        "on_hit": [
+          {
+            "type": "damage",
+            "amount": {
+              "kind": "flat",
+              "value": 0
+            }
+          },
+          {
+            "type": "apply_buff",
+            "buff": {
+              "slug": "sticky_oil_slow",
+              "duration": 1,
+              "move_speed_rate": -0.55
+            }
+          },
+          {
+            "type": "spawn_terrain",
+            "kind": "oil",
+            "radius": 18,
+            "fire_life_time": 12,
+            "rounds": 1,
+            "buff": {
+              "slug": "sticky_oil_slow",
+              "duration": 1,
+              "move_speed_rate": -0.55
+            }
+          }
+        ]
+      }
     }
   }
 }

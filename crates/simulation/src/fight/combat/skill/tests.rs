@@ -18,14 +18,14 @@ fn configure_grouped_projectile_unit(
         main.topology.fusillade = Some(false);
         main.topology.allow_same_target = Some(true);
         let skill = main.skill.as_mut().unwrap();
-        skill.targeting.range = 120.0;
-        skill.targeting.attack_half_angle = 360.0;
-        skill.cadence.timing.interval = 2.0;
-        skill.cadence.timing.interval_offset = 0.0;
-        skill.cadence.timing.prepare = 0.0;
-        skill.cadence.timing.attack_point = attack_point;
-        skill.cadence.timing.backswing = backswing;
-        skill.cadence.timing.cooling = 0.0;
+        skill.range = 120.0;
+        skill.attack_half_angle = 360.0;
+        skill.timing.interval = 2.0;
+        skill.timing.interval_offset = 0.0;
+        skill.timing.prepare = 0.0;
+        skill.timing.attack_point = attack_point;
+        skill.timing.backswing = backswing;
+        skill.timing.cooling = 0.0;
         skill.delivery = serde_json::from_str(&format!(
             r#"{{"type":"projectile","speed":300,"count":{burst_count},"release_interval":{release_interval}}}"#
         ))
@@ -38,15 +38,16 @@ fn configure_grouped_projectile_unit(
             r#"{
                 "order": 10,
                 "unlock": {"tech": "wing_pod"},
-                "scheduling": {"kind": "join_group", "target_slot": "main"},
-                "topology": {
+                "scheduling": "join_group",
+                "mounts": {
                     "layout": "group",
                     "indices": [1],
                     "per_skill": 1,
                     "fusillade": false,
                     "allow_same_target": true
                 },
-                "overrides": {"range_offset": 0, "attack_half_angle": 360}
+                "range": {"main_plus": 0},
+                "attack_half_angle": 360
             }"#,
         )
         .unwrap();
@@ -280,7 +281,7 @@ fn alternating_group_handoff_around_main_target_and_mcfr_slot_order() {
         let main = g.skill_slots.get_mut("main").unwrap();
         main.topology.layout = WeaponLayout::Single;
         main.topology.indices = vec![0];
-        main.skill.as_mut().unwrap().targeting.range = 140.0;
+        main.skill.as_mut().unwrap().range = 140.0;
         g.technologies.insert(
             "offhand".into(),
             serde_json::from_str(r#"{"supply":200}"#).unwrap(),
@@ -293,14 +294,14 @@ fn alternating_group_handoff_around_main_target_and_mcfr_slot_order() {
             r#"{
                 "order": 10,
                 "unlock": {"tech": "early_aux"},
-                "scheduling": {"kind": "independent"},
-                "topology": {"layout": "single", "indices": [1]},
-                "skill": {
-                    "targeting": {"targets": {"ground": true, "air": false}, "range": 50, "attack_half_angle": 360, "lock_target": true, "quick_switch_target": true},
-                    "cadence": {"timing": {"interval": 2.0}},
-                    "delivery": {"type": "instant"},
-                    "effects": {"on_hit": [{"type": "damage", "amount": {"kind": "flat", "value": 50}}]}
-                }
+                "scheduling": "independent",
+                "mounts": [1],
+                "targets": "ground",
+                "range": 50,
+                "attack_half_angle": 360,
+                "timing": {"interval": 2.0},
+                "delivery": "instant",
+                "damage": 50
             }"#,
         )
         .unwrap();
@@ -308,13 +309,13 @@ fn alternating_group_handoff_around_main_target_and_mcfr_slot_order() {
             r#"{
                 "order": 20,
                 "unlock": {"tech": "offhand"},
-                "scheduling": {"kind": "join_group", "target_slot": "main"},
-                "topology": {"layout": "single", "indices": [2]},
+                "scheduling": "join_group",
+                "mounts": [2],
                 "group": {
                     "firing": {"kind": "alternating", "fire_delay": 0.2},
                     "targeting": {"kind": "around_main_target", "search_range": 40}
                 },
-                "overrides": {"range_offset": 0, "attack_half_angle": 360}
+                "attack_half_angle": 360
             }"#,
         )
         .unwrap();
@@ -387,11 +388,11 @@ fn transient_preemptive_composes_base_checks_with_fsm_and_respects_permanent_tak
         for (name, json) in [
             (
                 "tp_a",
-                r#"{"order":10,"unlock":{"tech":"tp_a"},"scheduling":{"kind":"transient_preemptive","preempts":"main"},"topology":{"layout":"single","indices":[0]},"skill":{"targeting":{"targets":{"ground":true,"air":false},"range":120,"attack_half_angle":360,"lock_target":true,"quick_switch_target":true},"cadence":{"timing":{"interval":1.0,"attack_point":0.1}},"delivery":{"type":"instant"},"effects":{"on_hit":[{"type":"damage","amount":{"kind":"flat","value":50}}]}}}"#,
+                r#"{"order":10,"unlock":{"tech":"tp_a"},"scheduling":"transient_preemptive","mounts":[0],"targets":"ground","range":120,"attack_half_angle":360,"timing":{"interval":1.0,"attack_point":0.1},"delivery":"instant","damage":50}"#,
             ),
             (
                 "tp_b",
-                r#"{"order":20,"unlock":{"tech":"tp_b"},"scheduling":{"kind":"transient_preemptive","preempts":"main"},"topology":{"layout":"single","indices":[0]},"skill":{"targeting":{"targets":{"ground":true,"air":false},"range":120,"attack_half_angle":360,"lock_target":true,"quick_switch_target":true},"cadence":{"timing":{"interval":1.0,"attack_point":0.1}},"delivery":{"type":"instant"},"effects":{"on_hit":[{"type":"damage","amount":{"kind":"flat","value":50}}]}}}"#,
+                r#"{"order":20,"unlock":{"tech":"tp_b"},"scheduling":"transient_preemptive","mounts":[0],"targets":"ground","range":120,"attack_half_angle":360,"timing":{"interval":1.0,"attack_point":0.1},"delivery":"instant","damage":50}"#,
             ),
         ] {
             g.skill_slots
@@ -465,20 +466,20 @@ fn build_multiplier_projectile_catalog(
     draft.rules_mut(|rules| {
         let g = rules.units.get_mut("guardian").unwrap();
         let skill = g.skill_slots.get_mut("main").unwrap().skill.as_mut().unwrap();
-        skill.targeting.range = 150.0;
-        skill.targeting.attack_half_angle = 360.0;
-        skill.cadence.timing.interval = 0.5;
-        skill.cadence.timing.prepare = 0.0;
-        skill.cadence.timing.attack_point = 0.0;
-        skill.cadence.timing.backswing = 0.0;
-        skill.cadence.timing.cooling = 0.0;
+        skill.range = 150.0;
+        skill.attack_half_angle = 360.0;
+        skill.timing.interval = 0.5;
+        skill.timing.prepare = 0.0;
+        skill.timing.attack_point = 0.0;
+        skill.timing.backswing = 0.0;
+        skill.timing.cooling = 0.0;
         skill.damage_multipliers = vec![0.5, 2.0];
-        skill.impact.splash_radius = 0.0;
+        skill.splash_radius = 0.0;
         skill.delivery = serde_json::from_str(&format!(
             r#"{{"type":"projectile","speed":{speed},"count":{burst_count},"release_interval":{release_interval}}}"#
         ))
         .unwrap();
-        skill.effects.on_hit =
+        skill.on_hit =
             serde_json::from_str(r#"[{"type":"damage","amount":{"kind":"flat","value":1000}}]"#)
                 .unwrap();
         rules.units.get_mut("sniper").unwrap().max_life = 50_000;

@@ -45,18 +45,36 @@
     "loot_exp": [100, 200, 300, 400, 500, 600, 700, 800, 900]
   },
   "core_score": 100,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": { "kind": "primary" },
-      "topology": { "layout": "single", "indices": [0] },
-      "skill": { "...": "内联 SkillSpec，见 skills.md" }
-    }
+  "main_weapon": {
+    "targets": "both",
+    "range": 140,
+    "attack_half_angle": 20,
+    "timing": {
+      "interval": 3.0,
+      "interval_offset": 0.4,
+      "prepare": 0.5,
+      "attack_point": 0.1,
+      "cooling": 0.2
+    },
+    "delivery": { "type": "projectile", "release_interval": 0.2, "speed": 500 },
+    "damage": 2000
   },
   "technologies": {
     "long_barrel": {
       "supply": 200,
       "effects": [{ "type": "stat_modifiers", "attack_range_add": 40 }]
+    },
+    "anti_air_pod": {
+      "supply": 250,
+      "weapon": {
+        "mounts": [1],
+        "targets": "air",
+        "range": 160,
+        "attack_half_angle": 360,
+        "timing": { "interval": 1.0 },
+        "delivery": { "type": "projectile", "speed": 300 },
+        "damage": 200
+      }
     }
   }
 }
@@ -83,8 +101,9 @@
 | `price` | `{ supply, upgrade_supply?, unlock_supply?, wears_equipment? }` | 可部署单位必填 | 购买/升级/解锁费用（补给）及是否可穿戴装备（`upgrade_supply` 省略时默认 `supply / 2`，`wears_equipment` 默认 `true`）。 |
 | `experience` | `{ upgrade_exp: i64[], loot_exp: i64[] }` | 必填 | 按等级升序排列的升级经验表与击杀掉落经验表。 |
 | `core_score` | `i32` \| `i32[]` | 必填 | 战后单名存活成员的核心伤害分值（单值表示全等级一致，或按等级升序排列的数组）。 |
-| `skill_slots` | `Map<slot_id, SkillSlotSpec>` | 必填 | 宿主内唯一键映射的技能槽，含恰好 1 个 `scheduling.kind == "primary"` 主槽与 `0..N` 个副槽；每个非 `join_group` 槽位直接内联 `skill` 对象，`join_group` 槽位省略 `skill` 并继承 `target_slot` 技能。详见 [`skills.md`](skills.md)。 |
-| `technologies` | `Map<tech_slug, TechSpec>` | 可选 | 本单位可研发的科技表，每条声明 `supply: i32`、可选 `emp_immune: bool`（默认 `false`）、可选 `deferred: bool`（默认 `false`；为 `true` 时保留元规则经济与名称元数据，并要求仿真器在战斗编译阶段 fail-closed 拒绝该条目）、可选 `init_order`（`"cloak"` \| `"domain_transition"` \| `"terrain_clear"` \| `"extra_weapon"`，声明部署历史初始化顺序敏感性）与可选 `effects: Effect[]`（默认 `[]`，见 [`skills.md`](skills.md#统一效果原语effects)）。 |
+| `main_weapon` | `AuthorWeaponSpec` | 主武器推荐声明 | 展开为固定槽位 `"main"`（`primary`、`order = 0`，默认 `mounts = [0]`，允许显式 `[]`），不得与 `skill_slots.main` 重复定义。详见 [`skills.md`](skills.md)。 |
+| `skill_slots` | `Map<slot_id, AuthorWeaponSpec>` | 可选 | 常驻副武器、异名槽或单科技多槽的显式挂载映射；若省略 `main_weapon` 则须包含 `"main"` 主槽。详见 [`skills.md`](skills.md)。 |
+| `technologies` | `Map<tech_slug, TechSpec>` | 可选 | 本单位可研发的科技表，每条声明 `supply: i32`、可选 `emp_immune: bool`（默认 `false`）、可选 `deferred: bool`（默认 `false`；为 `true` 时保留元规则经济与名称元数据，并要求仿真器在战斗编译阶段 fail-closed 拒绝该条目）、可选 `init_order`（`"cloak"` \| `"domain_transition"` \| `"terrain_clear"` \| `"extra_weapon"`）、可选 `effects: Effect[]`（默认 `[]`）及可选内联副武器 `weapon`（默认绑定同名槽与本科技解锁，见 [`skills.md`](skills.md)）。 |
 
 #### 特殊过渡运动配置（`locomotion`）
 
@@ -136,7 +155,8 @@
 | `radius` | 小数（米） | 受击与碰撞半径。 |
 | `enable_block` | `bool` | 可选（默认 `false`）：是否阻挡弹道且允许友方通行（城墙类为 `true`）。 |
 | `affected_by_tower_buff`、`enable_search_target` | `bool` | 可选（默认 `false`）：是否受毁塔减益影响、是否允许敌方索敌。 |
-| `skill_slots` | `Map<slot_id, SkillSlotSpec>` | 可选（炮台类建筑声明至多 1 个 `scheduling.kind == "primary"` 主槽，内联 `skill`，受 [`skills.md`](skills.md#防御建筑宿主约束) 白名单约束）。 |
+| `main_weapon` / `skill_slots` | `AuthorWeaponSpec` / `Map<slot_id, AuthorWeaponSpec>` | 可选（炮台类建筑声明至多 1 个主槽 `"main"`，受 [`skills.md`](skills.md#防御建筑宿主约束) 白名单约束）。 |
+| `behaviors` | `BehaviorEffect[]` | 可选（如炮台装填模板 `magazine_reload`，由 `BehaviorOwnerKey::Structure` 托管，见 [`fsm.md`](fsm.md)）。 |
 
 ---
 

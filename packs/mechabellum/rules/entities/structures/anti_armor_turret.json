@@ -1,7 +1,12 @@
 {
   "kind": "fortification",
-  "footprint": {"width": 20, "depth": 20},
-  "segment_offsets": [0],
+  "footprint": {
+    "width": 20,
+    "depth": 20
+  },
+  "segment_offsets": [
+    0
+  ],
   "recovers": 100,
   "max_life": 5028,
   "rotate_speed": 120,
@@ -10,43 +15,35 @@
   "radius": 12,
   "affected_by_tower_buff": true,
   "enable_search_target": true,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {"kind": "primary"},
-      "topology": {
-        "layout": "standalone",
-        "indices": [0],
-        "per_skill": 1
-      },
-      "skill": {
-        "targeting": {
-          "targets": {"ground": true, "air": false},
-          "range": 125,
-          "attack_half_angle": 20,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {"interval": 2.5, "interval_offset": 0.2}
-        },
-        "delivery": {"type": "projectile", "speed": 300},
-        "impact": {"splash_radius": 5},
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {"kind": "flat", "value": 2748}
-            }
-          ]
-        }
-      }
-    }
+  "main_weapon": {
+    "mounts": {
+      "layout": "standalone",
+      "indices": [
+        0
+      ],
+      "per_skill": 1
+    },
+    "targets": "ground",
+    "range": 125,
+    "attack_half_angle": 20,
+    "timing": {
+      "interval": 2.5,
+      "interval_offset": 0.2
+    },
+    "delivery": {
+      "type": "projectile",
+      "speed": 300
+    },
+    "splash_radius": 5,
+    "damage": 2748
   },
   "behaviors": [
     {
       "template": "magazine_reload",
-      "params": {"capacity": 6, "reload": 10}
+      "params": {
+        "capacity": 6,
+        "reload": 10
+      }
     }
   ]
 }

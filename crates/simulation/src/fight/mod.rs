@@ -1115,7 +1115,7 @@ pub(in crate::fight) fn build_actor_extra_skills(
             }
             crate::rules::CompiledSlotKind::Extra(slot) => {
                 let crate::rules::CompiledExtraSlot {
-                    initial_state,
+                    initially_locked,
                     transient_preemptive,
                     policy,
                     damage_amount,
@@ -1165,7 +1165,7 @@ pub(in crate::fight) fn build_actor_extra_skills(
                         group,
                         SkillKind::of(&attack.path),
                     );
-                    if *initial_state == mechcore_modpack::skills::SlotInitialState::Locked {
+                    if *initially_locked {
                         extra_skill.enter(skill::SkillState::Lock);
                     }
                     actor.skills.extras.push(extra_skill);
@@ -1173,7 +1173,7 @@ pub(in crate::fight) fn build_actor_extra_skills(
                     runtime_extras.push(skill::ExtraSkillRuntime {
                         slot_id: cfg.slot_id.clone(),
                         order: cfg.order,
-                        initial_state: *initial_state,
+                        initially_locked: *initially_locked,
                         transient_preemptive: *transient_preemptive,
                         emp_immune: cfg.emp_immune,
                         deferred_installed: false,
@@ -1224,7 +1224,7 @@ pub(in crate::fight) fn build_deferred_extra_skills(
             continue;
         };
         let crate::rules::CompiledExtraSlot {
-            initial_state,
+            initially_locked,
             transient_preemptive,
             policy,
             damage_amount,
@@ -1274,14 +1274,14 @@ pub(in crate::fight) fn build_deferred_extra_skills(
                 group,
                 SkillKind::of(&attack.path),
             );
-            if *initial_state == mechcore_modpack::skills::SlotInitialState::Locked {
+            if *initially_locked {
                 extra_skill.enter(skill::SkillState::Lock);
             }
             out_skills.push(extra_skill);
             runtime_extras.push(skill::ExtraSkillRuntime {
                 slot_id: cfg.slot_id.clone(),
                 order: cfg.order,
-                initial_state: *initial_state,
+                initially_locked: *initially_locked,
                 transient_preemptive: *transient_preemptive,
                 emp_immune: cfg.emp_immune,
                 deferred_installed: true,

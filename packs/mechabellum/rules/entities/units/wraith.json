@@ -51,90 +51,34 @@
     ]
   },
   "core_score": 250,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "group",
-        "indices": [
-          0,
-          1,
-          2,
-          3
-        ],
-        "per_skill": 1,
-        "fusillade": false,
-        "allow_same_target": true,
-        "rotation_speed": 90
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": true
-          },
-          "range": 60,
-          "attack_half_angle": 360,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 1.6,
-            "interval_offset": 0.2,
-            "prepare": 0.4
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "speed": 200
-        },
-        "impact": {
-          "splash_radius": 8
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 381
-              }
-            }
-          ]
-        }
-      }
+  "main_weapon": {
+    "mounts": {
+      "layout": "group",
+      "indices": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "per_skill": 1,
+      "fusillade": false,
+      "allow_same_target": true,
+      "rotation_speed": 90
     },
-    "floating_artillery_array": {
-      "order": 10,
-      "unlock": {
-        "tech": "floating_artillery_array"
-      },
-      "scheduling": {
-        "kind": "join_group",
-        "target_slot": "main"
-      },
-      "topology": {
-        "layout": "group",
-        "indices": [
-          4,
-          5,
-          6,
-          7
-        ],
-        "per_skill": 1,
-        "fusillade": false,
-        "allow_same_target": true,
-        "rotation_speed": 90
-      },
-      "overrides": {
-        "range_offset": 5,
-        "attack_half_angle": 360
-      }
-    }
+    "targets": "both",
+    "range": 60,
+    "attack_half_angle": 360,
+    "timing": {
+      "interval": 1.6,
+      "interval_offset": 0.2,
+      "prepare": 0.4
+    },
+    "delivery": {
+      "type": "projectile",
+      "speed": 200
+    },
+    "splash_radius": 8,
+    "damage": 381
   },
   "technologies": {
     "armor_enhancement": {
@@ -200,7 +144,27 @@
       ]
     },
     "floating_artillery_array": {
-      "supply": 400
+      "supply": 400,
+      "weapon": {
+        "scheduling": "join_group",
+        "mounts": {
+          "layout": "group",
+          "indices": [
+            4,
+            5,
+            6,
+            7
+          ],
+          "per_skill": 1,
+          "fusillade": false,
+          "allow_same_target": true,
+          "rotation_speed": 90
+        },
+        "range": {
+          "main_plus": 5
+        },
+        "attack_half_angle": 360
+      }
     },
     "high_explosive_ammo": {
       "supply": 150,

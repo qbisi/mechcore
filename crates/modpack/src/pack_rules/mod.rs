@@ -217,6 +217,18 @@ impl<T: Copy> ScalarOrByLevel<T> {
 // Root PackRules (ModPack v2)
 // ============================================================================
 
+fn deserialize_units_map<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, UnitSpec>, D::Error> {
+    crate::skills::deserialize_named_map(deserializer, "unit")
+}
+
+fn deserialize_structures_map<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, StructureSpec>, D::Error> {
+    crate::skills::deserialize_named_map(deserializer, "structure")
+}
+
 /// Complete, merged, schema-validated `ModPack` v2 rules document.
 ///
 /// Assembled either from a `rules/` directory tree or parsed directly from a
@@ -230,7 +242,9 @@ pub struct PackRules {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build: Option<String>,
     pub world: WorldSpec,
+    #[serde(deserialize_with = "deserialize_units_map")]
     pub units: BTreeMap<String, UnitSpec>,
+    #[serde(deserialize_with = "deserialize_structures_map")]
     pub structures: BTreeMap<String, StructureSpec>,
     #[serde(default)]
     pub contraptions: BTreeMap<String, ContraptionSpec>,
@@ -420,18 +434,18 @@ impl PackRules {
                     .skill_slots
                     .values()
                     .find(|s| matches!(s.scheduling, crate::skills::SlotScheduling::Primary))
-                    && let Some(targeting) = main_slot.skill.as_ref().map(|sk| &sk.targeting)
+                    && let Some(skill) = main_slot.skill.as_ref()
                 {
                     #[allow(
                         clippy::cast_possible_truncation,
                         reason = "skill ranges are validated finite metres quantized to millimetres"
                     )]
-                    let range_mm = (targeting.range * 1_000.0).round() as i64;
+                    let range_mm = (skill.range * 1_000.0).round() as i64;
                     #[allow(
                         clippy::cast_possible_truncation,
                         reason = "skill ranges are validated finite metres quantized to millimetres"
                     )]
-                    let min_range_mm = (targeting.min_range * 1_000.0).round() as i64;
+                    let min_range_mm = (skill.min_range * 1_000.0).round() as i64;
                     if let Some(exit_range) = resolved.exit_range() {
                         #[allow(
                             clippy::cast_possible_truncation,
@@ -441,7 +455,7 @@ impl PackRules {
                         if min_range_mm > 0 && exit_range_mm <= min_range_mm {
                             return Err(format!(
                                 "unit {slug:?}.locomotion exit_range ({exit_range}) must be > positive main skill min_range ({})",
-                                targeting.min_range
+                                skill.min_range
                             ));
                         }
                     }
@@ -451,7 +465,7 @@ impl PackRules {
                     {
                         return Err(format!(
                             "unit {slug:?} self-searching reach (range {} - 1.0) must be > main skill min_range ({})",
-                            targeting.range, targeting.min_range
+                            skill.range, skill.min_range
                         ));
                     }
                 }

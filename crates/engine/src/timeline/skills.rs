@@ -74,8 +74,8 @@ impl From<&SlotScheduling> for SlotSchedulingKind {
         match scheduling {
             SlotScheduling::Primary => Self::Primary,
             SlotScheduling::Independent => Self::Independent,
-            SlotScheduling::JoinGroup { .. } => Self::JoinGroup,
-            SlotScheduling::TransientPreemptive { .. } => Self::TransientPreemptive,
+            SlotScheduling::JoinGroup => Self::JoinGroup,
+            SlotScheduling::TransientPreemptive => Self::TransientPreemptive,
             SlotScheduling::FsmControlled => Self::FsmControlled,
         }
     }
@@ -369,14 +369,14 @@ pub(crate) fn resolve_unit_skills(
                 delivery_kind: SkillDeliveryKind::from(&resolved.skill.delivery),
                 scheduling: SlotSchedulingKind::from(&resolved.slot_spec.scheduling),
                 self_destruct: resolved.skill.is_self_destruct(),
-                melee: resolved.skill.targeting.melee,
+                melee: resolved.skill.melee,
                 weapon_layout: resolved.slot_spec.topology.layout,
                 fusillade: resolved.slot_spec.topology.fusillade.unwrap_or(false),
                 preemptive,
                 preemptive_duration_ticks,
                 emp_immune,
                 weapon_indices: resolved.weapon_indices,
-                timing: SkillTiming::from(&resolved.skill.cadence.timing),
+                timing: SkillTiming::from(&resolved.skill.timing),
             }
         })
         .collect();
@@ -447,7 +447,7 @@ fn resolve_sweep_runtime_config(
             perpendicular: perp,
             reverse,
             fixed_direction,
-            crosses_shields: skill.targeting.crosses_shields,
+            crosses_shields: skill.crosses_shields,
             duration_ticks: duration_ticks.max(1),
         }
     };
@@ -1389,10 +1389,11 @@ mod tests {
             SkillSlotSpec {
                 order: 10,
                 unlock: SlotUnlock::Always,
-                initial_state: mechcore_modpack::skills::SlotInitialState::default(),
+                initially_locked: false,
                 deferred_on_travel: false,
                 scheduling: SlotScheduling::FsmControlled,
                 topology: main_topology,
+                range_source: mechcore_modpack::skills::RangeSource::Own,
                 group: None,
                 overrides: None,
                 modifier_group: None,

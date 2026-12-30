@@ -50,127 +50,30 @@
     ]
   },
   "core_score": 400,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          2,
-          3
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": true
-          },
-          "range": 120,
-          "attack_half_angle": 360,
-          "lock_target": false,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 4.6
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "count": 4,
-          "release_interval": 0.25,
-          "speed": 192,
-          "target_offset_radius": 15,
-          "pre_flight_height": 20,
-          "interceptible": true,
-          "max_life": 152895
-        },
-        "impact": {
-          "splash_radius": 7
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 4742
-              }
-            }
-          ]
-        }
-      }
+  "main_weapon": {
+    "mounts": [
+      2,
+      3
+    ],
+    "targets": "both",
+    "range": 120,
+    "attack_half_angle": 360,
+    "lock_target": false,
+    "timing": {
+      "interval": 4.6
     },
-    "overlord_artillery": {
-      "order": 10,
-      "unlock": {
-        "tech": "overlord_artillery"
-      },
-      "scheduling": {
-        "kind": "independent"
-      },
-      "topology": {
-        "layout": "standalone",
-        "indices": [
-          0,
-          1
-        ],
-        "per_skill": 2,
-        "rotation_speed": 50
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 140,
-          "attack_half_angle": 20,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 3,
-            "interval_offset": 0.3,
-            "cooling": 0.5
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "release_interval": 0.05,
-          "speed": 400
-        },
-        "impact": {
-          "splash_radius": 4.5
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "by_level",
-                "values": [
-                  7000,
-                  14000,
-                  21000,
-                  28000,
-                  35000,
-                  42000,
-                  49000,
-                  56000,
-                  63000
-                ]
-              }
-            }
-          ]
-        }
-      }
-    }
+    "delivery": {
+      "type": "projectile",
+      "count": 4,
+      "release_interval": 0.25,
+      "speed": 192,
+      "target_offset_radius": 15,
+      "pre_flight_height": 20,
+      "interceptible": true,
+      "max_life": 152895
+    },
+    "splash_radius": 7,
+    "damage": 4742
   },
   "technologies": {
     "armor_enhancement": {
@@ -267,7 +170,43 @@
       ]
     },
     "overlord_artillery": {
-      "supply": 300
+      "supply": 300,
+      "weapon": {
+        "mounts": {
+          "layout": "standalone",
+          "indices": [
+            0,
+            1
+          ],
+          "per_skill": 2,
+          "rotation_speed": 50
+        },
+        "targets": "ground",
+        "range": 140,
+        "attack_half_angle": 20,
+        "timing": {
+          "interval": 3,
+          "interval_offset": 0.3,
+          "cooling": 0.5
+        },
+        "delivery": {
+          "type": "projectile",
+          "release_interval": 0.05,
+          "speed": 400
+        },
+        "splash_radius": 4.5,
+        "damage": [
+          7000,
+          14000,
+          21000,
+          28000,
+          35000,
+          42000,
+          49000,
+          56000,
+          63000
+        ]
+      }
     },
     "photon_emission": {
       "supply": 300,

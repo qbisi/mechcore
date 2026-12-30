@@ -3,7 +3,10 @@
   "formation": {
     "members": 5,
     "slot_size": 13,
-    "footprint": {"width": 40, "depth": 20}
+    "footprint": {
+      "width": 40,
+      "depth": 20
+    }
   },
   "domain": "ground",
   "size": "small",
@@ -12,97 +15,78 @@
   "move_speed": 10,
   "rotate_speed": 120,
   "has_body": false,
-  "rvo": {"outer_radius": 5, "inner_radius": 3, "size": "s", "collider_priority": 4, "priority": 0.005},
-  "price": {"supply": 100},
+  "rvo": {
+    "outer_radius": 5,
+    "inner_radius": 3,
+    "size": "s",
+    "collider_priority": 4,
+    "priority": 0.005
+  },
+  "price": {
+    "supply": 100
+  },
   "experience": {
-    "upgrade_exp": [750, 1690, 2671, 3368, 3908, 4349, 4722, 5046],
-    "loot_exp": [20, 60, 100, 140, 180, 220, 260, 300, 340]
+    "upgrade_exp": [
+      750,
+      1690,
+      2671,
+      3368,
+      3908,
+      4349,
+      4722,
+      5046
+    ],
+    "loot_exp": [
+      20,
+      60,
+      100,
+      140,
+      180,
+      220,
+      260,
+      300,
+      340
+    ]
   },
   "core_score": 20,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {"kind": "primary"},
-      "topology": {
-        "layout": "single",
-        "indices": [2]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {"ground": true, "air": false},
-          "range": 70,
-          "attack_half_angle": 20,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {"interval": 2.4, "interval_offset": 0.3, "backswing": 0.8}
-        },
-        "delivery": {"type": "projectile", "speed": 300},
-        "impact": {"splash_radius": 6},
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {"kind": "flat", "value": 246}
-            }
-          ]
-        }
-      }
+  "main_weapon": {
+    "mounts": [
+      2
+    ],
+    "targets": "ground",
+    "range": 70,
+    "attack_half_angle": 20,
+    "timing": {
+      "interval": 2.4,
+      "interval_offset": 0.3,
+      "backswing": 0.8
     },
-    "incendiary_bomb": {
-      "order": 10,
-      "unlock": {"tech": "incendiary_bomb"},
-      "scheduling": {"kind": "independent"},
-      "topology": {
-        "layout": "single",
-        "indices": [0, 1]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {"ground": true, "air": false},
-          "min_range": 40,
-          "range": 160,
-          "attack_half_angle": 180,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {"interval": 16}
-        },
-        "delivery": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0.25,
-          "speed": 150,
-          "target_offset_radius": 10,
-          "pre_flight_height": 100,
-          "interceptible": true,
-          "max_life": 25920
-        },
-        "impact": {"splash_radius": 12},
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {"kind": "flat", "value": 0}
-            },
-            {
-              "type": "spawn_terrain",
-              "kind": "fire",
-              "radius": 12,
-              "life_time": 10
-            }
-          ]
-        }
-      }
-    }
+    "delivery": {
+      "type": "projectile",
+      "speed": 300
+    },
+    "splash_radius": 6,
+    "damage": 246
   },
   "technologies": {
     "armor_enhancement": {
       "supply": 250,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.2, "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.2,
+          "armor_add": [
+            60,
+            120,
+            180,
+            240,
+            300,
+            360,
+            420,
+            480,
+            540
+          ]
+        }
       ]
     },
     "chamber_compression": {
@@ -152,15 +136,65 @@
           "fire_range_add": 12,
           "fire_life_time_add": 10
         }
-      ]
+      ],
+      "weapon": {
+        "mounts": [
+          0,
+          1
+        ],
+        "targets": "ground",
+        "min_range": 40,
+        "range": 160,
+        "attack_half_angle": 180,
+        "timing": {
+          "interval": 16
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 1,
+          "release_interval": 0.25,
+          "speed": 150,
+          "target_offset_radius": 10,
+          "pre_flight_height": 100,
+          "interceptible": true,
+          "max_life": 25920
+        },
+        "splash_radius": 12,
+        "on_hit": [
+          {
+            "type": "damage",
+            "amount": {
+              "kind": "flat",
+              "value": 0
+            }
+          },
+          {
+            "type": "spawn_terrain",
+            "kind": "fire",
+            "radius": 12,
+            "life_time": 10
+          }
+        ]
+      }
     },
     "mechanical_rage": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "move_speed_add": 4, "attack_interval_add": -0.8}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "move_speed_add": 4,
+          "attack_interval_add": -0.8
+        }
+      ]
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     }
   }
 }

@@ -821,15 +821,15 @@ fn transient_preemption_lease_releases_under_emp_and_around_applies_buff() {
             for (slot, json) in [
                 (
                     "fsm_punch",
-                    r#"{"order":10,"unlock":{"tech":"fsm_punch_tech"},"scheduling":{"kind":"fsm_controlled"},"topology":{"layout":"single","indices":[0]},"skill":{"targeting":{"targets":{"ground":true,"air":false},"range":60,"attack_half_angle":360,"lock_target":true,"quick_switch_target":true,"melee":true},"cadence":{"timing":{"interval":1,"attack_point":0.1}},"delivery":{"type":"instant"},"impact":{"splash_radius":0},"effects":{"on_hit":[{"type":"damage","amount":{"kind":"flat","value":100}}]}}}"#,
+                    r#"{"order":10,"unlock":{"tech":"fsm_punch_tech"},"scheduling":"fsm_controlled","mounts":[0],"targets":"ground","range":60,"attack_half_angle":360,"melee":true,"timing":{"interval":1,"attack_point":0.1},"delivery":"instant","damage":100}"#,
                 ),
                 (
                     "transient_shot",
-                    r#"{"order":11,"unlock":{"tech":"transient_shot_tech"},"scheduling":{"kind":"transient_preemptive","preempts":"main"},"topology":{"layout":"single","indices":[0]},"skill":{"targeting":{"targets":{"ground":true,"air":false},"range":60,"attack_half_angle":360,"lock_target":true,"quick_switch_target":true,"melee":true},"cadence":{"timing":{"interval":1,"attack_point":0.1}},"delivery":{"type":"instant"},"impact":{"splash_radius":0},"effects":{"on_hit":[{"type":"damage","amount":{"kind":"flat","value":50}}]}}}"#,
+                    r#"{"order":11,"unlock":{"tech":"transient_shot_tech"},"scheduling":"transient_preemptive","mounts":[0],"targets":"ground","range":60,"attack_half_angle":360,"melee":true,"timing":{"interval":1,"attack_point":0.1},"delivery":"instant","damage":50}"#,
                 ),
                 (
                     "around_chill",
-                    r#"{"order":12,"unlock":{"tech":"around_chill_tech"},"scheduling":{"kind":"transient_preemptive","preempts":"main"},"topology":{"layout":"single","indices":[]},"skill":{"targeting":{"targets":{"ground":true,"air":false},"range":60,"attack_half_angle":360,"lock_target":true,"quick_switch_target":false,"melee":true},"cadence":{"timing":{"interval":1.5,"attack_point":0.2}},"delivery":{"type":"instant"},"impact":{"origin":"self","splash_radius":60},"effects":{"on_hit":[{"type":"damage","amount":{"kind":"flat","value":10}},{"type":"apply_buff","buff":{"slug":"around_slow","duration":2,"debuff":true,"move_speed_rate":-0.25}}]}}}"#,
+                    r#"{"order":12,"unlock":{"tech":"around_chill_tech"},"scheduling":"transient_preemptive","mounts":[],"targets":"ground","range":60,"attack_half_angle":360,"quick_switch_target":false,"melee":true,"timing":{"interval":1.5,"attack_point":0.2},"delivery":"instant","origin":"self","splash_radius":60,"on_hit":[{"type":"damage","amount":{"kind":"flat","value":10}},{"type":"apply_buff","buff":{"slug":"around_slow","duration":2,"debuff":true,"move_speed_rate":-0.25}}]}"#,
                 ),
             ] {
                 brawler
@@ -1208,7 +1208,7 @@ fn joined_group_per_skill_member_identity_mcfr_mapping_and_fsm_addressing() {
             u.technologies.insert("aux_pod".into(), serde_json::from_str(r#"{"supply":200}"#).unwrap());
             u.skill_slots.insert(
                 "aux_pod".into(),
-                serde_json::from_str(r#"{"order":10,"unlock":{"tech":"aux_pod"},"scheduling":{"kind":"join_group","target_slot":"main"},"topology":{"layout":"group","indices":[4,5],"per_skill":2,"fusillade":false,"allow_same_target":true},"overrides":{"range_offset":5,"attack_half_angle":180}}"#).unwrap(),
+                serde_json::from_str(r#"{"order":10,"unlock":{"tech":"aux_pod"},"scheduling":"join_group","mounts":{"layout":"group","indices":[4,5],"per_skill":2,"fusillade":false,"allow_same_target":true},"range":{"main_plus":5},"attack_half_angle":180}"#).unwrap(),
             );
         })
         .behavior_tech(

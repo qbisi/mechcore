@@ -226,13 +226,12 @@ SkillSlotMeta = {
   slot                       : u16,
   slot_id                    : string,       // 宿主 skill_slots 中的槽位键
   subslot_index              : u16,          // 同槽位展开后的 0-based 子槽序号
-  skill_slug                 : string,       // data/skills.json 中的技能资产键
+  skill_slug                 : string,       // 编译后的技能标识键（"main" / 槽位键）
   skill_key                  : string,       // 派生语义键（"main" / tech_key / slot_id）
   tech_key?                  : string,       // 来源科技语义键；主槽与常驻槽省略
   role                       : "main" | "extra",
   delivery_kind              : "projectile" | "instant" | "laser" | "control_beam" | "sweep" | "gate_production",
-  scheduling                 : "primary" | "independent" | "join_group" | "side_arm" | "transient_preemptive" | "fsm_controlled",
-  cadence_gate?              : "around_enemy_count",
+  scheduling                 : "primary" | "independent" | "join_group" | "transient_preemptive" | "fsm_controlled",
   self_destruct?             : bool,         // 仅 true 时写出（on_cast.self_destruct）
   melee                      : bool,
   weapon_layout              : "single" | "group" | "standalone",

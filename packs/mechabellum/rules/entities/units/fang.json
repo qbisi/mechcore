@@ -49,53 +49,20 @@
     ]
   },
   "core_score": 6,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": true
-          },
-          "range": 75,
-          "attack_half_angle": 20,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 1.5,
-            "interval_offset": 0.4,
-            "prepare": 0.1
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "speed": 280
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 63
-              }
-            }
-          ]
-        }
-      }
-    }
+  "main_weapon": {
+    "targets": "both",
+    "range": 75,
+    "attack_half_angle": 20,
+    "timing": {
+      "interval": 1.5,
+      "interval_offset": 0.4,
+      "prepare": 0.1
+    },
+    "delivery": {
+      "type": "projectile",
+      "speed": 280
+    },
+    "damage": 63
   },
   "technologies": {
     "armor_piercing_bullets": {

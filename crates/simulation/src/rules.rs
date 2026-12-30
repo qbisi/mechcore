@@ -1189,7 +1189,7 @@ pub(crate) struct JoinOverrides {
 /// Compiled autonomous extra-skill slot payload.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CompiledExtraSlot {
-    pub(crate) initial_state: sk::SlotInitialState,
+    pub(crate) initially_locked: bool,
     pub(crate) transient_preemptive: bool,
     pub(crate) policy: sk::ResolvedSlotPolicy,
     pub(crate) damage_amount: Option<sk::DamageAmount>,
@@ -1241,21 +1241,16 @@ pub(crate) fn compile_extra_skill_slot(
     emp_immune: bool,
 ) -> std::result::Result<ExtraSkillConfig, String> {
     let ctx = format!("unit {unit_slug:?} extra skill slot {slot_id:?}");
-    match &slot.scheduling {
-        sk::SlotScheduling::JoinGroup { target_slot } => {
+    match slot.scheduling {
+        sk::SlotScheduling::JoinGroup => {
             if slot.deferred_on_travel {
                 return Err(format!(
                     "{ctx}: join_group slot does not support deferred_on_travel"
                 ));
             }
-            if slot.initial_state != sk::SlotInitialState::Active {
+            if slot.initially_locked {
                 return Err(format!(
-                    "{ctx}: join_group slot requires initial_state \"active\""
-                ));
-            }
-            if target_slot != "main" {
-                return Err(format!(
-                    "{ctx}: join_group target_slot {target_slot:?} is not supported"
+                    "{ctx}: join_group slot cannot set initially_locked"
                 ));
             }
             if slot.skill.is_some() {
@@ -1264,9 +1259,7 @@ pub(crate) fn compile_extra_skill_slot(
                 ));
             }
             if slot.topology.indices.is_empty() {
-                return Err(format!(
-                    "{ctx}: join_group slot requires non-empty topology.indices"
-                ));
+                return Err(format!("{ctx}: join_group slot requires non-empty mounts"));
             }
             if slot.topology.layout != sk::WeaponLayout::Group && slot.group.is_none() {
                 return Err(format!(
@@ -1278,12 +1271,11 @@ pub(crate) fn compile_extra_skill_slot(
                 .map(|g| compile_group_policy(g, &ctx))
                 .transpose()?;
             let overrides = slot.overrides.unwrap_or_default();
-            let range_offset_mm =
-                quantize_signed_space(overrides.range_offset, "overrides.range_offset")
-                    .map_err(|e| format!("{ctx}: {e}"))?;
+            let range_offset_mm = quantize_signed_space(overrides.range_offset, "range.main_plus")
+                .map_err(|e| format!("{ctx}: {e}"))?;
             let attack_half_angle_mdeg = overrides
                 .attack_half_angle
-                .map(|angle| quantize_millidegrees(angle, "overrides.attack_half_angle", true))
+                .map(|angle| quantize_millidegrees(angle, "attack_half_angle", true))
                 .transpose()
                 .map_err(|e| format!("{ctx}: {e}"))?;
             let skill_effects = slot.effective_policy().modifiers.skill_effects;
@@ -1306,26 +1298,15 @@ pub(crate) fn compile_extra_skill_slot(
             })
         }
         sk::SlotScheduling::Independent
-        | sk::SlotScheduling::TransientPreemptive { .. }
+        | sk::SlotScheduling::TransientPreemptive
         | sk::SlotScheduling::FsmControlled => {
-            let transient_preemptive = match &slot.scheduling {
-                sk::SlotScheduling::TransientPreemptive { preempts } => {
-                    if preempts != "main" {
-                        return Err(format!(
-                            "{ctx}: transient_preemptive target {preempts:?} is not supported"
-                        ));
-                    }
-                    true
-                }
-                _ => false,
-            };
+            let transient_preemptive = slot.scheduling == sk::SlotScheduling::TransientPreemptive;
             let policy = slot.effective_policy();
             let skill = slot
                 .skill
                 .as_ref()
                 .ok_or_else(|| format!("{ctx}: missing inline skill specification"))?;
             if skill
-                .effects
                 .on_cast
                 .iter()
                 .any(|e| !matches!(e, sk::SkillEffectEntry::SelfDestruct { .. }))
@@ -1352,7 +1333,7 @@ pub(crate) fn compile_extra_skill_slot(
                 .map_err(|e| format!("{ctx}: {e}"))?;
             let spawn_terrain = skill
                 .terrain_effect()
-                .map(|t| compile_skill_terrain(t, skill.impact.splash_radius, doc))
+                .map(|t| compile_skill_terrain(t, skill.splash_radius, doc))
                 .transpose()
                 .map_err(|e| format!("{ctx}: {e}"))?;
             Ok(ExtraSkillConfig {
@@ -1363,7 +1344,7 @@ pub(crate) fn compile_extra_skill_slot(
                 deferred_on_travel: slot.deferred_on_travel,
                 tech_damage_reduce_rate_base: Vec::new(),
                 kind: CompiledSlotKind::Extra(Box::new(CompiledExtraSlot {
-                    initial_state: slot.initial_state,
+                    initially_locked: slot.initially_locked,
                     transient_preemptive,
                     policy,
                     damage_amount,
@@ -2465,7 +2446,7 @@ fn unit_config_from_document(
         unsupported_reason = Some("applies a direct on-hit buff on its main skill".to_owned());
     } else if main_skill.terrain_effect().is_some() {
         unsupported_reason = Some("spawns terrain on its main skill".to_owned());
-    } else if main_skill.impact.wave.is_some() {
+    } else if main_skill.wave.is_some() {
         unsupported_reason = Some("uses an expanding impact wave on its main skill".to_owned());
     }
 
@@ -2547,8 +2528,7 @@ pub(crate) fn attack_config_from_slot_and_skill(
     slot: &sk::SkillSlotSpec,
     skill: &sk::SkillSpec,
 ) -> Result<AttackConfig> {
-    let t = &skill.targeting;
-    let tm = &skill.cadence.timing;
+    let tm = &skill.timing;
     let topo = &slot.topology;
     let group = slot
         .group
@@ -2627,9 +2607,7 @@ pub(crate) fn attack_config_from_slot_and_skill(
                         reason: "flat self_destruct explosion amount is not supported",
                     },
                 }
-            } else if skill.impact.origin == sk::ImpactOrigin::SelfOrigin
-                && skill.impact.wave.is_none()
-            {
+            } else if skill.origin == sk::ImpactOrigin::SelfOrigin && skill.wave.is_none() {
                 AttackPath::Around
             } else {
                 AttackPath::Direct
@@ -2738,16 +2716,16 @@ pub(crate) fn attack_config_from_slot_and_skill(
     Ok(AttackConfig {
         projectile_strength: skill.projectile_strength(),
         base_damage: skill.static_base_damage(),
-        min_range: t.min_range,
-        range: t.range,
-        extra_shield_range: t.extra_shield_range,
-        attack_half_angle: t.attack_half_angle,
+        min_range: skill.min_range,
+        range: skill.range,
+        extra_shield_range: skill.extra_shield_range,
+        attack_half_angle: skill.attack_half_angle,
         targets: AttackTargets {
-            ground: t.targets.ground,
-            air: t.targets.air,
+            ground: skill.targets.ground,
+            air: skill.targets.air,
         },
-        lock_target: t.lock_target,
-        quick_switch_target: t.quick_switch_target,
+        lock_target: skill.lock_target,
+        quick_switch_target: skill.quick_switch_target,
         timing: AttackTiming {
             interval: tm.interval,
             interval_offset: tm.interval_offset,
@@ -2757,7 +2735,7 @@ pub(crate) fn attack_config_from_slot_and_skill(
             cooling: tm.cooling,
         },
         damage_multipliers: skill.damage_multipliers.clone(),
-        splash_radius: skill.impact.splash_radius,
+        splash_radius: skill.splash_radius,
         fire_damage: skill.ignites_oil(),
         weapons: WeaponTopology {
             layout: topo.layout,
@@ -2774,15 +2752,15 @@ pub(crate) fn attack_config_from_slot_and_skill(
                 pr::WeaponMount::MechBody => WeaponMount::MechBody,
             },
         },
-        melee: t.melee,
-        crosses_shields: t.crosses_shields,
+        melee: skill.melee,
+        crosses_shields: skill.crosses_shields,
         default_rotation_search: topo.default_rotation_search,
         impact: SkillImpact {
-            origin: skill.impact.origin,
-            windup_interrupt: skill.impact.windup_interrupt,
-            retained_reaches_stealth: skill.impact.retained_reaches_stealth,
-            shield_blocks_center: skill.impact.shield_blocks_center,
-            wave: skill.impact.wave.map(|w| ImpactWave {
+            origin: skill.origin,
+            windup_interrupt: skill.windup_interrupt,
+            retained_reaches_stealth: skill.retained_reaches_stealth,
+            shield_blocks_center: skill.shield_blocks_center,
+            wave: skill.wave.map(|w| ImpactWave {
                 interval: w.interval,
                 step_radius: w.step_radius,
             }),

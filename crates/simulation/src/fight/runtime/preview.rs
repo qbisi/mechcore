@@ -639,19 +639,15 @@ mod tests {
                     "radius": 12,
                     "affected_by_tower_buff": true,
                     "enable_search_target": true,
-                    "skill_slots": {
-                        "main": {
-                            "order": 0,
-                            "scheduling": {"kind": "primary"},
-                            "topology": {"layout": "standalone", "indices": [0], "per_skill": 1},
-                            "skill": {
-                                "targeting": {"targets": {"ground": true, "air": false}, "range": 115, "attack_half_angle": 20, "lock_target": true, "quick_switch_target": true},
-                                "cadence": {"timing": {"interval": 0.3, "interval_offset": 0.1}, "magazine": {"capacity": 10, "reload": 2.5}},
-                                "delivery": {"type": "projectile", "speed": 400},
-                                "impact": {"splash_radius": 10},
-                                "effects": {"on_hit": [{"type": "damage", "amount": {"kind": "flat", "value": 82}}]}
-                            }
-                        }
+                    "main_weapon": {
+                        "mounts": {"layout": "standalone", "indices": [0], "per_skill": 1},
+                        "targets": "ground",
+                        "range": 115,
+                        "attack_half_angle": 20,
+                        "timing": {"interval": 0.3, "interval_offset": 0.1},
+                        "delivery": {"type": "projectile", "speed": 400},
+                        "splash_radius": 10,
+                        "damage": 82
                     }
                 }"#,
             )

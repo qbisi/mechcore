@@ -49,55 +49,20 @@
     ]
   },
   "core_score": 40,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 95,
-          "attack_half_angle": 15,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 4.5,
-            "interval_offset": 0.6
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "speed": 300
-        },
-        "impact": {
-          "splash_radius": 5
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 608
-              }
-            }
-          ]
-        }
-      }
-    }
+  "main_weapon": {
+    "targets": "ground",
+    "range": 95,
+    "attack_half_angle": 15,
+    "timing": {
+      "interval": 4.5,
+      "interval_offset": 0.6
+    },
+    "delivery": {
+      "type": "projectile",
+      "speed": 300
+    },
+    "splash_radius": 5,
+    "damage": 608
   },
   "technologies": {
     "armor_enhancement": {
@@ -167,11 +132,19 @@
     "field_maintenance": {
       "supply": 200,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.3},
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.3
+        },
         {
           "type": "behavior",
           "template": "auto_recovery",
-          "params": {"start_time": 0, "interval": 0.1, "life_rate": 0.0045, "underground_only": false}
+          "params": {
+            "start_time": 0,
+            "interval": 0.1,
+            "life_rate": 0.0045,
+            "underground_only": false
+          }
         }
       ]
     },

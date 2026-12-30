@@ -1054,14 +1054,14 @@ fn build_modifier_group_pack() -> SimulationCatalog {
                 "order": {order},
                 "unlock": {{"tech": "slots_bundle"}},
                 "modifier_group": "{group}",
-                "scheduling": {{"kind": "independent"}},
-                "topology": {{"layout": "single", "indices": [0]}},
-                "skill": {{
-                    "targeting": {{"targets": {{"ground": true, "air": false}}, "range": 100, "attack_half_angle": 360, "lock_target": true, "quick_switch_target": true}},
-                    "cadence": {{"timing": {{"interval": 2.0}}}},
-                    "delivery": {{"type": "instant"}},
-                    "effects": {{"on_hit": [{{"type": "damage", "amount": {dmg_json}}}]}}
-                }}
+                "scheduling": "independent",
+                "mounts": [0],
+                "targets": "ground",
+                "range": 100,
+                "attack_half_angle": 360,
+                "timing": {{"interval": 2.0}},
+                "delivery": "instant",
+                "damage": {dmg_json}
             }}"#
         ))
         .unwrap()
@@ -1072,16 +1072,12 @@ fn build_modifier_group_pack() -> SimulationCatalog {
             let g = rules.units.get_mut("guardian").unwrap();
             g.skill_slots.insert(
                 "main_grp".into(),
-                slot_json(10, "main", r#"{"kind": "rate_of_main", "rate": 0.5}"#),
+                slot_json(10, "main", r#"{"rate_of_main": 0.5}"#),
             );
-            g.skill_slots.insert(
-                "extra_grp".into(),
-                slot_json(20, "extra", r#"{"kind": "flat", "value": 1000}"#),
-            );
-            g.skill_slots.insert(
-                "iso_grp".into(),
-                slot_json(30, "isolated", r#"{"kind": "flat", "value": 1000}"#),
-            );
+            g.skill_slots
+                .insert("extra_grp".into(), slot_json(20, "extra", "1000"));
+            g.skill_slots
+                .insert("iso_grp".into(), slot_json(30, "isolated", "1000"));
             rules.specialists.insert(
                 "spec_default".into(),
                 SpecialistSpec {
