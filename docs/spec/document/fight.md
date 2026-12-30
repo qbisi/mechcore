@@ -132,18 +132,18 @@ layout = project(fight)
 
 ### 新释放油田留存（`oils`）
 
-仅用于承载本回合新释放的 `sticky_oil_bomb` 跨回合油田交接（滞留油田处于其第二且最后一回合，战后必不留存，不出现在 `oils` 中）：
+仅用于承载本回合新释放的跨回合线式油田技能（`rounds == 2`，标准 1v1 中为 `sticky_oil_bomb`）之跨回合油田交接（滞留油田处于其第二且最后一回合，战后必不留存，不出现在 `oils` 中）：
 
-- `ordinal`（0-based 下标）必须引用本方 `layout.battle_skills` 中本回合释放的 `sticky_oil_bomb` 条目，不得重复；
-- `grid_rows` 遵循 [`layout.md`](layout.md#滞留条目) 中的 `0..=6` 七点映射与 `12 × 12` 位掩码格式；
-- `retained: false` 表示 7 个油斑无一存留（例如全部被提前清除）；**`retained: false` 与非空 `grid_rows` 严格互斥**；
-- 在**紧凑规范形式**下，若某条释放油弹战后 7 个圆点全部完整无裁切留存（`retained == true` 且归一化后 `grid_rows` 为空），则省略该条目；在**展开战果形式**下，每条释放 `sticky_oil_bomb` 均稠密写出并显式标出 `retained: true | false`。列表按 `ordinal` 严格升序排列，紧凑模式下无条目时省略 `oils`。
+- `ordinal`（0-based 下标）必须引用本方 `layout.battle_skills` 中本回合释放的跨回合线式油田条目，不得重复；
+- `grid_rows` 遵循 [`layout.md`](layout.md#滞留条目) 中按源技能 `count`（`0..count`）与半径推导出的 5 米圆格位掩码格式（标准 1v1 `sticky_oil_bomb` 为 `0..=6` 七点映射与 `12 × 12` 位掩码）；
+- `retained: false` 表示全部油斑无一存留（例如全部被提前清除）；**`retained: false` 与非空 `grid_rows` 严格互斥**；
+- 在**紧凑规范形式**下，若某条释放油弹战后全部圆点完整无裁切留存（`retained == true` 且归一化后 `grid_rows` 为空），则省略该条目；在**展开战果形式**下，每条释放跨回合线式油田均稠密写出并显式标出 `retained: true | false`。列表按 `ordinal` 严格升序排列，紧凑模式下无条目时省略 `oils`。
 
 ### 展开战果（`expanded`）
 
 当通过 `convert --to fight --expanded` 或 `rpc simulate`（`"outcome"` 预设）输出展开战果时，双方 `outcome.{blue, red}` 须完整且一致地展开（不得两侧混用紧凑/展开或在同一条列表内夹杂局部展开字段）：
 
-- **不冗余复制静态目录字段**：成员数（`catalog.units.<name>.formation.members` / `catalog.commander_skills.<name>.effect.max_count`）与建筑节数（`catalog.constructions.<name>.count`）属静态配置，由消费者查 `catalog` 获取，不写入 `outcome`。
+- **不冗余复制静态规则字段**：成员数（`rules.units.<name>.formation.members` / `rules.powers.<name>.effect.max_count`）与建筑节数（`rules.structures.<name>.segment_offsets.len()`）属静态配置，由消费者经 [`rules`](../mechcore/rpc.md#rules请求) 获取，不写入 `outcome`。
 - **阵营总分与归因对齐**：
   - `score`：本方最终核心得分总计（非负整数），恒等于对方 `core_damage`（`blue.score == red.core_damage`、`red.score == blue.core_damage`）；
   - `dynamic_score`：本方自有动态生成单位（非 `battle_skills` 空投，如产卵、分裂、复活召唤等）存活贡献的得分；

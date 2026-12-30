@@ -8,7 +8,7 @@
 
 本二进制执行的对局均指文档定义的标准 1v1 对局，遵循运行时显式加载的 [ModPack 数据包](../modpack/pack.md) 与模拟器规则。
 
-对局文档头文件始终以 `build` 记录规则包兼容构建版本；布局与战斗文档仅在其版本不同于活跃数据包声明的 `compat_build`（缺省为 `pack_version`）时写出 `game_build`。每个数据包在 `packs/<id>/data/`（或任意外部目录）下提供目标构建的静态目录、可选历史实体别名表（`compat/aliases.json`）与可选退役增援卡表（`compat/retired.json`）。严格模式命令（`verify`、`rpc`、`solve`、`arena`）仅接受当前数据包的兼容构建版本（或省略构建号）；`format` 对旧构建文档仅做纯语法规范化而不改写其 `build` 或实体名称；`migrate` 对旧构建的 `layout` 与 `match` 文档执行纯静态版本迁移而不运行战斗模拟（[migrate.md](migrate.md)）；`convert` 在接收到旧构建输入时透明应用同一套静态迁移投影（包括为重放决策补齐回合开局补给差额，以及对旧版 `fight` 文档投影起始布局）。启用可选 `convert` 特性时，外部回放导入导出统一以当前数据包的 `compat_build`（缺省为 `pack_version`）为目标构建。
+对局文档头文件始终以 `build` 记录规则包兼容构建版本；布局与战斗文档仅在其版本不同于活跃数据包声明的 `compat_build`（缺省为 `pack.version`）时写出 `game_build`。每个数据包在 `rules/`（或单文件 `rules_file`）下提供目标构建的静态规则树（含 `rules/modes/<mode>/reinforcements.json` 中标记 `retired: true` 的退役增援卡），并可在 `compat/` 下附带历史实体别名表（`compat/aliases.json`）与原生数字 ID 兼容映射表（`compat/native_ids.json`）。严格模式命令（`verify`、`rpc`、`solve`、`arena`）仅接受当前数据包的兼容构建版本（或省略构建号）；`format` 对旧构建文档仅做纯语法规范化而不改写其 `build` 或实体名称；`migrate` 对旧构建的 `layout` 与 `match` 文档执行纯静态版本迁移而不运行战斗模拟（[migrate.md](migrate.md)）；`convert` 在接收到旧构建输入时透明应用同一套静态迁移投影（包括为重放决策补齐回合开局补给差额，以及对旧版 `fight` 文档投影起始布局）。启用可选 `convert` 特性时，外部回放导入导出统一以当前数据包的 `compat_build`（缺省为 `pack.version`）为目标构建。
 
 本二进制不包含匹配系统、账号体系或持久化对局协调状态：双人对局在 [`arena`](#arena) 中于内存内运行，或由外部工具经由 [`rpc`](#rpc) 驱动。
 
@@ -237,7 +237,7 @@ SQL 可包含一条或多条由分号 `;`（位于字符串与注释之外）分
 mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report <path>]
 ```
 
-使用当前加载 `ModPack` 的 `compat/aliases.json` 与 `compat/retired.json` 对旧构建版本的 `layout` 或 `match` 文档执行纯静态迁移至当前规则包版本（`compat_build` / `pack_version`），向标准输出写出规范 YAML（传入 `--write` 时原子原地覆写），并可通过 `--report <path>` 写出结构化 JSON 报告 `mechcore.migrate-report`。`migrate` 从不执行战斗模拟，且拒绝 `kind: fight`（如需在当前模拟器下重算 `source: simulator` 战果，使用 `convert <fight.yaml> --to fight`；如需更新 `source: game` 夹具，须在目标版本参考执行器上重新录制）。对 `layout` 执行别名映射、刷新单位 `exp` 并校验编译；对 `match` 提取单个可玩回合（`--round <n>`，默认取最后一个非终局回合）为截断 `kind: match`，携带该回合 `state` 与校验后的 `action`，保留原始 `source`，并在新版本涨价导致补给缺口时补齐回合开局 `supply`。完整规范见 [migrate.md](migrate.md)。
+使用当前加载 `ModPack` 的 `compat/aliases.json` 与规则内标记 `retired: true` 的退役增援卡表对旧构建版本的 `layout` 或 `match` 文档执行纯静态迁移至当前规则包版本（`compat_build` / `pack.version`），向标准输出写出规范 YAML（传入 `--write` 时原子原地覆写），并可通过 `--report <path>` 写出结构化 JSON 报告 `mechcore.migrate-report`。`migrate` 从不执行战斗模拟，且拒绝 `kind: fight`（如需在当前模拟器下重算 `source: simulator` 战果，使用 `convert <fight.yaml> --to fight`；如需更新 `source: game` 夹具，须在目标版本参考执行器上重新录制）。对 `layout` 执行别名映射、刷新单位 `exp` 并校验编译；对 `match` 提取单个可玩回合（`--round <n>`，默认取最后一个非终局回合）为截断 `kind: match`，携带该回合 `state` 与校验后的 `action`，保留原始 `source`，并在新版本涨价导致补给缺口时补齐回合开局 `supply`。完整规范见 [migrate.md](migrate.md)。
 
 ## `rpc`
 
@@ -245,7 +245,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 mechcore rpc [--parallel <N>]
 ```
 
-在标准输入输出上启动常驻无状态 JSON-RPC 2.0 服务（`stdin`/`stdout` 使用 JSON Lines，诊断信息写往 `stderr`），基于显式不可变上下文（`state` JSON 对象、`ref` 或 `layout` JSON 对象）暴露 `initialize`、`catalog`、`assets`、`convert`（纯内存 YAML/JSON 文档转规范 JSON 对象）、`act`、`simulate`（含零帧 `preview` 与有限战斗观测）、`timeline` 以及 `$/cancel`。完整线路协议、上下文解析、`until`/`collect` 谓词及错误分类见 [rpc.md](rpc.md)。
+在标准输入输出上启动常驻无状态 JSON-RPC 2.0 服务（`stdin`/`stdout` 使用 JSON Lines，诊断信息写往 `stderr`），基于显式不可变上下文（`state` JSON 对象、`ref` 或 `layout` JSON 对象）暴露 `initialize`、`rules`、`assets`、`convert`（纯内存 YAML/JSON 文档转规范 JSON 对象）、`act`、`simulate`（含有限战斗观测与 `until: {"tick": 0}` 停帧观测）、`timeline` 以及 `$/cancel`。完整线路协议、上下文解析、`until`/`collect` 谓词及错误分类见 [rpc.md](rpc.md)。
 
 ## `solve`
 
@@ -277,7 +277,7 @@ mechcore pack source remove <name> [--format json|yaml|text]
 
 管理本地 [ModPack](../modpack/pack.md#本地包库pack-store与静态源索引) 包库、声明式 Profile 组合、打包 `.mpack` 归档与维护静态源索引，无需传入全局 `--profile`。
 
-- **`pack profile {set,list,show,use,remove}`**：管理 `<pack_home>/profiles/<name>.json` 与默认激活标记 `<pack_home>/active-profile`。`set` 在落盘前完整解析并编译基础包与全部叠层（fail-closed），显式文件系统路径规范化为绝对路径以确保任意工作目录可用，逻辑 `<id>[@<version>]` 引用原样保留；`show` 解析并打印合成后的 `pack_info`（含 `fingerprint`、`behavior_machines`、`has_assets`）与实际路径；`use <name>` / `use --clear` 设定或清除默认激活配置；`remove` 删除命名配置（若当前激活该配置则同步清除激活标记）。
+- **`pack profile {set,list,show,use,remove}`**：管理 `<pack_home>/profiles/<name>.json` 与默认激活标记 `<pack_home>/active-profile`。`set` 在落盘前完整解析并编译基础包与全部叠层（fail-closed），显式文件系统路径规范化为绝对路径以确保任意工作目录可用，逻辑 `<id>[@<version>]` 引用原样保留；`show` 解析并打印合成后的 `pack_info`（含 `schema_version`、`compat_build`、`fingerprint`、`behavior_machines`、`has_assets`）与实际路径；`use <name>` / `use --clear` 设定或清除默认激活配置；`remove` 删除命名配置（若当前激活该配置则同步清除激活标记）。
 
 - **`pack list`**：默认纯离线列出本地 Pack Store 中已安装的完整包与叠层包；传入 `--available` 时查询已登记源的本地缓存索引（仅显式传入 `--refresh` 时联网刷新缓存，可用 `--source <name>` 限定单一源）。
 - **`pack inspect`**：读取本地目录、`.mpack` 归档或本地 Pack Store 引用，执行完整清单校验、规则编译（完整包）与可选资产清单校验，输出 `id`、`version`、`kind`、`compat_build`、`extends`、`capabilities`、`fingerprint`、`has_assets` 与文件计数。

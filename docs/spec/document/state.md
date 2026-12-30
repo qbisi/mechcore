@@ -14,7 +14,7 @@
 
 主要消费入口与姊妹文档分工：
 
-- [`pack.md`](../modpack/pack.md)：定义运行时加载的规则包（`ModPack`）、数据分片（`packs/<id>/data/`）与兼容构建匹配；
+- [`pack.md`](../modpack/pack.md)：定义运行时加载的规则包（`ModPack`）、规则目录树（`rules/`）与兼容构建匹配；
 
 - [`match.md`](match.md)：定义整场对局 YAML 流、`kind: match` 头文件、回合间结算与端到端覆盖率校验；
 - [`action.md`](action.md)：定义 14 种决策、单步状态转移边界与净决策折叠规则；
@@ -278,7 +278,7 @@ reinforce_pool: [supply_specialist, laser_sights, extended_range_fortress]
 - **`tech_loadout`（仅独立状态）**：声明本阵营可研科技白名单（`"full"` 或按单位分组的 `{unit: [tech, ...]}` 映射）；在段内状态中由 `match` 头文件统一承载。
 - **`unlocked_units`**：商店中已解锁可购买的单位类型列表，使用蛇形英文名，按单位 ID 升序排列。互补的“未解锁列表”及无标准变动的 `MaxUnlockCount` 均不写入。
 - **`shop`（仅独立部署态可选）**：包含 `buys_remaining`、`unlocks_remaining`、`contraptions_remaining` 三个非负整数字段，记录本回合当前剩余限额。
-  - 回合开启时，所有限额完全由 `officers` 与当前 `ModPack`（`packs/<id>/data/meta.json`）确定性决定：**2 次购买 + 每名 Additional Deployment Slot（`10004`）加 1 次、1 次解锁、8 次装置释放**。因此**段内开局状态不保存 `shop`**（写即拒绝）；独立状态处于部署过程中时写出 `shop`，使下游可在不重放前置决策的情况下继续校验下一动作的次数限制。
+  - 回合开启时，所有限额完全由 `officers` 与当前 `ModPack`（`rules/tactics/specialists.json` 与模式经济规则）确定性决定：**2 次购买 + 每名 Additional Deployment Slot（`10004`）加 1 次、1 次解锁、8 次装置释放**。因此**段内开局状态不保存 `shop`**（写即拒绝）；独立状态处于部署过程中时写出 `shop`，使下游可在不重放前置决策的情况下继续校验下一动作的次数限制。
 - **`next_index`**：单调递增索引分配器 `{unit: <i32>, contraption: <i32>}`，无论列表是否为空始终显式写出。
   - 每购买、发牌或军官交付一队单位即推进 `next_index.unit`，每放置一件装置即推进 `next_index.contraption`。已阵亡、消耗或回收的索引永不复用。
   - 分配器不仅给出下一个可用编号，也承载了对象列表无法体现的**状态差异**（例如在历史回放比较或状态 diff 时，识别曾经购买或消耗过哪些槽位）。
@@ -293,8 +293,8 @@ reinforce_pool: [supply_specialist, laser_sights, extended_range_fortress]
   - 能量塔技能均仅限当回合有效，因此所有回合开局态均为空并省略，随后在本回合依次执行 `active_energy_tower_skill` 时填入。
   - 状态完整保留标准 1v1 全部五项技能（不同于 `layout` 只保留战斗可见的 `5`、`6`）：其中 `rapid_resupply`（`1`）虽属纯经济技能，却自带“当回合提前支取、下一回合开启时从回合收入抵扣”的跨回合债务，状态若丢弃它就无法正确结算下一回合的开局 `supply`。原生快照会在下一回合延迟一行记录该标志，只能用于辅助反推上一回合补给，绝不可直接抄入新回合的 `energy_tower_skills`。
 - **`tower_strengthen_levels`**：固定为长度 2 的数组，记录两座基础设施的强化等级（各取值 `0..=4`），**统一规范下标**：**`0` 为能量塔（`energy_tower`），`1` 为研发中心（`research_center`）**。
-  - 静态占位 `footprint: {width: 20, depth: 20}` 与双方固定本方局部坐标由 [`catalog`](../mechcore/rpc.md#catalog请求) 统一提供，状态文档不再按展开形态额外重复 `towers` 列表。
-  - 若外部回放或底层建筑表对红蓝双方的塔序相反，文档格式在转换、导出与编译边界自动完成红方的 `0 <-> 1` 映射（依据当前 `ModPack` 的 `packs/<id>/data/maps.json`）。
+  - 静态占位 `footprint: {width: 20, depth: 20}` 与双方固定本方局部坐标由 [`rules`](../mechcore/rpc.md#rules请求) 统一提供，状态文档不再按展开形态额外重复 `towers` 列表。
+  - 若外部回放或底层建筑表对红蓝双方的塔序相反，文档格式在转换、导出与编译边界自动完成红方的 `0 <-> 1` 映射（依据当前 `ModPack` 的 `rules/world.json`、`rules/maps/` 与可选 `compat/native_ids.json`）。
 - **`equipments`**：本阵营当前持有、尚未被任何存活编队穿戴的装备库存（按装备 ID 升序排列的多重集；空列表省略）。
   - 状态采用**未穿戴库存 + 各编队穿戴列表**的差分化存储，两者互斥且共同完备所有装备资产（不同于原生 `equipmentDatas` 把已穿戴和未穿戴全部写在一起）。
   - 回收带装备编队时，其佩戴装备必须同时全部退回本字段；空列表省略。
@@ -364,17 +364,17 @@ battle_skills:
 
 - **`index`**：技能加入面板时分配的终身槽位号，`release_commander_skill` 通过该索引寻址。面板只追加不缩减、不重排，支持同一技能 ID 在面板中拥有多个独立槽位。
 - **`name`** / **`cooldown`**：技能蛇形名称与当前剩余冷却回合数。
-  - 新技能加入面板时取当前 `ModPack` `packs/<id>/data/commander_skills.json` 中该技能的 `initial_cooldown`（部分高阶技能为 `1`）；
-  - 每个新回合开启时，上一回合曾释放（含部署期释放）的槽位重置为该技能的 `cooldown`，其余未释放槽位递减 `1`（下限 `0`）。
-- **`standing`**：先前回合遗留在场上的技能造物列表（无滞留物时省略）。标准 1v1 中仅 `shield_airdrop` 与 `sticky_oil_bomb` 允许携带 `standing`，其余技能若带该字段按名字拒绝；同一槽位在先后回合可留下多个滞留物。
+  - 新技能加入面板时取当前 `ModPack` `rules/tactics/powers.json` 中该技能的 `cooldown.initial`（部分高阶技能为 `1`）；
+  - 每个新回合开启时，上一回合曾释放（含部署期释放）的槽位重置为该技能的 `cooldown.spent`，其余未释放槽位递减 `1`（下限 `0`）。
+- **`standing`**：先前回合遗留在场上的技能造物列表（无滞留物时省略）。仅护盾类（`effect.type == "shield"`）与跨回合线式油污类（`deployment.shape.type == "line"` 且 `rounds == 2`）战场技能允许携带 `standing`（标准 1v1 中对应 `shield_airdrop` 与 `sticky_oil_bomb`），其余技能若带该字段按名字拒绝；同一槽位在先后回合可留下多个滞留物。
 - **`release`（仅部署态）**：记录本回合对该槽位执行 `release_commander_skill` 后的释放信息；开局态下必须省略。
   - 战斗释放（投放战场技能）：包含 0-based 释放顺序号 `order` 与 `target`；
   - 部署期释放（`field_recovery`、`redeployment`、`intensive_training`）：已即时改写状态，只保留 `target` 而省略 `order`。
-  - **`target` 三态互斥**：采用 `{area: [...]}`、`{unit: <index>}`、`{construction: <index>}` 三种纯 YAML 单键映射之一（见 [action.md](action.md)）。指向单位/建筑时状态只保存已解析的对象 `index`，不保留外部回放里的指针点击坐标；`area` 点列长度须匹配当前 `ModPack` `packs/<id>/data/commander_skills.json` 中该技能的几何目标点数定义。
+  - **`target` 三态互斥**：采用 `{area: [...]}`、`{unit: <index>}`、`{construction: <index>}` 三种纯 YAML 单键映射之一（见 [action.md](action.md)）。指向单位/建筑时状态只保存已解析的对象 `index`，不保留外部回放里的指针点击坐标；`area` 点列长度须匹配当前 `ModPack` `rules/tactics/powers.json` 中该技能的 `deployment.positions` 定义。
 
 #### 4. 展开态战场技能与 `sub_effects` 字段
 
-遵循 [`rpc.md#catalog请求`](../mechcore/rpc.md#catalog请求) 确立的 **静态目录 vs 动态演算展开** 边界，`expanded` 形态仅展开无法直接从静态规则与输入控制点读出的动态演算结果：单点技能、线式地形/打击与滞留 `sticky_oil_bomb` 的几何形状、半径、静态 `landing_ticks` 与 `12 × 12` 圆格模板 `grid_template` 均已由 `catalog` 完整给出，因此展开态（`mechcore format --expanded`、`mechcore rpc convert`/`act` `expanded: true`、以及 `mechcore solve`/`arena` 传入的 `problem`）**仅**在消费原生团队随机流的两类随机圆打击技能 `release` 上额外展开只读衍生字段 `sub_effects`（紧凑态严格省略）：
+遵循 [`rpc.md#rules请求`](../mechcore/rpc.md#rules请求) 确立的 **静态规则 vs 动态演算展开** 边界，`expanded` 形态仅展开无法直接从静态规则与输入控制点读出的动态演算结果：单点技能、线式地形/打击与滞留油田的几何形状、半径、子效果数量与时序参数（如 `deployment.shape`、`start_time`、`interval` 等，静态落地帧与按源技能半径推导的 5 米圆格模板——如 30 米半径对应 `12 × 12` 位掩码——均可由其确定性推导）均已由 `rules` 完整给出，因此展开态（`mechcore format --expanded`、`mechcore rpc convert`/`act` `expanded: true`、以及 `mechcore solve`/`arena` 传入的 `problem`）**仅**在消费原生团队随机流的两类随机圆打击技能 `release` 上额外展开只读衍生字段 `sub_effects`（紧凑态严格省略）：
 
 - **覆盖范围与数量**：
   1. **仅展开随机圆打击（2 种 `battle_skills[].release`）**：`orbital_bombardment`（15 项）、`lightning_storm`（30 项）。
@@ -396,7 +396,7 @@ battle_skills:
 文档统一使用游戏实体对应的蛇形英文名替代数字 ID：
 
 - 单位类型名与装置名沿用 [layout.md](layout.md) 约定；
-- 军官、科技、蓝图、能量塔技能、战场技能与装备名均来自当前加载 [`ModPack`](../modpack/pack.md) 的 `packs/<id>/data/` 分片（规范蛇形英文名，例如 `supply_specialist`、`grenade_launcher`、`field_recovery`、`rapid_resupply`、`intensive_training`、`photon_coating`）；
+- 军官、科技、蓝图、能量塔技能、战场技能与装备名均来自当前加载 [`ModPack`](../modpack/pack.md) 的 `rules/` 目录树（规范蛇形英文名，例如 `supply_specialist`、`grenade_launcher`、`field_recovery`、`rapid_resupply`、`intensive_training`、`photon_coating`）；
 - 同名冲突由规则显式消歧：增援卡授予的移动信标写为 `mobile_beacon_card`，研发中心蓝图授予的写为 `mobile_beacon`；
 - **单位增援卡按回合上下文消歧**：卡面名称按 `<unit>_<squads>x_lv<level>` 拼写，不包含回合号；解析 ID 时结合所在状态段或独立状态的 `round` 上下文定位；
 - 虽然文档按名称拼写，但所有集合排序仍以底层**数字 ID 升序**为准；出现当前版本目录未知的名称时一律拒绝。

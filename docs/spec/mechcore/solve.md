@@ -12,7 +12,7 @@
 
 与兄弟契约的分工：
 
-- [`rpc.md`](rpc.md)：定义底层双向 JSON-RPC 2.0 帧协议、并发队列、取消通知（`$/cancel`）、无状态引擎反向方法（`catalog`、`convert`、`act`、`simulate`）以及 JSON-RPC 错误码分类；
+- [`rpc.md`](rpc.md)：定义底层双向 JSON-RPC 2.0 帧协议、并发队列、取消通知（`$/cancel`）、无状态引擎反向方法（`rules`、`convert`、`act`、`simulate`）以及 JSON-RPC 错误码分类；
 - [`arena.md`](arena.md)：将本契约的 `solve` 请求连续分发到整场对局的两个常驻 Bot，并规定对局级超时/违规裁决与终局文档输出；
 - [`state.md`](../document/state.md)、[`action.md`](../document/action.md) 与 [`match.md`](../document/match.md)：定义状态文档、14 种决策、对局多段流及完整展开格式（`tech_loadout` 与 `reinforce_pool`）；
 - [`cli.md`](cli.md)：定义通用错误分类、退出码与其余命令表面。
@@ -40,7 +40,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 | `--bot <command>` | 必填 | 非空 Shell 命令字符串，经 `sh -c` 启动单个 Bot 子进程。 |
 | `--round <n>` | 可选整数 | 仅在输入为 `kind: match` 时合法（对 `kind: state` 传入按 `usage` 拒绝）。指定提取第 `n` 回合的开局态（完整对局支持 `0`，截断对局支持流内存在的任意可玩回合）；省略时取流尾尚待决策的回合开局态。缺席回合、已终局状态（任一方 `reactor_core <= 0`、已认输或已带 `result` 闭合）均按 `refused` 拒绝。 |
 | `--timeout <seconds>` | 可选浮点数 | 有限非负墙上时钟秒数，默认 `30.0`；`0` 表示不限时（在线上映射为 `limits.timeout: null`）。分别约束 `initialize` 握手与本次 `solve` 求解（含期间全部反向 RPC 试算耗时）。 |
-| `--parallel <n>` | 可选正整数 | 反向 `convert`、`act` 与 `simulate` 共享的最大并发计算槽位数。默认为进程可用逻辑 CPU 核心数（无法获取时为 `1`）。`catalog` 不占用计算槽位。 |
+| `--parallel <n>` | 可选正整数 | 反向 `convert`、`act` 与 `simulate` 共享的最大并发计算槽位数。默认为进程可用逻辑 CPU 核心数（无法获取时为 `1`）。`rules` 不占用计算槽位。 |
 | `--log <file.jsonl>` | 可选路径 | 新建 JSON Lines 线路日志文件（目标文件已存在时拒绝），按时间顺序记录宿主与 Bot 之间的全部报文。 |
 
 **标准输出**：求解成功且返回的 `actions` 通过规则校验后，以退出码 `0` 在 `stdout` 输出单个结果对象（支持 `--format json|yaml`，默认 `json`）：
@@ -71,7 +71,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 `mechcore solve` 与 `mechcore arena` 使用同一套子进程管理模型：
 
 1. **进程组隔离启动**：宿主以 `sh -c "<command>"` 启动单个常驻子进程；在 Unix 平台上调用 `process_group(0)` 使子进程成为独立进程组组长，以管道接管 `stdin`/`stdout` 作为双向 JSON-RPC 2.0 通道，`stderr` 继承宿主标准错误输出。
-2. **单进程全生命周期**：不再为查询 Bot 名称单独派生短生命周期进程；进程启动后先完成一次 `initialize` 握手，再接收一次（`mechcore solve`）或连续多回合（`mechcore arena`）的 `solve` 请求，期间可通过同一管道反向调用 [`rpc.md`](rpc.md) 定义的 `catalog`、`convert`、`act`、`simulate` 与 `$/cancel`。
+2. **单进程全生命周期**：不再为查询 Bot 名称单独派生短生命周期进程；进程启动后先完成一次 `initialize` 握手，再接收一次（`mechcore solve`）或连续多回合（`mechcore arena`）的 `solve` 请求，期间可通过同一管道反向调用 [`rpc.md`](rpc.md) 定义的 `rules`、`convert`、`act`、`simulate` 与 `$/cancel`。
 3. **退出与进程组清理**：
    - 正常结束时，宿主关闭 Bot 的 `stdin`（发送 EOF）并最多等待 **2 秒**让其自行退出；
    - 若超过 2 秒仍未退出，或宿主因超时、断连、协议错误提前终止，宿主向该 Bot 的整个进程组发送 `SIGKILL`（`kill(-pgid, SIGKILL)`），一并回收 Shell 及 Bot 派生的所有后代进程。
@@ -91,9 +91,15 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
   "params": {
     "protocol": "mechcore-rpc",
     "version": "<mechcore_version>",
-    "game_build": "<pack_version>",
+    "game_build": "<pack.compat_build>",
+    "pack": {
+      "id": "<pack.id>",
+      "version": "<pack.version>",
+      "schema_version": 2,
+      "fingerprint": "<blake3-hex>"
+    },
     "capabilities": {
-      "methods": ["catalog", "convert", "act", "simulate"],
+      "methods": ["rules", "convert", "act", "simulate"],
       "parallel": 8
     }
   }
@@ -108,6 +114,8 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
   }
 }
 ```
+
+其中 `params.pack` 与独立 [`rpc.md`](rpc.md#initialize请求) 握手共享完全一致的 4 键身份结构（`id`、`version`、`schema_version`、`fingerprint`）。
 
 校验规则：
 
@@ -192,7 +200,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 
 - **`tech_loadout` 恒展开**：`problem.state.blue.tech_loadout` 与 `problem.state.red.tech_loadout` 一律写为 `{unit: [tech, ...]}` 映射（外层按单位 ID 升序、内层按科技 ID 升序），即使属于全科技配置也完整展开，不使用 `"full"`；
 - **`reinforce_pool` 恒展开**：当 `reinforce: true` 时，`problem.state.reinforce_pool`（含 `round: 0` 开局态的初始普通增援池与 `round >= 1` 常规回合的当前活跃池）以及 `problem.history` 中各回合 `state.reinforce_pool` 一律写为完整卡牌名数组 `[card_name, ...]`（按卡牌 ID 升序，对应 [state.md](../document/state.md#2-共享随机流与普通增援池) 定义的展开形态），不使用 `{removed, added}` 差值；当 `reinforce: false` 时省略；
-- **随机圆技能 `sub_effects` 恒展开**：`problem.state` 中经 `act`/`convert` 展开的随机圆战场技能释放条目（`orbital_bombardment`、`lightning_storm`）附带 `sub_effects` 子效果坐标与半径（参见 [state.md](../document/state.md#4-展开态战场技能与-sub_effects-字段)），塔强化等级统一使用 `tower_strengthen_levels`；静态实体 `footprint`、塔固定局部坐标与其余技能的几何/落地调度/油田网格模板通过反向 `catalog` 方法读取。
+- **随机圆技能 `sub_effects` 恒展开**：`problem.state` 中经 `act`/`convert` 展开的随机圆战场技能释放条目（`orbital_bombardment`、`lightning_storm`）附带 `sub_effects` 子效果坐标与半径（参见 [state.md](../document/state.md#4-展开态战场技能与-sub_effects-字段)），塔强化等级统一使用 `tower_strengthen_levels`；静态实体 `footprint`、塔固定局部坐标与其余技能的几何/时序参数（如 `deployment.shape`、`start_time`、`interval` 等，静态落地帧与 5 米油田圆格模板均可由其确定性推导）通过反向 [`rules`](rpc.md#rules请求) 方法读取。
 - **信息隔离不变量**：`problem` 仅包含当前回合开局态与已完成的历史回合，绝不暴露对手在本回合的任何未结算或已提交决策。
 
 ---
@@ -225,7 +233,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 
 ### 2. 求解期间的反向 RPC 调用
 
-在 Bot 写回对应 `id` 的 `solve` Response 之前，Bot 可在同一对 `stdin`/`stdout` 管道上发起单条或批量 [`catalog`](rpc.md#catalog请求)、[`convert`](rpc.md#convert请求)、[`act`](rpc.md#act请求)、[`simulate`](rpc.md#simulate请求) 请求及 `$/cancel` 通知（例如使用 `act` 干跑校验候选动作序列合法性，或使用 `simulate` 评估备选布局）。
+在 Bot 写回对应 `id` 的 `solve` Response 之前，Bot 可在同一对 `stdin`/`stdout` 管道上发起单条或批量 [`rules`](rpc.md#rules请求)、[`convert`](rpc.md#convert请求)、[`act`](rpc.md#act请求)、[`simulate`](rpc.md#simulate请求) 请求及 `$/cancel` 通知（例如使用 `act` 干跑校验候选动作序列合法性，或使用 `simulate` 评估备选布局）。
 
 宿主一旦收到匹配的 `solve` Response 或触发 `limits.timeout` 截止时间：
 
@@ -277,7 +285,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 启用 `--log` 时，宿主新建目标文件（若已存在则以 `failed` 拒绝，绝不覆盖），按事件发生的时间顺序每行写入一条 JSON 对象：
 
 ```jsonl
-{"side":"blue","direction":"host_to_bot","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocol":"mechcore-rpc","version":"<mechcore_version>","game_build":"<pack_version>","capabilities":{"methods":["catalog","convert","act","simulate"],"parallel":8}}}}
+{"side":"blue","direction":"host_to_bot","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocol":"mechcore-rpc","version":"<mechcore_version>","game_build":"<pack.compat_build>","pack":{"id":"<pack.id>","version":"<pack.version>","schema_version":2,"fingerprint":"<blake3-hex>"},"capabilities":{"methods":["rules","convert","act","simulate"],"parallel":8}}}}
 {"side":"blue","direction":"bot_to_host","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","result":{"name":"game-ai"}}}
 {"side":"blue","direction":"host_to_bot","phase":"solve","message":{"jsonrpc":"2.0","id":"solve-1-blue","method":"solve","params":{...}}}
 {"side":"blue","direction":"bot_to_host","phase":"solve","message":{"jsonrpc":"2.0","id":"solve-1-blue","result":{"actions":[]}}}

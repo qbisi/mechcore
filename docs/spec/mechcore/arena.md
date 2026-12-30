@@ -6,7 +6,7 @@
 
 与兄弟契约的分工：
 
-- [`rpc.md`](rpc.md) 定义底层双向 JSON-RPC 2.0 传输帧、无状态引擎反向方法（`catalog`、`convert`、`act`、`simulate`）、单请求取消（`$/cancel`）与 JSON-RPC 错误码。
+- [`rpc.md`](rpc.md) 定义底层双向 JSON-RPC 2.0 传输帧、无状态引擎反向方法（`rules`、`convert`、`act`、`simulate`）、单请求取消（`$/cancel`）与 JSON-RPC 错误码。
 - [`solve.md`](solve.md)：定义 Bot 子进程模型、进程组清理、`initialize` 握手、纯 JSON 完整展开态 `problem` 结构、`solve` 请求/响应契约及 `--log` 线路日志格式；
 - [`match.md`](../document/match.md)、[`state.md`](../document/state.md) 与 [`action.md`](../document/action.md)：定义对局多段 YAML 流、回合间结算、规范形式与终局 `result` 段；
 - [`cli.md`](cli.md)：定义通用错误对象、退出码与其余命令表面。
@@ -48,7 +48,7 @@ mechcore arena load <match.yaml> [--round <n>] --blue '<command>' --red '<comman
 
 - `--blue <command>`、`--red <command>`：均为必填非空 Shell 命令，分别经 `sh -c` 启动蓝方与红方常驻 Bot 进程；
 - `--timeout <seconds>`：每方单次 `initialize` 或单回合 `solve` 的墙上时钟秒数上限（含反向 RPC 耗时），默认 `30.0`，`0` 表示不限时（在线上映射为 `limits.timeout: null`）；
-- `--parallel <n>` 限制反向 `convert`、`act` 与 `simulate` 共享的并发计算槽位数，默认逻辑 CPU 核心数（无法获取时为 `1`）。`catalog` 不占用计算槽位。
+- `--parallel <n>` 限制反向 `convert`、`act` 与 `simulate` 共享的并发计算槽位数，默认逻辑 CPU 核心数（无法获取时为 `1`）。`rules` 不占用计算槽位。
 - `--log <file.jsonl>`：可选新文件路径，按时间顺序交叉记录蓝红双方全对局线路日志；
 - **标准输出**：对局正常终结后，以退出码 `0` 在 `stdout` 输出最终规范紧凑形式的完整 `match` 文档（含 `source: simulator` 与终局 `result` 段，符合 [match.md](../document/match.md#规范形式)）；Bot 与引擎诊断信息全部留在 `stderr`。
 

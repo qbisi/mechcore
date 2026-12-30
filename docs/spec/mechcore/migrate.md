@@ -6,14 +6,14 @@
 
 - `mechcore migrate` 命令行入口、操作数、选项与结构化诊断报告（`MigrationReport`）；
 - `layout` 与 `match` 两类历史版本输入文档到当前加载规则包版本（`pack_version` / `compat_build`）的纯静态迁移语义；
-- 实体重命名表（`packs/<id>/compat/aliases.json`）与移出正常 1v1 增援池但保留机制的退役增援卡表（`packs/<id>/compat/retired.json`）在迁移及读取中的作用边界；
+- 实体重命名表（`compat/aliases.json`）与在 `rules/modes/<mode>/reinforcements.json` 中以 `retired: true` 标记的退役增援卡在迁移及读取中的作用边界；
 - 历史 `match` 回合动作在新版本补给价格上调时的开局补给补足策略（同时适用于 `migrate`、`convert` 与 `mechcore-engine` 内存时间线适配）；
 - 错误分类与拒绝条件。
 
 与兄弟契约的分工：
 
 - [`cli.md`](cli.md)：定义全局命令语法、退出码、`verify`、`convert`、`format` 等主命令表面；
-- [`pack.md`](../modpack/pack.md)：定义 `ModPack` 容器、数据分片（`packs/<id>/data/`）、兼容表（`compat/aliases.json`、`compat/retired.json`）与 `compat_build` 版本匹配规则；
+- [`pack.md`](../modpack/pack.md)：定义 `ModPack` v2 容器、规则目录树（`rules/`）、兼容表（`compat/aliases.json`、`compat/native_ids.json`）与 `compat_build` 版本匹配规则；
 - [`layout.md`](../document/layout.md)、[`fight.md`](../document/fight.md)、[`match.md`](../document/match.md)、[`state.md`](../document/state.md) 与 [`action.md`](../document/action.md)：定义当前加载规则包下各类文档的规范结构与校验语义。
 
 明确不在本契约范围内的内容：
@@ -75,7 +75,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 | `target_build` | 字符串 | 迁移目标版本（当前加载 `ModPack` 的 `compat_build`，缺省为 `pack_version`）。 |
 | `round` | 可选整数 | 仅迁移 `kind: match` 时存在，表示本次提取迁移的回合号；迁移 `layout` 时省略。 |
 | `aliases_applied` | 对象数组 | 本次实际触发改写的实体别名列表（去重排序），每项包含 `namespace`、`from`、`to`。 |
-| `retired_entities` | 字符串数组 | 本次迁移识别并保留的退役实体名称（来自 `packs/<id>/compat/retired.json`，去重排序）。 |
+| `retired_entities` | 字符串数组 | 本次迁移识别并保留的退役实体名称（来自 `rules/modes/<mode>/reinforcements.json` 中 `retired: true` 的增援卡，去重排序）。 |
 | `dropped_techs` | 对象数组 | 从双方 `tech_loadout` 滤除的当前版本已删科技（去重排序），每项包含 `side`、`unit`、`tech`。 |
 | `supply_top_up` | `{blue, red}` | 为使当回合其余均合法的动作序列在新价格下通过而精确补足的双方开局 `supply` 最小缺口（`layout` 或未触发补足时均为 `0`）。 |
 
@@ -83,10 +83,10 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 
 ## 跨版本兼容表
 
-规则包通过 [`ModPack`](../modpack/pack.md) 中两份可选的跨版本兼容清单（位于 `packs/<id>/compat/`）承接历史文档：
+规则包通过 [`ModPack` v2](../modpack/pack.md) 中两项跨版本兼容机制承接历史文档：
 
-1. **实体别名表（`compat/aliases.json`）**：按实体命名空间（`units`、`technologies`、`equipments`、`officers`、`commander_skills`、`constructions`、`contraptions`、`blueprints`、`energy_tower_skills`、`advance_teams`）记录历史蛇形英文名到当前规则包规范名的映射（支持传递链归约）。普通当前版本严格解析不启用别名，仅在 `migrate` 以及 `convert` / `mechcore-engine` 读取旧版本文档时触发映射。
-2. **退役增援卡表（`compat/retired.json`）**：保留已从当前版本正常 1v1 增援发牌池移除、但机制与效果仍可在当前引擎执行的增援卡（如退役单位增援卡或退役普通增援卡）。这些条目注入经济/命名与效果表，使历史残局中的 `reinforce_offers`、`choose_reinforce_item` 与已持有实体继续合法运行，但**绝不进入**当前版本的正常 1v1 发牌池（`Dealer`）。
+1. **实体别名表（`compat/aliases.json`）**：按中性实体命名空间（`units`、`technologies`、`equipments`、`specialists`、`powers`、`structures`、`contraptions`、`facility_upgrades`、`facility_actions`、`starters`）记录历史蛇形英文名到当前规则包规范名的映射（支持传递链归约）。普通当前版本严格解析不启用别名，仅在 `migrate` 以及 `convert` / `mechcore-engine` 读取旧版本文档时触发映射。
+2. **退役增援卡标记（`rules/modes/<mode>/reinforcements.json` 中 `unit_cards[].retired: true`）**：保留已从当前版本正常 1v1 增援发牌池移除、但机制与效果仍可在当前引擎执行的退役单位增援卡。这些条目保留于规则目录与命名表中，使历史残局中的 `reinforce_offers`、`choose_reinforce_item` 与已持有实体继续合法运行，但**绝不进入**当前版本的正常 1v1 发牌池（`Dealer`）。
 
 ---
 
@@ -107,8 +107,8 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 1. **回合选取**：指定 `--round <n>` 时定位该回合（不存在或已终局即任一方 `reactor_core <= 0` 按 `refused` 拒绝）；未指定时取流中最后一个非终局回合（全流无非终局回合则拒绝）。
 2. **头文件迁移**：将 `build` 更新为当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`），原样保留 `source`（`game` 或 `simulator`）、`reinforce`、`max_round`、`map_id`、`seed` 与双方 `name`/`elo_score`；对双方 `tech_loadout` 应用单位与科技别名映射并滤除当前规则包已移除的科技条目（记录至 `dropped_techs`，不接受 Base64url 位图）。
 3. **目标回合状态迁移**：
-   - 对全量实体名字段应用 `compat/aliases.json` 映射，并认可 `compat/retired.json` 中的退役增援卡；
-   - `reinforce_offers`：活跃卡按当前规则包刷新 `cost`；退役卡保留 `compat/retired.json` 定义的价格与展开参数；
+   - 对全量实体名字段应用 `compat/aliases.json` 映射，并认可 `rules/modes/<mode>/reinforcements.json` 中标记 `retired: true` 的退役增援卡；
+   - `reinforce_offers`：活跃卡按当前规则包刷新 `cost`；退役卡保留 `rules/modes/<mode>/reinforcements.json` 中对应条目的价格与展开参数；
    - `reinforce_pool`（当 `reinforce: true` 且 `round >= 1`）：按当前加载规则包的初始普通增援池 `initial(seed)` 执行容错投影——将 `removed` / `added` 经别名映射并过滤掉退役或无效卡后，收敛到当前初始池（`removed' = removed ∩ initial`，`added' = added \ initial`；若某 `added'` 与 `initial` 存在同互斥军官组冲突，优先保留 `added'` 并将 `initial` 中同组代表并入 `removed'`），确保还原出的活跃池满足当前规则包全部不变式；
    - `units[].exp`：按当前经验表刷新当前等级上限并将已获经验钳位至不超过新上限；`round: 0` 的 `offers[].core_modify` 按当前开局先遣队与专家表刷新。
 4. **当回合动作校验与开局补给补足**：

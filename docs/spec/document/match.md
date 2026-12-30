@@ -43,7 +43,7 @@ red: {...}
 
 流中的每份独立 YAML 文档称作一个**段（segment）**，首行均由 `kind` 标明段类型。本文档定义 `kind: match` 头文件、`kind: result` 终局段、流语法、基于种子的发牌核验、跨回合不变式，以及可选外部回放导入导出（`convert` 特性）的双向转换边界；单段载荷与投影分工如下：
 
-- [pack.md](../modpack/pack.md)：定义运行时加载的规则包（`ModPack`）、数据分片（`packs/<id>/data/`）与兼容构建匹配；
+- [pack.md](../modpack/pack.md)：定义运行时加载的规则包（`ModPack`）、规则目录树（`rules/`）与兼容构建匹配；
 - [state.md](state.md)：定义 `kind: state` 段内状态与独立状态的完整结构；
 - [action.md](action.md)：定义 `kind: action` 双方决策序列的 14 种动作与单步转移语义；
 - [layout.md](layout.md)：定义状态朝战斗模拟输入投影而成的纯战斗布局（`layout` 永不出现在对局流中）。
@@ -107,7 +107,7 @@ red: {reactor_core: -240}
 | 根级 | `build` | 规则不变量 | 文档所依据的规则包兼容构建版本（对齐当前加载 [`ModPack`](../modpack/pack.md#内容指纹与版本匹配) 的 `compat_build`，缺省为 `pack_version`） |
 | 根级 | `source` | 溯源元信息 | 产生对局战斗结果的后端：`game` 或 `simulator` |
 | 根级 | `reinforce` | 规则不变量 | 是否启用增援发牌与选择，默认 `true` |
-| 根级 | `max_round` | 规则不变量 | 最大回合数上限（正整数），默认取 `map_id` 在当前 `ModPack` `packs/<id>/data/meta.json` `opening.maps` 中的预设（例如地图 `1012` 为 `13`，其余为 `40`） |
+| 根级 | `max_round` | 规则不变量 | 最大回合数上限（正整数），默认取 `map_id` 对应场景在当前 `ModPack` `rules/modes/<mode>/opening.json` 中的预设（例如地图 `1012` 为 `13`，其余为 `40`） |
 | 根级 | `map_id` | 规则不变量 | 地图标识，来源同 `BattleInfo.MapID` |
 | 根级 | `seed` | 规则不变量 | 共享随机种子，来源同 `BattleInfo.SystemSeed` |
 | 阵营级 | `blue`/`red.name` | 溯源元信息 | 玩家或 Bot 展示名（来自 `PlayerRecord.name`，省略默认 `blue`/`red`，规范输出恒写出） |
@@ -143,7 +143,7 @@ red: {reactor_core: -240}
 ```
 
 - **规范紧凑编码**：当本构建支持的标准 1v1 全科技均开启时写为字面量 `"full"`；任意真子集（含空集 `{}`）直接写为按单位 ID 升序、每单位内部按科技 ID 升序的嵌套 YAML 映射 `{unit: [tech, ...]}`（不再使用 Base64url 位图编码）。
-- **展开形态（`mechcore format --expanded`）**：将对局文档中两项可折叠字段同时完整展开，且与紧凑形态可无损往返互转（塔强化维持统一的 `tower_strengthen_levels`；静态实体 `footprint`、塔固定局部坐标与非随机战场技能静态规则由 [`catalog`](../mechcore/rpc.md#catalog请求) 提供）：
+- **展开形态（`mechcore format --expanded`）**：将对局文档中两项可折叠字段同时完整展开，且与紧凑形态可无损往返互转（塔强化维持统一的 `tower_strengthen_levels`；静态实体 `footprint`、塔固定局部坐标与非随机战场技能静态规则参数由 [`rules`](../mechcore/rpc.md#rules请求) 提供）：
   1. 双方 `tech_loadout` 全部按单位 ID 升序、每单位内部按科技 ID 升序写为嵌套 YAML 映射 `{unit: [tech, ...]}`（全科技配置同样完整展开而非写为 `"full"`）；
   2. 当 `reinforce: true` 时，各回合（含 `round: 0` 开局与 `round >= 1` 常规回合）`state` 中的 `reinforce_pool` 展开为当前活跃普通增援池的完整有序卡牌名列表 `[card_name, ...]`（`round: 0` 为由 `seed` 初始化的初始普通增援池，详见 [state.md](state.md#2-共享随机流与普通增援池)）。
   由于 `match` 段内开局态不含本回合技能 `release`，`sticky_oil_bomb` 等滞留技能亦属于静态几何，因此 `match` 展开态不再展开任何 `battle_skills[].sub_effects`（详见 [state.md](state.md#4-展开态战场技能与-sub_effects-字段)）。读取器无歧义兼容紧凑与展开两种形态；[`solve.md`](../mechcore/solve.md#问题表达problem) 传递问题时统一采用完整展开形态。原生记录中不属于标准 1v1 赛制的单位（如 Death Knell `2001`、Experimental Death Knell `4001`）在导入时过滤丢弃。
@@ -164,7 +164,7 @@ red: {reactor_core: -240}
 
 ### 1. 第 0 回合语义（`state(0)` + `action(0)`）
 
-- 在完整对局流中，第 0 回合由 [state.md](state.md#1-第-0-回合开局状态round-0) 定义的 `state(0)` 与 [action.md](action.md#choose_advance_team) 定义的 `action(0)` 构成：`state(0)` 记录双方开局 `reactor_core`、可选玩家 `seed`、各 4 组带显式 `core_modify`（须精确等于当前 `ModPack` `packs/<id>/data/meta.json` 中 `advance_teams` 与开局专家修饰之和）的开局备选 `offers`，以及地图生成的对称初始 `constructions`。
+- 在完整对局流中，第 0 回合由 [state.md](state.md#1-第-0-回合开局状态round-0) 定义的 `state(0)` 与 [action.md](action.md#choose_advance_team) 定义的 `action(0)` 构成：`state(0)` 记录双方开局 `reactor_core`、可选玩家 `seed`、各 4 组带显式 `core_modify`（须精确等于当前 `ModPack` `rules/modes/<mode>/opening.json` 中 `starters` 与 `rules/tactics/specialists.json` 开局专家修饰之和）的开局备选 `offers`，以及地图生成的对称初始 `constructions`。
 - `action(0)` 中各方只能包含唯一一条 `choose_advance_team`，其 `index`、`name` 与 `specialist` 必须匹配 `state(0)` 对应阵营的 `offers[index]`；应用该决策后，按 `core_modify` 调整第 0 回合 `reactor_core` 并交付首回合编队与专家，生成 `state(1)`（标准 1v1 在开局前不解锁其他单位、不授予战场技能、双塔强化等级均为 `0`）。
 
 ### 2. 基于种子的发牌核验（`mechcore verify`）

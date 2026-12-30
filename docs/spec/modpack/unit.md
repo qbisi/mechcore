@@ -86,23 +86,23 @@
 | 字段 | 类型 | 要求 | 说明 |
 | --- | --- | --- | --- |
 | `deployable` | `bool` | 必填 | 是否为商店/布局可直接部署的基础单位；`false` 表示仅能由产兵或召唤衍生的单位。 |
-| `max_level` | `u32` | 推荐显式声明（`>= 1`） | 本单位允许达到的最高等级；缺省时由 `experience.upgrade_exp.len() + 1` 推导，亦约束固定等级产兵（`level == 1` 或 `< max_level`）。 |
+| `max_level` | `u32` | 推荐显式声明（`>= 1`） | 本单位允许达到的最高等级；缺省时由 `experience.upgrade_exp.len() + 1` 推导。作为布局单位等级校验（`1..=max_level`）、对局升级/训练上限、运行时经验条/击杀掉落边界与固定等级产兵上限（`level == 1` 或 `< max_level`）的单一真值来源。 |
 | `research_limit` | `u32` | 可选 | 本单位同时可研究的科技上限；省略时回退至 `rules/world.json` 的 `default_research_limit`。 |
-| `formation` | `{ members, slot_size, footprint }` | 必填 | 编队成员数 `members`、单成员网格槽位尺寸 `slot_size`（米）与编队占地 `footprint`（可部署单位须为正整米，同时作为部署格占地）。 |
+| `formation` | `{ members, slot_size, footprint }` | 必填 | 编队成员数 `members`（须 `> 0`）、单成员网格槽位尺寸 `slot_size`（米）与编队占地 `footprint`（须有限；`deployable: true` 时须为正整米，同时作为部署格占地）。 |
 | `domain` | `"ground"` \| `"air"` | 必填 | 单位基础空间域。 |
 | `size` | `"small"` \| `"medium"` \| `"huge"` | 必填 | 单位体型分级，供 `UnitFilter` 匹配与巨型单位绕塔路径判定使用。 |
 | `max_life` | `i64` | 必填 | 未经修正的 1 级单成员最大生命值。 |
-| `collision_radius` | 小数（米） | 必填 | 移动、射程判定与受击检测使用的碰撞半径。 |
-| `move_speed` | 小数（米/秒） | 必填 | 基础移动速度。 |
-| `rotate_speed` | 小数（度/秒） | 必填 | 单位底盘转向速度。 |
+| `collision_radius` | 小数（米） | 必填 | 移动、射程判定与受击检测使用的碰撞半径（有限）。 |
+| `move_speed` | 小数（米/秒） | 必填 | 基础移动速度（有限）。 |
+| `rotate_speed` | 小数（度/秒） | 必填 | 单位底盘转向速度（有限）。 |
 | `has_body` | `bool` | 必填 | 是否具备独立炮塔/车身分离结构。 |
 | `free_move` | `bool` | 可选（默认 `false`） | 移动时是否可无视当前朝向直接以全速行进。 |
-| `mech_search` | `bool` | 可选（默认 `false`） | 单位自身是否运行独立索敌（移动跟随该索敌且不由技能槽改写）。 |
+| `mech_search` | `bool` | 可选（默认 `false`） | 单位自身是否运行独立索敌（移动跟随该索敌且不由技能槽改写）；与 `locomotion` 及非 `single` 主槽联用时要求主槽 `range - 1.0 > min_range`。 |
 | `locomotion` | `UnitLocomotionSpec` | 可选 | 单位固有特殊过渡运动能力（详见下方 [特殊过渡运动配置](#特殊过渡运动配置locomotion)）。 |
 | `rvo` | `{ outer_radius, inner_radius, size, collider_priority, priority }` | 必填 | 局部避障（RVO）内外半径（米）、体型档（`xs`/`s`/`m`/`l`/`xl`/`xxl`）、碰撞优先级与避让权重。 |
-| `price` | `{ supply, upgrade_supply?, unlock_supply?, wears_equipment? }` | 可部署单位必填 | 购买/升级/解锁费用（补给）及是否可穿戴装备（`upgrade_supply` 省略时默认 `supply / 2`，`wears_equipment` 默认 `true`）。 |
-| `experience` | `{ upgrade_exp: i64[], loot_exp: i64[] }` | 必填 | 按等级升序排列的升级经验表与击杀掉落经验表。 |
-| `core_score` | `i32` \| `i32[]` | 必填 | 战后单名存活成员的核心伤害分值（单值表示全等级一致，或按等级升序排列的数组）。 |
+| `price` | `{ supply, upgrade_supply?, unlock_supply?, wears_equipment? }` | 可部署单位必填 | 购买/升级/解锁费用（补给）及是否可穿戴装备（`upgrade_supply` 省略时默认 `supply / 2`，`unlock_supply` 默认 `0`，`wears_equipment` 默认 `true`）。 |
+| `experience` | `{ upgrade_exp: i64[], loot_exp: i64[] }` | 必填 | 按等级升序排列的升级经验表与击杀掉落经验表，**二者均不得为空**；在 `1..=max_level` 范围内按 `level - 1` 查表并钳制于末项（击杀 `loot_exp` 先将动态等级钳制至 `1..=max_level` 再钳制于末项，以兼容 `"parent"` 继承召唤物）。 |
+| `core_score` | `i32` \| `i32[]` | 必填 | 战后单名存活成员的核心伤害分值（单值表示全等级一致，或按等级升序排列的非空数组，超出末项按末项钳制）。 |
 | `main_weapon` | `AuthorWeaponSpec` | 主武器推荐声明 | 展开为固定槽位 `"main"`（`primary`、`order = 0`，默认 `mounts = [0]`，允许显式 `[]`），不得与 `skill_slots.main` 重复定义。详见 [`skills.md`](skills.md)。 |
 | `skill_slots` | `Map<slot_id, AuthorWeaponSpec>` | 可选 | 常驻副武器、异名槽或单科技多槽的显式挂载映射；若省略 `main_weapon` 则须包含 `"main"` 主槽。详见 [`skills.md`](skills.md)。 |
 | `technologies` | `Map<tech_slug, TechSpec>` | 可选 | 本单位可研发的科技表，每条声明 `supply: i32`、可选 `emp_immune: bool`（默认 `false`）、可选 `deferred: bool`（默认 `false`；为 `true` 时保留元规则经济与名称元数据，并要求仿真器在战斗编译阶段 fail-closed 拒绝该条目）、可选 `init_order`（`"cloak"` \| `"domain_transition"` \| `"terrain_clear"` \| `"extra_weapon"`）、可选 `effects: Effect[]`（默认 `[]`）及可选内联副武器 `weapon`（默认绑定同名槽与本科技解锁，见 [`skills.md`](skills.md)）。 |
@@ -113,10 +113,10 @@
 
 1. **运动状态机模板引用（`{ "template": "<slug>", "params": { ... } }`）**：引用 `rules/behaviors/<slug>.json` 中显式声明 `"kind": "movement"` 的类型化运动状态机模板，在包/目录编译期按 `params` 强类型校验并编译为 `CompiledMovementMachine` IR（零运行时模板查找，详见 [`fsm.md`](fsm.md)）。
 2. **内联声明式运动状态机（`{ "initial": ..., "states": ..., "transitions": ..., ... }`）**：与 `"kind": "movement"` 模板共享同一状态机 AST（不含 `kind` / `params`，禁止参数槽引用）：
-   - **显式状态表 `states`**（上限 64 态）：每态声明 `phase`（`"resting"` 默认 \| `"transitioning"` \| `"active"`）、可选对外暴露状态名 `export_states[]`（供技能 FSM 通过 `in_state` 查询）、可逆叠加层 `overlays[]`（`lock_agent` 与 `suspend_skills` 仅限 `transitioning`、`suppress_main_attack` 仅限 `active`、`rvo_channel`（`subterranean` / `ground` / `air` / `isolated`）与 `visibility`（`hide` / `disappear` / `stealth`）可用于 `transitioning` / `active`）以及入态动作 `on_enter[]`（`start_timer { duration, milestone? }`、`emit_event { event }`）；离态、死亡、取消或战终自动撤除叠加层；
-   - **显式迁移表 `transitions`**：确定性 `(from, on) -> to` 边，触发器闭合为 `enter_moving`（每个 `resting` 态必填，终态落至 `active`）、`leave_moving`（每个 `active` 态必填，终态落至 `resting`）、`idle_to_attack`（需 `mode: "pass_through"`）、`timer_milestone`（禁止 `emit_event` 且目标态 `on_enter` 禁止 `emit_event`，避免缩放计时器时重入行为系统）、`timer_complete`、`death`（仅限 `transitioning`）、`fight_exit`（仅限 `active` 且禁止 `emit_event`），支持 `actions[]`（`emit_event` 与仅限 `fight_exit` 的 `keep_agent_locked`）；既支持对称进出定时过渡，也支持无退场硬直等非对称拓扑；
+   - **显式状态表 `states`**（非空且上限 64 态，对外导出状态总数上限 64，导出事件与公开动作各上限 255）：`initial` 必须为 `phase: "resting"`，`resting` 态禁止声明 `overlays`；每态声明 `phase`（`"resting"` 默认 \| `"transitioning"` \| `"active"`）、可选对外暴露状态名 `export_states[]`（供技能 FSM 通过 `in_state` 查询）、可逆叠加层 `overlays[]`（`lock_agent` 与 `suspend_skills` 仅限 `transitioning`、`suppress_main_attack` 仅限 `active`、`rvo_channel`（`subterranean` / `ground` / `air` / `isolated`）与 `visibility`（`hide` / `disappear` / `stealth`）可用于 `transitioning` / `active`）以及入态动作 `on_enter[]`（`start_timer { duration, milestone? }` 仅限 `transitioning` 且每态至多 1 条，须 `duration > 0`、`0 <= milestone <= duration`；`emit_event { event }`）；离态、死亡、取消或战终自动撤除叠加层；
+   - **显式迁移表 `transitions`**：确定性 `(from, on) -> to` 边，触发器闭合为 `enter_moving`（每个 `resting` 态必填，经可选定时态最终落至 `active`）、`leave_moving`（每个 `active` 态必填，经可选定时态最终落至 `resting`）、`idle_to_attack`（须为 `resting` 态自迁移、`mode: "pass_through"` 且不含 `actions`）、`timer_milestone`（须指向不同的无 `start_timer`、无入态 `emit_event` 的 `transitioning` 态，且与源态共享同一 `timer_complete` 目标；禁止 `emit_event`）、`timer_complete`（所有 `transitioning` 态必填）、`death`（仅限 `transitioning` 且目标须为 `initial`）、`fight_exit`（仅限 `active`、目标须为 `initial` 且禁止 `emit_event`），支持 `actions[]`（`emit_event` 与仅限 `fight_exit` 的 `keep_agent_locked`）；既支持对称进出定时过渡，也支持无退场硬直等非对称拓扑；
    - **公开受控动作 `exposed_actions`**：显式声明对外暴露的动作名、操作（`scale_active_timer`）与允许调用窗口 `allowed_on_event`（须严格绑定在 `start_timer` 之后派发的入态事件上）；
-   - **到达与战斗集成（可选 `arrival` / `combat`）**：`arrival.{exit_range, check_lock_under_waypoint}`（`exit_range` 须严格大于正的主技能 `min_range`）与 `combat.{idle_touch_radius_multiplier, reaches_hidden_non_stealth, waypoint_immediate_research, defer_fight_end_drain}`。
+   - **到达与战斗集成（可选 `arrival` / `combat`）**：`arrival.{exit_range, check_lock_under_waypoint}`（`exit_range > 0` 且须严格大于正的主技能 `min_range`；`check_lock_under_waypoint: true` 须同时声明 `exit_range`）与 `combat.{idle_touch_radius_multiplier, reaches_hidden_non_stealth, waypoint_immediate_research, defer_fight_end_drain}`（`idle_touch_radius_multiplier` 默认 `2`、取值 `2..=100`；`defer_fight_end_drain: true` 要求至少一个状态声明 `rvo_channel` 叠加层）。
 
 #### 编队成员网格排布规则
 
@@ -164,11 +164,11 @@
 
 ### 装置单文件 `rules/entities/contraptions/<contraption>.json`
 
-按 `category` 标记联合区分三类战场装置，全部空间与时间参数采用可读十进制（米、秒、倍率）：
+按 `category` 标记联合区分三类战场装置，全部空间与时间参数采用可读十进制（米、秒、倍率）且须可表示为 Q32.32：
 
-- **`category: "shield"`**：`supply`、`energy`（护盾总能量）、`radius`（米）、可选 `footprint`。
+- **`category: "shield"`**：`supply`、`energy`（护盾总能量）、`radius`（米）、可选 `footprint`（整米 `{ width, depth }`）。
 - **`category: "missile"`**：`supply`、`damage`、`max_life`、`trigger_range`（米）、`splash_radius`（米）、`speed`（米/秒）、`interceptible`（bool）、可选 `footprint`、可选 `buff`（[`BuffSpec`](skills.md#共享结构定义)）。
-- **`category: "interceptor"`**：`supply`、`footprint`、`max_life`、`exp`、`slot_size`、`path_radius`、`collider_priority`、`intercept`（`{ attack, range_min, range_max, prepare_time, interval, cooling_time, rise_interval, decline, lower_limit, rise, probability }`）。
+- **`category: "interceptor"`**：`supply`、`footprint`（整米 `{ width, depth }`）、`max_life`、`exp`、`slot_size`、`path_radius`、`collider_priority`、`intercept`（`{ attack, range_min, range_max, prepare_time, interval, cooling_time, rise_interval, decline, lower_limit, rise, probability }`；校验约束：`attack > 0`、`0 <= range_min < range_max`、`prepare_time >= 0`、`interval > 0 && interval >= prepare_time`、`cooling_time >= 0`、`rise_interval > 0`、`decline / rise / probability ∈ [0, 1]`、`lower_limit ∈ (0, 1]`）。
 
 ---
 
