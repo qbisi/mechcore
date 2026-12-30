@@ -1221,15 +1221,16 @@ impl Simulation {
         });
         let mut ranges = Vec::with_capacity(self.actors.len());
         for (&id, actor) in &self.actors {
-            // Grouped non-standalone skills and live-priority selectors
-            // (e.g. `HighestLife`) run live selection whenever they search.
+            // Multi-target non-standalone groups (`Each` / `Fusillade`) and
+            // live-priority selectors (e.g. `HighestLife`) run live selection
+            // whenever they search; single-core alternating groups prepare slot 0.
             let main = &actor.skills.main;
             let live_priority = self.effective_target_priority(id).is_some();
             let eligible = self.step_now > 0
                 && actor.alive()
                 && !self.is_travelling(id)
                 && !live_priority
-                && (main.group_size() <= 1 || main.standalone());
+                && (main.group_size() <= 1 || main.standalone() || main.is_alternating());
             let slots = if !prepare_searches {
                 0
             } else if main.standalone() {

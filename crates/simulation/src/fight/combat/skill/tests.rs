@@ -381,6 +381,85 @@ fn alternating_group_handoff_around_main_target_and_mcfr_slot_order() {
 }
 
 #[test]
+fn alternating_main_group_prepares_tick_start_search_unlike_multi_target_group() {
+    let mut draft = PackDraft::sandbox();
+    draft.rules_mut(|rules| {
+        let g = rules.units.get_mut("guardian").unwrap();
+        let main = g.skill_slots.get_mut("main").unwrap();
+        main.topology.layout = WeaponLayout::Single;
+        main.topology.indices = vec![0];
+        main.skill.as_mut().unwrap().range = 140.0;
+        g.technologies.insert(
+            "offhand".into(),
+            serde_json::from_str(r#"{"supply":200}"#).unwrap(),
+        );
+        let offhand: SkillSlotSpec = serde_json::from_str(
+            r#"{
+                "order": 20,
+                "unlock": {"tech": "offhand"},
+                "scheduling": "join_group",
+                "mounts": [1],
+                "group": {
+                    "firing": {"kind": "alternating", "fire_delay": 0.2},
+                    "targeting": {"kind": "around_main_target", "search_range": 40}
+                },
+                "attack_half_angle": 360
+            }"#,
+        )
+        .unwrap();
+        g.skill_slots.insert("offhand".into(), offhand);
+
+        let r = rules.units.get_mut("sniper").unwrap();
+        let r_main = r.skill_slots.get_mut("main").unwrap();
+        r_main.topology.layout = WeaponLayout::Group;
+        r_main.topology.indices = vec![0, 1];
+        r_main.topology.per_skill = Some(1);
+        r_main.topology.fusillade = Some(false);
+        r_main.topology.allow_same_target = Some(true);
+    });
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .blue_tech("guardian", &["offhand"])
+        .blue("guardian", 0, -60)
+        .blue("sniper", -40, -60)
+        .red("brawler", 5, -25)
+        .sim(&catalog);
+    let alt_id = sim
+        .actors
+        .values()
+        .find(|a| a.rules.type_name == "guardian")
+        .unwrap()
+        .placement
+        .unit_id;
+    let multi_id = sim
+        .actors
+        .values()
+        .find(|a| a.rules.type_name == "sniper")
+        .unwrap()
+        .placement
+        .unit_id;
+
+    assert!(sim.actors[&alt_id].skills.main.is_alternating());
+    assert_eq!(sim.actors[&alt_id].skills.main.group_size(), 2);
+    assert!(sim.actors[&multi_id].skills.main.is_multi_target_group());
+    assert_eq!(sim.actors[&multi_id].skills.main.group_size(), 2);
+
+    sim.step_now = 1;
+    sim.actors.get_mut(&alt_id).unwrap().skills.main.lock_target = None;
+    sim.actors
+        .get_mut(&multi_id)
+        .unwrap()
+        .skills
+        .main
+        .lock_target = None;
+    sim.refresh_target_query_snapshot();
+
+    assert!(sim.prepared_at_tick_start(SkillRef::main(FightActorRef::Unit(alt_id))));
+    assert!(!sim.actors[&alt_id].skills.main.sibling(1).search_prepared);
+    assert!(!sim.prepared_at_tick_start(SkillRef::main(FightActorRef::Unit(multi_id))));
+}
+
+#[test]
 fn transient_preemptive_composes_base_checks_with_fsm_and_respects_permanent_takeover() {
     let mut draft = PackDraft::sandbox();
     draft.rules_mut(|rules| {
