@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     DeploymentActionKind, DeploymentTraitKind, Effect, PackRules, PowerEffectSpec, StructureSpec,
-    TerrainKind,
 };
 
 // ============================================================================
@@ -217,8 +216,8 @@ pub struct SemanticBindings {
     pub training_skills: Vec<i32>,
     pub mass_recruit_skills: Vec<i32>,
     pub fight_visible_energy_tower_skills: Vec<i32>,
-    pub standing_shield_skill: i32,
-    pub standing_oil_skill: i32,
+    pub standing_shield_skills: Vec<i32>,
+    pub standing_oil_skills: Vec<i32>,
     pub default_research_limit: usize,
 }
 
@@ -765,8 +764,8 @@ pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> Semanti
     let mut redeploy_skills = Vec::new();
     let mut recovery_skills = ids.legacy.recovery_powers_extra.clone();
     let mut training_skills = Vec::new();
-    let mut standing_shield_skill = 0;
-    let mut standing_oil_skill = 0;
+    let mut standing_shield_skills = Vec::new();
+    let mut standing_oil_skills = Vec::new();
     for (slug, power) in &rules.powers {
         let Some(&pid) = ids.powers.get(slug) else {
             continue;
@@ -777,11 +776,10 @@ pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> Semanti
                 DeploymentActionKind::Recovery => recovery_skills.push(pid),
                 DeploymentActionKind::Training => training_skills.push(pid),
             },
-            PowerEffectSpec::Shield { .. } => standing_shield_skill = pid,
-            PowerEffectSpec::Terrain {
-                kind: TerrainKind::Oil,
-                ..
-            } => standing_oil_skill = pid,
+            PowerEffectSpec::Shield { .. } => standing_shield_skills.push(pid),
+            PowerEffectSpec::Terrain { .. } if power.is_recoverable_standing_oil() => {
+                standing_oil_skills.push(pid);
+            }
             _ => {}
         }
     }
@@ -789,6 +787,10 @@ pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> Semanti
     recovery_skills.sort_unstable();
     recovery_skills.dedup();
     training_skills.sort_unstable();
+    standing_shield_skills.sort_unstable();
+    standing_shield_skills.dedup();
+    standing_oil_skills.sort_unstable();
+    standing_oil_skills.dedup();
 
     let mut mass_recruit_skills = Vec::new();
     let mut fight_visible_energy_tower_skills = Vec::new();
@@ -815,8 +817,8 @@ pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> Semanti
         training_skills,
         mass_recruit_skills,
         fight_visible_energy_tower_skills,
-        standing_shield_skill,
-        standing_oil_skill,
+        standing_shield_skills,
+        standing_oil_skills,
         default_research_limit: rules.world.default_research_limit,
     }
 }

@@ -3218,7 +3218,7 @@ mod tests {
                 240, 1020, 2046, 2046, 4095, 4095, 1023, 511, 254, 126, 60, 48,
             ],
         );
-        let standing_oil_id = crate::CompiledCatalog::test_mechabellum().standing_oil_skill();
+        let standing_oil_id = crate::CompiledCatalog::test_mechabellum().standing_oil_skills()[0];
         game.turns[0]
             .state
             .blue

@@ -47,20 +47,50 @@ fn terrain_actions_require_valid_lifetimes_masks_and_hooks() {
     assert!(compile(serde_json::json!("on_pre_step"), spawn.clone()).is_err());
     for (key, value) in [
         ("rounds", serde_json::json!(0)),
+        ("rounds", serde_json::json!(2)),
         ("radius", serde_json::json!(0)),
         ("life_time", serde_json::json!(1)),
         ("remote_damage_reduction", serde_json::json!(1)),
+        ("remote_damage_reduction", serde_json::json!(-0.3)),
         ("terrain", serde_json::json!("oil")),
     ] {
         let mut bad = spawn.clone();
         bad[key] = value;
-        assert!(compile(serde_json::json!("on_death"), bad).is_err());
+        assert!(
+            compile(serde_json::json!("on_death"), bad).is_err(),
+            "expected error for {key}"
+        );
     }
+    // Parameterized `rounds` in FSM templates: concrete `1` succeeds, concrete `2` fails closed (30-C3).
+    let param_rounds_tpl = tpl_map(&[(
+        "acid_death",
+        r#"{"params":{"r":"integer"},"initial":"ready","states":{"ready":{}},"transitions":[{"from":"ready","on":"on_death","actions":[{"kind":"spawn_terrain","terrain":"acid","radius":5,"rounds":{"param":"r"}}],"to":"ready"}]}"#,
+    )]);
+    compile_call(
+        &param_rounds_tpl,
+        r#"{"template":"acid_death","params":{"r":1}}"#,
+    )
+    .unwrap();
+    assert!(
+        compile_call(
+            &param_rounds_tpl,
+            r#"{"template":"acid_death","params":{"r":2}}"#,
+        )
+        .unwrap_err()
+        .contains("rounds")
+    );
     let oil_tpl: BehaviorTemplateSpec = serde_json::from_str(
         r#"{"params":{},"initial":"r","states":{"r":{}},"transitions":[{"from":"r","on":"on_death","actions":[{"kind":"spawn_terrain","terrain":"oil","radius":5,"rounds":1}],"to":"r"}]}"#,
     )
     .unwrap();
     assert!(oil_tpl.validate("oil_tpl").is_err());
+
+    // Sandstorm supports negative remote_damage_reduction in [-1, 0].
+    compile(
+        serde_json::json!({"machine": "movement", "event": "emerge_finish"}),
+        serde_json::json!({"kind":"spawn_terrain","terrain":"sandstorm","radius":20,"life_time":4,"remote_damage_reduction":-0.3}),
+    )
+    .unwrap();
 
     spawn.as_object_mut().unwrap().remove("rounds");
     assert!(compile(serde_json::json!("on_death"), spawn.clone()).is_err());

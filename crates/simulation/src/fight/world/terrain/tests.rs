@@ -304,63 +304,91 @@ fn half_range_index_respects_unpadded_quadtree_query_circle() {
 }
 
 #[test]
-fn extra_skill_projectile_impact_preserves_multi_round_oil() {
-    let mut sim = field();
-    let owner = FightActorRef::Unit(1);
-    let base_attack = sim.actors[&1].rules.attack.clone();
-    sim.extra_skills.insert(
+fn line_oil_power_retains_restores_next_round_and_expires_while_weapon_rejects_multi_round() {
+    use mechcore_modpack::skills::{
+        SkillEffectEntry, SkillTerrainKind, SlotScheduling, SpawnTerrainEffect,
+    };
+    let sim_base = field();
+    let catalog =
+        SimulationCatalog::from_document(std::sync::Arc::clone(&sim_base.document)).unwrap();
+    let open = |round: u32, skill_line: &str| {
+        let yaml = format!(
+            "kind: layout\nround: {round}\nblue:\n  units: [{{name: probe, index: 0, position: {{x: 0, y: -20}}}}]\n  battle_skills:\n    - {skill_line}\nred:\n  units: [{{name: probe, index: 0, position: {{x: 0, y: -20}}}}]\n"
+        );
+        let layout = catalog.document.parse_layout_yaml(yaml.as_bytes()).unwrap();
+        let (_, prepared, _) = prepare(layout, &catalog).unwrap();
+        let mut sim = Simulation::new_unprepared_with_catalog(&prepared, &catalog, 7).unwrap();
+        sim.prepare_and_enter_fight().unwrap();
+        sim
+    };
+
+    // Round 1: line-oil power `trail` (count=3, rounds=2) spawns remaining_rounds=2 -> settles to 1.
+    let mut sim1 = open(
         1,
-        vec![crate::fight::combat::skill::ExtraSkillRuntime {
-            slot_id: "oil_launcher".to_owned(),
-            order: 1,
-            initially_locked: false,
-            transient_preemptive: false,
-            emp_immune: false,
-            deferred_installed: false,
-            tech_damage_reduce_rate_base: Vec::new(),
-            policy: mechcore_modpack::skills::ResolvedSlotPolicy {
-                modifiers: mechcore_modpack::skills::ResolvedModifierPolicy::from_preset(
-                    mechcore_modpack::skills::ModifierPreset::Extra,
-                ),
-                range_source: mechcore_modpack::skills::RangeSource::Own,
-            },
-            damage_amount: None,
-            shield_override: None,
-            attack: base_attack,
-            direct_buff: None,
-            spawn_terrain: Some(crate::rules::CompiledSkillTerrain {
-                kind: TerrainKind::Oil,
-                radius_q32: 5 * M,
-                life_time_q32: None,
-                fire_life_time_q32: Some(3 * M),
-                rounds: 2,
-                buff: None,
-            }),
-            weapon: 0,
-            skill_corrections: Vec::new(),
-        }],
+        "{name: trail, positions: [{x: -60, y: -40}, {x: 0, y: -40}]}",
     );
-    let skills = &mut sim.actors.get_mut(&1).unwrap().skills;
-    skills.extras.push(skills.main.clone());
     let mut events = Vec::new();
-    sim.extra_hit_effect(SkillRef::extra(owner, 0), &[], (0, 0, 0), 0, &mut events)
-        .unwrap();
-    let spawned = sim
-        .terrains
-        .snapshots()
-        .into_iter()
-        .find(|t| t.position.x == 0 && t.position.z == 0)
-        .expect("extra skill spawned oil");
-    assert_eq!(spawned.terrain_type, TerrainType::Oil);
-    assert_eq!(spawned.remaining_rounds, Some(2));
-    sim.clear_terrains_as_the_fight_ends();
-    let retained = sim
-        .terrains
-        .snapshots()
-        .into_iter()
-        .find(|t| t.terrain_id == spawned.terrain_id)
-        .expect("multi-round extra-skill oil survives first fight end");
-    assert_eq!(retained.remaining_rounds, Some(1));
+    for step in 0..5 {
+        sim1.step_powers(step, &mut events).unwrap();
+    }
+    let spawned = sim1.terrains.snapshots();
+    assert_eq!(spawned.len(), 3);
+    assert!(
+        spawned
+            .iter()
+            .all(|t| t.terrain_type == TerrainType::Oil && t.remaining_rounds == Some(2))
+    );
+    sim1.clear_terrains_as_the_fight_ends();
+    assert!(
+        sim1.terrains
+            .snapshots()
+            .iter()
+            .all(|t| t.remaining_rounds == Some(1))
+    );
+
+    // Round 2: standing `trail` restores with remaining_rounds=1 (elapsed_rounds=1) and expires.
+    let mut sim2 = open(
+        2,
+        "{name: trail, standing: {control_points: [{x: -60, y: -40}, {x: 0, y: -40}]}}",
+    );
+    assert_eq!(sim2.terrains.snapshots().len(), 3);
+    assert!(
+        sim2.terrains
+            .snapshots()
+            .iter()
+            .all(|t| t.remaining_rounds == Some(1))
+    );
+    sim2.clear_terrains_as_the_fight_ends();
+    assert_eq!(sim2.terrains.snapshots().len(), 0);
+
+    // Weapon spawn_terrain accepts rounds = 1 and rejects rounds > 1 fail-closed (30-C3).
+    let mut slot = sim_base.document.rules.units["probe"].skill_slots["main"].clone();
+    slot.order = 1;
+    slot.scheduling = SlotScheduling::Independent;
+    slot.skill.as_mut().unwrap().on_hit =
+        vec![SkillEffectEntry::SpawnTerrain(SpawnTerrainEffect {
+            kind: SkillTerrainKind::Oil,
+            radius: Some(10.0),
+            life_time: None,
+            fire_life_time: Some(3.0),
+            rounds: 1,
+            buff: Some(serde_json::from_str(r#"{"slug":"slow","duration":1}"#).unwrap()),
+        })];
+    let compile = |s: &mechcore_modpack::skills::SkillSlotSpec| {
+        crate::rules::compile_extra_skill_slot(
+            &sim_base.document,
+            "probe",
+            "oil_aux",
+            s,
+            None,
+            false,
+        )
+    };
+    compile(&slot).unwrap();
+    if let SkillEffectEntry::SpawnTerrain(t) = &mut slot.skill.as_mut().unwrap().on_hit[0] {
+        t.rounds = 2;
+    }
+    assert!(compile(&slot).unwrap_err().contains("rounds"));
 }
 
 #[test]

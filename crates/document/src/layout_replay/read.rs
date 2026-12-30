@@ -71,7 +71,12 @@ fn restored_side(
     let mut side = crate::convert::layout_snapshot(&turn.data, red)?;
     side.battle_skills = standing
         .into_iter()
-        .map(|entry| BattleSkillEntry::Standing(entry.standing))
+        .map(|entry| {
+            BattleSkillEntry::Standing(crate::layout::StandingBattleSkill {
+                type_name: entry.type_name,
+                standing: entry.standing,
+            })
+        })
         .collect();
     let mut next = turn.data.unit_index;
     for officer in &side.officers {

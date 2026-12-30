@@ -84,6 +84,30 @@ pub struct ContraptionCatalogEntry {
     pub shield_radius: Option<i64>,
 }
 
+/// Static oil-power geometry derived from its `deployment.shape` radius via
+/// [`crate::skill_effects::circle_grid_template`] and its `effect.count`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OilPowerSpec {
+    pub count: u32,
+    pub radius_metres: i64,
+    pub grid_size_x: u32,
+    pub grid_size_y: u32,
+    pub rounds: u32,
+    pub recoverable: bool,
+}
+
+impl OilPowerSpec {
+    /// Bitmask covering valid cell bits (`0..grid_size_y`) in one recorded row.
+    #[must_use]
+    pub const fn row_mask(self) -> u32 {
+        if self.grid_size_y >= 32 {
+            u32::MAX
+        } else {
+            (1_u32 << self.grid_size_y) - 1
+        }
+    }
+}
+
 /// One technology and owning unit whose activation order relative to flank
 /// deployment affects runtime initialization.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -836,6 +860,10 @@ impl CompiledCatalog {
             };
             let outer_radius_q32 = int_to_q32(deploy.shape.outer_span_metres());
             let sub_radius_q32 = int_to_q32(deploy.shape.sub_radius_metres());
+            if power.is_recoverable_standing_oil() {
+                let _ = crate::skill_effects::circle_grid_template(sub_radius_q32)
+                    .map_err(|e| format!("power {name:?}: {e}"))?;
+            }
             let presentation = match &power.effect {
                 PowerEffectSpec::Terrain {
                     start_time,
@@ -1287,57 +1315,29 @@ impl CompiledCatalog {
             .contains(&skill_id)
     }
 
-    /// Commander skill ID for standing battlefield shield airdrops.
+    /// Commander skill IDs for powers that can leave standing battlefield shields.
     #[must_use]
-    pub const fn standing_shield_skill(&self) -> i32 {
-        self.bindings.standing_shield_skill
+    pub fn standing_shield_skills(&self) -> &[i32] {
+        &self.bindings.standing_shield_skills
     }
 
-    /// Commander skill ID for standing battlefield oil pools.
+    /// Commander skill IDs for powers that can leave recoverable cross-round
+    /// standing oil fields (line-deployed oil powers with `rounds == 2`).
     #[must_use]
-    pub const fn standing_oil_skill(&self) -> i32 {
-        self.bindings.standing_oil_skill
+    pub fn standing_oil_skills(&self) -> &[i32] {
+        &self.bindings.standing_oil_skills
     }
 
-    /// Whether `skill_id` is the pack's standing shield skill.
+    /// Whether `skill_id` is a standing shield power.
     #[must_use]
-    pub const fn is_standing_shield_skill(&self, skill_id: i32) -> bool {
-        skill_id == self.bindings.standing_shield_skill
+    pub fn is_standing_shield_skill(&self, skill_id: i32) -> bool {
+        self.bindings.standing_shield_skills.contains(&skill_id)
     }
 
-    /// Whether `skill_id` is the pack's standing oil skill.
+    /// Whether `skill_id` is a recoverable cross-round standing oil power.
     #[must_use]
-    pub const fn is_standing_oil_skill(&self, skill_id: i32) -> bool {
-        skill_id == self.bindings.standing_oil_skill
-    }
-
-    /// Layout name of the pack's standing shield skill.
-    #[must_use]
-    pub fn standing_shield_skill_name(&self) -> String {
-        self.battle_skill_type_from_id(self.bindings.standing_shield_skill)
-            .map_or_else(
-                || self.bindings.standing_shield_skill.to_string(),
-                str::to_owned,
-            )
-    }
-
-    /// Layout name of the pack's standing oil skill.
-    #[must_use]
-    pub fn standing_oil_skill_name(&self) -> String {
-        self.battle_skill_type_from_id(self.bindings.standing_oil_skill)
-            .map_or_else(
-                || self.bindings.standing_oil_skill.to_string(),
-                str::to_owned,
-            )
-    }
-
-    /// Radius in whole metres of a single standing oil terrain point.
-    #[must_use]
-    pub fn standing_oil_radius(&self) -> i64 {
-        self.battle_skill_type_from_id(self.bindings.standing_oil_skill)
-            .and_then(|slug| self.rules.powers.get(slug))
-            .and_then(|power| power.deployment.map(|dep| dep.shape.sub_radius_metres()))
-            .unwrap_or(30)
+    pub fn is_standing_oil_skill(&self, skill_id: i32) -> bool {
+        self.bindings.standing_oil_skills.contains(&skill_id)
     }
 
     // ---- Cross-crate facade queries (MCFR, timeline, playback, CLI) ----
@@ -1358,27 +1358,75 @@ impl CompiledCatalog {
         }
     }
 
-    /// Returns whether `type_name` is a standing shield power by binding or effect category.
+    /// Returns whether `type_name` is a standing shield power.
     #[must_use]
     pub fn is_standing_shield_skill_name(&self, type_name: &str) -> bool {
-        self.battle_skill_id(type_name) == Some(self.bindings.standing_shield_skill)
-            || matches!(
-                self.rules.powers.get(type_name).map(|p| &p.effect),
-                Some(PowerEffectSpec::Shield { .. })
-            )
+        self.rules
+            .powers
+            .get(type_name)
+            .is_some_and(mechcore_modpack::pack_rules::PowerSpec::is_standing_shield)
     }
 
-    /// Returns whether `type_name` is a standing oil terrain power by binding or effect category.
+    /// Returns whether `type_name` is a recoverable cross-round standing oil
+    /// power (`line` deployment, `oil` terrain, `rounds == 2`).
     #[must_use]
     pub fn is_standing_oil_skill_name(&self, type_name: &str) -> bool {
-        self.battle_skill_id(type_name) == Some(self.bindings.standing_oil_skill)
-            || matches!(
-                self.rules.powers.get(type_name).map(|p| &p.effect),
-                Some(PowerEffectSpec::Terrain {
-                    kind: TerrainKind::Oil,
-                    ..
-                })
-            )
+        self.rules
+            .powers
+            .get(type_name)
+            .is_some_and(mechcore_modpack::pack_rules::PowerSpec::is_recoverable_standing_oil)
+    }
+
+    /// Returns whether `type_name` is any oil terrain power (single-round or
+    /// cross-round).
+    #[must_use]
+    pub fn is_oil_terrain_skill_name(&self, type_name: &str) -> bool {
+        self.rules
+            .powers
+            .get(type_name)
+            .is_some_and(mechcore_modpack::pack_rules::PowerSpec::is_oil_terrain)
+    }
+
+    /// Derives grid dimensions and point count for an oil terrain power from
+    /// its `deployment.shape` radius via [`crate::skill_effects::circle_grid_template`]
+    /// and its `effect.count`.
+    ///
+    /// Returns `Ok(None)` if `type_name` is not an oil terrain power.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the power lacks a valid deployment radius or
+    /// exceeds the 32-cell grid template scan limit.
+    pub fn oil_power_spec(&self, type_name: &str) -> Result<Option<OilPowerSpec>, String> {
+        let Some(power) = self.rules.powers.get(type_name) else {
+            return Ok(None);
+        };
+        let PowerEffectSpec::Terrain {
+            kind: TerrainKind::Oil,
+            count,
+            rounds,
+            ..
+        } = &power.effect
+        else {
+            return Ok(None);
+        };
+        let deploy = power
+            .deployment
+            .ok_or_else(|| format!("oil power {type_name:?} is missing deployment"))?;
+        let radius_metres = deploy.shape.sub_radius_metres();
+        if radius_metres <= 0 {
+            return Err(format!("oil power {type_name:?} radius must be > 0"));
+        }
+        let tpl = crate::skill_effects::circle_grid_template(int_to_q32(radius_metres))
+            .map_err(|e| format!("oil power {type_name:?}: {e}"))?;
+        Ok(Some(OilPowerSpec {
+            count: *count,
+            radius_metres,
+            grid_size_x: tpl.size.0,
+            grid_size_y: tpl.size.1,
+            rounds: *rounds,
+            recoverable: power.is_recoverable_standing_oil(),
+        }))
     }
 
     /// Returns whether `type_name` is a waypoint power (`PowerEffectSpec::Waypoint`).
@@ -2043,8 +2091,22 @@ red:
             Some(ContraptionKind::Interceptor)
         );
         assert_eq!(catalog.default_shield_radius(), 70);
-        assert_eq!(catalog.standing_shield_skill_name(), "shield_drop");
-        assert_eq!(catalog.standing_oil_skill_name(), "oil_drop");
+        assert!(catalog.is_standing_shield_skill_name("shield_drop"));
+        assert!(catalog.is_standing_oil_skill_name("oil_drop"));
+        let shield_id = catalog.battle_skill_id("shield_drop").unwrap();
+        let oil_id = catalog.battle_skill_id("oil_drop").unwrap();
+        assert_eq!(catalog.standing_shield_skills(), &[shield_id]);
+        assert_eq!(catalog.standing_oil_skills(), &[oil_id]);
+        let oil_spec = catalog.oil_power_spec("oil_drop").unwrap().unwrap();
+        assert_eq!(
+            (
+                oil_spec.count,
+                oil_spec.grid_size_x,
+                oil_spec.grid_size_y,
+                oil_spec.recoverable
+            ),
+            (7, 12, 12, true)
+        );
         CompiledCatalog::scope(catalog, || {
             let shield = crate::Standing::Shield {
                 position: crate::Position { x: 0, y: 0 },
@@ -2056,15 +2118,9 @@ red:
                 ],
                 grid_rows: BTreeMap::new(),
             });
-            assert_eq!(shield.skill_name(), "shield_drop");
-            assert_eq!(oil.skill_name(), "oil_drop");
-            assert!(
-                shield
-                    .require_skill(catalog.standing_shield_skill())
-                    .is_ok()
-            );
-            assert!(oil.require_skill(catalog.standing_oil_skill()).is_ok());
-            assert!(shield.require_skill(catalog.standing_oil_skill()).is_err());
+            assert!(shield.require_skill(shield_id).is_ok());
+            assert!(oil.require_skill(oil_id).is_ok());
+            assert!(shield.require_skill(oil_id).is_err());
         });
 
         // Layout normalization with standing entries must succeed without an
@@ -2086,36 +2142,192 @@ red:
                 constructions: Vec::new(),
                 contraptions: Vec::new(),
                 battle_skills: vec![
-                    crate::BattleSkillEntry::Standing(crate::Standing::Oil(crate::OilArea {
-                        control_points: vec![
-                            crate::Position { x: -30, y: 0 },
-                            crate::Position { x: 30, y: 0 },
-                        ],
-                        grid_rows: BTreeMap::new(),
-                    })),
-                    crate::BattleSkillEntry::Standing(crate::Standing::Shield {
-                        position: crate::Position { x: 0, y: 0 },
+                    crate::BattleSkillEntry::Standing(crate::StandingBattleSkill {
+                        type_name: "oil_drop".to_owned(),
+                        standing: crate::Standing::Oil(crate::OilArea {
+                            control_points: vec![
+                                crate::Position { x: -30, y: 0 },
+                                crate::Position { x: 30, y: 0 },
+                            ],
+                            grid_rows: BTreeMap::new(),
+                        }),
+                    }),
+                    crate::BattleSkillEntry::Standing(crate::StandingBattleSkill {
+                        type_name: "shield_drop".to_owned(),
+                        standing: crate::Standing::Shield {
+                            position: crate::Position { x: 0, y: 0 },
+                        },
                     }),
                 ],
             },
-            red: crate::Side {
-                officers: Vec::new(),
-                techs: Vec::new(),
-                blueprints: Vec::new(),
-                energy_tower_skills: Vec::new(),
-                tower_strengthen_levels: Vec::new(),
-                units: Vec::new(),
-                recovered: Vec::new(),
-                constructions: Vec::new(),
-                contraptions: Vec::new(),
-                battle_skills: Vec::new(),
-            },
+            red: empty_side(),
         };
         let normalized = unscoped.normalized();
         assert!(matches!(
-            normalized.blue.battle_skills[0],
-            crate::BattleSkillEntry::Standing(crate::Standing::Shield { .. })
+            &normalized.blue.battle_skills[0],
+            crate::BattleSkillEntry::Standing(s) if s.type_name == "oil_drop"
         ));
+        assert!(matches!(
+            &normalized.blue.battle_skills[1],
+            crate::BattleSkillEntry::Standing(s) if s.type_name == "shield_drop"
+        ));
+    }
+
+    fn empty_side() -> crate::Side {
+        crate::Side {
+            officers: Vec::new(),
+            techs: Vec::new(),
+            blueprints: Vec::new(),
+            energy_tower_skills: Vec::new(),
+            tower_strengthen_levels: Vec::new(),
+            units: Vec::new(),
+            recovered: Vec::new(),
+            constructions: Vec::new(),
+            contraptions: Vec::new(),
+            battle_skills: Vec::new(),
+        }
+    }
+
+    fn multi_source_standing_catalog() -> Arc<CompiledCatalog> {
+        let mut rules = (*CompiledCatalog::test_reference().rules).clone();
+        for (slug, json) in [
+            (
+                "aa_oil",
+                r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":20,"length":60},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":4,"rounds":2,"start_time":0,"fire_life_time":8}}"#,
+            ),
+            (
+                "zz_shield",
+                r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":40},"map_rule":"overlap"},"effect":{"category":"shield","energy":20000,"start_time":0}}"#,
+            ),
+            (
+                "zz_oil",
+                r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":30,"length":105},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":7,"rounds":2,"start_time":0,"fire_life_time":12}}"#,
+            ),
+            (
+                "single_oil",
+                r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":25},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":1,"rounds":1,"start_time":0,"fire_life_time":5}}"#,
+            ),
+        ] {
+            rules
+                .powers
+                .insert(slug.to_owned(), serde_json::from_str(json).unwrap());
+        }
+        Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap())
+    }
+
+    #[test]
+    fn multi_source_standing_powers_coexist_with_ordinals() {
+        let catalog = multi_source_standing_catalog();
+        assert!(
+            catalog.is_standing_shield_skill_name("shield_drop")
+                && catalog.is_standing_shield_skill_name("zz_shield")
+                && catalog.is_standing_oil_skill_name("oil_drop")
+                && catalog.is_standing_oil_skill_name("aa_oil")
+                && catalog.is_standing_oil_skill_name("zz_oil")
+                && !catalog.is_standing_oil_skill_name("single_oil")
+                && catalog.is_oil_terrain_skill_name("single_oil")
+        );
+
+        let layout = catalog
+            .parse_layout_yaml(
+                br"kind: layout
+round: 2
+blue:
+  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  battle_skills:
+    - {name: zz_shield, standing: {position: {x: 50, y: -100}}}
+    - {name: oil_drop, standing: {control_points: [{x: -50, y: 0}, {x: 55, y: 0}]}}
+    - {name: shield_drop, standing: {position: {x: -50, y: -100}}}
+    - {name: aa_oil, standing: {control_points: [{x: -30, y: 40}, {x: 30, y: 40}], grid_rows: {0: [], 3: [1, 0, 0, 0, 0, 0, 0, 0]}}}
+red:
+  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+",
+            )
+            .unwrap();
+        let plan = catalog.compile_layout(layout).unwrap();
+        let oils: Vec<_> = plan
+            .blue
+            .standing_oil
+            .iter()
+            .map(|o| (o.type_name.as_str(), o.layout_ordinal))
+            .collect();
+        let shields: Vec<_> = plan
+            .blue
+            .standing_shields
+            .iter()
+            .map(|s| (s.type_name.as_str(), s.layout_ordinal))
+            .collect();
+        assert_eq!(oils, vec![("aa_oil", 0), ("oil_drop", 1)]);
+        assert_eq!(shields, vec![("shield_drop", 2), ("zz_shield", 3)]);
+
+        let full_aa_yaml = br"kind: layout
+round: 2
+blue:
+  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  battle_skills:
+    - {name: aa_oil, standing: {control_points: [{x: -30, y: 40}, {x: 30, y: 40}], grid_rows: {0: [], 1: [], 2: [], 3: []}}}
+red:
+  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+";
+        let full_aa = CompiledCatalog::scope(&catalog, || {
+            crate::parse_yaml(full_aa_yaml).unwrap().normalized()
+        });
+        assert!(matches!(
+            &full_aa.blue.battle_skills[0],
+            crate::BattleSkillEntry::Standing(s)
+                if matches!(&s.standing, crate::Standing::Oil(area) if area.grid_rows.is_empty())
+        ));
+    }
+
+    #[test]
+    fn oil_power_spec_enforces_source_grid_bounds_and_32_cell_limit() {
+        let catalog = multi_source_standing_catalog();
+        let aa_spec = catalog.oil_power_spec("aa_oil").unwrap().unwrap();
+        assert_eq!(
+            (
+                aa_spec.count,
+                aa_spec.grid_size_x,
+                aa_spec.grid_size_y,
+                aa_spec.row_mask()
+            ),
+            (4, 8, 8, 0xff)
+        );
+        let sample = vec![1, 0, 0, 0, 0, 0, 0, 0];
+        let rotated = crate::rotate_oil_grid_rows_sized(&sample, 8);
+        assert_eq!(rotated, vec![0, 0, 0, 0, 0, 0, 0, 1 << 7]);
+        assert_eq!(crate::rotate_oil_grid_rows_sized(&rotated, 8), sample);
+
+        for bad_entry in [
+            "{name: aa_oil, standing: {control_points: [{x: -30, y: 40}, {x: 30, y: 40}], grid_rows: {4: []}}}",
+            "{name: aa_oil, standing: {control_points: [{x: -30, y: 40}, {x: 30, y: 40}], grid_rows: {0: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}}}",
+            "{name: aa_oil, standing: {control_points: [{x: -30, y: 40}, {x: 30, y: 40}], grid_rows: {0: [256, 0, 0, 0, 0, 0, 0, 0]}}}",
+            "{name: single_oil, standing: {control_points: [{x: -30, y: 40}, {x: 30, y: 40}]}}",
+        ] {
+            let bad_yaml = format!(
+                "kind: layout\nround: 2\nblue:\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n  battle_skills:\n    - {bad_entry}\nred:\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n"
+            );
+            assert!(
+                catalog
+                    .parse_layout_yaml(bad_yaml.as_bytes())
+                    .and_then(|l| catalog.compile_layout(l))
+                    .is_err(),
+                "expected failure for {bad_entry}"
+            );
+        }
+
+        let mut oversized = (*CompiledCatalog::test_reference().rules).clone();
+        oversized.powers.insert(
+            "huge_oil".to_owned(),
+            serde_json::from_str(
+                r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":80,"length":160},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":2,"rounds":2,"start_time":0,"fire_life_time":10}}"#,
+            )
+            .unwrap(),
+        );
+        assert!(
+            CompiledCatalog::from_rules(Arc::new(oversized), None)
+                .unwrap_err()
+                .contains("32 cells")
+        );
     }
 
     #[test]
@@ -2268,6 +2480,16 @@ mod tests {
         }
         for (slug, upgrade) in &catalog.rules.facility_upgrades {
             record(format!("facility_upgrade:{slug}"), &upgrade.effects);
+        }
+        for (slug, structure) in &catalog.rules.structures {
+            if let mechcore_modpack::pack_rules::StructureSpec::Fortification {
+                behaviors, ..
+            } = structure
+            {
+                for index in 0..behaviors.len() {
+                    expected.push(format!("structure:{slug}#{index}"));
+                }
+            }
         }
         assert_ne!(expected, Vec::<String>::new());
         assert_eq!(catalog.behaviors.machine_ids(), expected);

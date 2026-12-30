@@ -284,17 +284,51 @@ fn pack_rules_buff_slug_collectors_cover_triggers_terrains_and_immunities() {
     assert!(!emp.contains("acid_pool"));
 }
 
+fn validate_terrain_power_json(
+    dep: BattleSkillDeploymentSpec,
+    json: serde_json::Value,
+) -> Result<(), String> {
+    let power = PowerSpec {
+        cooldown: PowerCooldownSpec {
+            initial: 0,
+            spent: 1,
+        },
+        card: None,
+        deployment: Some(dep),
+        effect: serde_json::from_value(json).unwrap(),
+    };
+    power.validate(&BTreeMap::new(), "zone")
+}
+
 #[test]
 fn terrain_power_validates_counts_clocks_and_ignition() {
-    let validate = |json| {
-        let effect: PowerEffectSpec = serde_json::from_value(json).unwrap();
-        effect.validate(&BTreeMap::new(), "zone")
+    let line_dep = BattleSkillDeploymentSpec {
+        positions: 2,
+        shape: BattleSkillShapeSpec::Line {
+            width: 30,
+            length: 105,
+        },
+        map_rule: BattleSkillMapRuleSpec::Overlap,
+        tower_exclusion_radius: None,
     };
     let valid = serde_json::json!({
         "category":"terrain", "kind":"oil", "count":MAX_POWER_SUB_EFFECT_COUNT,
         "start_time":0, "fire_life_time":1, "rounds":2
     });
-    validate(valid.clone()).unwrap();
+    validate_terrain_power_json(line_dep, valid.clone()).unwrap();
+
+    // Representable sub-tick positive fire_life_time is accepted; sub-quantum 1e-12 is rejected (33-B).
+    let mut sub_tick = valid.clone();
+    sub_tick["fire_life_time"] = serde_json::json!(1e-6);
+    validate_terrain_power_json(line_dep, sub_tick).unwrap();
+    let mut sub_quantum = valid.clone();
+    sub_quantum["fire_life_time"] = serde_json::json!(1e-12);
+    assert!(
+        validate_terrain_power_json(line_dep, sub_quantum)
+            .unwrap_err()
+            .contains("fire_life_time")
+    );
+
     for (field, value) in [
         ("count", 0),
         ("count", MAX_POWER_SUB_EFFECT_COUNT + 1),
@@ -303,7 +337,11 @@ fn terrain_power_validates_counts_clocks_and_ignition() {
     ] {
         let mut bad = valid.clone();
         bad[field] = value.into();
-        assert!(validate(bad).unwrap_err().contains(field));
+        assert!(
+            validate_terrain_power_json(line_dep, bad)
+                .unwrap_err()
+                .contains(field)
+        );
     }
     for field in [
         "start_time",
@@ -316,12 +354,123 @@ fn terrain_power_validates_counts_clocks_and_ignition() {
         for value in [-0.01, 1e20] {
             let mut bad = valid.clone();
             bad[field] = value.into();
-            assert!(validate(bad).unwrap_err().contains(field));
+            assert!(
+                validate_terrain_power_json(line_dep, bad)
+                    .unwrap_err()
+                    .contains(field)
+            );
         }
     }
     let mut bad = valid;
     bad["buff"] = serde_json::json!({"slug":"slow","duration":-1});
-    assert!(validate(bad).is_err());
+    assert!(validate_terrain_power_json(line_dep, bad).is_err());
+}
+
+#[test]
+fn terrain_power_enforces_cross_round_scope_and_burning_derivation() {
+    let line_dep = BattleSkillDeploymentSpec {
+        positions: 2,
+        shape: BattleSkillShapeSpec::Line {
+            width: 30,
+            length: 105,
+        },
+        map_rule: BattleSkillMapRuleSpec::Overlap,
+        tower_exclusion_radius: None,
+    };
+    let circle_dep = BattleSkillDeploymentSpec {
+        positions: 1,
+        shape: BattleSkillShapeSpec::Circle { radius: 30 },
+        map_rule: BattleSkillMapRuleSpec::Overlap,
+        tower_exclusion_radius: None,
+    };
+    let oil_2 = serde_json::json!({
+        "category":"terrain", "kind":"oil", "count":4, "start_time":0, "fire_life_time":1, "rounds":2
+    });
+    let mut oil_1 = oil_2.clone();
+    oil_1["rounds"] = serde_json::json!(1);
+    validate_terrain_power_json(circle_dep, oil_1).unwrap();
+    assert!(
+        validate_terrain_power_json(circle_dep, oil_2.clone())
+            .unwrap_err()
+            .contains("line deployment")
+    );
+    let mut oil_3 = oil_2;
+    oil_3["rounds"] = serde_json::json!(3);
+    assert!(
+        validate_terrain_power_json(line_dep, oil_3)
+            .unwrap_err()
+            .contains("rounds")
+    );
+    for kind in ["fire", "fog", "acid", "sandstorm"] {
+        let mut non_oil = serde_json::json!({
+            "category":"terrain", "kind":kind, "count":1, "start_time":0, "rounds":2
+        });
+        assert!(
+            validate_terrain_power_json(line_dep, non_oil.clone())
+                .unwrap_err()
+                .contains("rounds > 1")
+        );
+        non_oil["rounds"] = serde_json::json!(1);
+        validate_terrain_power_json(line_dep, non_oil).unwrap();
+    }
+
+    let oil = TerrainSpec::validate_and_compile(
+        "oil",
+        TerrainKind::Oil,
+        30.0,
+        None,
+        Some(35.0),
+        2,
+        2,
+        0.0,
+        None,
+    )
+    .unwrap();
+    let fire = oil.burning().expect("oil produces burning fire");
+    assert_eq!(
+        (fire.kind, fire.radius_q32, fire.life_time_q32, fire.rounds),
+        (TerrainKind::Fire, oil.radius_q32, oil.fire_life_time_q32, 2)
+    );
+    assert!(fire.burning().is_none());
+}
+
+#[test]
+fn semantic_bindings_collect_multiple_standing_powers_without_overwrite() {
+    let mut rules = (*reference_pack().rules).clone();
+    let shield_base = rules.powers["shield_drop"].clone();
+    let oil_base = rules.powers["oil_drop"].clone();
+    rules.powers.insert("zz_shield".to_owned(), shield_base);
+    rules.powers.insert("zz_oil".to_owned(), oil_base);
+    // Single-round circle oil is NOT a recoverable standing oil power.
+    rules.powers.insert(
+        "zz_single_oil".to_owned(),
+        serde_json::from_str(
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":20},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":1,"rounds":1,"start_time":0,"fire_life_time":5}}"#,
+        )
+        .unwrap(),
+    );
+    rules.validate().unwrap();
+    let ids = ResolvedIds::resolve(&rules, None).unwrap();
+    let bindings = derive_semantic_bindings(&rules, &ids);
+    assert!(
+        bindings
+            .standing_shield_skills
+            .contains(&ids.powers["shield_drop"])
+            && bindings
+                .standing_shield_skills
+                .contains(&ids.powers["zz_shield"])
+    );
+    assert!(
+        bindings
+            .standing_oil_skills
+            .contains(&ids.powers["oil_drop"])
+            && bindings.standing_oil_skills.contains(&ids.powers["zz_oil"])
+    );
+    assert!(
+        !bindings
+            .standing_oil_skills
+            .contains(&ids.powers["zz_single_oil"])
+    );
 }
 
 #[test]
@@ -330,10 +479,7 @@ fn power_spec_validation_enforces_bounds_fail_closed() {
         serde_json::from_str(json).unwrap_or_else(|e| panic!("failed to parse {json}: {e}"))
     };
     let validate_power = |spec: &PowerSpec| -> std::result::Result<(), String> {
-        if let Some(dep) = &spec.deployment {
-            dep.validate("test_power")?;
-        }
-        spec.effect.validate(&BTreeMap::new(), "test_power")
+        spec.validate(&BTreeMap::new(), "test_power")
     };
     let valid = [
         r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":30},"map_rule":"overlap"},"effect":{"category":"damage","damage":1000,"count":1,"start_time":2,"move_speed":200,"move_time":1}}"#,

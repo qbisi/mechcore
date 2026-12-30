@@ -572,19 +572,7 @@ impl PackRules {
             if !is_valid_skill_slug(slug) {
                 return Err(format!("invalid power slug {slug:?}"));
             }
-            if !matches!(power.effect, PowerEffectSpec::DeploymentAction { .. })
-                && power.deployment.is_none()
-            {
-                return Err(format!(
-                    "power {slug:?} requires `deployment` for non-deployment_action effect"
-                ));
-            }
-            if let Some(deployment) = &power.deployment {
-                deployment.validate(&format!("power {slug}"))?;
-            }
-            power
-                .effect
-                .validate(&self.units, &format!("power {slug}"))?;
+            power.validate(&self.units, &format!("power {slug}"))?;
         }
 
         for (slug, action) in &self.facility_actions {

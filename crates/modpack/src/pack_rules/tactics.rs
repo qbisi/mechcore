@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    BuffSpec, Effect, TerrainKind, UnitFilter, UnitSpec, decimal_to_q32_trunc, default_one_u32,
-    is_false, is_one_u32, is_zero_f64, is_zero_i32, validate_finite_f64,
+    BuffSpec, Effect, TerrainKind, TerrainSpec, UnitFilter, UnitSpec, decimal_to_q32_trunc,
+    default_one_u32, is_false, is_one_u32, is_zero_f64, is_zero_i32, validate_finite_f64,
 };
 
 // ============================================================================
@@ -309,10 +309,91 @@ fn validate_power_clock(who: &str, field: &str, v: f64) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_terrain_power_radius(
+    who: &str,
+    deployment: Option<&BattleSkillDeploymentSpec>,
+) -> Result<f64, String> {
+    let Some(dep) = deployment else {
+        return Ok(1.0);
+    };
+    let metres = dep.shape.sub_radius_metres();
+    let narrowed = i32::try_from(metres)
+        .map_err(|_| format!("{who}: terrain radius {metres} out of i32 range"))?;
+    Ok(f64::from(narrowed))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_terrain_power(
+    who: &str,
+    deployment: Option<&BattleSkillDeploymentSpec>,
+    kind: TerrainKind,
+    count: u32,
+    rounds: u32,
+    start_time: f64,
+    move_speed: f64,
+    move_time: f64,
+    interval: f64,
+    life_time: f64,
+    fire_life_time: f64,
+    buff: Option<&BuffSpec>,
+) -> Result<TerrainSpec, String> {
+    if count == 0 || count > MAX_POWER_SUB_EFFECT_COUNT {
+        return Err(format!(
+            "{who}: terrain count must be in 1..={MAX_POWER_SUB_EFFECT_COUNT}"
+        ));
+    }
+    validate_power_clock(who, "start_time", start_time)?;
+    validate_power_clock(who, "move_speed", move_speed)?;
+    validate_power_clock(who, "move_time", move_time)?;
+    validate_power_clock(who, "interval", interval)?;
+    validate_power_clock(who, "life_time", life_time)?;
+    validate_power_clock(who, "fire_life_time", fire_life_time)?;
+    let is_line = matches!(
+        deployment.map(|d| d.shape),
+        Some(BattleSkillShapeSpec::Line { .. })
+    );
+    let max_rounds = if kind == TerrainKind::Oil && is_line {
+        2
+    } else {
+        1
+    };
+    if rounds == 0 {
+        return Err(format!("{who}: terrain rounds must be >= 1"));
+    }
+    if rounds > max_rounds {
+        return Err(if kind == TerrainKind::Oil && !is_line {
+            format!("{who}: cross-round oil terrain requires line deployment (rounds {rounds} > 1)")
+        } else if kind == TerrainKind::Oil {
+            format!("{who}: oil terrain rounds must be 1 or 2, got {rounds}")
+        } else {
+            format!("{who}: terrain kind {kind:?} does not support rounds > 1 (got {rounds})")
+        });
+    }
+    let radius = validate_terrain_power_radius(who, deployment)?;
+    let life_time_opt = (life_time > 0.0).then_some(life_time);
+    let fire_life_time_opt = if kind == TerrainKind::Oil || fire_life_time > 0.0 {
+        Some(fire_life_time)
+    } else {
+        None
+    };
+    TerrainSpec::validate_and_compile(
+        who,
+        kind,
+        radius,
+        life_time_opt,
+        fire_life_time_opt,
+        rounds,
+        max_rounds,
+        0.0,
+        buff,
+    )
+}
+
 impl PowerEffectSpec {
     pub(super) fn validate(
         &self,
         units: &BTreeMap<String, UnitSpec>,
+        deployment: Option<&BattleSkillDeploymentSpec>,
         who: &str,
     ) -> Result<(), String> {
         match self {
@@ -382,26 +463,20 @@ impl PowerEffectSpec {
                 fire_life_time,
                 buff,
             } => {
-                if *count == 0 || *count > MAX_POWER_SUB_EFFECT_COUNT {
-                    return Err(format!(
-                        "{who}: terrain count must be in 1..={MAX_POWER_SUB_EFFECT_COUNT}"
-                    ));
-                }
-                if *rounds == 0 {
-                    return Err(format!("{who}: terrain rounds must be >= 1"));
-                }
-                validate_power_clock(who, "start_time", *start_time)?;
-                validate_power_clock(who, "move_speed", *move_speed)?;
-                validate_power_clock(who, "move_time", *move_time)?;
-                validate_power_clock(who, "interval", *interval)?;
-                validate_power_clock(who, "life_time", *life_time)?;
-                validate_power_clock(who, "fire_life_time", *fire_life_time)?;
-                if *kind == TerrainKind::Oil && decimal_to_q32_trunc(*fire_life_time)? == 0 {
-                    return Err(format!("{who}: oil fire_life_time must quantize to > 0"));
-                }
-                if let Some(b) = buff {
-                    b.validate(who)?;
-                }
+                let _ = validate_terrain_power(
+                    who,
+                    deployment,
+                    *kind,
+                    *count,
+                    *rounds,
+                    *start_time,
+                    *move_speed,
+                    *move_time,
+                    *interval,
+                    *life_time,
+                    *fire_life_time,
+                    buff.as_ref(),
+                )?;
             }
             Self::Support { unit, .. } if !units.contains_key(unit) => {
                 return Err(format!(
@@ -423,6 +498,111 @@ pub struct PowerSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deployment: Option<BattleSkillDeploymentSpec>,
     pub effect: PowerEffectSpec,
+}
+
+impl PowerSpec {
+    /// Whether this power creates a standing battlefield shield that can
+    /// persist across rounds.
+    #[must_use]
+    pub const fn is_standing_shield(&self) -> bool {
+        matches!(self.effect, PowerEffectSpec::Shield { .. })
+    }
+
+    /// Whether this power creates oil terrain (single-round or cross-round).
+    #[must_use]
+    pub const fn is_oil_terrain(&self) -> bool {
+        matches!(
+            self.effect,
+            PowerEffectSpec::Terrain {
+                kind: TerrainKind::Oil,
+                ..
+            }
+        )
+    }
+
+    /// Whether this power creates recoverable cross-round standing oil
+    /// (`line` deployment, `oil` terrain, `rounds == 2`).
+    #[must_use]
+    pub const fn is_recoverable_standing_oil(&self) -> bool {
+        matches!(
+            (&self.deployment, &self.effect),
+            (
+                Some(BattleSkillDeploymentSpec {
+                    shape: BattleSkillShapeSpec::Line { .. },
+                    ..
+                }),
+                PowerEffectSpec::Terrain {
+                    kind: TerrainKind::Oil,
+                    rounds: 2,
+                    ..
+                }
+            )
+        )
+    }
+
+    /// Compiles and validates this power's terrain payload as a shared
+    /// [`TerrainSpec`] when `self.effect` is [`PowerEffectSpec::Terrain`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the power's deployment or terrain parameters fail
+    /// validation.
+    pub fn terrain_spec(&self, who: &str) -> Result<Option<TerrainSpec>, String> {
+        let PowerEffectSpec::Terrain {
+            kind,
+            count,
+            rounds,
+            start_time,
+            move_speed,
+            move_time,
+            interval,
+            life_time,
+            fire_life_time,
+            buff,
+        } = &self.effect
+        else {
+            return Ok(None);
+        };
+        let dep = self
+            .deployment
+            .as_ref()
+            .ok_or_else(|| format!("{who}: terrain power requires `deployment`"))?;
+        dep.validate(who)?;
+        validate_terrain_power(
+            who,
+            Some(dep),
+            *kind,
+            *count,
+            *rounds,
+            *start_time,
+            *move_speed,
+            *move_time,
+            *interval,
+            *life_time,
+            *fire_life_time,
+            buff.as_ref(),
+        )
+        .map(Some)
+    }
+
+    /// Validates deployment geometry and effect invariants together.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(&self, units: &BTreeMap<String, UnitSpec>, who: &str) -> Result<(), String> {
+        if !matches!(self.effect, PowerEffectSpec::DeploymentAction { .. })
+            && self.deployment.is_none()
+        {
+            return Err(format!(
+                "{who}: requires `deployment` for non-deployment_action effect"
+            ));
+        }
+        if let Some(deployment) = &self.deployment {
+            deployment.validate(who)?;
+        }
+        self.effect.validate(units, self.deployment.as_ref(), who)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

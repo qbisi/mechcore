@@ -697,7 +697,16 @@ fn write_panel(xml: &mut String, side: &SideState, spent: &[i32], sign: i32, rou
             for standing in &slot.standing {
                 xml.push_str(&match standing {
                     Standing::Shield { position } => shield_range_data(*position, sign),
-                    Standing::Oil(area) => oil_range_data(area, sign),
+                    Standing::Oil(area) => {
+                        let (count, grid_size_y) =
+                            crate::CompiledCatalog::with_current(|catalog| {
+                                catalog
+                                    .battle_skill_type_from_id(slot.id)
+                                    .and_then(|slug| catalog.oil_power_spec(slug).ok().flatten())
+                                    .map_or((7, 12), |spec| (spec.count, spec.grid_size_y))
+                            });
+                        oil_range_data(area, count, grid_size_y, sign)
+                    }
                 });
             }
             xml.push_str("</rangeItems>");

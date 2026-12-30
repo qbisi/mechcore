@@ -4,7 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    pack_rules::{BuffDuration, BuffSpec, ScalarOrByLevel, TerrainKind, decimal_to_q32_trunc},
+    pack_rules::{
+        BuffDuration, BuffSpec, ScalarOrByLevel, TerrainKind, TerrainSpec, decimal_to_q32_trunc,
+    },
     skills::is_valid_skill_slug,
 };
 
@@ -1762,7 +1764,7 @@ impl BehaviorActionSpec {
                         {
                             return Err(format!("{who}.life_time: must quantize to > 0"));
                         }
-                        r.map(|(_, q)| Some(q))
+                        r.map(|(raw, q)| Some((raw, q)))
                     }
                     None => Some(None),
                 };
@@ -1770,11 +1772,12 @@ impl BehaviorActionSpec {
                     Some(s) => {
                         let r = eval.i64(who, "rounds", s)?;
                         if let Some(v) = r {
-                            let narrowed = u32::try_from(v)
-                                .ok()
-                                .filter(|&n| n > 0)
-                                .ok_or_else(|| format!("{who}.rounds: must be in 1..=u32::MAX"))?;
-                            Some(Some(narrowed))
+                            if v != 1 {
+                                return Err(format!(
+                                    "{who}.rounds: behavior spawn_terrain only supports single-round persistence (rounds = 1), got {v}"
+                                ));
+                            }
+                            Some(Some(1_u32))
                         } else {
                             None
                         }
@@ -1785,16 +1788,21 @@ impl BehaviorActionSpec {
                     Some(s) => {
                         let r =
                             eval.f64(who, "remote_damage_reduction", s, BehaviorParamType::Rate)?;
-                        if let Some((raw, _)) = r
-                            && (!raw.is_finite() || raw > 0.0 || raw < -1.0)
-                        {
-                            return Err(format!(
-                                "{who}.remote_damage_reduction: must be in [-1, 0]"
-                            ));
+                        if let Some((raw, _)) = r {
+                            if !raw.is_finite() || raw > 0.0 || raw < -1.0 {
+                                return Err(format!(
+                                    "{who}.remote_damage_reduction: must be in [-1, 0]"
+                                ));
+                            }
+                            if *terrain != TerrainKind::Sandstorm && raw != 0.0 {
+                                return Err(format!(
+                                    "{who}.remote_damage_reduction: only valid for sandstorm terrain"
+                                ));
+                            }
                         }
-                        r.map(|(_, q)| q)
+                        r
                     }
-                    None => Some(0),
+                    None => Some((0.0, 0)),
                 };
                 let compiled_buff = buff
                     .as_deref()
@@ -1802,18 +1810,31 @@ impl BehaviorActionSpec {
                     .transpose()?;
                 Ok(match (rad, lt, rds, red) {
                     (
-                        Some((_, radius_q32)),
-                        Some(life_time_q32),
+                        Some((raw_radius, _)),
+                        Some(life_time_pair),
                         Some(rounds),
-                        Some(remote_damage_reduction_q32),
-                    ) => Some(CompiledBehaviorAction::SpawnTerrain {
-                        kind: *terrain,
-                        radius_q32,
-                        life_time_q32,
-                        rounds,
-                        remote_damage_reduction_q32,
-                        buff: compiled_buff,
-                    }),
+                        Some((raw_red, _)),
+                    ) => {
+                        let spec = TerrainSpec::validate_and_compile(
+                            who,
+                            *terrain,
+                            raw_radius,
+                            life_time_pair.map(|(raw, _)| raw),
+                            None,
+                            rounds.unwrap_or(1),
+                            1,
+                            raw_red,
+                            buff.as_deref(),
+                        )?;
+                        Some(CompiledBehaviorAction::SpawnTerrain {
+                            kind: spec.kind,
+                            radius_q32: spec.radius_q32,
+                            life_time_q32: spec.life_time_q32,
+                            rounds,
+                            remote_damage_reduction_q32: spec.remote_damage_reduction_q32,
+                            buff: compiled_buff,
+                        })
+                    }
                     _ => None,
                 })
             }

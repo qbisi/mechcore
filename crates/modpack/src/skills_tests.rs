@@ -426,6 +426,51 @@ fn rejects_sweep_cadence_and_terrain_matrix_violations() {
         },
         "`fog` terrain requires",
     );
+
+    // Weapon terrains only allow rounds = 1 and require oil fire_life_time to quantize > 0 (30-C3, 33-B).
+    let make_oil_slot = |rounds: u32, fire_life_time: f64| {
+        let mut oil = base_instant_skill(0);
+        oil.splash_radius = 15.0;
+        oil.on_hit = vec![SkillEffectEntry::SpawnTerrain(SpawnTerrainEffect {
+            kind: SkillTerrainKind::Oil,
+            radius: None,
+            life_time: None,
+            fire_life_time: Some(fire_life_time),
+            rounds,
+            buff: Some(serde_json::from_str(r#"{"slug":"oil_slow","duration":1}"#).unwrap()),
+        })];
+        sample_slot(10, Some(oil), SlotScheduling::Independent, vec![1])
+    };
+    // Sub-tick positive fire_life_time (quantizes to > 0 in Q32.32) with rounds = 1 is valid.
+    let mut ok_rules = reference_rules();
+    ok_rules
+        .units
+        .get_mut("sniper")
+        .unwrap()
+        .skill_slots
+        .insert("sub_tick_oil".to_owned(), make_oil_slot(1, 1e-6));
+    validate_pack_skills(&ok_rules).unwrap();
+
+    expect_invalid(
+        |r| {
+            r.units
+                .get_mut("sniper")
+                .unwrap()
+                .skill_slots
+                .insert("bad_oil_rounds".to_owned(), make_oil_slot(2, 10.0));
+        },
+        "`spawn_terrain.rounds` must be 1",
+    );
+    expect_invalid(
+        |r| {
+            r.units
+                .get_mut("sniper")
+                .unwrap()
+                .skill_slots
+                .insert("sub_quantum_oil".to_owned(), make_oil_slot(1, 1e-12));
+        },
+        "fire_life_time must quantize to > 0",
+    );
 }
 
 #[test]

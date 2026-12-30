@@ -572,8 +572,11 @@ fn builder_normalizes_layout_so_standing_skills_precede_release_ordinals() {
             type_name: "orbital_strike".to_owned(),
             positions: vec![Position { x: 0, y: -50 }],
         }),
-        BattleSkillEntry::Standing(Standing::Shield {
-            position: Position { x: 5, y: -50 },
+        BattleSkillEntry::Standing(mechcore_document::StandingBattleSkill {
+            type_name: "shield_drop".to_owned(),
+            standing: Standing::Shield {
+                position: Position { x: 5, y: -50 },
+            },
         }),
     ];
 

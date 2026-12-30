@@ -9,11 +9,11 @@ use crate::catalog::{
     resolve_battle_skill_type, resolve_construction_type, resolve_contraption_type,
     resolve_unit_type,
 };
+use crate::compiled_catalog::OilPowerSpec;
 use crate::layout::{
     BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, Layout, MAX_TOWER_STRENGTHEN_LEVEL,
-    OIL_TERRAIN_GRID_MASK, OIL_TERRAIN_GRID_SIZE, OIL_TERRAIN_POINT_COUNT, OilArea, Position,
-    Region, Side, Standing, StaticPlacement, TOWER_COUNT, Techs, UnitPlacement, UnitSource,
-    require_layout_kind,
+    OilArea, Position, Region, Side, Standing, StandingBattleSkill, StaticPlacement, TOWER_COUNT,
+    Techs, UnitPlacement, UnitSource, require_layout_kind,
 };
 use serde_json::Value;
 #[derive(Debug, PartialEq, Eq)]
@@ -21,6 +21,26 @@ pub struct BattleSkill {
     pub type_name: String,
     pub commander_skill_id: i32,
     pub positions: Vec<Position>,
+}
+
+/// A compiled prior-round standing shield with its originating power slug,
+/// numeric skill ID, and normalized `layout.battle_skills` ordinal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StandingShield {
+    pub type_name: String,
+    pub commander_skill_id: i32,
+    pub layout_ordinal: usize,
+    pub position: Position,
+}
+
+/// A compiled prior-round standing oil field with its originating power slug,
+/// numeric skill ID, and normalized `layout.battle_skills` ordinal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StandingOil {
+    pub type_name: String,
+    pub commander_skill_id: i32,
+    pub layout_ordinal: usize,
+    pub area: OilArea,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,10 +73,10 @@ pub struct SidePlan {
     pub contraptions: Vec<Placement>,
     /// The standing shields earlier releases left behind, installed after the
     /// contraptions.
-    pub standing_shields: Vec<Position>,
+    pub standing_shields: Vec<StandingShield>,
     /// The standing oil areas earlier releases left behind, installed after the
     /// standing shields.
-    pub standing_oil: Vec<OilArea>,
+    pub standing_oil: Vec<StandingOil>,
     /// This round's releases, in release order, installed last.
     pub battle_skills: Vec<BattleSkill>,
 }
@@ -257,31 +277,46 @@ fn compile_side(
     validate_sources(side_name, &units, &recovered)?;
     let constructions = compile_constructions(side_name, constructions)?;
     let contraptions = compile_contraptions(side_name, contraptions)?;
-    let mut standing_shields = Vec::new();
-    let mut standing_oil = Vec::new();
+    let mut standing_entries: Vec<StandingBattleSkill> = Vec::new();
     let mut releases = Vec::new();
     for entry in battle_skills {
         match entry {
-            BattleSkillEntry::Standing(Standing::Shield { position }) => {
-                standing_shields.push(position);
-            }
-            BattleSkillEntry::Standing(Standing::Oil(area)) => standing_oil.push(area),
+            BattleSkillEntry::Standing(standing) => standing_entries.push(standing),
             BattleSkillEntry::Release(release) => releases.push(release),
         }
     }
-    compile_standing_shields(side_name, &standing_shields)?;
-    compile_standing_oil(side_name, &standing_oil)?;
-    // Normal form orders standing entries rather than keeping them as
-    // written, so they are restored in that order, and a layout and its
-    // normal form fight the same fight. A refusal above still counts them as
-    // written.
-    standing_shields.sort_by_key(|position| (position.x, position.y));
-    standing_oil.sort_by_cached_key(|area| {
-        area.control_points
-            .iter()
-            .map(|position| (position.x, position.y))
-            .collect::<Vec<_>>()
-    });
+    compile_standing_entries(side_name, &standing_entries)?;
+    // Normal form orders standing entries by `(type_name, points)` rather than
+    // keeping them as written, so they are restored in that order with their
+    // exact normalized `layout_ordinal`, and a layout and its normal form fight
+    // the same fight. A refusal above still counts them as written.
+    standing_entries.sort_by_cached_key(StandingBattleSkill::sort_key);
+    let mut standing_shields = Vec::new();
+    let mut standing_oil = Vec::new();
+    for (layout_ordinal, entry) in standing_entries.into_iter().enumerate() {
+        let commander_skill_id = resolve_battle_skill_type(&entry.type_name)
+            .ok_or_else(|| {
+                format!(
+                    "side {side_name} standing battle skill type {:?} is unknown",
+                    entry.type_name
+                )
+            })?
+            .commander_skill_id;
+        match entry.standing {
+            Standing::Shield { position } => standing_shields.push(StandingShield {
+                type_name: entry.type_name,
+                commander_skill_id,
+                layout_ordinal,
+                position,
+            }),
+            Standing::Oil(area) => standing_oil.push(StandingOil {
+                type_name: entry.type_name,
+                commander_skill_id,
+                layout_ordinal,
+                area,
+            }),
+        }
+    }
     let battle_skills = compile_battle_skills(side_name, releases)?;
     Ok(SidePlan {
         techs: Techs {
@@ -678,112 +713,125 @@ fn compile_contraptions(
         })
 }
 
-/// A standing shield is an existing world object, not a release, so it
-/// only has to stand on the battlefield.
-fn compile_standing_shields(side_name: &str, shields: &[Position]) -> Result<(), String> {
-    let skill_name =
-        crate::CompiledCatalog::with_current(crate::CompiledCatalog::standing_shield_skill_name);
-    for (shield_index, &position) in shields.iter().enumerate() {
-        if !position_within(
-            position,
-            battlefield().min_x,
-            battlefield().max_x,
-            battlefield().min_y,
-            battlefield().max_y,
-        ) {
-            return Err(format!(
-                "side {side_name} standing {skill_name}[{shield_index}] center ({}, {}) is \
-                 outside the battlefield",
-                position.x, position.y
-            ));
+/// Validates every prior-round standing shield and standing oil entry against
+/// its own originating power specification.
+fn compile_standing_entries(
+    side_name: &str,
+    entries: &[StandingBattleSkill],
+) -> Result<(), String> {
+    let mut shield_index = 0_usize;
+    let mut oil_index = 0_usize;
+    for entry in entries {
+        let skill_name = entry.type_name.as_str();
+        let spec = resolve_battle_skill_type(skill_name).ok_or_else(|| {
+            format!("side {side_name} standing battle skill type {skill_name:?} is unknown")
+        })?;
+        entry.standing.require_skill(spec.commander_skill_id)?;
+        match &entry.standing {
+            Standing::Shield { position } => {
+                if !position_within(
+                    *position,
+                    battlefield().min_x,
+                    battlefield().max_x,
+                    battlefield().min_y,
+                    battlefield().max_y,
+                ) {
+                    return Err(format!(
+                        "side {side_name} standing {skill_name}[{shield_index}] center ({}, {}) is \
+                         outside the battlefield",
+                        position.x, position.y
+                    ));
+                }
+                shield_index += 1;
+            }
+            Standing::Oil(area) => {
+                let at = format!("side {side_name} standing {skill_name}[{oil_index}]");
+                let oil_spec = crate::CompiledCatalog::try_with_current(|catalog| {
+                    catalog.oil_power_spec(skill_name)
+                })?
+                .ok_or_else(|| format!("{at} is not an oil terrain power"))?;
+                if !oil_spec.recoverable {
+                    return Err(format!(
+                        "{at} cannot persist across rounds (requires line deployment and rounds = 2)"
+                    ));
+                }
+                if area.control_points.len() != 2 {
+                    return Err(format!(
+                        "{at} control_points must contain exactly two points"
+                    ));
+                }
+                if let BattleSkillShape::Line { length, .. } = spec.shape
+                    && length > 0
+                    && !is_within_line_truncation_cell(
+                        area.control_points[0],
+                        area.control_points[1],
+                        length,
+                    )
+                {
+                    return Err(format!(
+                        "{at} control_points from ({}, {}) to ({}, {}) do not match its {length} m fixed length after coordinate truncation",
+                        area.control_points[0].x,
+                        area.control_points[0].y,
+                        area.control_points[1].x,
+                        area.control_points[1].y
+                    ));
+                }
+                let radius = oil_spec.radius_metres;
+                let xs = area
+                    .control_points
+                    .iter()
+                    .map(|position| i64::from(position.x));
+                let ys = area
+                    .control_points
+                    .iter()
+                    .map(|position| i64::from(position.y));
+                let (min_x, max_x) = (xs.clone().min().expect("two"), xs.max().expect("two"));
+                let (min_y, max_y) = (ys.clone().min().expect("two"), ys.max().expect("two"));
+                if max_x + radius < battlefield().min_x
+                    || min_x - radius > battlefield().max_x
+                    || max_y + radius < battlefield().min_y
+                    || min_y - radius > battlefield().max_y
+                {
+                    return Err(format!("{at} path does not overlap the battlefield"));
+                }
+                validate_grid_rows_for(&at, &area.grid_rows, oil_spec)?;
+                oil_index += 1;
+            }
         }
     }
     Ok(())
 }
 
-/// A standing oil area says where it is and how much of it is left; how wide
-/// each point is and how many points a release expands into come from the
-/// active catalog's standing oil skill specification.
-fn compile_standing_oil(side_name: &str, areas: &[OilArea]) -> Result<(), String> {
-    let (skill_name, radius) = crate::CompiledCatalog::with_current(|catalog| {
-        (
-            catalog.standing_oil_skill_name(),
-            catalog.standing_oil_radius(),
-        )
-    });
-    for (area_index, area) in areas.iter().enumerate() {
-        let at = format!("side {side_name} standing {skill_name}[{area_index}]");
-        if area.control_points.len() != 2 {
-            return Err(format!(
-                "{at} control_points must contain exactly two points"
-            ));
-        }
-        if let Some(BattleSkillShape::Line { length, .. }) =
-            resolve_battle_skill_type(&skill_name).map(|spec| spec.shape)
-            && length > 0
-            && !is_within_line_truncation_cell(
-                area.control_points[0],
-                area.control_points[1],
-                length,
-            )
-        {
-            return Err(format!(
-                "{at} control_points from ({}, {}) to ({}, {}) do not match its {length} m fixed length after coordinate truncation",
-                area.control_points[0].x,
-                area.control_points[0].y,
-                area.control_points[1].x,
-                area.control_points[1].y
-            ));
-        }
-        let xs = area
-            .control_points
-            .iter()
-            .map(|position| i64::from(position.x));
-        let ys = area
-            .control_points
-            .iter()
-            .map(|position| i64::from(position.y));
-        let (min_x, max_x) = (xs.clone().min().expect("two"), xs.max().expect("two"));
-        let (min_y, max_y) = (ys.clone().min().expect("two"), ys.max().expect("two"));
-        if max_x + radius < battlefield().min_x
-            || min_x - radius > battlefield().max_x
-            || max_y + radius < battlefield().min_y
-            || min_y - radius > battlefield().max_y
-        {
-            return Err(format!("{at} path does not overlap the battlefield"));
-        }
-        validate_grid_rows(&at, &area.grid_rows)?;
-    }
-    Ok(())
-}
-
-/// Checks a standing oil area's `grid_rows`: which of the generated points
-/// survive, and each one's shield-clipped mask when it is not whole.
-pub(crate) fn validate_grid_rows(
+/// Checks a standing oil area's `grid_rows` against its originating power's
+/// `count` and template dimensions derived from `circle_grid_template`.
+pub(crate) fn validate_grid_rows_for(
     at: &str,
     grid_rows: &std::collections::BTreeMap<u32, Vec<u32>>,
+    oil_spec: OilPowerSpec,
 ) -> Result<(), String> {
+    let expected_rows = usize::try_from(oil_spec.grid_size_x).unwrap_or(0);
+    let row_mask = oil_spec.row_mask();
     for (&point_index, rows) in grid_rows {
-        if point_index >= OIL_TERRAIN_POINT_COUNT {
+        if point_index >= oil_spec.count {
             return Err(format!(
                 "{at} grid_rows point index {point_index} must be within 0..{}",
-                OIL_TERRAIN_POINT_COUNT - 1
+                oil_spec.count.saturating_sub(1)
             ));
         }
         if rows.is_empty() {
             continue;
         }
-        if rows.len() != OIL_TERRAIN_GRID_SIZE {
+        if rows.len() != expected_rows {
             return Err(format!(
                 "{at} grid_rows[{point_index}] must be empty or contain exactly \
-                 {OIL_TERRAIN_GRID_SIZE} rows"
+                 {expected_rows} rows"
             ));
         }
         for (row_index, &row) in rows.iter().enumerate() {
-            if row & !OIL_TERRAIN_GRID_MASK != 0 {
+            if row & !row_mask != 0 {
                 return Err(format!(
-                    "{at} grid_rows[{point_index}][{row_index}] uses bits outside width \
-                     {OIL_TERRAIN_GRID_SIZE}"
+                    "{at} grid_rows[{point_index}][{row_index}] uses bits outside width {}",
+                    oil_spec.grid_size_y
                 ));
             }
         }

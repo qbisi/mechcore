@@ -77,9 +77,8 @@ pub(crate) fn is_shield_battle_skill_entry(
     entry: &BattleSkillEntry,
 ) -> bool {
     match entry {
-        BattleSkillEntry::Standing(Standing::Shield { .. }) => true,
+        BattleSkillEntry::Standing(s) => matches!(s.standing, Standing::Shield { .. }),
         BattleSkillEntry::Release(release) => is_standing_shield_skill(catalog, &release.type_name),
-        BattleSkillEntry::Standing(Standing::Oil(_)) => false,
     }
 }
 
@@ -90,18 +89,10 @@ pub(crate) fn is_oil_release_entry(catalog: &CompiledCatalog, entry: &BattleSkil
     )
 }
 
-pub(crate) fn battle_skill_label<'a>(
-    catalog: &'a CompiledCatalog,
-    entry: &'a BattleSkillEntry,
-) -> &'a str {
+pub(crate) fn battle_skill_label(entry: &BattleSkillEntry) -> &str {
     match entry {
         BattleSkillEntry::Release(release) => &release.type_name,
-        BattleSkillEntry::Standing(Standing::Shield { .. }) => catalog
-            .battle_skill_type_from_id(catalog.standing_shield_skill())
-            .unwrap_or("standing_shield"),
-        BattleSkillEntry::Standing(Standing::Oil(_)) => catalog
-            .battle_skill_type_from_id(catalog.standing_oil_skill())
-            .unwrap_or("standing_oil"),
+        BattleSkillEntry::Standing(standing) => &standing.type_name,
     }
 }
 
@@ -237,12 +228,14 @@ mod tests {
         });
         assert!(is_oil_release_entry(&renamed, &oil_release));
         assert_eq!(
-            battle_skill_label(
-                &renamed,
-                &BattleSkillEntry::Standing(Standing::Shield {
-                    position: mechcore_document::Position { x: 0, y: 0 },
-                }),
-            ),
+            battle_skill_label(&BattleSkillEntry::Standing(
+                mechcore_document::StandingBattleSkill {
+                    type_name: "orbital_barrier".to_owned(),
+                    standing: Standing::Shield {
+                        position: mechcore_document::Position { x: 0, y: 0 },
+                    },
+                },
+            )),
             "orbital_barrier"
         );
     }
