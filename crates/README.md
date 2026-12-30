@@ -24,10 +24,10 @@ end-to-end fixtures living in root [`tests/README.md`](../tests/README.md)):
 
 - **Unit tests (Zero-Pack, in-process)**: Own pure algorithms, schema/codec
   roundtrips, state-machine semantics, invariants, and fail-closed validation.
-  Build minimal in-memory specs through focused test builders or small inline
-  fixtures instead of cloning a full pack and patching large inline JSON blocks.
-  Do not add new unit-test dependencies on `packs/reference/` or
-  `packs/mechabellum/`.
+  Build minimal in-memory specs through `mechcore_modpack::testing` builders
+  or small inline fixtures instead of cloning a full pack and patching large
+  inline JSON blocks. Do not add unit-test dependencies on on-disk packs under
+  `packs/`.
 - **Integration tests (`crates/<crate>/tests/*.rs`)**: Exercise public crate
   boundaries only—cross-crate pipelines (`modpack -> document -> simulation ->
   mcfr -> engine`), CLI/RPC contracts, and pack-agnostic conformance checks.

@@ -137,12 +137,13 @@ jobs:
           cargo check -p mechcore --no-default-features --features sql-format
           cargo check -p mechcore --no-default-features --features parallel
 
-      - name: Tests (reference pack)
+      - name: Tests (zero-pack & conformance)
         run: cargo test --workspace --features mechcore-engine/timeline
 
       - name: Tests (external Mechabellum pack)
         if: hashFiles('packs/mechabellum/pack.json') != ''
         run: |
+          MECHCORE_CONFORMANCE_PACK=packs/mechabellum cargo test -p mechcore-engine --features archive,timeline --test pack_conformance
           cargo clippy --workspace --all-targets --features mechcore-modpack/mechabellum-tests,mechcore-document/mechabellum-tests,mechcore-simulation/mechabellum-tests,mechcore-engine/mechabellum-tests,mechcore/mechabellum-tests -- -D warnings
           cargo test --workspace --features mechcore-modpack/mechabellum-tests,mechcore-document/mechabellum-tests,mechcore-simulation/mechabellum-tests,mechcore-engine/mechabellum-tests,mechcore/mechabellum-tests
 
