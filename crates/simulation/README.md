@@ -33,7 +33,7 @@ deterministic core kernel, and extensible combat subsystems:
 - **L1 core combat pipeline** (`fight/combat/`): lean entity state and unified
   `Attacker` owner view (`mech`, `attacker`), skill state machines (`skill/`
   including unified `SkillManager` preemption leases in `preemptive` and
-  alternating turn-taking in `side_arm`), independent extra skills, proximity
+  group coordination policies in `group`), independent extra skills, proximity
   AoE (`Around`), self-destruct (`Suicide`), and `join_group` slots, delivery
   pipelines (`projectile`, `sweep`, `control`, `diffusion`), single-pipeline
   damage resolution (`damage`), and unified reactive damage-pipeline rules

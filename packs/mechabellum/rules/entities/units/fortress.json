@@ -166,9 +166,9 @@
       "unlock": {
         "tech": "rocket_punch"
       },
-      "initial_state": "gated",
       "scheduling": {
-        "kind": "fsm_controlled"
+        "kind": "transient_preemptive",
+        "preempts": "main"
       },
       "topology": {
         "layout": "single",
@@ -375,16 +375,6 @@
                     "slot": "rocket_punch"
                   },
                   {
-                    "kind": "can_preempt"
-                  },
-                  {
-                    "kind": "main_at_rest"
-                  },
-                  {
-                    "kind": "slot_target_in_range",
-                    "slot": "rocket_punch"
-                  },
-                  {
                     "kind": "any",
                     "guards": [
                       {
@@ -439,37 +429,6 @@
                 {
                   "kind": "add_counter",
                   "by": 1
-                }
-              ],
-              "to": "ready"
-            },
-            {
-              "from": "ready",
-              "on": "on_slot_leave_idle",
-              "guard": {
-                "kind": "slot_is",
-                "slot": "rocket_punch"
-              },
-              "actions": [
-                {
-                  "kind": "try_preempt",
-                  "slot": "rocket_punch",
-                  "mode": "transient"
-                }
-              ],
-              "to": "ready"
-            },
-            {
-              "from": "ready",
-              "on": "on_slot_enter_idle",
-              "guard": {
-                "kind": "slot_is",
-                "slot": "rocket_punch"
-              },
-              "actions": [
-                {
-                  "kind": "release_preemption",
-                  "slot": "rocket_punch"
                 }
               ],
               "to": "ready"

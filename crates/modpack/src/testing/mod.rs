@@ -1202,6 +1202,7 @@ fn default_wall() -> StructureSpec {
         affected_by_tower_buff: false,
         enable_search_target: false,
         skill_slots: BTreeMap::new(),
+        behaviors: Vec::new(),
     }
 }
 
@@ -1236,6 +1237,7 @@ fn default_main_slot(
             arcs: None,
             default_rotation_search: false,
         },
+        group: None,
         overrides: None,
         policy: None,
         skill: Some(SkillSpec {
@@ -1259,8 +1261,6 @@ fn default_main_slot(
                     backswing: 0.0,
                     cooling: 0.1,
                 },
-                magazine: None,
-                gate: None,
             },
             delivery: if melee {
                 SkillDelivery::Instant

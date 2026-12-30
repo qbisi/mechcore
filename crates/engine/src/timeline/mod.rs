@@ -32,8 +32,8 @@ pub(crate) use session::{
     timeline_from_state_with,
 };
 pub use skills::{
-    AttackCycle, CadenceGateKind, PreemptiveSpan, SkillDeliveryKind, SkillRole, SkillSlotMeta,
-    SkillSlotStatus, SkillStateSpan, SkillTargetSpan, SkillTiming, SlotSchedulingKind, SweepStroke,
+    AttackCycle, PreemptiveSpan, SkillDeliveryKind, SkillRole, SkillSlotMeta, SkillSlotStatus,
+    SkillStateSpan, SkillTargetSpan, SkillTiming, SlotSchedulingKind, SweepStroke,
 };
 pub use tower::{TowerCards, TowerChoice, tower_cards_with, tower_cards_with_opening};
 pub use track::{Step, Track};

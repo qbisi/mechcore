@@ -885,8 +885,6 @@ pub(crate) struct AttackConfig {
     pub(crate) lock_target: bool,
     pub(crate) quick_switch_target: bool,
     pub(crate) timing: AttackTiming,
-    /// Optional magazine capacity and reload duration for magazine-fed skills.
-    pub(crate) magazine: Option<Magazine>,
     pub(crate) splash_radius: f64,
     /// Whether hits carry the fire-damage flag.
     pub(crate) fire_damage: bool,
@@ -901,8 +899,6 @@ pub(crate) struct AttackConfig {
     pub(crate) default_rotation_search: bool,
     /// Impact center, windup interruption, and stealth-retention flags.
     pub(crate) impact: SkillImpact,
-    /// Side-arm alternation parameters when `scheduling.kind == "side_arm"`.
-    pub(crate) side_arm: Option<SideArmConfig>,
     pub(crate) path: AttackPath,
 }
 
@@ -949,32 +945,37 @@ pub(crate) struct AttackTiming {
     pub(crate) cooling: f64,
 }
 
-/// Magazine parameters: rounds fired before reloading and reload duration in
-/// seconds.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Magazine {
-    pub(crate) capacity: u32,
-    pub(crate) reload: f64,
-}
-
-impl Magazine {
-    pub(crate) fn reload_time_units(self) -> u64 {
-        quantize_u64(self.reload, TIME_UNITS_PER_SECOND)
-    }
-}
-
 pub(crate) use mechcore_modpack::skills::WeaponLayout;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CompiledGroupFiring {
+    Each,
+    Fusillade,
+    Alternating { fire_delay_time_units: u64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CompiledGroupTargeting {
+    Spread { allow_same_target: bool },
+    AroundMainTarget { search_range_mm: i64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CompiledGroupPolicy {
+    pub(crate) firing: CompiledGroupFiring,
+    pub(crate) targeting: CompiledGroupTargeting,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WeaponTopology {
     pub(crate) layout: WeaponLayout,
-    /// Whether this slot is scheduled as a side arm alternating with the main skill.
-    pub(crate) is_side_arm: bool,
     /// Pack-defined weapon indices in firing order.
     pub(crate) indices: Vec<i32>,
     pub(crate) per_skill: u32,
     pub(crate) fusillade: Option<bool>,
     pub(crate) allow_same_target: Option<bool>,
+    /// Optional explicit declarative group policy (firing + targeting).
+    pub(crate) group: Option<CompiledGroupPolicy>,
     pub(crate) rotation_speed: Option<f64>,
     /// When `true`, each weapon has a fixed transform parented to the unit and
     /// updates its rotation only when explicitly synced to the unit's facing.
@@ -1074,11 +1075,8 @@ pub(crate) enum AttackPath {
         damage_delay: f64,
         hit_caps: Vec<SweepHitCap>,
     },
-    /// Self-centered proximity-gated area strike (`cadence.gate = around_enemy_count`).
-    Around {
-        select_radius: f64,
-        target_count: u32,
-    },
+    /// Self-centered area strike (`delivery.type = "instant"`, `impact.origin = "self"`, no `wave`).
+    Around,
     /// Self-destructing melee cast (`on_cast: [{ type: "self_destruct", ... }]`).
     Suicide {
         /// Level-1 static attack base carried for MCFR `attack_damage` snapshots.
@@ -1098,23 +1096,6 @@ pub(crate) enum AttackPath {
     Unsupported {
         reason: &'static str,
     },
-}
-
-/// Side-arm extra-skill alternation parameters (`scheduling.kind = "side_arm"`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct SideArmConfig {
-    pub(crate) search_range: f64,
-    pub(crate) fire_delay: f64,
-}
-
-impl SideArmConfig {
-    pub(crate) fn search_range_units(self) -> i64 {
-        quantize_i64(self.search_range, SPACE_UNITS_PER_METER)
-    }
-
-    pub(crate) fn fire_delay_time_units(self) -> u64 {
-        quantize_u64(self.fire_delay, TIME_UNITS_PER_SECOND)
-    }
 }
 
 /// Maximum sweep hits allowed against a target of the given radius threshold.
@@ -1229,6 +1210,8 @@ pub(crate) enum CompiledSlotKind {
     JoinMainGroup {
         indices: Vec<i32>,
         overrides: JoinOverrides,
+        group: Option<CompiledGroupPolicy>,
+        skill_effects: sk::SkillEffectScope,
     },
     /// Runs as an autonomous extra skill (single, standalone subslots, or grouped).
     Extra(Box<CompiledExtraSlot>),
@@ -1282,11 +1265,20 @@ pub(crate) fn compile_extra_skill_slot(
                     "{ctx}: join_group slot must not carry an inline skill"
                 ));
             }
-            if slot.topology.layout != sk::WeaponLayout::Group || slot.topology.indices.is_empty() {
+            if slot.topology.indices.is_empty() {
                 return Err(format!(
-                    "{ctx}: join_group slot requires non-empty group topology"
+                    "{ctx}: join_group slot requires non-empty topology.indices"
                 ));
             }
+            if slot.topology.layout != sk::WeaponLayout::Group && slot.group.is_none() {
+                return Err(format!(
+                    "{ctx}: join_group slot with non-group topology requires an explicit `group` policy"
+                ));
+            }
+            let group = slot
+                .group
+                .map(|g| compile_group_policy(g, &ctx))
+                .transpose()?;
             let overrides = slot.overrides.unwrap_or_default();
             let range_offset_mm =
                 quantize_signed_space(overrides.range_offset, "overrides.range_offset")
@@ -1296,6 +1288,7 @@ pub(crate) fn compile_extra_skill_slot(
                 .map(|angle| quantize_millidegrees(angle, "overrides.attack_half_angle", true))
                 .transpose()
                 .map_err(|e| format!("{ctx}: {e}"))?;
+            let skill_effects = slot.effective_policy().modifiers.skill_effects;
             Ok(ExtraSkillConfig {
                 slot_id: slot_id.to_owned(),
                 order: slot.order,
@@ -1309,20 +1302,14 @@ pub(crate) fn compile_extra_skill_slot(
                         range_offset_mm,
                         attack_half_angle_mdeg,
                     },
+                    group,
+                    skill_effects,
                 },
             })
         }
         sk::SlotScheduling::Independent
-        | sk::SlotScheduling::SideArm { .. }
         | sk::SlotScheduling::TransientPreemptive { .. }
         | sk::SlotScheduling::FsmControlled => {
-            if let sk::SlotScheduling::SideArm { anchor_slot, .. } = &slot.scheduling
-                && anchor_slot != "main"
-            {
-                return Err(format!(
-                    "{ctx}: side_arm anchor_slot {anchor_slot:?} is not supported"
-                ));
-            }
             let transient_preemptive = match &slot.scheduling {
                 sk::SlotScheduling::TransientPreemptive { preempts } => {
                     if preempts != "main" {
@@ -1994,7 +1981,6 @@ impl UnitConfig {
         }
         let weapons = &self.attack.weapons;
         let why = match (&self.attack.path, weapons.layout) {
-            _ if weapons.is_side_arm => "fires a side arm as its main skill",
             // A single-weapon group fires one attack regardless of topology.
             (_, WeaponLayout::Group) if weapons.count() == 1 => return Ok(()),
             // Supported grouped topologies: direct-attack fusillades and
@@ -2131,37 +2117,12 @@ impl AttackConfig {
         ] {
             validate_scaled(value, TIME_UNITS_PER_SECOND, field, true)?;
         }
-        if let Some(magazine) = self.magazine {
-            if magazine.capacity == 0 {
-                return Err(Error::new("magazine capacity must be positive"));
-            }
-            validate_scaled(
-                magazine.reload,
-                TIME_UNITS_PER_SECOND,
-                "magazine.reload",
-                false,
-            )?;
-        }
         validate_scaled(
             self.splash_radius,
             SPACE_UNITS_PER_METER,
             "splash_radius",
             true,
         )?;
-        if let Some(side_arm) = self.side_arm {
-            validate_scaled(
-                side_arm.search_range,
-                SPACE_UNITS_PER_METER,
-                "side_arm.search_range",
-                true,
-            )?;
-            validate_scaled(
-                side_arm.fire_delay,
-                TIME_UNITS_PER_SECOND,
-                "side_arm.fire_delay",
-                true,
-            )?;
-        }
         self.weapons.validate()?;
         match &self.path {
             AttackPath::Projectile {
@@ -2214,6 +2175,7 @@ impl AttackConfig {
                 )
             }
             AttackPath::Direct
+            | AttackPath::Around
             | AttackPath::Unsupported { .. }
             | AttackPath::Suicide { .. }
             | AttackPath::GateProduction(_) => Ok(()),
@@ -2251,21 +2213,6 @@ impl AttackConfig {
                     return Err(Error::new(
                         "control beam path requires a positive warmup definition",
                     ));
-                }
-                Ok(())
-            }
-            AttackPath::Around {
-                select_radius,
-                target_count,
-            } => {
-                validate_scaled(
-                    *select_radius,
-                    SPACE_UNITS_PER_METER,
-                    "path.select_radius",
-                    false,
-                )?;
-                if *target_count == 0 {
-                    return Err(Error::new("around path requires target_count >= 1"));
                 }
                 Ok(())
             }
@@ -2614,20 +2561,11 @@ pub(crate) fn attack_config_from_slot_and_skill(
     let t = &skill.targeting;
     let tm = &skill.cadence.timing;
     let topo = &slot.topology;
-    let (is_side_arm, side_arm) = match slot.scheduling {
-        sk::SlotScheduling::SideArm {
-            search_range,
-            fire_delay,
-            ..
-        } => (
-            true,
-            Some(SideArmConfig {
-                search_range,
-                fire_delay,
-            }),
-        ),
-        _ => (false, None),
-    };
+    let group = slot
+        .group
+        .map(|g| compile_group_policy(g, &format!("unit {unit_slug:?}")))
+        .transpose()
+        .map_err(Error::new)?;
     let path = match &skill.delivery {
         sk::SkillDelivery::Projectile {
             count,
@@ -2700,15 +2638,10 @@ pub(crate) fn attack_config_from_slot_and_skill(
                         reason: "flat self_destruct explosion amount is not supported",
                     },
                 }
-            } else if let Some(sk::CadenceGate::AroundEnemyCount {
-                select_radius,
-                target_count,
-            }) = skill.cadence.gate
+            } else if skill.impact.origin == sk::ImpactOrigin::SelfOrigin
+                && skill.impact.wave.is_none()
             {
-                AttackPath::Around {
-                    select_radius,
-                    target_count,
-                }
+                AttackPath::Around
             } else {
                 AttackPath::Direct
             }
@@ -2842,19 +2775,15 @@ pub(crate) fn attack_config_from_slot_and_skill(
             backswing: tm.backswing,
             cooling: tm.cooling,
         },
-        magazine: skill.cadence.magazine.map(|magazine| Magazine {
-            capacity: magazine.capacity,
-            reload: magazine.reload,
-        }),
         splash_radius: skill.impact.splash_radius,
         fire_damage: skill.ignites_oil(),
         weapons: WeaponTopology {
             layout: topo.layout,
-            is_side_arm,
             indices: topo.indices.clone(),
             per_skill: topo.effective_per_skill(),
             fusillade: topo.fusillade,
             allow_same_target: topo.allow_same_target,
+            group,
             rotation_speed: topo.rotation_speed,
             fixed_to_body: topo.fixed_to_body,
             arcs,
@@ -2876,9 +2805,48 @@ pub(crate) fn attack_config_from_slot_and_skill(
                 step_radius: w.step_radius,
             }),
         },
-        side_arm,
         path,
     })
+}
+
+fn compile_group_policy(
+    spec: sk::GroupPolicySpec,
+    ctx: &str,
+) -> std::result::Result<CompiledGroupPolicy, String> {
+    let firing = match spec.firing {
+        sk::GroupFiringPolicy::Each => CompiledGroupFiring::Each,
+        sk::GroupFiringPolicy::Fusillade => CompiledGroupFiring::Fusillade,
+        sk::GroupFiringPolicy::Alternating { fire_delay } => {
+            validate_scaled(
+                fire_delay,
+                TIME_UNITS_PER_SECOND,
+                "group.firing.fire_delay",
+                true,
+            )
+            .map_err(|e| format!("{ctx}: {e}"))?;
+            CompiledGroupFiring::Alternating {
+                fire_delay_time_units: quantize_u64(fire_delay, TIME_UNITS_PER_SECOND),
+            }
+        }
+    };
+    let targeting = match spec.targeting {
+        sk::GroupTargetingPolicy::Spread { allow_same_target } => {
+            CompiledGroupTargeting::Spread { allow_same_target }
+        }
+        sk::GroupTargetingPolicy::AroundMainTarget { search_range } => {
+            validate_scaled(
+                search_range,
+                SPACE_UNITS_PER_METER,
+                "group.targeting.search_range",
+                true,
+            )
+            .map_err(|e| format!("{ctx}: {e}"))?;
+            CompiledGroupTargeting::AroundMainTarget {
+                search_range_mm: quantize_i64(search_range, SPACE_UNITS_PER_METER),
+            }
+        }
+    };
+    Ok(CompiledGroupPolicy { firing, targeting })
 }
 
 #[cfg(test)]
@@ -3049,11 +3017,6 @@ mod tests {
                 .to_string()
                 .contains("sniper")
         );
-
-        let mut side_arm = sniper();
-        side_arm.attack.weapons.is_side_arm = true;
-        let err = side_arm.fired().unwrap_err().to_string();
-        assert!(err.contains("sniper") && err.contains("side arm"), "{err}");
 
         let mut projectile_fusillade = group_proj.clone();
         projectile_fusillade.attack.weapons.fusillade = Some(true);

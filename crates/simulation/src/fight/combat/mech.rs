@@ -27,6 +27,7 @@ impl Actor {
         x_q32: i64,
         z_q32: i64,
     ) -> Self {
+        let main_order = rules.main_order;
         let main_skill = main_skill(&rules, &placement);
         let stats = crate::data::Stats::corrected(&rules, placement.level, &placement.corrections)
             .expect("the layout verified this loadout resolves");
@@ -103,7 +104,7 @@ impl Actor {
                 behavior_motion_override: false,
                 path_finding,
             },
-            skills: SkillManager::new(main_skill),
+            skills: SkillManager::with_main_order(main_skill, main_order),
         };
         if actor.rules.mech_search
             && let Some(group) = &mut actor.skills.main.group
@@ -245,6 +246,7 @@ impl Actor {
             extra.performer.stop();
         }
         self.skills.motion_attacker = SkillSlot::Main;
+        self.skills.reset_alternating_motion_slot();
         self.skills.main_cooled_motion = false;
         self.motion.attack_hold_fire = false;
         self.motion.current_velocity_x_q32 = 0;
@@ -412,7 +414,20 @@ impl Actor {
             *turret = rotate_towards_q32(*turret, aim, turn_q32);
             return;
         }
-        self.skills.main.turn_weapons_towards(target_q32, turn_q32);
+        let per_skill = self.rules.attack.weapons.weapons_per_member();
+        let main = &mut self.skills.main;
+        for (weapon_idx, rotation) in main.weapon_rotations_q32.iter_mut().enumerate() {
+            let member = weapon_idx / per_skill;
+            let own_transform = main
+                .group
+                .as_ref()
+                .and_then(|group| member.checked_sub(1).and_then(|idx| group.joined.get(idx)))
+                .and_then(Option::as_ref)
+                .is_some_and(|joined| joined.own_transform);
+            if !own_transform {
+                *rotation = rotate_towards_q32(*rotation, target_q32, turn_q32);
+            }
+        }
     }
 
     /// Returns the unit's turret rotation when it has an independent body.
@@ -574,32 +589,47 @@ impl Actor {
         let mut weapons: Vec<(usize, WeaponState)> =
             (0..self.skills.main.weapon_rotations_q32.len())
                 .map(|weapon_index| {
+                    let member = if group_mode {
+                        self.rules.attack.weapons.member_for_weapon(weapon_index)
+                    } else {
+                        0
+                    };
+                    let own_transform = self
+                        .skills
+                        .main
+                        .joined(member)
+                        .is_some_and(|j| j.own_transform);
+                    let pose = if own_transform {
+                        Some(QPose {
+                            position,
+                            rotation: self.skills.main.weapon_rotations_q32[weapon_index],
+                        })
+                    } else {
+                        self.fixed_weapon_pose(weapon_index, position)
+                    };
                     (
-                        if group_mode {
-                            self.rules.attack.weapons.member_for_weapon(weapon_index)
-                        } else {
-                            0
-                        },
+                        self.skills.flat_slot_of(SkillSlot::Main, member),
                         WeaponState {
                             weapon_index: self.rules.attack.weapons.index(weapon_index),
-                            pose: self.fixed_weapon_pose(weapon_index, position),
+                            pose,
                         },
                     )
                 })
                 .collect();
         if let Some(extras) = extra_skills {
             for (extra_idx, extra_cfg) in extras.iter().enumerate() {
-                let first = self.skills.extra_first_slot(extra_idx);
                 let extra_skill = &self.skills.extras[extra_idx];
                 let grouped = extra_skill.is_grouped();
                 let own_transform = extra_cfg.own_transform();
                 for (offset, &rotation) in extra_skill.weapon_rotations_q32.iter().enumerate() {
+                    let member = if grouped {
+                        extra_cfg.attack.weapons.member_for_weapon(offset)
+                    } else {
+                        0
+                    };
                     weapons.push((
-                        if grouped {
-                            first + extra_cfg.attack.weapons.member_for_weapon(offset)
-                        } else {
-                            first
-                        },
+                        self.skills
+                            .flat_slot_of(SkillSlot::Extra(extra_idx), member),
                         WeaponState {
                             weapon_index: extra_cfg.attack.weapons.index(extra_cfg.weapon + offset),
                             pose: own_transform.then_some(QPose { position, rotation }),
@@ -647,7 +677,6 @@ pub(in crate::fight) fn main_skill(rules: &UnitConfig, placement: &Placement) ->
     Skill::new(
         vec![mdeg_to_degrees_q32(placement.rotation); count],
         group_shape(&rules.attack),
-        rules.attack.magazine,
         SkillKind::of(&rules.attack.path),
     )
 }
@@ -656,6 +685,31 @@ pub(in crate::fight) fn main_skill(rules: &UnitConfig, placement: &Placement) ->
 /// `None` for a single ungrouped skill.
 pub(in crate::fight) fn group_shape(attack: &AttackConfig) -> Option<(usize, GroupBehaviour)> {
     let weapons = &attack.weapons;
+    if let Some(policy) = weapons.group {
+        let behaviour = match policy.firing {
+            crate::rules::CompiledGroupFiring::Alternating {
+                fire_delay_time_units,
+            } => {
+                let search_range_mm = match policy.targeting {
+                    crate::rules::CompiledGroupTargeting::AroundMainTarget { search_range_mm } => {
+                        search_range_mm
+                    }
+                    crate::rules::CompiledGroupTargeting::Spread { .. } => 0,
+                };
+                GroupBehaviour::Alternating {
+                    fire_delay_steps: native_time_units_to_steps(fire_delay_time_units),
+                    search_range_mm,
+                }
+            }
+            crate::rules::CompiledGroupFiring::Fusillade => GroupBehaviour::Fusillade,
+            crate::rules::CompiledGroupFiring::Each => GroupBehaviour::Each,
+        };
+        return Some((
+            usize::try_from(weapons.count() / weapons.per_skill.max(1))
+                .expect("u32 weapon count fits the supported host"),
+            behaviour,
+        ));
+    }
     // Each skill in the group controls `per_skill` weapons.
     (weapons.layout != WeaponLayout::Single).then(|| {
         (

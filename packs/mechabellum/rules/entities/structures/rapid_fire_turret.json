@@ -28,8 +28,7 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {"interval": 0.3, "interval_offset": 0.1},
-          "magazine": {"capacity": 10, "reload": 2.5}
+          "timing": {"interval": 0.3, "interval_offset": 0.1}
         },
         "delivery": {"type": "projectile", "speed": 400},
         "impact": {"splash_radius": 10},
@@ -43,5 +42,11 @@
         }
       }
     }
-  }
+  },
+  "behaviors": [
+    {
+      "template": "magazine_reload",
+      "params": {"capacity": 10, "reload": 2.5}
+    }
+  ]
 }

@@ -1,0 +1,109 @@
+{
+  "kind": "skill",
+  "params": {
+    "capacity": "integer",
+    "reload": "seconds"
+  },
+  "initial": "ready",
+  "states": {
+    "ready": {
+      "on_enter": [
+        {
+          "kind": "set_counter",
+          "value": {
+            "param": "capacity"
+          }
+        }
+      ]
+    },
+    "reloading": {}
+  },
+  "transitions": [
+    {
+      "from": "ready",
+      "on": "on_slot_blow_committed",
+      "guard": {
+        "kind": "slot_is",
+        "slot": "main"
+      },
+      "actions": [
+        {
+          "kind": "add_counter",
+          "by": -1
+        }
+      ],
+      "to": "ready"
+    },
+    {
+      "from": "ready",
+      "on": "on_slot_pre_update",
+      "guard": {
+        "kind": "all",
+        "guards": [
+          {
+            "kind": "slot_is",
+            "slot": "main"
+          },
+          {
+            "kind": "counter",
+            "op": "le",
+            "value": 0
+          }
+        ]
+      },
+      "actions": [
+        {
+          "kind": "set_counter_steps",
+          "duration": {
+            "param": "reload"
+          }
+        },
+        {
+          "kind": "begin_slot_reload",
+          "slot": "main"
+        }
+      ],
+      "to": "reloading"
+    },
+    {
+      "from": "reloading",
+      "on": "on_slot_pre_update",
+      "guard": {
+        "kind": "all",
+        "guards": [
+          {
+            "kind": "slot_is",
+            "slot": "main"
+          },
+          {
+            "kind": "counter",
+            "op": "le",
+            "value": 1
+          }
+        ]
+      },
+      "actions": [
+        {
+          "kind": "finish_slot_reload",
+          "slot": "main"
+        }
+      ],
+      "to": "ready"
+    },
+    {
+      "from": "reloading",
+      "on": "on_slot_pre_update",
+      "guard": {
+        "kind": "slot_is",
+        "slot": "main"
+      },
+      "actions": [
+        {
+          "kind": "add_counter",
+          "by": -1
+        }
+      ],
+      "to": "reloading"
+    }
+  ]
+}

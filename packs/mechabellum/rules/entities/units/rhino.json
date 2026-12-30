@@ -136,11 +136,6 @@
             "interval": 1.5,
             "attack_point": 0.6,
             "backswing": 0.5
-          },
-          "gate": {
-            "type": "around_enemy_count",
-            "select_radius": 25,
-            "target_count": 2
           }
         },
         "delivery": {
@@ -274,7 +269,43 @@
       ]
     },
     "whirlwind": {
-      "supply": 150
+      "supply": 150,
+      "effects": [
+        {
+          "type": "behavior",
+          "initial": "ready",
+          "states": {
+            "ready": {}
+          },
+          "transitions": [
+            {
+              "from": "ready",
+              "on": "on_slot_start_check",
+              "guard": {
+                "kind": "all",
+                "guards": [
+                  {
+                    "kind": "slot_is",
+                    "slot": "whirlwind"
+                  },
+                  {
+                    "kind": "slot_enemies_in_radius",
+                    "slot": "whirlwind",
+                    "radius": 25,
+                    "min_count": 2
+                  }
+                ]
+              },
+              "actions": [
+                {
+                  "kind": "authorize_slot_start"
+                }
+              ],
+              "to": "ready"
+            }
+          ]
+        }
+      ]
     },
     "wreckage_recycling": {
       "supply": 100,

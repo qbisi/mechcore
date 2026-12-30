@@ -413,7 +413,7 @@ fn assert_sandworm_and_larva_cycles(tl: &mechcore_engine::timeline::Timeline) {
 
 fn assert_rhino_whirlwind_cycles(tl: &mechcore_engine::timeline::Timeline) {
     use mechcore_engine::timeline::{
-        CadenceGateKind, SkillDeliveryKind, SkillRole, SkillSlotStatus, SlotSchedulingKind,
+        SkillDeliveryKind, SkillRole, SkillSlotStatus, SlotSchedulingKind,
     };
 
     let rhino = tl.units.iter().find(|u| u.kind == "rhino").unwrap();
@@ -431,7 +431,6 @@ fn assert_rhino_whirlwind_cycles(tl: &mechcore_engine::timeline::Timeline) {
             ww.role,
             ww.delivery_kind,
             ww.scheduling,
-            ww.cadence_gate,
             ww.melee
         ),
         (
@@ -442,7 +441,6 @@ fn assert_rhino_whirlwind_cycles(tl: &mechcore_engine::timeline::Timeline) {
             SkillRole::Extra,
             SkillDeliveryKind::Instant,
             SlotSchedulingKind::TransientPreemptive,
-            Some(CadenceGateKind::AroundEnemyCount),
             true
         )
     );
@@ -944,7 +942,7 @@ red:
     assert_eq!(dual_meta.tech_key.as_deref(), Some("dual_wield"));
     assert_eq!(
         dual_meta.scheduling,
-        mechcore_engine::timeline::SlotSchedulingKind::SideArm
+        mechcore_engine::timeline::SlotSchedulingKind::JoinGroup
     );
     assert_eq!(
         dual_meta.weapon_layout,

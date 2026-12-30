@@ -1089,17 +1089,23 @@ red:
     let skill_ref = SkillRef::main(owner);
     let fortress = unit_target(1);
 
-    // Exhaust the magazine while locked onto the fortress.
-    assert_eq!(simulation.skill(skill_ref).rounds, Some(10));
+    // Exhaust the magazine via 10 blow commits while locked onto the fortress.
+    assert_eq!(
+        simulation.constructions.active[&turret_id].behaviors[0].counter,
+        10
+    );
     {
         let skill = simulation.skill_mut(skill_ref);
         skill.write_lock(Some(fortress));
         skill.set_phase(FightSkillPhase::Attack);
-        for _ in 0..10 {
-            skill.fire_round();
-        }
-        assert_eq!(skill.rounds, Some(0));
     }
+    for _ in 0..10 {
+        simulation.on_construction_slot_blow_committed(turret_id);
+    }
+    assert_eq!(
+        simulation.constructions.active[&turret_id].behaviors[0].counter,
+        0
+    );
 
     // Next update enters `SkillState::Reloading` for 2.5s (50 logic ticks),
     // preserving the lock and projecting `SkillMachineState::Reloading`.
@@ -1112,7 +1118,7 @@ red:
     );
     assert_eq!(
         simulation.skill(skill_ref).state,
-        crate::fight::skill::SkillState::Reloading { finish_step: 60 }
+        crate::fight::skill::SkillState::Reloading
     );
     assert_eq!(simulation.skill(skill_ref).lock_target, Some(fortress));
     assert_eq!(
@@ -1120,21 +1126,23 @@ red:
         mechcore_mcfr::SkillMachineState::Reloading
     );
 
-    // Mid-reload tick remains reloading and preserves the lock.
-    assert!(
-        simulation
-            .update_skill(skill_ref, 59, &target_search_order, &mut Vec::new())
-            .unwrap()
-            .is_none()
-    );
-    assert_eq!(
-        simulation.skill(skill_ref).state,
-        crate::fight::skill::SkillState::Reloading { finish_step: 60 }
-    );
-    assert_eq!(simulation.skill(skill_ref).lock_target, Some(fortress));
+    // Intermediate reload ticks stay reloading and preserve the lock.
+    for step in 11..60 {
+        assert!(
+            simulation
+                .update_skill(skill_ref, step, &target_search_order, &mut Vec::new())
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            simulation.skill(skill_ref).state,
+            crate::fight::skill::SkillState::Reloading
+        );
+        assert_eq!(simulation.skill(skill_ref).lock_target, Some(fortress));
+    }
 
-    // At `finish_step`, the magazine refills, state returns to `Idle`, lock is
-    // retained, and `search_target_time` resets.
+    // At tick 60 (50 ticks elapsed), the magazine refills, state returns to
+    // `Idle`, lock is retained, and `search_target_time` resets.
     assert!(
         simulation
             .update_skill(skill_ref, 60, &target_search_order, &mut Vec::new())
@@ -1142,7 +1150,10 @@ red:
             .is_none()
     );
     let skill = simulation.skill(skill_ref);
-    assert_eq!(skill.rounds, Some(10));
+    assert_eq!(
+        simulation.constructions.active[&turret_id].behaviors[0].counter,
+        10
+    );
     assert_eq!(
         skill.state,
         crate::fight::skill::SkillState::Idle { ready_step: None }

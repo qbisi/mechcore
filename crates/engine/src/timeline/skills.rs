@@ -11,7 +11,7 @@ use mechcore_mcfr::{
 };
 use mechcore_modpack::pack_rules::AttackTiming;
 use mechcore_modpack::skills::{
-    CadenceGate, SkillDelivery, SkillSlotRole, SkillSpec, SlotScheduling, WeaponLayout,
+    SkillDelivery, SkillSlotRole, SkillSpec, SlotScheduling, WeaponLayout,
 };
 use serde::Serialize;
 
@@ -65,7 +65,6 @@ pub enum SlotSchedulingKind {
     Primary,
     Independent,
     JoinGroup,
-    SideArm,
     TransientPreemptive,
     FsmControlled,
 }
@@ -76,24 +75,8 @@ impl From<&SlotScheduling> for SlotSchedulingKind {
             SlotScheduling::Primary => Self::Primary,
             SlotScheduling::Independent => Self::Independent,
             SlotScheduling::JoinGroup { .. } => Self::JoinGroup,
-            SlotScheduling::SideArm { .. } => Self::SideArm,
             SlotScheduling::TransientPreemptive { .. } => Self::TransientPreemptive,
             SlotScheduling::FsmControlled => Self::FsmControlled,
-        }
-    }
-}
-
-/// Fast-path cadence gate discriminant projected from [`CadenceGate`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CadenceGateKind {
-    AroundEnemyCount,
-}
-
-impl From<CadenceGate> for CadenceGateKind {
-    fn from(gate: CadenceGate) -> Self {
-        match gate {
-            CadenceGate::AroundEnemyCount { .. } => Self::AroundEnemyCount,
         }
     }
 }
@@ -164,8 +147,6 @@ pub struct SkillSlotMeta {
     pub role: SkillRole,
     pub delivery_kind: SkillDeliveryKind,
     pub scheduling: SlotSchedulingKind,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cadence_gate: Option<CadenceGateKind>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub self_destruct: bool,
     pub melee: bool,
@@ -387,7 +368,6 @@ pub(crate) fn resolve_unit_skills(
                 },
                 delivery_kind: SkillDeliveryKind::from(&resolved.skill.delivery),
                 scheduling: SlotSchedulingKind::from(&resolved.slot_spec.scheduling),
-                cadence_gate: resolved.skill.cadence.gate.map(CadenceGateKind::from),
                 self_destruct: resolved.skill.is_self_destruct(),
                 melee: resolved.skill.targeting.melee,
                 weapon_layout: resolved.slot_spec.topology.layout,
@@ -606,7 +586,6 @@ pub(crate) fn ensure_observed_slots(
                 } else {
                     SlotSchedulingKind::Independent
                 },
-                cadence_gate: None,
                 self_destruct: false,
                 melee: false,
                 weapon_layout: WeaponLayout::Single,
@@ -1293,7 +1272,6 @@ mod tests {
             role: SkillRole::Extra,
             delivery_kind: SkillDeliveryKind::Instant,
             scheduling: SlotSchedulingKind::TransientPreemptive,
-            cadence_gate: Some(CadenceGateKind::AroundEnemyCount),
             self_destruct: false,
             melee: true,
             weapon_layout: WeaponLayout::Single,
@@ -1415,6 +1393,7 @@ mod tests {
                 deferred_on_travel: false,
                 scheduling: SlotScheduling::FsmControlled,
                 topology: main_topology,
+                group: None,
                 overrides: None,
                 policy: None,
                 skill: Some(extra_skill),

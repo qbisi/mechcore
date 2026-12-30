@@ -364,8 +364,13 @@ impl Simulation {
                     attack_interval_q32: actor.stats.attack_interval_q32(),
                     // A standalone weapon's skill faces with its own weapon:
                     // the unit's main skill is the first gun's.
-                    facing: if actor.has_body() && actor.skills.main.standalone() {
-                        Facing::Weapons(&actor.skills.main.weapon_rotations_q32[..1])
+                    facing: if actor.has_body()
+                        && (actor.skills.main.standalone() || actor.skills.main.is_alternating())
+                    {
+                        Facing::Weapons(
+                            &actor.skills.main.weapon_rotations_q32
+                                [..actor.rules.attack.weapons.weapons_per_member()],
+                        )
                     } else if actor.has_body() {
                         Facing::Weapons(&actor.skills.main.weapon_rotations_q32)
                     } else {
@@ -583,8 +588,13 @@ impl Simulation {
         z_q32: i64,
     ) -> bool {
         let actor = &self.actors[&actor_id];
-        let facing = if actor.has_body() && actor.skills.main.standalone() {
-            Facing::Weapons(&actor.skills.main.weapon_rotations_q32[..1])
+        let facing = if actor.has_body()
+            && (actor.skills.main.standalone() || actor.skills.main.is_alternating())
+        {
+            Facing::Weapons(
+                &actor.skills.main.weapon_rotations_q32
+                    [..actor.rules.attack.weapons.weapons_per_member()],
+            )
         } else if actor.has_body() {
             Facing::Weapons(&actor.skills.main.weapon_rotations_q32)
         } else {
@@ -694,12 +704,15 @@ impl Simulation {
         Some(attacker)
     }
 
-    /// Returns the flat skill slot index used in MCFR skill snapshots.
+    /// Returns the flat skill slot index used in MCFR skill snapshots for member 0.
     pub(in crate::fight) fn skill_slot(&self, skill_ref: SkillRef) -> usize {
-        match skill_ref.slot {
-            SkillSlot::Main => 0,
-            SkillSlot::Extra(idx) => self.skills(skill_ref.owner).extra_first_slot(idx),
-        }
+        self.flat_skill_slot(skill_ref, 0)
+    }
+
+    /// Returns the flat skill slot index used in MCFR skill snapshots for `(skill_ref, member)`.
+    pub(in crate::fight) fn flat_skill_slot(&self, skill_ref: SkillRef, member: usize) -> usize {
+        self.skills(skill_ref.owner)
+            .flat_slot_of(skill_ref.slot, member)
     }
 
     /// Maps a flat skill slot index back to its [`SkillRef`].
@@ -886,22 +899,49 @@ impl Simulation {
     /// cached shield target) in attack range, redirecting to any active
     /// preemptive extra skill while one holds the main preemption lease.
     pub(in crate::fight) fn skill_attacker_target_in_range(&self, skill_ref: SkillRef) -> bool {
-        let checked = self
-            .skills(skill_ref.owner)
-            .active_preemptive_extra()
-            .map_or(skill_ref, |index| SkillRef {
-                owner: skill_ref.owner,
-                slot: SkillSlot::Extra(index),
-            });
-        let skill = self.skill(checked);
+        self.member_attacker_target_in_range(skill_ref, 0)
+    }
+
+    pub(in crate::fight) fn member_attacker_target_in_range(
+        &self,
+        skill_ref: SkillRef,
+        member: usize,
+    ) -> bool {
+        let (checked, member) = if member == 0 {
+            match self.skills(skill_ref.owner).active_preemptive_extra() {
+                Some(index) => (
+                    SkillRef {
+                        owner: skill_ref.owner,
+                        slot: SkillSlot::Extra(index),
+                    },
+                    0,
+                ),
+                None => (skill_ref, 0),
+            }
+        } else {
+            (skill_ref, member)
+        };
+        let slot_opt = (member > 0).then_some(member);
+        let skill = self.skill(checked).group_skill(member);
         if let Some((shield_id, _)) = skill.active_shield_target() {
-            return self.skill_shield_in_attack_range(checked, None, shield_id, skill.lock_target);
+            return self.skill_shield_in_attack_range(
+                checked,
+                slot_opt,
+                shield_id,
+                skill.lock_target,
+            );
         }
         skill
             .cooling()
             .and_then(|(_, target)| target)
             .or_else(|| skill.attack_target())
-            .is_some_and(|target| self.attack_target_in_range(checked, target))
+            .is_some_and(|target| {
+                if member == 0 {
+                    self.attack_target_in_range(checked, target)
+                } else {
+                    self.slot_target_in_attack_range(checked, slot_opt, target)
+                }
+            })
     }
 
     /// Visibility gate for range checks: non-normal visibility is out of range
@@ -1029,38 +1069,24 @@ impl Simulation {
         Ok(())
     }
 
-    /// Draws initial intervals for `owner`'s main skill followed by all of its
-    /// extra skills (used both at deployment and for mid-battle joiners/rebirths).
+    /// Draws initial intervals for every assembled skill member on `owner` in
+    /// ascending MCFR flat-slot (`order`) order (used at deployment and for
+    /// mid-battle joiners/rebirths).
     pub(in crate::fight) fn draw_owner_first_intervals(
         &mut self,
         owner: FightActorRef,
     ) -> Result<()> {
-        self.draw_first_intervals(SkillRef::main(owner))?;
-        if let FightActorRef::Unit(id) = owner {
-            let extra_count = self.actors[&id].skills.extras.len();
-            for extra_idx in 0..extra_count {
-                self.draw_first_intervals(SkillRef::extra(owner, extra_idx))?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Draws initial intervals for one skill (and any grouped sibling skills)
-    /// and initializes each skill clock as ready to attack immediately.
-    pub(in crate::fight) fn draw_first_intervals(&mut self, skill_ref: SkillRef) -> Result<()> {
-        let skills = self.skill(skill_ref).group_size().max(1);
+        let total = self.skills(owner).total_slots();
         let step = self.step_now;
         let now = i64::try_from(step).unwrap_or(i64::MAX);
-        for index in 0..skills {
-            let interval = self.draw_attack_interval(skill_ref)?;
-            let skill = self.skill_mut(skill_ref);
-            let skill = if index > 0 && index < skill.group_size() {
-                skill.sibling_mut(index)
-            } else if index == 0 {
-                skill
-            } else {
-                continue;
+        for flat_slot in 0..total {
+            let (held_by, member) = self.skills(owner).at_slot(flat_slot);
+            let skill_ref = SkillRef {
+                owner,
+                slot: held_by,
             };
+            let interval = self.draw_attack_interval(skill_ref)?;
+            let skill = self.skill_mut(skill_ref).group_skill_mut(member);
             skill.current_attack_interval = interval;
             skill.attack_time_anchor = now - 1 - i64::try_from(interval).unwrap_or(i64::MAX);
             skill.attack_time_step = now - 1;

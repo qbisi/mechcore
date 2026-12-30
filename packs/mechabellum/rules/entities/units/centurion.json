@@ -104,10 +104,8 @@
         "tech": "dual_wield"
       },
       "scheduling": {
-        "kind": "side_arm",
-        "anchor_slot": "main",
-        "search_range": 40,
-        "fire_delay": 0.2
+        "kind": "join_group",
+        "target_slot": "main"
       },
       "topology": {
         "layout": "single",
@@ -115,47 +113,22 @@
           2
         ]
       },
-      "policy": {
-        "modifiers": "main_corrected_shared",
-        "range_source": {
-          "kind": "main_plus_offset",
-          "offset": 0
+      "group": {
+        "firing": {
+          "kind": "alternating",
+          "fire_delay": 0.2
+        },
+        "targeting": {
+          "kind": "around_main_target",
+          "search_range": 40
         }
       },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": true
-          },
-          "range": 0,
-          "attack_half_angle": 360,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 1,
-            "prepare": 0.1,
-            "attack_point": 0.1,
-            "cooling": 0.1
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "speed": 500
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "rate_of_main",
-                "rate": 1
-              }
-            }
-          ]
-        }
+      "overrides": {
+        "range_offset": 0,
+        "attack_half_angle": 360
+      },
+      "policy": {
+        "modifiers": "main_corrected_shared"
       }
     },
     "homing_missile": {
@@ -381,7 +354,7 @@
                 {"kind": "lock_slot", "slot": "dual_wield"},
                 {"kind": "schedule_timer", "delay": 1.5},
                 {"kind": "set_body_enabled", "enabled": false},
-                {"kind": "restore_life", "max_life_rate": 1, "ignore_disable": true}
+                {"kind": "heal_self", "life_rate": 1, "ignore_disable": true}
               ],
               "to": "transitioning"
             },
@@ -403,7 +376,7 @@
                 {"kind": "lock_slot", "slot": "dual_wield"},
                 {"kind": "schedule_timer", "delay": 1.5},
                 {"kind": "set_body_enabled", "enabled": false},
-                {"kind": "restore_life", "max_life_rate": 1, "ignore_disable": true}
+                {"kind": "heal_self", "life_rate": 1, "ignore_disable": true}
               ],
               "to": "transitioning"
             },

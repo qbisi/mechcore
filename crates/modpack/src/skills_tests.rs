@@ -29,8 +29,6 @@ fn base_instant_skill(damage: i64) -> SkillSpec {
                 backswing: 0.0,
                 cooling: 0.1,
             },
-            magazine: None,
-            gate: None,
         },
         delivery: SkillDelivery::Instant,
         impact: SkillImpact::default(),
@@ -69,6 +67,7 @@ fn sample_slot(
             arcs: None,
             default_rotation_search: false,
         },
+        group: None,
         overrides: None,
         policy: None,
         skill,
@@ -415,20 +414,6 @@ fn rejects_sweep_cadence_and_terrain_matrix_violations() {
     );
     expect_invalid(
         |r| {
-            let mut around = base_instant_skill(100);
-            around.cadence.gate = Some(CadenceGate::AroundEnemyCount {
-                select_radius: 15.0,
-                target_count: 1,
-            });
-            r.units.get_mut("sniper").unwrap().skill_slots.insert(
-                "aux".to_owned(),
-                sample_slot(10, Some(around), SlotScheduling::Independent, vec![1]),
-            );
-        },
-        "transient_preemptive",
-    );
-    expect_invalid(
-        |r| {
             let mut fog = base_instant_skill(0);
             fog.impact.splash_radius = 20.0;
             fog.effects.on_hit = vec![SkillEffectEntry::SpawnTerrain(SpawnTerrainEffect {
@@ -509,8 +494,8 @@ fn resolves_unit_skill_slots_deterministically_and_expands_policy_presets() {
         vec![
             ("main", 0, false),
             ("main", 1, false),
+            ("aux_gun", 0, false),
             ("wing", 0, true),
-            ("aux_gun", 0, false)
         ]
     );
     assert_eq!(
@@ -518,9 +503,9 @@ fn resolves_unit_skill_slots_deterministically_and_expands_policy_presets() {
         vec![
             ("main", 0, false),
             ("main", 1, false),
-            ("wing", 0, true),
             ("aa_pod", 0, false),
-            ("aux_gun", 0, false)
+            ("aux_gun", 0, false),
+            ("wing", 0, true),
         ]
     );
 }
@@ -659,5 +644,105 @@ fn join_group_rejects_deferred_and_non_active_and_resolves_per_skill_members() {
             (1, "main", false, &[2, 3][..]),
             (2, "twin_pod", true, &[4, 5][..]),
         ]
+    );
+}
+
+#[test]
+fn group_policy_alternating_validates_positive_and_fail_closed() {
+    let make_alt = |order: i32, idx: i32, fire_delay: f64, search_range: f64| {
+        let mut s = sample_slot(
+            order,
+            None,
+            SlotScheduling::JoinGroup {
+                target_slot: "main".into(),
+            },
+            vec![idx],
+        );
+        s.group = Some(GroupPolicySpec {
+            firing: GroupFiringPolicy::Alternating { fire_delay },
+            targeting: GroupTargetingPolicy::AroundMainTarget { search_range },
+        });
+        s.overrides = Some(SlotOverrides {
+            range_offset: 0.0,
+            attack_half_angle: Some(360.0),
+        });
+        s
+    };
+    let mut rules = reference_rules();
+    let sniper = rules.units.get_mut("sniper").unwrap();
+    sniper
+        .skill_slots
+        .insert("offhand".into(), make_alt(20, 2, 0.2, 40.0));
+    sniper.skill_slots.insert(
+        "early_extra".into(),
+        sample_slot(
+            10,
+            Some(base_instant_skill(50)),
+            SlotScheduling::Independent,
+            vec![1],
+        ),
+    );
+    validate_pack_skills(&rules).unwrap();
+
+    let ids = ResolvedIds::resolve(&rules, None).unwrap();
+    let order: Vec<(u16, &str, bool)> =
+        resolve_unit_skill_slots(&rules, &ids, "sniper", &HashSet::new())
+            .into_iter()
+            .map(|s| (s.slot, s.slot_id, s.joins_main_group))
+            .collect();
+    assert_eq!(
+        order,
+        vec![
+            (0, "main", false),
+            (1, "early_extra", false),
+            (2, "offhand", true)
+        ]
+    );
+
+    expect_invalid(
+        |r| {
+            r.units
+                .get_mut("sniper")
+                .unwrap()
+                .skill_slots
+                .insert("bad_delay".into(), make_alt(10, 2, -0.1, 40.0));
+        },
+        "group.firing.fire_delay",
+    );
+    expect_invalid(
+        |r| {
+            r.units
+                .get_mut("sniper")
+                .unwrap()
+                .skill_slots
+                .insert("bad_range".into(), make_alt(10, 2, 0.2, -5.0));
+        },
+        "group.targeting.search_range",
+    );
+    expect_invalid(
+        |r| {
+            r.units.get_mut("sniper").unwrap().skill_slots.insert(
+                "no_group".into(),
+                sample_slot(
+                    10,
+                    None,
+                    SlotScheduling::JoinGroup {
+                        target_slot: "main".into(),
+                    },
+                    vec![2],
+                ),
+            );
+        },
+        "explicit `group` policy",
+    );
+    expect_invalid(
+        |r| {
+            let u = r.units.get_mut("sniper").unwrap();
+            u.skill_slots
+                .insert("offhand_a".into(), make_alt(10, 2, 0.2, 40.0));
+            u.skill_slots
+                .insert("offhand_b".into(), make_alt(20, 3, 0.2, 40.0));
+        },
+        "more than one `alternating` join_group slot",
     );
 }
