@@ -1424,3 +1424,69 @@ fn dead_allow_dead_timer_cannot_reactivate_or_register_team_anchor_or_unlock_wea
     assert!(!sim.behaviors.anchor_teams.contains_key(&(id, idx)));
     assert_eq!(sim.actors[&id].skills.main.state, SkillState::Lock);
 }
+
+#[test]
+fn on_death_overlay_transition_withdraws_stats_before_rebirth_and_applies_preserved_death_stats() {
+    let mut draft = PackDraft::sandbox();
+    draft
+        .behavior_tech(
+            "guardian",
+            "entrench",
+            r#"{"initial":"unlisted","emp_policy":"explicit","states":{"unlisted":{},"entrenched":{"overlays":[{"type":"stat_modifiers","max_life_rate":0.7,"attack_range_add":30}]}},"transitions":[{"from":"unlisted","on":"on_fight_start","to":"entrenched"},{"from":"unlisted","on":"on_unit_joined","to":"entrenched"},{"from":"entrenched","on":"on_death","to":"unlisted"}]}"#,
+        )
+        .rules_mut(|rules| {
+            let eq = rules.equipments.get_mut("vital_core").unwrap();
+            eq.effects = vec![
+                serde_json::from_str(
+                    r#"{"type":"behavior","initial":"anchored","emp_policy":"explicit","states":{"anchored":{"overlays":[{"type":"stat_modifiers","damage_rate":0.5},{"type":"team_anchor"}]},"detached":{},"collapsed":{"overlays":[{"type":"stat_modifiers","damage_rate":0.5}]}},"transitions":[{"from":"anchored","on":"on_team_changed","to":"detached"},{"from":"detached","on":"on_death","to":"collapsed"}]}"#,
+                )
+                .unwrap(),
+            ];
+        });
+    let catalog = draft.compile();
+
+    // 1. Outgoing `entrenched -> unlisted` on death must withdraw stat overlays cleanly
+    // so rebirth does not stack a second copy of `+70% max_life` / `+30m range`.
+    let mut sim = LayoutDraft::new()
+        .blue_tech("guardian", &["entrench"])
+        .blue("guardian", 0, -40)
+        .red("sniper", 0, -200)
+        .sim(&catalog);
+    let id = unit_on(&sim, 0);
+    let boosted_life = sim.actors[&id].stats.max_life();
+    let boosted_range = sim.main_attack_range(id);
+    assert_eq!(boosted_life, 42_499);
+    assert_eq!(boosted_range, 140_000);
+
+    sim.actors.get_mut(&id).unwrap().life = 0;
+    sim.on_behaviors_unit_dead(id).unwrap();
+    assert_eq!(sim.actors[&id].stats.max_life(), 25_000);
+    assert_eq!(sim.main_attack_range(id), 110_000);
+
+    sim.actors.get_mut(&id).unwrap().life = 25_000;
+    sim.on_behaviors_unit_reborn(id).unwrap();
+    assert_eq!(sim.actors[&id].stats.max_life(), boosted_life);
+    assert_eq!(sim.main_attack_range(id), boosted_range);
+
+    // 2. Equipment `detached -> collapsed` on death must apply death-state stat overlays
+    // before non-stat retraction preserves them for in-flight projectiles.
+    let mut eq_sim = LayoutDraft::new()
+        .blue_opts("guardian", 0, -40, "equipments: [vital_core]")
+        .red("sniper", 0, -200)
+        .sim(&catalog);
+    let eq_id = unit_on(&eq_sim, 0);
+    let dmg = |sim: &crate::fight::Simulation| {
+        sim.actors[&eq_id]
+            .stats
+            .attack_damage_against(UnitDomain::Ground)
+    };
+    let base_damage = 2_500;
+    assert_eq!(dmg(&eq_sim), 3_750);
+    eq_sim.on_behaviors_team_changed(eq_id).unwrap();
+    assert_eq!(dmg(&eq_sim), base_damage);
+    eq_sim.actors.get_mut(&eq_id).unwrap().life = 0;
+    eq_sim.on_behaviors_unit_dead(eq_id).unwrap();
+    assert_eq!(dmg(&eq_sim), 3_750);
+    assert!(!eq_sim.behaviors.instances[&eq_id][0].is_active());
+    assert!(eq_sim.behaviors.anchor_teams.is_empty());
+}
