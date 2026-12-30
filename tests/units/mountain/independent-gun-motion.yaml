@@ -6,38 +6,36 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 405569463
 round: 3
-blue:
-  officers: [advanced_missile_device, fire_badger_specialist]
-  techs:
-    mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [3, 4]
-  units:
-  - {name: mountain, index: 0, position: {x: -225, y: -55}, level: 4, exp: 14369/14369}
-  - {name: fire_badger, index: 1, position: {x: 205, y: -120}, source: delivered}
-  - {name: centurion, index: 2, position: {x: -125, y: -275}, level: 3, source: joined}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 300, y: -50}}
-  battle_skills:
-  - {name: missile_strike, positions: [{x: -130, y: -70}]}
-red:
-  officers: [advanced_missile_device, advanced_defensive_tactics, aerial_specialist, extended_range_phantom_ray]
-  techs:
-    phantom_ray: [energy_shield, high_explosive_ammo, burst_mode, armor_enhancement, ground_targeting, stealth_cloak, range_enhancement, sticky_oil_bomb]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: phantom_ray, index: 0, position: {x: -290, y: -185}, level: 7, exp: 6926/6926, rotated: true, equipments: [basic_fire_control_system]}
-  - {name: mountain, index: 1, position: {x: -245, y: -135}, level: 4, source: joined}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 35, y: -255}}
-  battle_skills:
-  - {name: electromagnetic_blast, positions: [{x: 170, y: 255}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, aerial_specialist, attack_enhancement, enhanced_range, extended_range_phantom_ray]
+    techs:
+      phantom_ray: [energy_shield, high_explosive_ammo, burst_mode, armor_enhancement, ground_targeting, stealth_cloak, range_enhancement, sticky_oil_bomb]
+    units:
+    - {name: phantom_ray, index: 0, position: {x: -290, y: -185}, level: 7, exp: 6926/6926, rotated: true, equipments: [basic_fire_control_system]}
+    - {name: mountain, index: 1, position: {x: -245, y: -135}, level: 4, source: joined}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 35, y: -255}}
+    tactics:
+    - {name: electromagnetic_blast, positions: [{x: 170, y: 255}]}
+  south:
+    team: blue
+    modifiers: [advanced_missile_device, attack_enhancement, high_mobility]
+    techs:
+      mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
+    units:
+    - {name: mountain, index: 0, position: {x: -225, y: -55}, level: 4, exp: 14369/14369}
+    - {name: fire_badger, index: 1, position: {x: 205, y: -120}, source: delivered}
+    - {name: centurion, index: 2, position: {x: -125, y: -275}, level: 3, source: joined}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 300, y: -50}}
+    tactics:
+    - {name: missile_strike, positions: [{x: -130, y: -70}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 3, south_research: 4}
 outcome:
   blue:
     core_damage: 0

@@ -6,40 +6,39 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1451862813
 round: 2
-blue:
-  officers: [quick_teleport, advanced_offensive_tactics, fortified_specialist, improved_overlord]
-  techs:
-    overlord: [armor_enhancement]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: overlord, index: 0, position: {x: 335, y: 225}, level: 8, equipments: [mustang_production_line], travelling: true, source: joined}
-  - {name: tarantula, index: 1, position: {x: 15, y: -185}, level: 9, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 140, y: -115}}
-  battle_skills:
-  - {name: electromagnetic_blast, positions: [{x: 140, y: 155}]}
-red:
-  officers: [advanced_defensive_tactics, advanced_power_system, marksman_specialist]
-  techs:
-    hound: [armor_enhancement, fire_extinguisher, range_enhancement, mechanical_rage, incendiary_bomb, chamber_compression]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  units:
-  - {name: marksman, index: 0, position: {x: 50, y: -170}, level: 3, source: delivered}
-  - {name: hound, index: 1, position: {x: 60, y: -60}, level: 3, rotated: true, equipments: [improved_firepower_control_system], source: joined}
-  - {name: steel_ball, index: 2, position: {x: 25, y: -110}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: 75, y: -215}}
-  battle_skills:
-  - {name: missile_strike, positions: [{x: -120, y: 225}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_defensive_tactics, advanced_power_system, defense_enhancement_ii, enhanced_range, high_mobility]
+    techs:
+      hound: [armor_enhancement, fire_extinguisher, range_enhancement, mechanical_rage, incendiary_bomb, chamber_compression]
+    units:
+    - {name: marksman, index: 0, position: {x: 50, y: -170}, level: 3, source: delivered}
+    - {name: hound, index: 1, position: {x: 60, y: -60}, level: 3, rotated: true, equipments: [improved_firepower_control_system], source: joined}
+    - {name: steel_ball, index: 2, position: {x: 25, y: -110}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: 75, y: -215}}
+    tactics:
+    - {name: missile_strike, positions: [{x: -120, y: 225}]}
+  south:
+    team: blue
+    modifiers: [advanced_offensive_tactics, defense_enhancement_ii, enhanced_range, fortified_specialist, improved_overlord, quick_teleport]
+    techs:
+      overlord: [armor_enhancement]
+    units:
+    - {name: overlord, index: 0, position: {x: 335, y: 225}, level: 8, equipments: [mustang_production_line], travelling: true, source: joined}
+    - {name: tarantula, index: 1, position: {x: 15, y: -185}, level: 9, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 140, y: -115}}
+    tactics:
+    - {name: electromagnetic_blast, positions: [{x: 140, y: 155}]}
+structure_levels: {south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 0

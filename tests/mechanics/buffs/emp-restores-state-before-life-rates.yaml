@@ -6,43 +6,41 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 494279532
 round: 3
-blue:
-  officers: [advanced_shield_device, quick_teleport, fortified_specialist]
-  techs:
-    vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: vortex, index: 0, position: {x: -340, y: 240}, level: 2, equipments: [basic_heavy_armor], travelling: true, source: joined}
-  - {name: vortex, index: 1, position: {x: -160, y: -230}, level: 2, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 15, y: -235}}
-  battle_skills:
-  - {name: mobilize_battleship, positions: [{x: -290, y: 35}]}
-red:
-  officers: [quick_teleport, advanced_defensive_tactics, aerial_specialist, mass_produced_wraith]
-  techs:
-    wraith: [high_explosive_ammo, field_maintenance, armor_enhancement, land_cruiser, range_enhancement, floating_artillery_array, degeneration_beam]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: wraith, index: 0, position: {x: 335, y: 185}, level: 8, equipments: [heavy_armor], travelling: true, source: joined}
-  - {name: hound, index: 1, position: {x: 260, y: -80}, level: 4, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: -55, y: -65}}
-  battle_skills:
-  - {name: mobile_beacon, positions: [{x: -145, y: 180}, {x: 12, y: 56}, {x: -139, y: -74}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_defensive_tactics, aerial_specialist, defense_enhancement_ii, enhanced_range, high_mobility, mass_produced_wraith, quick_teleport]
+    techs:
+      wraith: [high_explosive_ammo, field_maintenance, armor_enhancement, land_cruiser, range_enhancement, floating_artillery_array, degeneration_beam]
+    units:
+    - {name: wraith, index: 0, position: {x: 335, y: 185}, level: 8, equipments: [heavy_armor], travelling: true, source: joined}
+    - {name: hound, index: 1, position: {x: 260, y: -80}, level: 4, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: -55, y: -65}}
+    tactics:
+    - {name: mobile_beacon, positions: [{x: -145, y: 180}, {x: 12, y: 56}, {x: -139, y: -74}]}
+  south:
+    team: blue
+    modifiers: [advanced_shield_device, attack_enhancement_ii, enhanced_range, fortified_specialist, quick_teleport]
+    techs:
+      vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
+    units:
+    - {name: vortex, index: 0, position: {x: -340, y: 240}, level: 2, equipments: [basic_heavy_armor], travelling: true, source: joined}
+    - {name: vortex, index: 1, position: {x: -160, y: -230}, level: 2, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 15, y: -235}}
+    tactics:
+    - {name: mobilize_battleship, positions: [{x: -290, y: 35}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 250

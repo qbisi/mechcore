@@ -5,33 +5,32 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1238005304
 round: 4
-blue:
-  officers: [advanced_shield_device, advanced_power_system, typhoon_specialist]
-  blueprints: [attack_enhancement_ii]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: centurion, index: 0, position: {x: -185, y: -215}, exp: 1125/2250, rotated: true, equipments: [amplifying_core]}
-  - {name: typhoon, index: 1, position: {x: -230, y: -250}, source: delivered}
-  - {name: abyss, index: 2, position: {x: 255, y: -265}, level: 3, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -130, y: -135}}
-  battle_skills:
-  - {name: smoke_bomb, positions: [{x: -50, y: 120}, {x: 32, y: -17}]}
-red:
-  officers: [advanced_missile_device, advanced_defensive_tactics, speed_specialist]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [2, 2]
-  units:
-  - {name: abyss, index: 0, position: {x: -255, y: -95}, level: 8, exp: 32291/32291, rotated: true}
-  - {name: crawler, index: 1, position: {x: -235, y: -160}, level: 8, source: joined}
-  contraptions:
-  - {name: missile, index: 0, position: {x: -180, y: -50}}
-  battle_skills:
-  - {name: orbital_javelin, positions: [{x: -230, y: -20}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, defense_enhancement, high_mobility, speed_specialist]
+    units:
+    - {name: abyss, index: 0, position: {x: -255, y: -95}, level: 8, exp: 32291/32291, rotated: true}
+    - {name: crawler, index: 1, position: {x: -235, y: -160}, level: 8, source: joined}
+    contraptions:
+    - {name: missile, index: 0, position: {x: -180, y: -50}}
+    tactics:
+    - {name: orbital_javelin, positions: [{x: -230, y: -20}]}
+  south:
+    team: blue
+    modifiers: [advanced_power_system, advanced_shield_device, attack_enhancement_ii]
+    units:
+    - {name: centurion, index: 0, position: {x: -185, y: -215}, exp: 1125/2250, rotated: true, equipments: [amplifying_core]}
+    - {name: typhoon, index: 1, position: {x: -230, y: -250}, source: delivered}
+    - {name: abyss, index: 2, position: {x: 255, y: -265}, level: 3, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -130, y: -135}}
+    tactics:
+    - {name: smoke_bomb, positions: [{x: -50, y: 120}, {x: 32, y: -17}]}
+structure_levels: {north_energy: 2, north_research: 2, south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 596

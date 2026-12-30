@@ -5,37 +5,36 @@
 # Control: tests/tower/ holds ordinary tower-loss recipient ordering.
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 582459656
 round: 4
-blue:
-  officers: [advanced_shield_device, cost_control_specialist]
-  techs:
-    sabertooth: [range_enhancement]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: sabertooth, index: 0, position: {x: 265, y: -115}, level: 3, exp: 4630/4630, equipments: [basic_heavy_armor]}
-  - {name: fire_badger, index: 1, position: {x: -15, y: -210}, level: 8, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -220, y: -160}}
-  battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 290, y: 105}, {x: 185, y: 101}]}
-red:
-  officers: [advanced_shield_device, advanced_offensive_tactics, typhoon_specialist, improved_steel_ball]
-  techs:
-    steel_ball: [mechanical_division]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [high_mobility]
-  units:
-  - {name: steel_ball, index: 0, position: {x: 105, y: -50}, level: 8, equipments: [basic_amplifying_core]}
-  - {name: typhoon, index: 1, position: {x: 260, y: -290}, source: delivered}
-  - {name: fortress, index: 2, position: {x: -20, y: -280}, level: 9, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 0, y: -80}}
-  battle_skills:
-  - {name: lightning_storm, positions: [{x: 0, y: -125}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement, high_mobility, improved_steel_ball]
+    techs:
+      steel_ball: [mechanical_division]
+    units:
+    - {name: steel_ball, index: 0, position: {x: 105, y: -50}, level: 8, equipments: [basic_amplifying_core]}
+    - {name: typhoon, index: 1, position: {x: 260, y: -290}, source: delivered}
+    - {name: fortress, index: 2, position: {x: -20, y: -280}, level: 9, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 0, y: -80}}
+    tactics:
+    - {name: lightning_storm, positions: [{x: 0, y: -125}]}
+  south:
+    team: blue
+    modifiers: [advanced_shield_device, cost_control_specialist, defense_enhancement_ii, enhanced_range]
+    techs:
+      sabertooth: [range_enhancement]
+    units:
+    - {name: sabertooth, index: 0, position: {x: 265, y: -115}, level: 3, exp: 4630/4630, equipments: [basic_heavy_armor]}
+    - {name: fire_badger, index: 1, position: {x: -15, y: -210}, level: 8, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -220, y: -160}}
+    tactics:
+    - {name: sticky_oil_bomb, positions: [{x: 290, y: 105}, {x: 185, y: 101}]}
+structure_levels: {south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 751

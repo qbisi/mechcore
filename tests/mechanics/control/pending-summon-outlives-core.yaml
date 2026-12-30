@@ -6,18 +6,21 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -80}, equipments: [dominion_core], source: joined}
-  - {name: fortress, index: 1, position: {x: 0, y: -250}, source: joined}
-  battle_skills:
-  - {name: mobilize_battleship, positions: [{x: 100, y: -60}]}
-red:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -80}, level: 3, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -80}, level: 3, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -80}, equipments: [dominion_core], source: joined}
+    - {name: fortress, index: 1, position: {x: 0, y: -250}, source: joined}
+    tactics:
+    - {name: mobilize_battleship, positions: [{x: 100, y: -60}]}
 outcome:
   blue: {core_damage: 0}
   red:

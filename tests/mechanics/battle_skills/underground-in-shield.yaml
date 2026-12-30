@@ -7,20 +7,23 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: -100, y: -150}, source: joined}
-  battle_skills:
-  - {name: underground_threat, positions: [{x: 0, y: 60}]}
-red:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -50}, source: joined}
-  - {name: crawler, index: 1, position: {x: 5, y: -70}, source: joined}
-  contraptions:
-  - {name: shield, index: 2, position: {x: 0, y: -80}}
+sides:
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -50}, source: joined}
+    - {name: crawler, index: 1, position: {x: 5, y: -70}, source: joined}
+    contraptions:
+    - {name: shield, index: 2, position: {x: 0, y: -80}}
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: -100, y: -150}, source: joined}
+    tactics:
+    - {name: underground_threat, positions: [{x: 0, y: 60}]}
 outcome:
   blue:
     core_damage: 0

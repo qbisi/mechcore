@@ -6,15 +6,18 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: fang, index: 0, position: {x: 145, y: -300}, equipments: [anti_interference_module], source: joined}
-red:
-  units:
-  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: fang, index: 0, position: {x: 145, y: -300}, equipments: [anti_interference_module], source: joined}
 outcome:
   blue:
     core_damage: 150

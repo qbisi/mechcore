@@ -10,19 +10,22 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  techs:
-    typhoon: [field_reassembly]
-  units:
-  - {name: typhoon, index: 0, position: {x: 0, y: -40}, source: joined}
-red:
-  techs:
-    fortress: [anti_air_barrage]
-  units:
-  - {name: fortress, index: 0, position: {x: 0, y: -40}, source: joined}
+sides:
+  north:
+    team: red
+    techs:
+      fortress: [anti_air_barrage]
+    units:
+    - {name: fortress, index: 0, position: {x: 0, y: -40}, source: joined}
+  south:
+    team: blue
+    techs:
+      typhoon: [field_reassembly]
+    units:
+    - {name: typhoon, index: 0, position: {x: 0, y: -40}, source: joined}
 outcome:
   blue: {core_damage: 350}
   red:

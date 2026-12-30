@@ -4,20 +4,23 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1787720817
 round: 1
-blue:
-  techs:
-    abyss: [vertical_sweep]
-  units:
-  - {name: abyss, index: 0, position: {x: -135, y: -105}, source: joined}
-red:
-  units:
-  - {name: marksman, index: 0, position: {x: 140, y: -40}, source: joined}
-  - {name: marksman, index: 1, position: {x: -140, y: -140}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+sides:
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, position: {x: 140, y: -40}, source: joined}
+    - {name: marksman, index: 1, position: {x: -140, y: -140}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  south:
+    team: blue
+    techs:
+      abyss: [vertical_sweep]
+    units:
+    - {name: abyss, index: 0, position: {x: -135, y: -105}, source: joined}
 outcome:
   blue:
     core_damage: 0

@@ -5,37 +5,38 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 323710940
 round: 3
-blue:
-  officers: [advanced_defensive_tactics, advanced_targeting_system, speed_specialist, assault_vulcan]
-  techs:
-    vulcan: [incendiary_bomb, best_partner, armor_enhancement, range_enhancement, scorching_fire, sticky_oil_bomb, ignite]
-  blueprints: [attack_enhancement_ii]
-  units:
-  - {name: vulcan, index: 0, position: {x: -320, y: 130}, level: 5, equipments: [basic_fire_control_system]}
-  - {name: phantom_ray, index: 1, position: {x: -5, y: -240}, level: 7, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: -200, y: -110}}
-  battle_skills:
-  - {name: wasp_swarm, positions: [{x: 95, y: -25}]}
-red:
-  officers: [advanced_offensive_tactics, advanced_targeting_system, fire_badger_specialist, extended_range_phoenix]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: phoenix, index: 0, position: {x: -330, y: 90}, level: 9, exp: 4373/8746, equipments: [basic_fire_control_system]}
-  - {name: fire_badger, index: 1, position: {x: 25, y: -300}, source: delivered}
-  - {name: arclight, index: 2, position: {x: -120, y: -290}, level: 7, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-  battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 40, y: -230}, {x: 10, y: -129}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics, advanced_targeting_system, extended_range_phoenix, high_mobility]
+    units:
+    - {name: phoenix, index: 0, position: {x: -330, y: 90}, level: 9, exp: 4373/8746, equipments: [basic_fire_control_system]}
+    - {name: fire_badger, index: 1, position: {x: 25, y: -300}, source: delivered}
+    - {name: arclight, index: 2, position: {x: -120, y: -290}, level: 7, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+    tactics:
+    - {name: sticky_oil_bomb, positions: [{x: 40, y: -230}, {x: 10, y: -129}]}
+  south:
+    team: blue
+    modifiers: [advanced_defensive_tactics, advanced_targeting_system, assault_vulcan, attack_enhancement_ii, speed_specialist]
+    techs:
+      vulcan: [incendiary_bomb, best_partner, armor_enhancement, range_enhancement, scorching_fire, sticky_oil_bomb, ignite]
+    units:
+    - {name: vulcan, index: 0, position: {x: -320, y: 130}, level: 5, equipments: [basic_fire_control_system]}
+    - {name: phantom_ray, index: 1, position: {x: -5, y: -240}, level: 7, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: -200, y: -110}}
+    tactics:
+    - {name: wasp_swarm, positions: [{x: 95, y: -25}]}
+structure_levels: {north_energy: 4, north_research: 4}
 outcome:
   blue:
     core_damage: 0

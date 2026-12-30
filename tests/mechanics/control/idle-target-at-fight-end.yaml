@@ -5,36 +5,34 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 593964213
 round: 4
-blue:
-  officers: [advanced_targeting_system, typhoon_specialist, improved_void_eye]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [4, 1]
-  units:
-  - {name: typhoon, index: 0, position: {x: 100, y: -260}, source: delivered}
-  - {name: void_eye, index: 1, position: {x: 80, y: -110}, level: 5, rotated: true, equipments: [basic_heavy_armor], source: joined}
-  - {name: mustang, index: 2, position: {x: 5, y: -140}, level: 6, source: joined}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: -255, y: -275}}
-  battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 300, y: 140}, {x: 178, y: 70}]}
-red:
-  officers: [advanced_shield_device, advanced_offensive_tactics, cost_control_specialist, improved_void_eye]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: void_eye, index: 0, position: {x: -20, y: -70}, level: 3, exp: 1157/2315, equipments: [portable_shield]}
-  - {name: hacker, index: 1, position: {x: 285, y: -215}, level: 5, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 65, y: -190}}
-  battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 260, y: 70}, {x: 227, y: 206}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement_ii, cost_control_specialist, high_mobility, improved_void_eye]
+    units:
+    - {name: void_eye, index: 0, position: {x: -20, y: -70}, level: 3, exp: 1157/2315, equipments: [portable_shield]}
+    - {name: hacker, index: 1, position: {x: 285, y: -215}, level: 5, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 65, y: -190}}
+    tactics:
+    - {name: incendiary_bomb, positions: [{x: 260, y: 70}, {x: 227, y: 206}]}
+  south:
+    team: blue
+    modifiers: [advanced_targeting_system, defense_enhancement_ii, enhanced_range, improved_void_eye]
+    units:
+    - {name: typhoon, index: 0, position: {x: 100, y: -260}, source: delivered}
+    - {name: void_eye, index: 1, position: {x: 80, y: -110}, level: 5, rotated: true, equipments: [basic_heavy_armor], source: joined}
+    - {name: mustang, index: 2, position: {x: 5, y: -140}, level: 6, source: joined}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: -255, y: -275}}
+    tactics:
+    - {name: incendiary_bomb, positions: [{x: 300, y: 140}, {x: 178, y: 70}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 1}
 outcome:
   blue:
     core_damage: 0

@@ -3,39 +3,37 @@
 # second blow before the first burst finishes. Rows measured from game.
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 547570182
 round: 4
-blue:
-  officers: [advanced_power_system, rhino_specialist, assault_vulcan]
-  techs:
-    vulcan: [incendiary_bomb, best_partner, armor_enhancement, range_enhancement, scorching_fire, sticky_oil_bomb, ignite]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: rhino, index: 0, position: {x: 255, y: -175}, level: 2, source: delivered}
-  - {name: vulcan, index: 1, position: {x: -190, y: -60}, level: 9, rotated: true, equipments: [tank_production_line], source: joined}
-  - {name: stormcaller, index: 2, position: {x: 15, y: -80}, level: 8, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: -275, y: -35}}
-  battle_skills:
-  - {name: wasp_swarm, positions: [{x: 225, y: 20}]}
-red:
-  officers: [advanced_power_system, advanced_targeting_system, speed_specialist, improved_sabertooth]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: sabertooth, index: 0, position: {x: -285, y: -135}, level: 3, exp: 4630/4630, rotated: true, equipments: [improved_firepower_control_system]}
-  - {name: crawler, index: 1, position: {x: -115, y: -210}, level: 6, source: joined}
-  constructions:
-  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-  battle_skills:
-  - {name: photon_emission, positions: [{x: -210, y: -90}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_power_system, advanced_targeting_system, attack_enhancement_ii, enhanced_range, high_mobility, improved_sabertooth, speed_specialist]
+    units:
+    - {name: sabertooth, index: 0, position: {x: -285, y: -135}, level: 3, exp: 4630/4630, rotated: true, equipments: [improved_firepower_control_system]}
+    - {name: crawler, index: 1, position: {x: -115, y: -210}, level: 6, source: joined}
+    constructions:
+    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+    tactics:
+    - {name: photon_emission, positions: [{x: -210, y: -90}]}
+  south:
+    team: blue
+    modifiers: [advanced_power_system, assault_vulcan, attack_enhancement, high_mobility]
+    techs:
+      vulcan: [incendiary_bomb, best_partner, armor_enhancement, range_enhancement, scorching_fire, sticky_oil_bomb, ignite]
+    units:
+    - {name: rhino, index: 0, position: {x: 255, y: -175}, level: 2, source: delivered}
+    - {name: vulcan, index: 1, position: {x: -190, y: -60}, level: 9, rotated: true, equipments: [tank_production_line], source: joined}
+    - {name: stormcaller, index: 2, position: {x: 15, y: -80}, level: 8, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: -275, y: -35}}
+    tactics:
+    - {name: wasp_swarm, positions: [{x: 225, y: 20}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 0

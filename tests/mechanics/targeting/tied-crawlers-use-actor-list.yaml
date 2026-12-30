@@ -4,42 +4,41 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 377603525
 round: 3
-blue:
-  officers: [advanced_targeting_system, sabertooth_specialist]
-  techs:
-    crawler: [subterranean_blitz, acidic_explosion, loose_formation, mechanical_rage, impact_drill, replicate]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [2, 2]
-  units:
-  - {name: crawler, index: 0, position: {x: 325, y: 300}, level: 8, exp: 3027/3027, rotated: true, equipments: [improved_firepower_control_system]}
-  - {name: sabertooth, index: 1, position: {x: 65, y: -165}, source: delivered}
-  - {name: centurion, index: 2, position: {x: 255, y: -45}, level: 5, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: -275, y: -275}}
-  battle_skills:
-  - {name: smoke_bomb, positions: [{x: -245, y: 5}, {x: -95, y: 62}]}
-red:
-  officers: [advanced_shield_device, quick_teleport, sabertooth_specialist]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [2, 3]
-  units:
-  - {name: sabertooth, index: 0, position: {x: 255, y: -25}, source: delivered}
-  - {name: steel_ball, index: 1, position: {x: -320, y: 165}, equipments: [super_heavy_armor], travelling: true, source: joined}
-  - {name: war_factory, index: 2, position: {x: -5, y: -65}, level: 2, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -130, y: -240}}
-  battle_skills:
-  - {name: acid_blast, positions: [{x: -50, y: 175}, {x: 83, y: 131}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_shield_device, high_mobility, quick_teleport]
+    units:
+    - {name: sabertooth, index: 0, position: {x: 255, y: -25}, source: delivered}
+    - {name: steel_ball, index: 1, position: {x: -320, y: 165}, equipments: [super_heavy_armor], travelling: true, source: joined}
+    - {name: war_factory, index: 2, position: {x: -5, y: -65}, level: 2, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -130, y: -240}}
+    tactics:
+    - {name: acid_blast, positions: [{x: -50, y: 175}, {x: 83, y: 131}]}
+  south:
+    team: blue
+    modifiers: [advanced_targeting_system, defense_enhancement, enhanced_range]
+    techs:
+      crawler: [subterranean_blitz, acidic_explosion, loose_formation, mechanical_rage, impact_drill, replicate]
+    units:
+    - {name: crawler, index: 0, position: {x: 325, y: 300}, level: 8, exp: 3027/3027, rotated: true, equipments: [improved_firepower_control_system]}
+    - {name: sabertooth, index: 1, position: {x: 65, y: -165}, source: delivered}
+    - {name: centurion, index: 2, position: {x: 255, y: -45}, level: 5, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: -275, y: -275}}
+    tactics:
+    - {name: smoke_bomb, positions: [{x: -245, y: 5}, {x: -95, y: 62}]}
+structure_levels: {north_energy: 2, north_research: 3, south_energy: 2, south_research: 2}
 outcome:
   blue:
     core_damage: 0

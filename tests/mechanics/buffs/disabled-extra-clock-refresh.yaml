@@ -5,34 +5,33 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 577286730
 round: 2
-blue:
-  officers: [advanced_targeting_system, advanced_targeting_system, cost_control_specialist, assault_raiden]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [4, 1]
-  units:
-  - {name: raiden, index: 0, position: {x: 120, y: -50}, exp: 1200/2400, rotated: true, equipments: [enhancement_module]}
-  - {name: scorpion, index: 1, position: {x: 25, y: -55}, level: 8, source: joined}
-  constructions:
-  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: -165, y: -225}}
-  battle_skills:
-  - {name: electromagnetic_blast, positions: [{x: -220, y: -225}]}
-red:
-  officers: [quick_teleport, advanced_defensive_tactics, cost_control_specialist, mass_produced_rhino]
-  techs:
-    rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range]
-  units:
-  - {name: rhino, index: 0, position: {x: 325, y: 275}, level: 5, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
-  - {name: tarantula, index: 1, position: {x: 65, y: -205}, source: joined}
-  battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 215, y: 225}, {x: 172, y: 129}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_defensive_tactics, cost_control_specialist, defense_enhancement_ii, enhanced_range, mass_produced_rhino, quick_teleport]
+    techs:
+      rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
+    units:
+    - {name: rhino, index: 0, position: {x: 325, y: 275}, level: 5, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
+    - {name: tarantula, index: 1, position: {x: 65, y: -205}, source: joined}
+    tactics:
+    - {name: sticky_oil_bomb, positions: [{x: 215, y: 225}, {x: 172, y: 129}]}
+  south:
+    team: blue
+    modifiers: [advanced_targeting_system, advanced_targeting_system, assault_raiden, cost_control_specialist, defense_enhancement, enhanced_range]
+    units:
+    - {name: raiden, index: 0, position: {x: 120, y: -50}, exp: 1200/2400, rotated: true, equipments: [enhancement_module]}
+    - {name: scorpion, index: 1, position: {x: 25, y: -55}, level: 8, source: joined}
+    constructions:
+    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: -165, y: -225}}
+    tactics:
+    - {name: electromagnetic_blast, positions: [{x: -220, y: -225}]}
+structure_levels: {south_energy: 4, south_research: 1}
 outcome:
   blue:
     core_damage: 200

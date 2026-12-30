@@ -7,19 +7,22 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 2
-blue:
-  units:
-  - {name: fortress, index: 0, position: {x: 60, y: -150}}
-red:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -80}}
-  contraptions:
-  - {name: shield, index: 1, position: {x: 1, y: -81}}
-  battle_skills:
-  - {name: shield_airdrop, standing: {position: {x: -60, y: -120}}}
+sides:
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -80}}
+    contraptions:
+    - {name: shield, index: 1, position: {x: 1, y: -81}}
+    tactics:
+    - {name: shield_airdrop, standing: {position: {x: -60, y: -120}}}
+  south:
+    team: blue
+    units:
+    - {name: fortress, index: 0, position: {x: 60, y: -150}}
 outcome:
   blue:
     core_damage: 0

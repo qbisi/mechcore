@@ -7,38 +7,38 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 736994826
 round: 4
-blue:
-  officers: [quick_teleport, advanced_power_system, rhino_specialist, smart_marksman]
-  techs:
-    marksman: [electromagnetic_shot]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 3]
-  units:
-  - {name: rhino, index: 0, position: {x: 265, y: -155}, level: 2, source: delivered}
-  - {name: marksman, index: 1, position: {x: 320, y: 290}, level: 8, equipments: [basic_laser_sight], travelling: true, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: -195, y: -135}}
-red:
-  officers: [advanced_offensive_tactics, fortified_specialist]
-  techs:
-    abyss: [wreckage_recycling, vertical_sweep, range_enhancement, disintegration, dark_companion, swarm_missiles, photon_coating]
-  blueprints: [defense_enhancement]
-  units:
-  - {name: abyss, index: 0, position: {x: -95, y: -55}, exp: 2400/4800, rotated: true}
-  - {name: abyss, index: 1, position: {x: 195, y: -135}, level: 9, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: 15, y: -225}}
-  battle_skills:
-  - {name: rhino_assault, positions: [{x: 260, y: 50}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics, defense_enhancement, fortified_specialist]
+    techs:
+      abyss: [wreckage_recycling, vertical_sweep, range_enhancement, disintegration, dark_companion, swarm_missiles, photon_coating]
+    units:
+    - {name: abyss, index: 0, position: {x: -95, y: -55}, exp: 2400/4800, rotated: true}
+    - {name: abyss, index: 1, position: {x: 195, y: -135}, level: 9, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: 15, y: -225}}
+    tactics:
+    - {name: rhino_assault, positions: [{x: 260, y: 50}]}
+  south:
+    team: blue
+    modifiers: [advanced_power_system, defense_enhancement, high_mobility, quick_teleport, smart_marksman]
+    techs:
+      marksman: [electromagnetic_shot]
+    units:
+    - {name: rhino, index: 0, position: {x: 265, y: -155}, level: 2, source: delivered}
+    - {name: marksman, index: 1, position: {x: 320, y: 290}, level: 8, equipments: [basic_laser_sight], travelling: true, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: -195, y: -135}}
+structure_levels: {south_energy: 4, south_research: 3}
 outcome:
   blue:
     core_damage: 562

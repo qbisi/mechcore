@@ -5,17 +5,20 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1787720817
 round: 1
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: -290, y: -150}, source: joined}
-  constructions:
-  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-red:
-  units:
-  - {name: crawler, index: 0, position: {x: -145, y: -100}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: crawler, index: 0, position: {x: -145, y: -100}, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: -290, y: -150}, source: joined}
+    constructions:
+    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
 outcome:
   blue:
     core_damage: 0

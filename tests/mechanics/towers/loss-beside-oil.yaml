@@ -10,19 +10,22 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: fang, index: 0, position: {x: 145, y: -300}, source: joined}
-  - {name: rhino, index: 1, position: {x: -145, y: -295}, source: joined}
-red:
-  techs:
-    phantom_ray: [sticky_oil_bomb]
-  units:
-  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
-  - {name: phantom_ray, index: 1, position: {x: -145, y: -20}, source: joined}
+sides:
+  north:
+    team: red
+    techs:
+      phantom_ray: [sticky_oil_bomb]
+    units:
+    - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
+    - {name: phantom_ray, index: 1, position: {x: -145, y: -20}, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: fang, index: 0, position: {x: 145, y: -300}, source: joined}
+    - {name: rhino, index: 1, position: {x: -145, y: -295}, source: joined}
 outcome:
   blue: {core_damage: 401}
   red:

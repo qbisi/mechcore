@@ -5,33 +5,35 @@
 
 kind: fight
 source: game
-map_id: 1031
+map: railway_town
 seed: 505043195
 round: 1
-blue:
-  officers: [giant_specialist]
-  units:
-  - {name: void_eye, index: 0, position: {x: -190, y: -150}, source: joined}
-  - {name: void_eye, index: 1, position: {x: -20, y: -150}, source: joined}
-  - {name: void_eye, index: 2, position: {x: -100, y: -150}, source: joined}
-  - {name: sledgehammer, index: 3, position: {x: -90, y: -115}, rotated: true, source: joined}
-  - {name: sledgehammer, index: 4, position: {x: -180, y: -115}, rotated: true, source: joined}
-  - {name: crawler, index: 5, position: {x: -190, y: -185}, rotated: true, source: joined}
-  - {name: crawler, index: 6, position: {x: -100, y: -185}, rotated: true, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-red:
-  officers: [cost_control_specialist]
-  units:
-  - {name: crawler, index: 0, position: {x: 135, y: -190}, source: joined}
-  - {name: crawler, index: 1, position: {x: -140, y: -135}, rotated: true, source: joined}
-  - {name: crawler, index: 2, position: {x: 140, y: -135}, rotated: true, source: joined}
-  - {name: sabertooth, index: 3, position: {x: 95, y: -95}, source: joined}
-  - {name: sabertooth, index: 4, position: {x: -95, y: -95}, source: joined}
-  - {name: arclight, index: 5, position: {x: 140, y: -100}, source: joined}
-  - {name: arclight, index: 6, position: {x: -140, y: -100}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+sides:
+  north:
+    team: red
+    modifiers: [cost_control_specialist]
+    units:
+    - {name: crawler, index: 0, position: {x: 135, y: -190}, source: joined}
+    - {name: crawler, index: 1, position: {x: -140, y: -135}, rotated: true, source: joined}
+    - {name: crawler, index: 2, position: {x: 140, y: -135}, rotated: true, source: joined}
+    - {name: sabertooth, index: 3, position: {x: 95, y: -95}, source: joined}
+    - {name: sabertooth, index: 4, position: {x: -95, y: -95}, source: joined}
+    - {name: arclight, index: 5, position: {x: 140, y: -100}, source: joined}
+    - {name: arclight, index: 6, position: {x: -140, y: -100}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  south:
+    team: blue
+    units:
+    - {name: void_eye, index: 0, position: {x: -190, y: -150}, source: joined}
+    - {name: void_eye, index: 1, position: {x: -20, y: -150}, source: joined}
+    - {name: void_eye, index: 2, position: {x: -100, y: -150}, source: joined}
+    - {name: sledgehammer, index: 3, position: {x: -90, y: -115}, rotated: true, source: joined}
+    - {name: sledgehammer, index: 4, position: {x: -180, y: -115}, rotated: true, source: joined}
+    - {name: crawler, index: 5, position: {x: -190, y: -185}, rotated: true, source: joined}
+    - {name: crawler, index: 6, position: {x: -100, y: -185}, rotated: true, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
 outcome:
   blue:
     core_damage: 0

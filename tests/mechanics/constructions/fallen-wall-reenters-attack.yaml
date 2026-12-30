@@ -4,42 +4,40 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1689582117
 round: 3
-blue:
-  officers: [advanced_offensive_tactics, advanced_power_system, aerial_specialist]
-  techs:
-    wasp: [electromagnetic_shot]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [4, 2]
-  units:
-  - {name: wasp, index: 0, position: {x: 255, y: -150}, level: 2, equipments: [nano_repair_kit], source: joined}
-  - {name: hound, index: 1, position: {x: -50, y: -100}, level: 8, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: -5, y: -85}}
-  battle_skills:
-  - {name: orbital_bombardment, positions: [{x: 225, y: 310}]}
-red:
-  officers: [advanced_targeting_system, fire_badger_specialist]
-  techs:
-    typhoon: [field_reassembly, field_entrenchment, reactive_armor, maintenance_array, wreckage_detonation, range_enhancement, air_defense_mark]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: typhoon, index: 0, position: {x: 160, y: -190}, level: 9, exp: 6559/13118, equipments: [laser_sights]}
-  - {name: fire_badger, index: 1, position: {x: 75, y: -140}, source: delivered}
-  - {name: war_factory, index: 2, position: {x: 255, y: -115}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-  battle_skills:
-  - {name: missile_strike, positions: [{x: -185, y: -50}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_targeting_system, defense_enhancement, high_mobility]
+    techs:
+      typhoon: [field_reassembly, field_entrenchment, reactive_armor, maintenance_array, wreckage_detonation, range_enhancement, air_defense_mark]
+    units:
+    - {name: typhoon, index: 0, position: {x: 160, y: -190}, level: 9, exp: 6559/13118, equipments: [laser_sights]}
+    - {name: fire_badger, index: 1, position: {x: 75, y: -140}, source: delivered}
+    - {name: war_factory, index: 2, position: {x: 255, y: -115}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+    tactics:
+    - {name: missile_strike, positions: [{x: -185, y: -50}]}
+  south:
+    team: blue
+    modifiers: [advanced_offensive_tactics, advanced_power_system, aerial_specialist, defense_enhancement, enhanced_range, high_mobility]
+    techs:
+      wasp: [electromagnetic_shot]
+    units:
+    - {name: wasp, index: 0, position: {x: 255, y: -150}, level: 2, equipments: [nano_repair_kit], source: joined}
+    - {name: hound, index: 1, position: {x: -50, y: -100}, level: 8, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: -5, y: -85}}
+    tactics:
+    - {name: orbital_bombardment, positions: [{x: 225, y: 310}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 2}
 outcome:
   blue:
     core_damage: 750

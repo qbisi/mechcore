@@ -5,16 +5,19 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: fortress, index: 0, position: {x: 0, y: -100}, equipments: [steel_ball_production_line], source: joined}
-red:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -100}, source: joined}
-  - {name: marksman, index: 1, position: {x: 0, y: -150}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -100}, source: joined}
+    - {name: marksman, index: 1, position: {x: 0, y: -150}, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: fortress, index: 0, position: {x: 0, y: -100}, equipments: [steel_ball_production_line], source: joined}
 outcome:
   blue:
     core_damage: 0

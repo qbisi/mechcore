@@ -5,37 +5,36 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 470004233
 round: 3
-blue:
-  officers: [advanced_defensive_tactics, aerial_specialist]
-  techs:
-    fire_badger: [napalm, field_maintenance, range_enhancement, scorching_fire, scorching_charge, ignite, counter_fire]
-  blueprints: [defense_enhancement]
-  tower_strengthen_levels: [4, 2]
-  units:
-  - {name: fire_badger, index: 0, position: {x: -215, y: -250}, level: 9, exp: 9418/9418, equipments: [improved_firepower_control_system]}
-  - {name: wasp, index: 1, position: {x: 225, y: -40}, level: 6, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: 195, y: -235}}
-  battle_skills:
-  - {name: rhino_assault, positions: [{x: -10, y: 280}]}
-red:
-  officers: [advanced_offensive_tactics, advanced_power_system, fire_badger_specialist, mass_produced_overlord]
-  techs:
-    overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: overlord, index: 0, position: {x: 125, y: -55}, level: 4, exp: 3929/7858, equipments: [mustang_production_line]}
-  - {name: fire_badger, index: 1, position: {x: 245, y: -70}, source: delivered}
-  - {name: tarantula, index: 2, position: {x: 25, y: -45}, level: 3, source: joined}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: 275, y: -295}}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics, advanced_power_system, attack_enhancement, high_mobility, mass_produced_overlord]
+    techs:
+      overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
+    units:
+    - {name: overlord, index: 0, position: {x: 125, y: -55}, level: 4, exp: 3929/7858, equipments: [mustang_production_line]}
+    - {name: fire_badger, index: 1, position: {x: 245, y: -70}, source: delivered}
+    - {name: tarantula, index: 2, position: {x: 25, y: -45}, level: 3, source: joined}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: 275, y: -295}}
+  south:
+    team: blue
+    modifiers: [advanced_defensive_tactics, aerial_specialist, defense_enhancement]
+    techs:
+      fire_badger: [napalm, field_maintenance, range_enhancement, scorching_fire, scorching_charge, ignite, counter_fire]
+    units:
+    - {name: fire_badger, index: 0, position: {x: -215, y: -250}, level: 9, exp: 9418/9418, equipments: [improved_firepower_control_system]}
+    - {name: wasp, index: 1, position: {x: 225, y: -40}, level: 6, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: 195, y: -235}}
+    tactics:
+    - {name: rhino_assault, positions: [{x: -10, y: 280}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 2}
 outcome:
   blue:
     core_damage: 464

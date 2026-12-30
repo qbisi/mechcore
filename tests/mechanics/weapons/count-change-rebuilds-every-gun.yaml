@@ -7,22 +7,25 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 4
-blue:
-  techs:
-    mountain: [saturation_bombardment]
-  units:
-  - {name: mountain, index: 0, position: {x: 5, y: -45}}
-red:
-  officers: [advanced_shield_device]
-  units:
-  - {name: rhino, index: 0, position: {x: 5, y: -165}, level: 9}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 35, y: -85}}
-  battle_skills:
-  - {name: electromagnetic_impact, positions: [{x: -5, y: 45}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_shield_device]
+    units:
+    - {name: rhino, index: 0, position: {x: 5, y: -165}, level: 9}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 35, y: -85}}
+    tactics:
+    - {name: electromagnetic_impact, positions: [{x: -5, y: 45}]}
+  south:
+    team: blue
+    techs:
+      mountain: [saturation_bombardment]
+    units:
+    - {name: mountain, index: 0, position: {x: 5, y: -45}}
 outcome:
   blue: {core_damage: 200}
   red:

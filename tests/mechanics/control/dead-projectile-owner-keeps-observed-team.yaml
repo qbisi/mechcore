@@ -5,36 +5,37 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1874470144
 round: 4
-blue:
-  officers: [advanced_targeting_system, advanced_targeting_system, typhoon_specialist, assault_fang]
-  techs:
-    fang: [ignite]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  units:
-  - {name: fang, index: 0, position: {x: -215, y: -30}, level: 6, exp: 1739/3479, equipments: [dominion_core]}
-  - {name: typhoon, index: 1, position: {x: 60, y: -170}, source: delivered}
-  - {name: mustang, index: 2, position: {x: -25, y: -70}, level: 7, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 115, y: -300}}
-  battle_skills:
-  - {name: orbital_bombardment, positions: [{x: 90, y: 295}]}
-red:
-  officers: [advanced_power_system, advanced_targeting_system, rhino_specialist, mass_produced_sabertooth]
-  techs:
-    sabertooth: [missile_interceptor]
-  blueprints: [defense_enhancement]
-  units:
-  - {name: sabertooth, index: 0, position: {x: 125, y: -275}, level: 9, exp: 8746/8746, rotated: true, equipments: [deployment_module]}
-  - {name: rhino, index: 1, position: {x: 285, y: -145}, level: 2, source: delivered}
-  - {name: hacker, index: 2, position: {x: 105, y: -75}, level: 9, source: joined}
-  battle_skills:
-  - {name: vulcans_descent, positions: [{x: -200, y: -95}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_power_system, advanced_targeting_system, defense_enhancement, mass_produced_sabertooth]
+    techs:
+      sabertooth: [missile_interceptor]
+    units:
+    - {name: sabertooth, index: 0, position: {x: 125, y: -275}, level: 9, exp: 8746/8746, rotated: true, equipments: [deployment_module]}
+    - {name: rhino, index: 1, position: {x: 285, y: -145}, level: 2, source: delivered}
+    - {name: hacker, index: 2, position: {x: 105, y: -75}, level: 9, source: joined}
+    tactics:
+    - {name: vulcans_descent, positions: [{x: -200, y: -95}]}
+  south:
+    team: blue
+    modifiers: [advanced_targeting_system, advanced_targeting_system, assault_fang, enhanced_range, high_mobility]
+    techs:
+      fang: [ignite]
+    units:
+    - {name: fang, index: 0, position: {x: -215, y: -30}, level: 6, exp: 1739/3479, equipments: [dominion_core]}
+    - {name: typhoon, index: 1, position: {x: 60, y: -170}, source: delivered}
+    - {name: mustang, index: 2, position: {x: -25, y: -70}, level: 7, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 115, y: -300}}
+    tactics:
+    - {name: orbital_bombardment, positions: [{x: 90, y: 295}]}
 outcome:
   blue:
     core_damage: 0

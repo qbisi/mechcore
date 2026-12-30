@@ -4,35 +4,35 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1082104923
 round: 4
-blue:
-  officers: [advanced_power_system, typhoon_specialist, extended_range_fortress]
-  techs:
-    fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [1, 1]
-  units:
-  - {name: fortress, index: 0, position: {x: -70, y: -150}, level: 3, exp: 5699/5699, rotated: true, equipments: [mustang_production_line]}
-  - {name: typhoon, index: 1, position: {x: 200, y: -140}, source: delivered}
-  - {name: phantom_ray, index: 2, position: {x: 75, y: -50}, level: 5, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  battle_skills:
-  - {name: electromagnetic_impact, positions: [{x: -55, y: -145}]}
-red:
-  officers: [advanced_power_system, rhino_specialist, improved_war_factory]
-  techs:
-    war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: war_factory, index: 0, position: {x: 165, y: -95}, level: 8, exp: 10764/21528}
-  - {name: rhino, index: 1, position: {x: 265, y: -265}, level: 2, source: delivered}
-  - {name: scorpion, index: 2, position: {x: -145, y: -65}, level: 5, source: joined}
-  battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 0, y: 125}, {x: -109, y: 37}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_power_system, improved_war_factory]
+    techs:
+      war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
+    units:
+    - {name: war_factory, index: 0, position: {x: 165, y: -95}, level: 8, exp: 10764/21528}
+    - {name: rhino, index: 1, position: {x: 265, y: -265}, level: 2, source: delivered}
+    - {name: scorpion, index: 2, position: {x: -145, y: -65}, level: 5, source: joined}
+    tactics:
+    - {name: incendiary_bomb, positions: [{x: 0, y: 125}, {x: -109, y: 37}]}
+  south:
+    team: blue
+    modifiers: [advanced_power_system, attack_enhancement_ii, extended_range_fortress, high_mobility]
+    techs:
+      fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
+    units:
+    - {name: fortress, index: 0, position: {x: -70, y: -150}, level: 3, exp: 5699/5699, rotated: true, equipments: [mustang_production_line]}
+    - {name: typhoon, index: 1, position: {x: 200, y: -140}, source: delivered}
+    - {name: phantom_ray, index: 2, position: {x: 75, y: -50}, level: 5, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    tactics:
+    - {name: electromagnetic_impact, positions: [{x: -55, y: -145}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 1, south_research: 1}
 outcome:
   blue:
     core_damage: 861

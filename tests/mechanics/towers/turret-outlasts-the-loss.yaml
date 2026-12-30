@@ -8,17 +8,20 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: fang, index: 0, position: {x: 145, y: -300}, source: joined}
-  constructions:
-  - {name: anti_armor_turret, index: 1, position: {x: -280, y: -300}}
-red:
-  units:
-  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: fang, index: 0, position: {x: 145, y: -300}, source: joined}
+    constructions:
+    - {name: anti_armor_turret, index: 1, position: {x: -280, y: -300}}
 outcome:
   blue:
     core_damage: 100

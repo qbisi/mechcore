@@ -5,38 +5,37 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1263596988
 round: 3
-blue:
-  officers: [advanced_missile_device, advanced_targeting_system, cost_control_specialist, assault_raiden]
-  techs:
-    raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: raiden, index: 0, position: {x: -190, y: -170}, level: 8, exp: 8073/16146, equipments: [mustang_production_line]}
-  - {name: hacker, index: 1, position: {x: 25, y: -75}, level: 3, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 190, y: -60}}
-  battle_skills:
-  - {name: lightning_storm, positions: [{x: 290, y: 240}]}
-red:
-  officers: [advanced_targeting_system, advanced_targeting_system, speed_specialist, fortified_mustang]
-  techs:
-    mustang: [culling_rounds]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: mustang, index: 0, position: {x: 200, y: -55}, level: 5, exp: 3126/6253, rotated: true, equipments: [dominion_core]}
-  - {name: scorpion, index: 1, position: {x: 245, y: -45}, level: 6, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  battle_skills:
-  - {name: nuke, positions: [{x: 185, y: -190}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_targeting_system, advanced_targeting_system, enhanced_range, fortified_mustang, speed_specialist]
+    techs:
+      mustang: [culling_rounds]
+    units:
+    - {name: mustang, index: 0, position: {x: 200, y: -55}, level: 5, exp: 3126/6253, rotated: true, equipments: [dominion_core]}
+    - {name: scorpion, index: 1, position: {x: 245, y: -45}, level: 6, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    tactics:
+    - {name: nuke, positions: [{x: 185, y: -190}]}
+  south:
+    team: blue
+    modifiers: [advanced_missile_device, advanced_targeting_system, assault_raiden, attack_enhancement_ii, cost_control_specialist, enhanced_range, high_mobility]
+    techs:
+      raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
+    units:
+    - {name: raiden, index: 0, position: {x: -190, y: -170}, level: 8, exp: 8073/16146, equipments: [mustang_production_line]}
+    - {name: hacker, index: 1, position: {x: 25, y: -75}, level: 3, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 190, y: -60}}
+    tactics:
+    - {name: lightning_storm, positions: [{x: 290, y: 240}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 0

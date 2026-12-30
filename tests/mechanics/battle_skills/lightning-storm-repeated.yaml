@@ -7,21 +7,24 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: fortress, index: 0, position: {x: -60, y: -160}, source: joined}
-  - {name: fortress, index: 1, position: {x: 60, y: -160}, source: joined}
-  battle_skills:
-  - {name: lightning_storm, positions: [{x: 0, y: 40}]}
-red:
-  units:
-  - {name: sledgehammer, index: 0, position: {x: -45, y: -60}, level: 3, source: joined}
-  - {name: sledgehammer, index: 1, position: {x: 5, y: -60}, level: 3, source: joined}
-  - {name: sledgehammer, index: 2, position: {x: 55, y: -60}, level: 3, source: joined}
-  - {name: fortress, index: 3, position: {x: 0, y: -110}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: sledgehammer, index: 0, position: {x: -45, y: -60}, level: 3, source: joined}
+    - {name: sledgehammer, index: 1, position: {x: 5, y: -60}, level: 3, source: joined}
+    - {name: sledgehammer, index: 2, position: {x: 55, y: -60}, level: 3, source: joined}
+    - {name: fortress, index: 3, position: {x: 0, y: -110}, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: fortress, index: 0, position: {x: -60, y: -160}, source: joined}
+    - {name: fortress, index: 1, position: {x: 60, y: -160}, source: joined}
+    tactics:
+    - {name: lightning_storm, positions: [{x: 0, y: 40}]}
 outcome:
   blue:
     core_damage: 0

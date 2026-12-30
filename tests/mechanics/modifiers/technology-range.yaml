@@ -17,18 +17,21 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  officers: [extended_range_arclight]
-  techs:
-    arclight: [range_enhancement]
-  units:
-  - {name: arclight, index: 0, position: {x: 0, y: -50}, source: joined}
-red:
-  units:
-  - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
+  south:
+    team: blue
+    modifiers: [extended_range_arclight]
+    techs:
+      arclight: [range_enhancement]
+    units:
+    - {name: arclight, index: 0, position: {x: 0, y: -50}, source: joined}
 outcome:
   blue: {core_damage: 200}
   red:

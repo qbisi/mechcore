@@ -8,20 +8,23 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: wasp, index: 0, position: {x: 5, y: -40}, source: joined}
-  battle_skills:
-  - {name: electromagnetic_impact, positions: [{x: 0, y: 60}]}
-red:
-  techs:
-    marksman: [assault_mode]
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -60}, source: joined}
-  - {name: marksman, index: 1, position: {x: 30, y: -60}, source: joined}
+sides:
+  north:
+    team: red
+    techs:
+      marksman: [assault_mode]
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -60}, source: joined}
+    - {name: marksman, index: 1, position: {x: 30, y: -60}, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: wasp, index: 0, position: {x: 5, y: -40}, source: joined}
+    tactics:
+    - {name: electromagnetic_impact, positions: [{x: 0, y: 60}]}
 outcome:
   blue:
     core_damage: 0

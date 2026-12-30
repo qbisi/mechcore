@@ -10,31 +10,31 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 287133666
 round: 2
-blue:
-  officers: [advanced_shield_device, advanced_targeting_system, speed_specialist, smart_marksman]
-  energy_tower_skills: [high_mobility]
-  units:
-  - {name: marksman, index: 0, position: {x: 10, y: -110}, level: 6, exp: 1884/3769, equipments: [improved_firepower_control_system]}
-  - {name: fortress, index: 1, position: {x: -230, y: -160}, level: 8, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -80, y: -135}}
-  battle_skills:
-  - {name: mobilize_battleship, positions: [{x: 20, y: -215}]}
-red:
-  officers: [advanced_shield_device, advanced_power_system, aerial_specialist]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: phantom_ray, index: 0, position: {x: 220, y: -55}, exp: 1100/1100, rotated: true, equipments: [haste_module]}
-  - {name: mustang, index: 1, position: {x: -175, y: -70}, level: 7, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -210, y: -190}}
-  battle_skills:
-  - {name: underground_threat, positions: [{x: -280, y: 25}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_power_system, advanced_shield_device, aerial_specialist, attack_enhancement, enhanced_range]
+    units:
+    - {name: phantom_ray, index: 0, position: {x: 220, y: -55}, exp: 1100/1100, rotated: true, equipments: [haste_module]}
+    - {name: mustang, index: 1, position: {x: -175, y: -70}, level: 7, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -210, y: -190}}
+    tactics:
+    - {name: underground_threat, positions: [{x: -280, y: 25}]}
+  south:
+    team: blue
+    modifiers: [advanced_shield_device, advanced_targeting_system, high_mobility, smart_marksman, speed_specialist]
+    units:
+    - {name: marksman, index: 0, position: {x: 10, y: -110}, level: 6, exp: 1884/3769, equipments: [improved_firepower_control_system]}
+    - {name: fortress, index: 1, position: {x: -230, y: -160}, level: 8, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -80, y: -135}}
+    tactics:
+    - {name: mobilize_battleship, positions: [{x: 20, y: -215}]}
+structure_levels: {north_energy: 4, north_research: 4}
 outcome:
   blue:
     core_damage: 201

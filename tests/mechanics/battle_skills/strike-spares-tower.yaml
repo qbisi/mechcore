@@ -5,17 +5,20 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
-  battle_skills:
-  - {name: missile_strike, positions: [{x: -140, y: 170}]}
-red:
-  units:
-  - {name: marksman, index: 0, position: {x: 100, y: -130}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, position: {x: 100, y: -130}, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
+    tactics:
+    - {name: missile_strike, positions: [{x: -140, y: 170}]}
 outcome:
   blue: {core_damage: 0}
   red:

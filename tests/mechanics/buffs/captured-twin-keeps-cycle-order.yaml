@@ -7,21 +7,24 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  techs:
-    hacker: [range_enhancement, multi_control]
-  units:
-  - {name: hacker, index: 0, position: {x: 5, y: -45}, level: 3, source: joined}
-  - {name: rhino, index: 1, position: {x: -35, y: -25}, level: 3, source: joined}
-red:
-  techs:
-    vortex: [electromagnetic_twin, mobile_power_station]
-  units:
-  - {name: vortex, index: 0, position: {x: 0, y: -80}, level: 4, source: joined}
-  - {name: fortress, index: 1, position: {x: 40, y: -80}, source: joined}
+sides:
+  north:
+    team: red
+    techs:
+      vortex: [electromagnetic_twin, mobile_power_station]
+    units:
+    - {name: vortex, index: 0, position: {x: 0, y: -80}, level: 4, source: joined}
+    - {name: fortress, index: 1, position: {x: 40, y: -80}, source: joined}
+  south:
+    team: blue
+    techs:
+      hacker: [range_enhancement, multi_control]
+    units:
+    - {name: hacker, index: 0, position: {x: 5, y: -45}, level: 3, source: joined}
+    - {name: rhino, index: 1, position: {x: -35, y: -25}, level: 3, source: joined}
 outcome:
   blue:
     core_damage: 450

@@ -8,19 +8,22 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 2
-blue:
-  units:
-  - {name: fire_badger, index: 0, position: {x: 5, y: -40}}
-  battle_skills:
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: 0, y: 20}, {x: 105, y: 20}]}}
-red:
-  techs:
-    hound: [fire_extinguisher]
-  units:
-  - {name: hound, index: 0, position: {x: 0, y: -30}}
+sides:
+  north:
+    team: red
+    techs:
+      hound: [fire_extinguisher]
+    units:
+    - {name: hound, index: 0, position: {x: 0, y: -30}}
+  south:
+    team: blue
+    units:
+    - {name: fire_badger, index: 0, position: {x: 5, y: -40}}
+    tactics:
+    - {name: sticky_oil_bomb, standing: {control_points: [{x: 0, y: 20}, {x: 105, y: 20}]}}
 outcome:
   blue:
     core_damage: 0

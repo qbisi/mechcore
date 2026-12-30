@@ -8,20 +8,23 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  techs:
-    phantom_ray: [ground_targeting]
-  units:
-  - {name: phantom_ray, index: 0, position: {x: 5, y: -150}, source: joined}
-red:
-  units:
-  - {name: arclight, index: 0, position: {x: 30, y: -30}, source: joined}
-  - {name: phoenix, index: 1, position: {x: -20, y: -90}, source: joined}
-  battle_skills:
-  - {name: electromagnetic_impact, positions: [{x: -5, y: 130}]}
+sides:
+  north:
+    team: red
+    units:
+    - {name: arclight, index: 0, position: {x: 30, y: -30}, source: joined}
+    - {name: phoenix, index: 1, position: {x: -20, y: -90}, source: joined}
+    tactics:
+    - {name: electromagnetic_impact, positions: [{x: -5, y: 130}]}
+  south:
+    team: blue
+    techs:
+      phantom_ray: [ground_targeting]
+    units:
+    - {name: phantom_ray, index: 0, position: {x: 5, y: -150}, source: joined}
 outcome:
   blue:
     core_damage: 200

@@ -5,33 +5,34 @@
 # Control: tests/wreckage/disabled.yaml covers hits made while disabled.
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 68062158
 round: 2
-blue:
-  officers: [advanced_defensive_tactics, advanced_offensive_tactics, cost_control_specialist]
-  techs:
-    abyss: [wreckage_recycling, vertical_sweep, range_enhancement, disintegration, dark_companion, swarm_missiles, photon_coating]
-  blueprints: [attack_enhancement]
-  units:
-  - {name: abyss, index: 0, position: {x: -195, y: -175}, level: 5, exp: 25010/25010}
-  - {name: arclight, index: 1, position: {x: -270, y: -120}, level: 9, source: joined}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: 285, y: -45}}
-  battle_skills:
-  - {name: smoke_bomb, positions: [{x: 10, y: 285}, {x: -46, y: 135}]}
-red:
-  officers: [advanced_shield_device, quick_teleport, improved_void_eye]
-  techs:
-    void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
-  blueprints: [defense_enhancement]
-  units:
-  - {name: void_eye, index: 0, position: {x: -320, y: 40}, level: 5, equipments: [super_heavy_armor], travelling: true, source: joined}
-  - {name: arclight, index: 1, position: {x: -10, y: -210}, level: 7, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -145, y: -200}}
-  battle_skills:
-  - {name: heavy_missile_strike, positions: [{x: -40, y: 235}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_shield_device, defense_enhancement, improved_void_eye, quick_teleport]
+    techs:
+      void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
+    units:
+    - {name: void_eye, index: 0, position: {x: -320, y: 40}, level: 5, equipments: [super_heavy_armor], travelling: true, source: joined}
+    - {name: arclight, index: 1, position: {x: -10, y: -210}, level: 7, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -145, y: -200}}
+    tactics:
+    - {name: heavy_missile_strike, positions: [{x: -40, y: 235}]}
+  south:
+    team: blue
+    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, attack_enhancement, cost_control_specialist]
+    techs:
+      abyss: [wreckage_recycling, vertical_sweep, range_enhancement, disintegration, dark_companion, swarm_missiles, photon_coating]
+    units:
+    - {name: abyss, index: 0, position: {x: -195, y: -175}, level: 5, exp: 25010/25010}
+    - {name: arclight, index: 1, position: {x: -270, y: -120}, level: 9, source: joined}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: 285, y: -45}}
+    tactics:
+    - {name: smoke_bomb, positions: [{x: 10, y: 285}, {x: -46, y: 135}]}
 outcome:
   blue:
     core_damage: 0

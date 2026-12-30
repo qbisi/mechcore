@@ -11,21 +11,24 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  officers: [advanced_targeting_system]
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -210}, source: joined}
-  - {name: arclight, index: 1, position: {x: 0, y: -180}, source: joined}
-  - {name: fang, index: 2, position: {x: 5, y: -150}, source: joined}
-  - {name: steel_ball, index: 3, position: {x: 5, y: -120}, source: joined}
-  - {name: crawler, index: 4, position: {x: 5, y: -90}, source: joined}
-  - {name: rhino, index: 5, position: {x: 5, y: -55}, source: joined}
-red:
-  units:
-  - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
+  south:
+    team: blue
+    modifiers: [advanced_targeting_system]
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -210}, source: joined}
+    - {name: arclight, index: 1, position: {x: 0, y: -180}, source: joined}
+    - {name: fang, index: 2, position: {x: 5, y: -150}, source: joined}
+    - {name: steel_ball, index: 3, position: {x: 5, y: -120}, source: joined}
+    - {name: crawler, index: 4, position: {x: 5, y: -90}, source: joined}
+    - {name: rhino, index: 5, position: {x: 5, y: -55}, source: joined}
 outcome:
   blue:
     core_damage: 0

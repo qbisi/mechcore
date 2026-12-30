@@ -4,92 +4,91 @@
 # Recorded directly from the original server GRBR.
 kind: fight
 source: game
-map_id: 1012
+map: forest_eye
 seed: 1805501314
 round: 8
-blue:
-  officers: [missile_specialist, efficient_tech_research]
-  techs:
-    mustang: [range_enhancement]
-    fire_badger: [range_enhancement, counter_fire]
-    void_eye: [range_enhancement, charged_shot, suppression_shots]
-  blueprints: [attack_enhancement, defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  units:
-  - {name: fang, index: 0, position: {x: 10, y: -45}, exp: 305/600, rotated: true}
-  - {name: fang, index: 1, position: {x: -170, y: -175}, exp: 600/600, rotated: true}
-  - {name: fang, index: 2, position: {x: 230, y: -35}, exp: 600/600, rotated: true}
-  - {name: fire_badger, index: 3, position: {x: 65, y: -70}, level: 3, exp: 3875/4987}
-  - {name: fire_badger, index: 4, position: {x: 175, y: -70}, level: 3, exp: 1562/4987}
-  - {name: void_eye, index: 5, position: {x: 120, y: -80}, level: 3, exp: 1691/2315}
-  - {name: void_eye, index: 6, position: {x: 230, y: -80}, level: 6, exp: 1443/3769}
-  - {name: sledgehammer, index: 7, position: {x: 350, y: 285}, exp: 232/1300}
-  - {name: crawler, index: 8, position: {x: 310, y: 245}, exp: 267/450}
-  - {name: crawler, index: 9, position: {x: 270, y: -175}, exp: 450/450, rotated: true}
-  - {name: void_eye, index: 10, position: {x: 10, y: -80}, level: 4, exp: 670/2919}
-  - {name: crawler, index: 11, position: {x: 120, y: -115}, exp: 450/450, rotated: true}
-  - {name: void_eye, index: 12, position: {x: -100, y: -80}, level: 3, exp: 827/2315}
-  - {name: crawler, index: 13, position: {x: -100, y: -115}, exp: 244/450, rotated: true}
-  - {name: void_eye, index: 14, position: {x: -210, y: -80}, level: 2, exp: 255/1465}
-  - {name: crawler, index: 15, position: {x: -210, y: -115}, exp: 306/450, rotated: true}
-  - {name: fang, index: 16, position: {x: 230, y: -175}, exp: 600/600, rotated: true}
-  - {name: fire_badger, index: 17, position: {x: -155, y: -70}, exp: 1394/1400}
-  - {name: fang, index: 18, position: {x: -150, y: -35}, exp: 277/600, rotated: true}
-  - {name: fire_badger, index: 21, position: {x: -275, y: -20}, exp: 500/1400}
-  - {name: void_eye, index: 22, position: {x: -210, y: -160}, level: 2, exp: 187/1465, rotated: true}
-  - {name: fire_badger, index: 23, position: {x: 275, y: -20}, exp: 1382/1400}
-  - {name: void_eye, index: 24, position: {x: -30, y: -80}, exp: 203/650}
-  - {name: void_eye, index: 25, position: {x: -250, y: -90}, exp: 70/650}
-  - {name: void_eye, index: 26, position: {x: 270, y: -90}, exp: 243/650}
-  - {name: phoenix, index: 28, position: {x: 210, y: -160}, level: 2, rotated: true, source: joined}
-  - {name: mustang, index: 29, position: {x: 175, y: -90}, level: 2, source: joined}
-  - {name: mustang, index: 30, position: {x: -255, y: -160}, level: 2, source: joined}
-  - {name: mustang, index: 31, position: {x: 175, y: -160}, level: 2, source: joined}
-  contraptions:
-  - {name: missile, index: 1, position: {x: 295, y: -273}}
-  - {name: shield, index: 2, position: {x: 128, y: -82}}
-  - {name: missile, index: 3, position: {x: -88, y: -13}}
-  - {name: missile, index: 4, position: {x: -297, y: -269}}
-  - {name: missile, index: 5, position: {x: -273, y: -11}}
-red:
-  officers: [training_specialist, advanced_defensive_tactics, efficient_tech_research]
-  techs:
-    wasp: [electromagnetic_shot, range_enhancement]
-    fang: [grenade_launcher, range_enhancement, mechanical_rage]
-    vortex: [field_maintenance, emergency_armor]
-  blueprints: [attack_enhancement, defense_enhancement]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [2, 1]
-  units:
-  - {name: vortex, index: 0, position: {x: 0, y: -150}, level: 2, exp: 1548/1690}
-  - {name: vortex, index: 1, position: {x: 90, y: -150}, level: 2, exp: 222/1690}
-  - {name: vortex, index: 2, position: {x: -90, y: -150}, exp: 560/750}
-  - {name: crawler, index: 5, position: {x: -50, y: -285}, exp: 355/450, rotated: true}
-  - {name: crawler, index: 6, position: {x: 50, y: -285}, exp: 450/450, rotated: true}
-  - {name: vortex, index: 8, position: {x: 170, y: -150}, exp: 466/750}
-  - {name: vortex, index: 9, position: {x: -160, y: -150}, exp: 241/750}
-  - {name: fang, index: 10, position: {x: 35, y: -170}, level: 2, exp: 703/1352}
-  - {name: fang, index: 11, position: {x: 245, y: -250}, level: 3, exp: 1826/2137}
-  - {name: fang, index: 12, position: {x: -240, y: -215}, level: 4, exp: 128/2694, rotated: true}
-  - {name: vortex, index: 13, position: {x: -290, y: -240}, level: 3}
-  - {name: fang, index: 14, position: {x: -65, y: -190}, level: 2, exp: 946/1352}
-  - {name: fang, index: 15, position: {x: -175, y: -190}, level: 3}
-  - {name: vortex, index: 16, position: {x: -230, y: -150}, level: 3, exp: 699/2671}
-  - {name: vortex, index: 17, position: {x: 250, y: -150}, level: 3, exp: 761/2671}
-  - {name: fang, index: 18, position: {x: 215, y: -180}, level: 5}
-  - {name: fang, index: 19, position: {x: 105, y: -180}, level: 3, exp: 1240/2137}
-  - {name: crawler, index: 22, position: {x: -130, y: -205}, exp: 51/450, rotated: true}
-  - {name: crawler, index: 23, position: {x: 140, y: -215}, exp: 61/450, rotated: true}
-  - {name: wasp, index: 24, position: {x: -205, y: -290}, level: 3}
-  - {name: wasp, index: 25, position: {x: 5, y: -300}, level: 2}
-  - {name: wasp, index: 26, position: {x: 185, y: -300}, level: 2}
-  - {name: phoenix, index: 28, position: {x: 0, y: -280}, level: 2, source: joined}
-  - {name: wasp, index: 29, position: {x: -105, y: -300}, source: joined}
-  - {name: wasp, index: 30, position: {x: 95, y: -300}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 207, y: -192}}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_defensive_tactics, attack_enhancement, defense_enhancement, enhanced_range, high_mobility]
+    techs:
+      wasp: [electromagnetic_shot, range_enhancement]
+      fang: [grenade_launcher, range_enhancement, mechanical_rage]
+      vortex: [field_maintenance, emergency_armor]
+    units:
+    - {name: vortex, index: 0, position: {x: 0, y: -150}, level: 2, exp: 1548/1690}
+    - {name: vortex, index: 1, position: {x: 90, y: -150}, level: 2, exp: 222/1690}
+    - {name: vortex, index: 2, position: {x: -90, y: -150}, exp: 560/750}
+    - {name: crawler, index: 5, position: {x: -50, y: -285}, exp: 355/450, rotated: true}
+    - {name: crawler, index: 6, position: {x: 50, y: -285}, exp: 450/450, rotated: true}
+    - {name: vortex, index: 8, position: {x: 170, y: -150}, exp: 466/750}
+    - {name: vortex, index: 9, position: {x: -160, y: -150}, exp: 241/750}
+    - {name: fang, index: 10, position: {x: 35, y: -170}, level: 2, exp: 703/1352}
+    - {name: fang, index: 11, position: {x: 245, y: -250}, level: 3, exp: 1826/2137}
+    - {name: fang, index: 12, position: {x: -240, y: -215}, level: 4, exp: 128/2694, rotated: true}
+    - {name: vortex, index: 13, position: {x: -290, y: -240}, level: 3}
+    - {name: fang, index: 14, position: {x: -65, y: -190}, level: 2, exp: 946/1352}
+    - {name: fang, index: 15, position: {x: -175, y: -190}, level: 3}
+    - {name: vortex, index: 16, position: {x: -230, y: -150}, level: 3, exp: 699/2671}
+    - {name: vortex, index: 17, position: {x: 250, y: -150}, level: 3, exp: 761/2671}
+    - {name: fang, index: 18, position: {x: 215, y: -180}, level: 5}
+    - {name: fang, index: 19, position: {x: 105, y: -180}, level: 3, exp: 1240/2137}
+    - {name: crawler, index: 22, position: {x: -130, y: -205}, exp: 51/450, rotated: true}
+    - {name: crawler, index: 23, position: {x: 140, y: -215}, exp: 61/450, rotated: true}
+    - {name: wasp, index: 24, position: {x: -205, y: -290}, level: 3}
+    - {name: wasp, index: 25, position: {x: 5, y: -300}, level: 2}
+    - {name: wasp, index: 26, position: {x: 185, y: -300}, level: 2}
+    - {name: phoenix, index: 28, position: {x: 0, y: -280}, level: 2, source: joined}
+    - {name: wasp, index: 29, position: {x: -105, y: -300}, source: joined}
+    - {name: wasp, index: 30, position: {x: 95, y: -300}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 207, y: -192}}
+  south:
+    team: blue
+    modifiers: [attack_enhancement, defense_enhancement_ii, enhanced_range, high_mobility]
+    techs:
+      mustang: [range_enhancement]
+      fire_badger: [range_enhancement, counter_fire]
+      void_eye: [range_enhancement, charged_shot, suppression_shots]
+    units:
+    - {name: fang, index: 0, position: {x: 10, y: -45}, exp: 305/600, rotated: true}
+    - {name: fang, index: 1, position: {x: -170, y: -175}, exp: 600/600, rotated: true}
+    - {name: fang, index: 2, position: {x: 230, y: -35}, exp: 600/600, rotated: true}
+    - {name: fire_badger, index: 3, position: {x: 65, y: -70}, level: 3, exp: 3875/4987}
+    - {name: fire_badger, index: 4, position: {x: 175, y: -70}, level: 3, exp: 1562/4987}
+    - {name: void_eye, index: 5, position: {x: 120, y: -80}, level: 3, exp: 1691/2315}
+    - {name: void_eye, index: 6, position: {x: 230, y: -80}, level: 6, exp: 1443/3769}
+    - {name: sledgehammer, index: 7, position: {x: 350, y: 285}, exp: 232/1300}
+    - {name: crawler, index: 8, position: {x: 310, y: 245}, exp: 267/450}
+    - {name: crawler, index: 9, position: {x: 270, y: -175}, exp: 450/450, rotated: true}
+    - {name: void_eye, index: 10, position: {x: 10, y: -80}, level: 4, exp: 670/2919}
+    - {name: crawler, index: 11, position: {x: 120, y: -115}, exp: 450/450, rotated: true}
+    - {name: void_eye, index: 12, position: {x: -100, y: -80}, level: 3, exp: 827/2315}
+    - {name: crawler, index: 13, position: {x: -100, y: -115}, exp: 244/450, rotated: true}
+    - {name: void_eye, index: 14, position: {x: -210, y: -80}, level: 2, exp: 255/1465}
+    - {name: crawler, index: 15, position: {x: -210, y: -115}, exp: 306/450, rotated: true}
+    - {name: fang, index: 16, position: {x: 230, y: -175}, exp: 600/600, rotated: true}
+    - {name: fire_badger, index: 17, position: {x: -155, y: -70}, exp: 1394/1400}
+    - {name: fang, index: 18, position: {x: -150, y: -35}, exp: 277/600, rotated: true}
+    - {name: fire_badger, index: 21, position: {x: -275, y: -20}, exp: 500/1400}
+    - {name: void_eye, index: 22, position: {x: -210, y: -160}, level: 2, exp: 187/1465, rotated: true}
+    - {name: fire_badger, index: 23, position: {x: 275, y: -20}, exp: 1382/1400}
+    - {name: void_eye, index: 24, position: {x: -30, y: -80}, exp: 203/650}
+    - {name: void_eye, index: 25, position: {x: -250, y: -90}, exp: 70/650}
+    - {name: void_eye, index: 26, position: {x: 270, y: -90}, exp: 243/650}
+    - {name: phoenix, index: 28, position: {x: 210, y: -160}, level: 2, rotated: true, source: joined}
+    - {name: mustang, index: 29, position: {x: 175, y: -90}, level: 2, source: joined}
+    - {name: mustang, index: 30, position: {x: -255, y: -160}, level: 2, source: joined}
+    - {name: mustang, index: 31, position: {x: 175, y: -160}, level: 2, source: joined}
+    contraptions:
+    - {name: missile, index: 1, position: {x: 295, y: -273}}
+    - {name: shield, index: 2, position: {x: 128, y: -82}}
+    - {name: missile, index: 3, position: {x: -88, y: -13}}
+    - {name: missile, index: 4, position: {x: -297, y: -269}}
+    - {name: missile, index: 5, position: {x: -273, y: -11}}
+structure_levels: {north_energy: 2, north_research: 1}
 outcome:
   blue:
     core_damage: 0

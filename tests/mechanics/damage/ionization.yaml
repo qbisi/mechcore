@@ -8,20 +8,23 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  techs:
-    raiden: [ionization]
-  units:
-  - {name: raiden, index: 0, position: {x: 0, y: -170}, source: joined}
-red:
-  techs:
-    fang: [portable_shield]
-  units:
-  - {name: fortress, index: 0, position: {x: 0, y: -50}, source: joined}
-  - {name: fang, index: 1, position: {x: 45, y: -60}, source: joined}
+sides:
+  north:
+    team: red
+    techs:
+      fang: [portable_shield]
+    units:
+    - {name: fortress, index: 0, position: {x: 0, y: -50}, source: joined}
+    - {name: fang, index: 1, position: {x: 45, y: -60}, source: joined}
+  south:
+    team: blue
+    techs:
+      raiden: [ionization]
+    units:
+    - {name: raiden, index: 0, position: {x: 0, y: -170}, source: joined}
 outcome:
   blue:
     core_damage: 90

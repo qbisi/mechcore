@@ -6,38 +6,37 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1737117226
 round: 1
-blue:
-  officers: [advanced_shield_device, aerial_specialist, improved_void_eye]
-  techs:
-    void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: void_eye, index: 0, position: {x: -30, y: -80}, level: 7, rotated: true, equipments: [laser_sights], source: joined}
-  - {name: wraith, index: 1, position: {x: 235, y: -255}, level: 6, source: joined}
-  constructions:
-  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 30, y: -90}}
-  battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -180, y: -140}, {x: -95, y: -202}]}
-red:
-  officers: [advanced_missile_device, advanced_targeting_system, fortified_mustang]
-  techs:
-    mustang: [culling_rounds]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [enhanced_range]
-  units:
-  - {name: mustang, index: 0, position: {x: 140, y: -55}, level: 8, rotated: true, equipments: [explosive_ammo], source: joined}
-  - {name: stormcaller, index: 1, position: {x: -75, y: -30}, level: 8, source: joined}
-  contraptions:
-  - {name: missile, index: 0, position: {x: -90, y: -305}}
-  battle_skills:
-  - {name: heavy_missile_strike, positions: [{x: 135, y: -275}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, enhanced_range, fortified_mustang]
+    techs:
+      mustang: [culling_rounds]
+    units:
+    - {name: mustang, index: 0, position: {x: 140, y: -55}, level: 8, rotated: true, equipments: [explosive_ammo], source: joined}
+    - {name: stormcaller, index: 1, position: {x: -75, y: -30}, level: 8, source: joined}
+    contraptions:
+    - {name: missile, index: 0, position: {x: -90, y: -305}}
+    tactics:
+    - {name: heavy_missile_strike, positions: [{x: 135, y: -275}]}
+  south:
+    team: blue
+    modifiers: [advanced_shield_device, aerial_specialist, defense_enhancement, high_mobility, improved_void_eye]
+    techs:
+      void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
+    units:
+    - {name: void_eye, index: 0, position: {x: -30, y: -80}, level: 7, rotated: true, equipments: [laser_sights], source: joined}
+    - {name: wraith, index: 1, position: {x: 235, y: -255}, level: 6, source: joined}
+    constructions:
+    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 30, y: -90}}
+    tactics:
+    - {name: sticky_oil_bomb, positions: [{x: -180, y: -140}, {x: -95, y: -202}]}
+structure_levels: {south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 0

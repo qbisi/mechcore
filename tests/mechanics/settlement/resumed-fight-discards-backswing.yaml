@@ -4,38 +4,38 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1725134578
 round: 2
-blue:
-  officers: [quick_teleport, advanced_offensive_tactics, fortified_specialist, extended_range_arclight]
-  techs:
-    arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [4, 2]
-  units:
-  - {name: arclight, index: 0, position: {x: -310, y: 120}, level: 4, rotated: true, equipments: [explosive_ammo], travelling: true, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-  battle_skills:
-  - {name: wasp_swarm, positions: [{x: 270, y: -230}]}
-red:
-  officers: [advanced_missile_device, advanced_power_system, speed_specialist, assault_scorpion]
-  techs:
-    scorpion: [doubleshot, field_maintenance, armor_enhancement, siege_mode, range_enhancement, convergent_fire, acid_attack]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  units:
-  - {name: scorpion, index: 0, position: {x: -65, y: -35}, level: 6, exp: 4349/8698, equipments: [photon_coating]}
-  - {name: sandworm, index: 1, position: {x: 250, y: -70}, level: 7, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 170, y: -125}}
-  battle_skills:
-  - {name: orbital_bombardment, positions: [{x: -130, y: -60}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_missile_device, advanced_power_system, assault_scorpion, attack_enhancement_ii, enhanced_range, high_mobility, speed_specialist]
+    techs:
+      scorpion: [doubleshot, field_maintenance, armor_enhancement, siege_mode, range_enhancement, convergent_fire, acid_attack]
+    units:
+    - {name: scorpion, index: 0, position: {x: -65, y: -35}, level: 6, exp: 4349/8698, equipments: [photon_coating]}
+    - {name: sandworm, index: 1, position: {x: 250, y: -70}, level: 7, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 170, y: -125}}
+    tactics:
+    - {name: orbital_bombardment, positions: [{x: -130, y: -60}]}
+  south:
+    team: blue
+    modifiers: [advanced_offensive_tactics, enhanced_range, extended_range_arclight, fortified_specialist, quick_teleport]
+    techs:
+      arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
+    units:
+    - {name: arclight, index: 0, position: {x: -310, y: 120}, level: 4, rotated: true, equipments: [explosive_ammo], travelling: true, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+    tactics:
+    - {name: wasp_swarm, positions: [{x: 270, y: -230}]}
+structure_levels: {south_energy: 4, south_research: 2}
 outcome:
   blue: {core_damage: 600}
   red:

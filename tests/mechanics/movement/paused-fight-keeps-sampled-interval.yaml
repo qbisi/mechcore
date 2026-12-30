@@ -6,35 +6,36 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 885302884
 round: 2
-blue:
-  officers: [advanced_targeting_system, marksman_specialist, extended_range_fortress]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  units:
-  - {name: marksman, index: 0, position: {x: 60, y: -30}, level: 3, source: delivered}
-  - {name: fortress, index: 1, position: {x: -330, y: 280}, level: 9, equipments: [amplifying_core], travelling: true, source: joined}
-  - {name: wasp, index: 2, position: {x: 105, y: -130}, level: 9, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-  battle_skills:
-  - {name: underground_threat, positions: [{x: 300, y: -110}]}
-red:
-  officers: [advanced_shield_device, advanced_targeting_system, marksman_specialist, extended_range_arclight]
-  tower_strengthen_levels: [4, 2]
-  units:
-  - {name: marksman, index: 0, position: {x: 240, y: -100}, level: 3, source: delivered}
-  - {name: arclight, index: 1, position: {x: 30, y: -70}, equipments: [dominion_core], source: joined}
-  - {name: scorpion, index: 2, position: {x: 75, y: -255}, level: 9, source: joined}
-  constructions:
-  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -90, y: -240}}
-  battle_skills:
-  - {name: underground_threat, positions: [{x: -300, y: -200}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_shield_device, advanced_targeting_system, extended_range_arclight]
+    units:
+    - {name: marksman, index: 0, position: {x: 240, y: -100}, level: 3, source: delivered}
+    - {name: arclight, index: 1, position: {x: 30, y: -70}, equipments: [dominion_core], source: joined}
+    - {name: scorpion, index: 2, position: {x: 75, y: -255}, level: 9, source: joined}
+    constructions:
+    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -90, y: -240}}
+    tactics:
+    - {name: underground_threat, positions: [{x: -300, y: -200}]}
+  south:
+    team: blue
+    modifiers: [advanced_targeting_system, attack_enhancement, enhanced_range, extended_range_fortress, high_mobility]
+    units:
+    - {name: marksman, index: 0, position: {x: 60, y: -30}, level: 3, source: delivered}
+    - {name: fortress, index: 1, position: {x: -330, y: 280}, level: 9, equipments: [amplifying_core], travelling: true, source: joined}
+    - {name: wasp, index: 2, position: {x: 105, y: -130}, level: 9, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+    tactics:
+    - {name: underground_threat, positions: [{x: 300, y: -110}]}
+structure_levels: {north_energy: 4, north_research: 2}
 outcome:
   blue:
     core_damage: 0

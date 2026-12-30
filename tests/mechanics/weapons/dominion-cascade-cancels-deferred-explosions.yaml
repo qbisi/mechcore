@@ -7,42 +7,40 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1362174185
 round: 3
-blue:
-  officers: [advanced_offensive_tactics, advanced_offensive_tactics, fire_badger_specialist]
-  techs:
-    fire_badger: [napalm, field_maintenance, range_enhancement, scorching_fire, scorching_charge, ignite, counter_fire]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: fire_badger, index: 0, position: {x: 200, y: -175}, level: 6, exp: 4059/8118, rotated: true, equipments: [dominion_core]}
-  - {name: fire_badger, index: 1, position: {x: 205, y: -230}, source: delivered}
-  - {name: vulcan, index: 2, position: {x: -100, y: -200}, level: 5, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -180, y: -230}}
-  battle_skills:
-  - {name: heavy_missile_strike, positions: [{x: -210, y: 185}]}
-red:
-  officers: [advanced_missile_device, advanced_defensive_tactics, sabertooth_specialist, extended_range_fortress]
-  techs:
-    fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: fortress, index: 0, position: {x: -10, y: -220}, level: 6, exp: 4639/9278, rotated: true, equipments: [laser_sights]}
-  - {name: sabertooth, index: 1, position: {x: -155, y: -75}, source: delivered}
-  - {name: sandworm, index: 2, position: {x: 120, y: -230}, level: 7, source: joined}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 115, y: -225}}
-  battle_skills:
-  - {name: wasp_swarm, positions: [{x: 105, y: -25}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, defense_enhancement, extended_range_fortress, high_mobility]
+    techs:
+      fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
+    units:
+    - {name: fortress, index: 0, position: {x: -10, y: -220}, level: 6, exp: 4639/9278, rotated: true, equipments: [laser_sights]}
+    - {name: sabertooth, index: 1, position: {x: -155, y: -75}, source: delivered}
+    - {name: sandworm, index: 2, position: {x: 120, y: -230}, level: 7, source: joined}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 115, y: -225}}
+    tactics:
+    - {name: wasp_swarm, positions: [{x: 105, y: -25}]}
+  south:
+    team: blue
+    modifiers: [advanced_offensive_tactics, advanced_offensive_tactics, defense_enhancement_ii, high_mobility]
+    techs:
+      fire_badger: [napalm, field_maintenance, range_enhancement, scorching_fire, scorching_charge, ignite, counter_fire]
+    units:
+    - {name: fire_badger, index: 0, position: {x: 200, y: -175}, level: 6, exp: 4059/8118, rotated: true, equipments: [dominion_core]}
+    - {name: fire_badger, index: 1, position: {x: 205, y: -230}, source: delivered}
+    - {name: vulcan, index: 2, position: {x: -100, y: -200}, level: 5, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -180, y: -230}}
+    tactics:
+    - {name: heavy_missile_strike, positions: [{x: -210, y: 185}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 756

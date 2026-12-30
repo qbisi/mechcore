@@ -9,19 +9,22 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  officers: [advanced_missile_device]
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 1, y: -11}}
-red:
-  units:
-  - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
-  - {name: crawler, index: 1, position: {x: 45, y: -40}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
+    - {name: crawler, index: 1, position: {x: 45, y: -40}, source: joined}
+  south:
+    team: blue
+    modifiers: [advanced_missile_device]
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 1, y: -11}}
 outcome:
   blue:
     core_damage: 224

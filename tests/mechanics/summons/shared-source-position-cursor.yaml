@@ -7,35 +7,35 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 432097162
 round: 2
-blue:
-  officers: [quick_teleport, advanced_defensive_tactics, marksman_specialist, extended_range_fortress]
-  techs:
-    fortress: [fang_production]
-  blueprints: [attack_enhancement]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: marksman, index: 0, position: {x: -80, y: -40}, level: 3, source: delivered}
-  - {name: fortress, index: 1, position: {x: -320, y: 100}, level: 4, equipments: [absorption_module], travelling: true, source: joined}
-  - {name: tarantula, index: 2, position: {x: 115, y: -65}, level: 9, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -95, y: -160}}
-red:
-  officers: [quick_teleport, advanced_targeting_system, marksman_specialist]
-  techs:
-    marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
-  blueprints: [attack_enhancement_ii]
-  tower_strengthen_levels: [2, 1]
-  units:
-  - {name: marksman, index: 0, position: {x: 60, y: -160}, level: 3, source: delivered}
-  - {name: marksman, index: 1, position: {x: -320, y: 110}, level: 7, rotated: true, equipments: [deployment_module], travelling: true, source: joined}
-  - {name: tarantula, index: 2, position: {x: -285, y: -65}, level: 5, source: joined}
-  contraptions:
-  - {name: missile, index: 0, position: {x: -110, y: -45}}
-  battle_skills:
-  - {name: mobilize_battleship, positions: [{x: 170, y: -20}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_targeting_system, attack_enhancement_ii, quick_teleport]
+    techs:
+      marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
+    units:
+    - {name: marksman, index: 0, position: {x: 60, y: -160}, level: 3, source: delivered}
+    - {name: marksman, index: 1, position: {x: -320, y: 110}, level: 7, rotated: true, equipments: [deployment_module], travelling: true, source: joined}
+    - {name: tarantula, index: 2, position: {x: -285, y: -65}, level: 5, source: joined}
+    contraptions:
+    - {name: missile, index: 0, position: {x: -110, y: -45}}
+    tactics:
+    - {name: mobilize_battleship, positions: [{x: 170, y: -20}]}
+  south:
+    team: blue
+    modifiers: [advanced_defensive_tactics, attack_enhancement, extended_range_fortress, quick_teleport]
+    techs:
+      fortress: [fang_production]
+    units:
+    - {name: marksman, index: 0, position: {x: -80, y: -40}, level: 3, source: delivered}
+    - {name: fortress, index: 1, position: {x: -320, y: 100}, level: 4, equipments: [absorption_module], travelling: true, source: joined}
+    - {name: tarantula, index: 2, position: {x: 115, y: -65}, level: 9, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -95, y: -160}}
+structure_levels: {north_energy: 2, north_research: 1, south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 201

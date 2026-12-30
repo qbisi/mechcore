@@ -7,38 +7,38 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 124205572
 round: 2
-blue:
-  officers: [marksman_specialist, assault_raiden]
-  techs:
-    raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
-  blueprints: [attack_enhancement]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: raiden, index: 0, position: {x: 260, y: -150}, level: 4, exp: 10777/10777, rotated: true, equipments: [steel_ball_production_line]}
-  - {name: marksman, index: 1, position: {x: 60, y: -190}, level: 3, source: delivered}
-  - {name: typhoon, index: 2, position: {x: -170, y: -20}, level: 5, source: joined}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 100, y: -225}}
-  battle_skills:
-  - {name: lightning_storm, positions: [{x: -200, y: 195}]}
-red:
-  officers: [advanced_defensive_tactics, advanced_targeting_system, speed_specialist, extended_range_fortress]
-  techs:
-    fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [enhanced_range]
-  units:
-  - {name: fortress, index: 0, position: {x: 220, y: -30}, level: 4, exp: 7184/7184, equipments: [basic_laser_sight]}
-  - {name: phantom_ray, index: 1, position: {x: -235, y: -20}, level: 5, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: 135, y: -145}}
-  battle_skills:
-  - {name: nuke, positions: [{x: -235, y: -245}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement_ii, enhanced_range, extended_range_fortress, speed_specialist]
+    techs:
+      fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
+    units:
+    - {name: fortress, index: 0, position: {x: 220, y: -30}, level: 4, exp: 7184/7184, equipments: [basic_laser_sight]}
+    - {name: phantom_ray, index: 1, position: {x: -235, y: -20}, level: 5, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: 135, y: -145}}
+    tactics:
+    - {name: nuke, positions: [{x: -235, y: -245}]}
+  south:
+    team: blue
+    modifiers: [assault_raiden, attack_enhancement]
+    techs:
+      raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
+    units:
+    - {name: raiden, index: 0, position: {x: 260, y: -150}, level: 4, exp: 10777/10777, rotated: true, equipments: [steel_ball_production_line]}
+    - {name: marksman, index: 1, position: {x: 60, y: -190}, level: 3, source: delivered}
+    - {name: typhoon, index: 2, position: {x: -170, y: -20}, level: 5, source: joined}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 100, y: -225}}
+    tactics:
+    - {name: lightning_storm, positions: [{x: -200, y: 195}]}
+structure_levels: {south_energy: 4, south_research: 4}
 outcome:
   blue: {core_damage: 0}
   red:

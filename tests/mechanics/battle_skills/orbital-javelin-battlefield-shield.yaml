@@ -6,20 +6,23 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: melting_point, index: 0, position: {x: 0, y: -30}, source: joined}
-  - {name: vulcan, index: 1, position: {x: -90, y: -80}, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 0, y: -80}}
-red:
-  units:
-  - {name: fang, index: 0, position: {x: -5, y: -20}, source: joined}
-  battle_skills:
-  - {name: orbital_javelin, positions: [{x: 90, y: 80}]}
+sides:
+  north:
+    team: red
+    units:
+    - {name: fang, index: 0, position: {x: -5, y: -20}, source: joined}
+    tactics:
+    - {name: orbital_javelin, positions: [{x: 90, y: 80}]}
+  south:
+    team: blue
+    units:
+    - {name: melting_point, index: 0, position: {x: 0, y: -30}, source: joined}
+    - {name: vulcan, index: 1, position: {x: -90, y: -80}, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 0, y: -80}}
 outcome:
   blue:
     core_damage: 0

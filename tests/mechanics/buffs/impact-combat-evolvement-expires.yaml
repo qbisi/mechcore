@@ -8,21 +8,24 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: wasp, index: 0, position: {x: 5, y: -60}, source: joined}
-  battle_skills:
-  - {name: electromagnetic_impact, positions: [{x: -5, y: 135}]}
-red:
-  techs:
-    rhino: [combat_evolvement]
-  units:
-  - {name: rhino, index: 0, position: {x: 5, y: -135}, source: joined}
-  - {name: rhino, index: 1, position: {x: 5, y: -55}, source: joined}
-  - {name: rhino, index: 2, position: {x: -45, y: -55}, source: joined}
+sides:
+  north:
+    team: red
+    techs:
+      rhino: [combat_evolvement]
+    units:
+    - {name: rhino, index: 0, position: {x: 5, y: -135}, source: joined}
+    - {name: rhino, index: 1, position: {x: 5, y: -55}, source: joined}
+    - {name: rhino, index: 2, position: {x: -45, y: -55}, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: wasp, index: 0, position: {x: 5, y: -60}, source: joined}
+    tactics:
+    - {name: electromagnetic_impact, positions: [{x: -5, y: 135}]}
 outcome:
   blue:
     core_damage: 0

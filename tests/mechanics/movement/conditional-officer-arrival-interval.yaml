@@ -5,37 +5,36 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 305715427
 round: 3
-blue:
-  officers: [advanced_offensive_tactics, advanced_power_system, fire_badger_specialist, improved_sabertooth]
-  blueprints: [defense_enhancement_ii]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: sabertooth, index: 0, position: {x: -95, y: -85}, level: 3, exp: 2315/4630, rotated: true, equipments: [dominion_core]}
-  - {name: fire_badger, index: 1, position: {x: 95, y: -240}, source: delivered}
-  - {name: sledgehammer, index: 2, position: {x: 275, y: -160}, level: 9, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: 285, y: -265}}
-  battle_skills:
-  - {name: electromagnetic_impact, positions: [{x: 195, y: -85}]}
-red:
-  officers: [advanced_missile_device, quick_teleport, aerial_specialist, improved_wraith]
-  techs:
-    wraith: [high_explosive_ammo, field_maintenance, armor_enhancement, land_cruiser, range_enhancement, floating_artillery_array, degeneration_beam]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: wraith, index: 0, position: {x: 325, y: 175}, level: 5, equipments: [explosive_ammo], travelling: true, source: joined}
-  - {name: sledgehammer, index: 1, position: {x: -45, y: -80}, level: 9, source: joined}
-  contraptions:
-  - {name: missile, index: 0, position: {x: -120, y: -65}}
-  battle_skills:
-  - {name: orbital_javelin, positions: [{x: -215, y: 175}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_missile_device, aerial_specialist, attack_enhancement_ii, high_mobility, improved_wraith, quick_teleport]
+    techs:
+      wraith: [high_explosive_ammo, field_maintenance, armor_enhancement, land_cruiser, range_enhancement, floating_artillery_array, degeneration_beam]
+    units:
+    - {name: wraith, index: 0, position: {x: 325, y: 175}, level: 5, equipments: [explosive_ammo], travelling: true, source: joined}
+    - {name: sledgehammer, index: 1, position: {x: -45, y: -80}, level: 9, source: joined}
+    contraptions:
+    - {name: missile, index: 0, position: {x: -120, y: -65}}
+    tactics:
+    - {name: orbital_javelin, positions: [{x: -215, y: 175}]}
+  south:
+    team: blue
+    modifiers: [advanced_offensive_tactics, advanced_power_system, defense_enhancement_ii, improved_sabertooth]
+    units:
+    - {name: sabertooth, index: 0, position: {x: -95, y: -85}, level: 3, exp: 2315/4630, rotated: true, equipments: [dominion_core]}
+    - {name: fire_badger, index: 1, position: {x: 95, y: -240}, source: delivered}
+    - {name: sledgehammer, index: 2, position: {x: 275, y: -160}, level: 9, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: 285, y: -265}}
+    tactics:
+    - {name: electromagnetic_impact, positions: [{x: 195, y: -85}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 250

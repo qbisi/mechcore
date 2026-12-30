@@ -2,99 +2,98 @@
 # during its projectile burst after its retained target dies.
 kind: fight
 source: game
-map_id: 1012
+map: forest_eye
 seed: 1046298488
 round: 9
-blue:
-  officers: [additional_deployment_slot, basic_equipment_specialist, mass_produced_rhino]
-  techs:
-    rhino: [final_blitz, armor_enhancement, photon_coating]
-    mustang: [range_enhancement]
-    void_eye: [energy_shield, suppression_shots, electromagnetic_armor]
-  blueprints: [attack_enhancement_ii, defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range]
-  units:
-  - {name: fang, index: 0, position: {x: 20, y: -125}, exp: 600/600, rotated: true}
-  - {name: fang, index: 1, position: {x: 140, y: -135}, exp: 600/600, rotated: true}
-  - {name: fang, index: 2, position: {x: 260, y: -125}, exp: 600/600, rotated: true}
-  - {name: sledgehammer, index: 3, position: {x: 75, y: -150}, exp: 1300/1300}
-  - {name: sledgehammer, index: 4, position: {x: 205, y: -150}, exp: 1300/1300}
-  - {name: void_eye, index: 5, position: {x: 70, y: -170}, level: 3, exp: 1817/2315, equipments: [basic_laser_sight]}
-  - {name: void_eye, index: 6, position: {x: 210, y: -170}, level: 4, equipments: [basic_laser_sight]}
-  - {name: rhino, index: 7, position: {x: 335, y: 295}, level: 2, exp: 460/2591, equipments: [basic_heavy_armor]}
-  - {name: rhino, index: 8, position: {x: -335, y: 295}, exp: 625/1150, equipments: [basic_heavy_armor]}
-  - {name: rhino, index: 9, position: {x: 335, y: 195}, level: 2, exp: 316/2591, equipments: [basic_heavy_armor]}
-  - {name: crawler, index: 10, position: {x: 310, y: 205}, exp: 93/450}
-  - {name: crawler, index: 11, position: {x: -325, y: 260}, exp: 26/450, rotated: true}
-  - {name: void_eye, index: 12, position: {x: 110, y: -170}, level: 3, exp: 1795/2315, equipments: [basic_fire_control_system]}
-  - {name: phantom_ray, index: 13, position: {x: -195, y: -20}, level: 4, exp: 1621/4939, equipments: [basic_fire_control_system]}
-  - {name: crawler, index: 14, position: {x: -290, y: -285}, exp: 450/450, rotated: true}
-  - {name: void_eye, index: 15, position: {x: 170, y: -170}, level: 3, exp: 587/2315, equipments: [basic_fire_control_system]}
-  - {name: crawler, index: 16, position: {x: 140, y: -215}, exp: 450/450, rotated: true}
-  - {name: crawler, index: 17, position: {x: -150, y: -35}, exp: 323/450, rotated: true}
-  - {name: crawler, index: 18, position: {x: -150, y: -205}, exp: 273/450, rotated: true}
-  - {name: void_eye, index: 19, position: {x: 20, y: -160}, level: 2, exp: 285/1465}
-  - {name: void_eye, index: 20, position: {x: 260, y: -160}, level: 3}
-  - {name: void_eye, index: 21, position: {x: -180, y: -170}, exp: 489/650}
-  - {name: mustang, index: 24, position: {x: -195, y: -220}, level: 2}
-  - {name: mustang, index: 25, position: {x: 215, y: -220}, level: 3, equipments: [basic_amplifying_core]}
-  - {name: mustang, index: 26, position: {x: 85, y: -220}, exp: 769/1200}
-  - {name: mustang, index: 27, position: {x: -350, y: 215}}
-  - {name: mustang, index: 28, position: {x: 275, y: -220}, level: 2}
-  - {name: void_eye, index: 29, position: {x: -100, y: -160}, exp: 97/650}
-  - {name: crawler, index: 30, position: {x: 80, y: -105}, rotated: true, source: joined}
-  - {name: crawler, index: 31, position: {x: -250, y: -35}, rotated: true, source: joined}
-  - {name: crawler, index: 32, position: {x: 210, y: -95}, rotated: true, source: joined}
-  - {name: crawler, index: 33, position: {x: -15, y: -300}, source: joined}
-  battle_skills:
-  - {name: mobile_beacon, positions: [{x: -208, y: -33}, {x: -214, y: -57}, {x: -164, y: 119}]}
-  - {name: rhino_assault, positions: [{x: -229, y: 37}]}
-  - {name: photon_emission, positions: [{x: 152, y: -156}]}
-red:
-  officers: [additional_deployment_slot, training_specialist, advanced_offensive_tactics]
-  techs:
-    marksman: [aerial_specialization]
-    vulcan: [range_enhancement]
-    wasp: [electromagnetic_shot]
-    steel_ball: [range_enhancement]
-    hound: [range_enhancement]
-    centurion: [range_enhancement]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range]
-  units:
-  - {name: crawler, index: 0, position: {x: 120, y: -225}, exp: 450/450, rotated: true}
-  - {name: crawler, index: 1, position: {x: 0, y: -225}, exp: 450/450, rotated: true}
-  - {name: crawler, index: 2, position: {x: -120, y: -225}, exp: 450/450, rotated: true}
-  - {name: hound, index: 5, position: {x: -120, y: -190}, level: 2, exp: 324/1690}
-  - {name: hound, index: 6, position: {x: 120, y: -190}, level: 3, exp: 746/2671}
-  - {name: hound, index: 7, position: {x: -280, y: -200}, level: 2, exp: 551/1690}
-  - {name: crawler, index: 8, position: {x: -290, y: -235}, exp: 450/450, rotated: true}
-  - {name: hound, index: 9, position: {x: 0, y: -190}, level: 2, exp: 534/1690}
-  - {name: steel_ball, index: 10, position: {x: -260, y: -285}, exp: 1000/1000, rotated: true}
-  - {name: centurion, index: 11, position: {x: -115, y: -165}, level: 2, exp: 2806/5070}
-  - {name: wasp, index: 12, position: {x: 240, y: -265}, level: 4, exp: 4041/4041, rotated: true}
-  - {name: wasp, index: 13, position: {x: -280, y: -285}, level: 2, exp: 2028/2028, rotated: true}
-  - {name: centurion, index: 14, position: {x: -185, y: -165}, level: 2, exp: 638/5070}
-  - {name: centurion, index: 15, position: {x: 185, y: -165}, level: 2, exp: 1923/5070}
-  - {name: centurion, index: 16, position: {x: 115, y: -165}, level: 2, exp: 1893/5070}
-  - {name: crawler, index: 17, position: {x: 110, y: -115}, exp: 450/450, rotated: true}
-  - {name: hound, index: 18, position: {x: -60, y: -190}, exp: 288/750}
-  - {name: hound, index: 19, position: {x: 60, y: -190}, exp: 596/750}
-  - {name: marksman, index: 20, position: {x: 90, y: -160}, level: 4, exp: 2919/2919}
-  - {name: marksman, index: 21, position: {x: 160, y: -160}, level: 4, exp: 2919/2919}
-  - {name: centurion, index: 22, position: {x: 5, y: -165}, exp: 2020/2250}
-  - {name: crawler, index: 23, position: {x: 60, y: -225}, exp: 345/450, rotated: true}
-  - {name: stormcaller, index: 24, position: {x: -155, y: -140}, exp: 579/1100}
-  - {name: fang, index: 26, position: {x: -120, y: -105}, exp: 11/600, rotated: true}
-  - {name: vulcan, index: 27, position: {x: 220, y: -200}, source: joined}
-  - {name: vulcan, index: 28, position: {x: -80, y: -160}, source: joined}
-  - {name: crawler, index: 29, position: {x: -60, y: -225}, rotated: true, source: joined}
-  contraptions:
-  - {name: missile, index: 18, position: {x: -297, y: -205}}
-  - {name: missile, index: 19, position: {x: -297, y: -286}}
-  battle_skills:
-  - {name: rhino_assault, positions: [{x: 279, y: 257}]}
-  - {name: mobile_beacon, positions: [{x: -145, y: -172}, {x: -143, y: -106}, {x: -143, y: -105}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics, attack_enhancement, enhanced_range]
+    techs:
+      marksman: [aerial_specialization]
+      vulcan: [range_enhancement]
+      wasp: [electromagnetic_shot]
+      steel_ball: [range_enhancement]
+      hound: [range_enhancement]
+      centurion: [range_enhancement]
+    units:
+    - {name: crawler, index: 0, position: {x: 120, y: -225}, exp: 450/450, rotated: true}
+    - {name: crawler, index: 1, position: {x: 0, y: -225}, exp: 450/450, rotated: true}
+    - {name: crawler, index: 2, position: {x: -120, y: -225}, exp: 450/450, rotated: true}
+    - {name: hound, index: 5, position: {x: -120, y: -190}, level: 2, exp: 324/1690}
+    - {name: hound, index: 6, position: {x: 120, y: -190}, level: 3, exp: 746/2671}
+    - {name: hound, index: 7, position: {x: -280, y: -200}, level: 2, exp: 551/1690}
+    - {name: crawler, index: 8, position: {x: -290, y: -235}, exp: 450/450, rotated: true}
+    - {name: hound, index: 9, position: {x: 0, y: -190}, level: 2, exp: 534/1690}
+    - {name: steel_ball, index: 10, position: {x: -260, y: -285}, exp: 1000/1000, rotated: true}
+    - {name: centurion, index: 11, position: {x: -115, y: -165}, level: 2, exp: 2806/5070}
+    - {name: wasp, index: 12, position: {x: 240, y: -265}, level: 4, exp: 4041/4041, rotated: true}
+    - {name: wasp, index: 13, position: {x: -280, y: -285}, level: 2, exp: 2028/2028, rotated: true}
+    - {name: centurion, index: 14, position: {x: -185, y: -165}, level: 2, exp: 638/5070}
+    - {name: centurion, index: 15, position: {x: 185, y: -165}, level: 2, exp: 1923/5070}
+    - {name: centurion, index: 16, position: {x: 115, y: -165}, level: 2, exp: 1893/5070}
+    - {name: crawler, index: 17, position: {x: 110, y: -115}, exp: 450/450, rotated: true}
+    - {name: hound, index: 18, position: {x: -60, y: -190}, exp: 288/750}
+    - {name: hound, index: 19, position: {x: 60, y: -190}, exp: 596/750}
+    - {name: marksman, index: 20, position: {x: 90, y: -160}, level: 4, exp: 2919/2919}
+    - {name: marksman, index: 21, position: {x: 160, y: -160}, level: 4, exp: 2919/2919}
+    - {name: centurion, index: 22, position: {x: 5, y: -165}, exp: 2020/2250}
+    - {name: crawler, index: 23, position: {x: 60, y: -225}, exp: 345/450, rotated: true}
+    - {name: stormcaller, index: 24, position: {x: -155, y: -140}, exp: 579/1100}
+    - {name: fang, index: 26, position: {x: -120, y: -105}, exp: 11/600, rotated: true}
+    - {name: vulcan, index: 27, position: {x: 220, y: -200}, source: joined}
+    - {name: vulcan, index: 28, position: {x: -80, y: -160}, source: joined}
+    - {name: crawler, index: 29, position: {x: -60, y: -225}, rotated: true, source: joined}
+    contraptions:
+    - {name: missile, index: 18, position: {x: -297, y: -205}}
+    - {name: missile, index: 19, position: {x: -297, y: -286}}
+    tactics:
+    - {name: rhino_assault, positions: [{x: 279, y: 257}]}
+    - {name: mobile_beacon, positions: [{x: -145, y: -172}, {x: -143, y: -106}, {x: -143, y: -105}]}
+  south:
+    team: blue
+    modifiers: [attack_enhancement_ii, defense_enhancement_ii, enhanced_range, mass_produced_rhino]
+    techs:
+      rhino: [final_blitz, armor_enhancement, photon_coating]
+      mustang: [range_enhancement]
+      void_eye: [energy_shield, suppression_shots, electromagnetic_armor]
+    units:
+    - {name: fang, index: 0, position: {x: 20, y: -125}, exp: 600/600, rotated: true}
+    - {name: fang, index: 1, position: {x: 140, y: -135}, exp: 600/600, rotated: true}
+    - {name: fang, index: 2, position: {x: 260, y: -125}, exp: 600/600, rotated: true}
+    - {name: sledgehammer, index: 3, position: {x: 75, y: -150}, exp: 1300/1300}
+    - {name: sledgehammer, index: 4, position: {x: 205, y: -150}, exp: 1300/1300}
+    - {name: void_eye, index: 5, position: {x: 70, y: -170}, level: 3, exp: 1817/2315, equipments: [basic_laser_sight]}
+    - {name: void_eye, index: 6, position: {x: 210, y: -170}, level: 4, equipments: [basic_laser_sight]}
+    - {name: rhino, index: 7, position: {x: 335, y: 295}, level: 2, exp: 460/2591, equipments: [basic_heavy_armor]}
+    - {name: rhino, index: 8, position: {x: -335, y: 295}, exp: 625/1150, equipments: [basic_heavy_armor]}
+    - {name: rhino, index: 9, position: {x: 335, y: 195}, level: 2, exp: 316/2591, equipments: [basic_heavy_armor]}
+    - {name: crawler, index: 10, position: {x: 310, y: 205}, exp: 93/450}
+    - {name: crawler, index: 11, position: {x: -325, y: 260}, exp: 26/450, rotated: true}
+    - {name: void_eye, index: 12, position: {x: 110, y: -170}, level: 3, exp: 1795/2315, equipments: [basic_fire_control_system]}
+    - {name: phantom_ray, index: 13, position: {x: -195, y: -20}, level: 4, exp: 1621/4939, equipments: [basic_fire_control_system]}
+    - {name: crawler, index: 14, position: {x: -290, y: -285}, exp: 450/450, rotated: true}
+    - {name: void_eye, index: 15, position: {x: 170, y: -170}, level: 3, exp: 587/2315, equipments: [basic_fire_control_system]}
+    - {name: crawler, index: 16, position: {x: 140, y: -215}, exp: 450/450, rotated: true}
+    - {name: crawler, index: 17, position: {x: -150, y: -35}, exp: 323/450, rotated: true}
+    - {name: crawler, index: 18, position: {x: -150, y: -205}, exp: 273/450, rotated: true}
+    - {name: void_eye, index: 19, position: {x: 20, y: -160}, level: 2, exp: 285/1465}
+    - {name: void_eye, index: 20, position: {x: 260, y: -160}, level: 3}
+    - {name: void_eye, index: 21, position: {x: -180, y: -170}, exp: 489/650}
+    - {name: mustang, index: 24, position: {x: -195, y: -220}, level: 2}
+    - {name: mustang, index: 25, position: {x: 215, y: -220}, level: 3, equipments: [basic_amplifying_core]}
+    - {name: mustang, index: 26, position: {x: 85, y: -220}, exp: 769/1200}
+    - {name: mustang, index: 27, position: {x: -350, y: 215}}
+    - {name: mustang, index: 28, position: {x: 275, y: -220}, level: 2}
+    - {name: void_eye, index: 29, position: {x: -100, y: -160}, exp: 97/650}
+    - {name: crawler, index: 30, position: {x: 80, y: -105}, rotated: true, source: joined}
+    - {name: crawler, index: 31, position: {x: -250, y: -35}, rotated: true, source: joined}
+    - {name: crawler, index: 32, position: {x: 210, y: -95}, rotated: true, source: joined}
+    - {name: crawler, index: 33, position: {x: -15, y: -300}, source: joined}
+    tactics:
+    - {name: mobile_beacon, positions: [{x: -208, y: -33}, {x: -214, y: -57}, {x: -164, y: 119}]}
+    - {name: rhino_assault, positions: [{x: -229, y: 37}]}
+    - {name: photon_emission, positions: [{x: 152, y: -156}]}
 outcome:
   blue:
     core_damage: 0

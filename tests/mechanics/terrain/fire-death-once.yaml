@@ -4,37 +4,35 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1682070975
 round: 3
-blue:
-  officers: [advanced_shield_device, fortified_specialist]
-  techs:
-    fire_badger: [napalm, field_maintenance, range_enhancement, scorching_fire, scorching_charge, ignite, counter_fire]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [1, 1]
-  units:
-  - {name: fire_badger, index: 0, position: {x: -65, y: -100}, level: 9, exp: 4709/9418, equipments: [improved_firepower_control_system]}
-  - {name: vulcan, index: 1, position: {x: -150, y: -100}, level: 3, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 220, y: -235}}
-  battle_skills:
-  - {name: heavy_missile_strike, positions: [{x: 265, y: -245}]}
-red:
-  officers: [quick_teleport, extended_range_sledgehammer]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: sledgehammer, index: 0, position: {x: 310, y: 255}, level: 9, equipments: [explosive_ammo], travelling: true, source: joined}
-  - {name: crawler, index: 1, position: {x: -265, y: -260}, level: 4, source: joined}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: -185, y: -295}}
-  battle_skills:
-  - {name: incendiary_bomb, positions: [{x: -50, y: -125}, {x: -180, y: -74}]}
+sides:
+  north:
+    team: red
+    modifiers: [defense_enhancement, extended_range_sledgehammer, high_mobility, quick_teleport]
+    units:
+    - {name: sledgehammer, index: 0, position: {x: 310, y: 255}, level: 9, equipments: [explosive_ammo], travelling: true, source: joined}
+    - {name: crawler, index: 1, position: {x: -265, y: -260}, level: 4, source: joined}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: -185, y: -295}}
+    tactics:
+    - {name: incendiary_bomb, positions: [{x: -50, y: -125}, {x: -180, y: -74}]}
+  south:
+    team: blue
+    modifiers: [advanced_shield_device, attack_enhancement_ii, fortified_specialist, high_mobility]
+    techs:
+      fire_badger: [napalm, field_maintenance, range_enhancement, scorching_fire, scorching_charge, ignite, counter_fire]
+    units:
+    - {name: fire_badger, index: 0, position: {x: -65, y: -100}, level: 9, exp: 4709/9418, equipments: [improved_firepower_control_system]}
+    - {name: vulcan, index: 1, position: {x: -150, y: -100}, level: 3, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 220, y: -235}}
+    tactics:
+    - {name: heavy_missile_strike, positions: [{x: 265, y: -245}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 1, south_research: 1}
 outcome:
   blue:
     core_damage: 0

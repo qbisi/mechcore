@@ -6,38 +6,37 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 448107360
 round: 4
-blue:
-  officers: [advanced_shield_device, advanced_offensive_tactics, typhoon_specialist, assault_raiden]
-  techs:
-    raiden: [fork]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: raiden, index: 0, position: {x: 240, y: -40}, level: 4, exp: 10777/10777, rotated: true, equipments: [tank_production_line]}
-  - {name: typhoon, index: 1, position: {x: -40, y: -80}, source: delivered}
-  - {name: wasp, index: 2, position: {x: 225, y: -220}, level: 3, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -20, y: -135}}
-  battle_skills:
-  - {name: acid_blast, positions: [{x: -40, y: -215}, {x: 69, y: -301}]}
-red:
-  officers: [advanced_shield_device, typhoon_specialist]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [2, 2]
-  units:
-  - {name: mountain, index: 0, position: {x: -75, y: -265}, level: 7, exp: 20148/20148}
-  - {name: typhoon, index: 1, position: {x: 180, y: -100}, source: delivered}
-  - {name: steel_ball, index: 2, position: {x: -175, y: -180}, level: 8, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 215, y: -85}}
-  battle_skills:
-  - {name: rhino_assault, positions: [{x: -295, y: 290}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_shield_device, defense_enhancement, high_mobility]
+    units:
+    - {name: mountain, index: 0, position: {x: -75, y: -265}, level: 7, exp: 20148/20148}
+    - {name: typhoon, index: 1, position: {x: 180, y: -100}, source: delivered}
+    - {name: steel_ball, index: 2, position: {x: -175, y: -180}, level: 8, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 215, y: -85}}
+    tactics:
+    - {name: rhino_assault, positions: [{x: -295, y: 290}]}
+  south:
+    team: blue
+    modifiers: [advanced_offensive_tactics, advanced_shield_device, assault_raiden, high_mobility]
+    techs:
+      raiden: [fork]
+    units:
+    - {name: raiden, index: 0, position: {x: 240, y: -40}, level: 4, exp: 10777/10777, rotated: true, equipments: [tank_production_line]}
+    - {name: typhoon, index: 1, position: {x: -40, y: -80}, source: delivered}
+    - {name: wasp, index: 2, position: {x: 225, y: -220}, level: 3, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -20, y: -135}}
+    tactics:
+    - {name: acid_blast, positions: [{x: -40, y: -215}, {x: 69, y: -301}]}
+structure_levels: {north_energy: 2, north_research: 2, south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 625

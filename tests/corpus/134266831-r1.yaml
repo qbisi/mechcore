@@ -6,35 +6,37 @@
 
 kind: fight
 source: game
-map_id: 1011
+map: forest_eye
 seed: 746343185
 round: 1
-blue:
-  officers: [quick_supply_specialist]
-  units:
-  - {name: arclight, index: 0, position: {x: 50, y: -70}, source: joined}
-  - {name: arclight, index: 1, position: {x: 140, y: -70}, source: joined}
-  - {name: arclight, index: 2, position: {x: 230, y: -70}, source: joined}
-  - {name: sabertooth, index: 3, position: {x: 185, y: -65}, source: joined}
-  - {name: sabertooth, index: 4, position: {x: 95, y: -65}, source: joined}
-  - {name: crawler, index: 5, position: {x: 90, y: -125}, rotated: true, source: joined}
-  - {name: crawler, index: 6, position: {x: 190, y: -125}, rotated: true, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-red:
-  officers: [fortified_specialist]
-  units:
-  - {name: crawler, index: 0, position: {x: 290, y: -265}, rotated: true, source: joined}
-  - {name: crawler, index: 1, position: {x: -290, y: -255}, rotated: true, source: joined}
-  - {name: crawler, index: 2, position: {x: -135, y: -190}, source: joined}
-  - {name: sabertooth, index: 3, position: {x: 5, y: -105}, source: joined}
-  - {name: sabertooth, index: 4, position: {x: -75, y: -105}, source: joined}
-  - {name: crawler, index: 5, position: {x: 145, y: -190}, source: joined}
-  - {name: crawler, index: 6, position: {x: 0, y: -255}, rotated: true, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+sides:
+  north:
+    team: red
+    modifiers: [fortified_specialist]
+    units:
+    - {name: crawler, index: 0, position: {x: 290, y: -265}, rotated: true, source: joined}
+    - {name: crawler, index: 1, position: {x: -290, y: -255}, rotated: true, source: joined}
+    - {name: crawler, index: 2, position: {x: -135, y: -190}, source: joined}
+    - {name: sabertooth, index: 3, position: {x: 5, y: -105}, source: joined}
+    - {name: sabertooth, index: 4, position: {x: -75, y: -105}, source: joined}
+    - {name: crawler, index: 5, position: {x: 145, y: -190}, source: joined}
+    - {name: crawler, index: 6, position: {x: 0, y: -255}, rotated: true, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  south:
+    team: blue
+    units:
+    - {name: arclight, index: 0, position: {x: 50, y: -70}, source: joined}
+    - {name: arclight, index: 1, position: {x: 140, y: -70}, source: joined}
+    - {name: arclight, index: 2, position: {x: 230, y: -70}, source: joined}
+    - {name: sabertooth, index: 3, position: {x: 185, y: -65}, source: joined}
+    - {name: sabertooth, index: 4, position: {x: 95, y: -65}, source: joined}
+    - {name: crawler, index: 5, position: {x: 90, y: -125}, rotated: true, source: joined}
+    - {name: crawler, index: 6, position: {x: 190, y: -125}, rotated: true, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
 outcome:
   blue:
     core_damage: 0

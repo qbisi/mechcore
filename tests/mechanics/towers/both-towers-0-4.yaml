@@ -4,17 +4,20 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  tower_strengthen_levels: [0, 4]
-  units:
-  - {name: fang, index: 0, position: {x: 5, y: -300}, source: joined}
-red:
-  units:
-  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
-  - {name: steel_ball, index: 1, position: {x: -145, y: -20}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
+    - {name: steel_ball, index: 1, position: {x: -145, y: -20}, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: fang, index: 0, position: {x: 5, y: -300}, source: joined}
+structure_levels: {south_research: 4}
 outcome:
   blue: {core_damage: 400}
   red:

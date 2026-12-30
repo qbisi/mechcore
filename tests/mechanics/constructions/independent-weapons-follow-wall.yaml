@@ -4,39 +4,38 @@
 # splash-event ordering outside this control. Rows read from the native game.
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1176626765
 round: 4
-blue:
-  officers: [advanced_shield_device, quick_teleport, rhino_specialist, improved_overlord]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [high_mobility]
-  units:
-  - {name: rhino, index: 0, position: {x: 65, y: -175}, level: 2, source: delivered}
-  - {name: overlord, index: 1, position: {x: -335, y: 45}, level: 6, travelling: true, source: joined}
-  - {name: vulcan, index: 2, position: {x: 50, y: -60}, level: 5, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -225, y: -80}}
-  battle_skills:
-  - {name: acid_blast, positions: [{x: 235, y: -140}, {x: 146, y: -31}]}
-red:
-  officers: [advanced_offensive_tactics, advanced_targeting_system, speed_specialist, improved_war_factory]
-  techs:
-    war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: war_factory, index: 0, position: {x: 15, y: -95}, level: 5, source: joined}
-  - {name: stormcaller, index: 1, position: {x: 165, y: -270}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 25, y: -35}}
-  battle_skills:
-  - {name: ion_blast, positions: [{x: 15, y: -225}, {x: 22, y: -45}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics, advanced_targeting_system, attack_enhancement, enhanced_range, high_mobility, improved_war_factory, speed_specialist]
+    techs:
+      war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
+    units:
+    - {name: war_factory, index: 0, position: {x: 15, y: -95}, level: 5, source: joined}
+    - {name: stormcaller, index: 1, position: {x: 165, y: -270}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 25, y: -35}}
+    tactics:
+    - {name: ion_blast, positions: [{x: 15, y: -225}, {x: 22, y: -45}]}
+  south:
+    team: blue
+    modifiers: [advanced_shield_device, attack_enhancement_ii, high_mobility, improved_overlord, quick_teleport]
+    units:
+    - {name: rhino, index: 0, position: {x: 65, y: -175}, level: 2, source: delivered}
+    - {name: overlord, index: 1, position: {x: -335, y: 45}, level: 6, travelling: true, source: joined}
+    - {name: vulcan, index: 2, position: {x: 50, y: -60}, level: 5, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -225, y: -80}}
+    tactics:
+    - {name: acid_blast, positions: [{x: 235, y: -140}, {x: 146, y: -31}]}
+structure_levels: {north_energy: 4, north_research: 4}
 outcome:
   blue:
     core_damage: 733

@@ -4,89 +4,88 @@
 # node is reached only by the following strike. Pins the full native fight.
 kind: fight
 source: game
-map_id: 1012
+map: forest_eye
 seed: 1248080687
 round: 8
-blue:
-  officers: [additional_deployment_slot, advanced_power_system, speed_specialist]
-  techs:
-    melting_point: [range_enhancement]
-    wasp: [range_enhancement]
-    wraith: [degeneration_beam]
-    sabertooth: [missile_interceptor, anti_air_missile]
-    hound: [armor_enhancement]
-  blueprints: [defense_enhancement, attack_enhancement_ii]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  units:
-  - {name: hound, index: 0, position: {x: -230, y: -70}, exp: 477/750}
-  - {name: hound, index: 1, position: {x: -140, y: -70}, level: 2, exp: 1416/1690}
-  - {name: hound, index: 2, position: {x: -50, y: -70}, level: 2, exp: 517/1690}
-  - {name: sabertooth, index: 3, position: {x: -185, y: -65}, level: 2, exp: 1113/2929}
-  - {name: sabertooth, index: 4, position: {x: -95, y: -65}, level: 3, exp: 1594/4630}
-  - {name: crawler, index: 5, position: {x: -210, y: -35}, exp: 126/450, rotated: true}
-  - {name: crawler, index: 6, position: {x: -50, y: -105}, exp: 450/450, rotated: true}
-  - {name: sabertooth, index: 7, position: {x: -5, y: -95}, level: 2, exp: 1466/2929}
-  - {name: hound, index: 8, position: {x: 40, y: -100}, level: 2, exp: 601/1690}
-  - {name: crawler, index: 11, position: {x: 40, y: -65}, exp: 120/450, rotated: true}
-  - {name: crawler, index: 12, position: {x: 310, y: 245}, exp: 450/450}
-  - {name: sabertooth, index: 14, position: {x: 265, y: -165}, level: 3, exp: 1446/4630}
-  - {name: sabertooth, index: 15, position: {x: 165, y: -165}, level: 2, exp: 737/2929}
-  - {name: crawler, index: 16, position: {x: 140, y: -135}, exp: 355/450, rotated: true}
-  - {name: wasp, index: 18, position: {x: 290, y: -155}, level: 2, rotated: true}
-  - {name: wasp, index: 19, position: {x: -250, y: -285}, level: 2, exp: 1141/2028, rotated: true}
-  - {name: wasp, index: 20, position: {x: -290, y: -65}, exp: 403/900, rotated: true}
-  - {name: hound, index: 21, position: {x: 110, y: -150}, exp: 480/750}
-  - {name: hound, index: 22, position: {x: -230, y: -240}, exp: 367/750, rotated: true}
-  - {name: hound, index: 23, position: {x: 230, y: -170}, exp: 608/750}
-  - {name: hound, index: 24, position: {x: -10, y: -220}, level: 2, exp: 1001/1690}
-  - {name: sabertooth, index: 25, position: {x: 75, y: -145}, exp: 474/1300}
-  - {name: wasp, index: 26, position: {x: 250, y: -285}, level: 2, rotated: true}
-  - {name: crawler, index: 27, position: {x: 240, y: -135}, exp: 199/450, rotated: true}
-  - {name: melting_point, index: 28, position: {x: -140, y: -100}, equipments: [absorption_module], source: joined}
-  - {name: wasp, index: 29, position: {x: 0, y: -285}, rotated: true, source: joined}
-  - {name: fang, index: 30, position: {x: -140, y: -225}, rotated: true, source: joined}
-  battle_skills:
-  - {name: missile_strike, positions: [{x: 163, y: 229}]}
-red:
-  officers: [additional_deployment_slot, quick_supply_specialist]
-  techs:
-    wasp: [aerial_specialization, range_enhancement]
-    fire_badger: [scorching_charge, counter_fire]
-    phantom_ray: [ground_targeting]
-  blueprints: [attack_enhancement, defense_enhancement]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [1, 1]
-  units:
-  - {name: marksman, index: 0, position: {x: -90, y: -160}, level: 2, exp: 1078/1465}
-  - {name: marksman, index: 1, position: {x: 10, y: -160}, level: 3, exp: 450/2315}
-  - {name: marksman, index: 2, position: {x: 100, y: -160}, level: 3, exp: 703/2315}
-  - {name: fire_badger, index: 3, position: {x: 125, y: -130}, exp: 1295/1400}
-  - {name: fire_badger, index: 4, position: {x: -125, y: -130}, level: 2, exp: 915/3154}
-  - {name: crawler, index: 5, position: {x: 100, y: -205}, exp: 450/450, rotated: true}
-  - {name: crawler, index: 6, position: {x: -90, y: -205}, exp: 450/450, rotated: true}
-  - {name: fire_badger, index: 7, position: {x: 125, y: -30}, exp: 886/1400}
-  - {name: phantom_ray, index: 8, position: {x: -225, y: -40}, level: 2, exp: 451/2479}
-  - {name: phantom_ray, index: 9, position: {x: -275, y: -40}, level: 2, exp: 512/2479}
-  - {name: fang, index: 10, position: {x: 50, y: -155}, exp: 600/600, rotated: true}
-  - {name: fang, index: 11, position: {x: 180, y: -145}, exp: 600/600, rotated: true}
-  - {name: fire_badger, index: 12, position: {x: 200, y: -185}, exp: 1400/1400, rotated: true}
-  - {name: fire_badger, index: 13, position: {x: -200, y: -185}, exp: 1137/1400, rotated: true}
-  - {name: crawler, index: 14, position: {x: -245, y: -20}, exp: 450/450}
-  - {name: fang, index: 16, position: {x: -170, y: -185}, exp: 600/600, rotated: true}
-  - {name: fang, index: 17, position: {x: -60, y: -155}, exp: 345/600, rotated: true}
-  - {name: wasp, index: 18, position: {x: 125, y: -260}, level: 2, exp: 910/2028}
-  - {name: wasp, index: 19, position: {x: -145, y: -250}, level: 2, exp: 866/2028}
-  - {name: wasp, index: 20, position: {x: 35, y: -250}, level: 2, exp: 640/2028}
-  - {name: abyss, index: 21, position: {x: 145, y: -215}, exp: 1055/4800}
-  - {name: abyss, index: 22, position: {x: -255, y: -185}, source: joined}
-  - {name: fang, index: 23, position: {x: -5, y: -140}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  contraptions:
-  - {name: missile, index: 1, position: {x: 48, y: -13}}
-  - {name: missile, index: 2, position: {x: -299, y: -13}}
-  battle_skills:
-  - {name: mobile_beacon, positions: [{x: -249, y: -34}, {x: -244, y: -180}, {x: -243, y: -175}]}
+sides:
+  north:
+    team: red
+    modifiers: [attack_enhancement, defense_enhancement, enhanced_range, high_mobility]
+    techs:
+      wasp: [aerial_specialization, range_enhancement]
+      fire_badger: [scorching_charge, counter_fire]
+      phantom_ray: [ground_targeting]
+    units:
+    - {name: marksman, index: 0, position: {x: -90, y: -160}, level: 2, exp: 1078/1465}
+    - {name: marksman, index: 1, position: {x: 10, y: -160}, level: 3, exp: 450/2315}
+    - {name: marksman, index: 2, position: {x: 100, y: -160}, level: 3, exp: 703/2315}
+    - {name: fire_badger, index: 3, position: {x: 125, y: -130}, exp: 1295/1400}
+    - {name: fire_badger, index: 4, position: {x: -125, y: -130}, level: 2, exp: 915/3154}
+    - {name: crawler, index: 5, position: {x: 100, y: -205}, exp: 450/450, rotated: true}
+    - {name: crawler, index: 6, position: {x: -90, y: -205}, exp: 450/450, rotated: true}
+    - {name: fire_badger, index: 7, position: {x: 125, y: -30}, exp: 886/1400}
+    - {name: phantom_ray, index: 8, position: {x: -225, y: -40}, level: 2, exp: 451/2479}
+    - {name: phantom_ray, index: 9, position: {x: -275, y: -40}, level: 2, exp: 512/2479}
+    - {name: fang, index: 10, position: {x: 50, y: -155}, exp: 600/600, rotated: true}
+    - {name: fang, index: 11, position: {x: 180, y: -145}, exp: 600/600, rotated: true}
+    - {name: fire_badger, index: 12, position: {x: 200, y: -185}, exp: 1400/1400, rotated: true}
+    - {name: fire_badger, index: 13, position: {x: -200, y: -185}, exp: 1137/1400, rotated: true}
+    - {name: crawler, index: 14, position: {x: -245, y: -20}, exp: 450/450}
+    - {name: fang, index: 16, position: {x: -170, y: -185}, exp: 600/600, rotated: true}
+    - {name: fang, index: 17, position: {x: -60, y: -155}, exp: 345/600, rotated: true}
+    - {name: wasp, index: 18, position: {x: 125, y: -260}, level: 2, exp: 910/2028}
+    - {name: wasp, index: 19, position: {x: -145, y: -250}, level: 2, exp: 866/2028}
+    - {name: wasp, index: 20, position: {x: 35, y: -250}, level: 2, exp: 640/2028}
+    - {name: abyss, index: 21, position: {x: 145, y: -215}, exp: 1055/4800}
+    - {name: abyss, index: 22, position: {x: -255, y: -185}, source: joined}
+    - {name: fang, index: 23, position: {x: -5, y: -140}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    contraptions:
+    - {name: missile, index: 1, position: {x: 48, y: -13}}
+    - {name: missile, index: 2, position: {x: -299, y: -13}}
+    tactics:
+    - {name: mobile_beacon, positions: [{x: -249, y: -34}, {x: -244, y: -180}, {x: -243, y: -175}]}
+  south:
+    team: blue
+    modifiers: [advanced_power_system, attack_enhancement_ii, defense_enhancement, enhanced_range, high_mobility, speed_specialist]
+    techs:
+      melting_point: [range_enhancement]
+      wasp: [range_enhancement]
+      wraith: [degeneration_beam]
+      sabertooth: [missile_interceptor, anti_air_missile]
+      hound: [armor_enhancement]
+    units:
+    - {name: hound, index: 0, position: {x: -230, y: -70}, exp: 477/750}
+    - {name: hound, index: 1, position: {x: -140, y: -70}, level: 2, exp: 1416/1690}
+    - {name: hound, index: 2, position: {x: -50, y: -70}, level: 2, exp: 517/1690}
+    - {name: sabertooth, index: 3, position: {x: -185, y: -65}, level: 2, exp: 1113/2929}
+    - {name: sabertooth, index: 4, position: {x: -95, y: -65}, level: 3, exp: 1594/4630}
+    - {name: crawler, index: 5, position: {x: -210, y: -35}, exp: 126/450, rotated: true}
+    - {name: crawler, index: 6, position: {x: -50, y: -105}, exp: 450/450, rotated: true}
+    - {name: sabertooth, index: 7, position: {x: -5, y: -95}, level: 2, exp: 1466/2929}
+    - {name: hound, index: 8, position: {x: 40, y: -100}, level: 2, exp: 601/1690}
+    - {name: crawler, index: 11, position: {x: 40, y: -65}, exp: 120/450, rotated: true}
+    - {name: crawler, index: 12, position: {x: 310, y: 245}, exp: 450/450}
+    - {name: sabertooth, index: 14, position: {x: 265, y: -165}, level: 3, exp: 1446/4630}
+    - {name: sabertooth, index: 15, position: {x: 165, y: -165}, level: 2, exp: 737/2929}
+    - {name: crawler, index: 16, position: {x: 140, y: -135}, exp: 355/450, rotated: true}
+    - {name: wasp, index: 18, position: {x: 290, y: -155}, level: 2, rotated: true}
+    - {name: wasp, index: 19, position: {x: -250, y: -285}, level: 2, exp: 1141/2028, rotated: true}
+    - {name: wasp, index: 20, position: {x: -290, y: -65}, exp: 403/900, rotated: true}
+    - {name: hound, index: 21, position: {x: 110, y: -150}, exp: 480/750}
+    - {name: hound, index: 22, position: {x: -230, y: -240}, exp: 367/750, rotated: true}
+    - {name: hound, index: 23, position: {x: 230, y: -170}, exp: 608/750}
+    - {name: hound, index: 24, position: {x: -10, y: -220}, level: 2, exp: 1001/1690}
+    - {name: sabertooth, index: 25, position: {x: 75, y: -145}, exp: 474/1300}
+    - {name: wasp, index: 26, position: {x: 250, y: -285}, level: 2, rotated: true}
+    - {name: crawler, index: 27, position: {x: 240, y: -135}, exp: 199/450, rotated: true}
+    - {name: melting_point, index: 28, position: {x: -140, y: -100}, equipments: [absorption_module], source: joined}
+    - {name: wasp, index: 29, position: {x: 0, y: -285}, rotated: true, source: joined}
+    - {name: fang, index: 30, position: {x: -140, y: -225}, rotated: true, source: joined}
+    tactics:
+    - {name: missile_strike, positions: [{x: 163, y: 229}]}
+structure_levels: {north_energy: 1, north_research: 1}
 outcome:
   blue:
     core_damage: 0
