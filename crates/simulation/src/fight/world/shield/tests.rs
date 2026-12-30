@@ -193,6 +193,7 @@ fn shield_contraption_scales_with_specialist_and_retains_surviving_index() {
                 opening_core_hp: None,
                 card: None,
                 economy: None,
+                grants: Vec::new(),
                 filter: None,
                 deferred: false,
                 effects: vec![Effect::StatModifiers(StatModifiersEffect {

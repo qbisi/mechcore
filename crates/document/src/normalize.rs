@@ -589,11 +589,7 @@ impl Builder<'_> {
     fn fit_recovery_modules(&mut self, index: i32) -> Result<(), String> {
         let unit =
             unit_id_from_type(&self.unit(index)?.type_name).ok_or("unknown recovered unit")?;
-        if !self
-            .economy
-            .unit(unit)
-            .is_some_and(|row| row.wears_equipment)
-        {
+        if !self.economy.unit_wears_equipment(unit) || self.economy.unit(unit).is_none() {
             return Ok(());
         }
         let worn = self.position.worn_equipment(index);

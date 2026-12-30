@@ -25,6 +25,8 @@ pub mod diff;
 pub mod economy;
 pub(crate) mod experience;
 pub mod fight;
+#[cfg(test)]
+mod grants_tests;
 #[cfg(feature = "convert")]
 mod grbr;
 pub(crate) mod kind;

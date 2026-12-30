@@ -265,6 +265,7 @@ impl PackDraft {
                 slug.to_owned(),
                 EquipmentSpec {
                     card: None,
+                    economy: None,
                     filter: None,
                     deferred: false,
                     effects,

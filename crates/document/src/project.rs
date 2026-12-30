@@ -489,10 +489,14 @@ pub fn assign_sources(side: &mut Side, allocator: i32, round: i32) -> Result<(),
         let deliveries = side
             .officers
             .iter()
-            .filter(|officer| {
-                economy.officer(**officer).is_some_and(|row| {
-                    row.opening_unit.is_some() && row.active_round.contains(&round)
-                })
+            .filter_map(|officer| economy.officer(*officer))
+            .flat_map(|row| row.grants.iter())
+            .filter(|grant| {
+                grant.timing.fires_on_round(round)
+                    && matches!(
+                        grant.payload,
+                        crate::economy::CompiledGrantPayload::Unit { .. }
+                    )
             })
             .count();
         let delivered_from = allocator - i32::try_from(deliveries).unwrap_or(i32::MAX);

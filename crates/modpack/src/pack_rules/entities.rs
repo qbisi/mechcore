@@ -216,13 +216,11 @@ pub struct UnitPriceSpec {
     pub upgrade_supply: Option<i32>,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub unlock_supply: i32,
-    #[serde(default = "default_true", skip_serializing_if = "is_true")]
-    pub wears_equipment: bool,
 }
 
 impl UnitPriceSpec {
-    /// Returns the effective level-upgrade supply cost (`upgrade_supply` if
-    /// specified, otherwise `supply / 2`).
+    /// Returns the default standard-mode level-upgrade supply cost
+    /// (`upgrade_supply` if specified, otherwise `supply / 2`).
     #[must_use]
     pub const fn effective_upgrade_supply(self) -> i32 {
         match self.upgrade_supply {
@@ -350,6 +348,7 @@ pub struct DeadFire {
 )]
 pub struct UnitSpec {
     pub deployable: bool,
+    pub wears_equipment: bool,
     pub max_level: u32,
     pub research_limit: Option<usize>,
     pub formation: FormationConfig,
@@ -379,6 +378,8 @@ pub struct UnitSpec {
 )]
 struct UnitSpecWire {
     deployable: bool,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    wears_equipment: bool,
     #[serde(default)]
     max_level: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -415,6 +416,7 @@ impl Serialize for UnitSpec {
         let (main_weapon, skill_slots, technologies) = crate::skills::project_unit_weapons(self);
         UnitSpecWire {
             deployable: self.deployable,
+            wears_equipment: self.wears_equipment,
             max_level: Some(self.max_level),
             research_limit: self.research_limit,
             formation: self.formation,
@@ -456,6 +458,7 @@ impl<'de> Deserialize<'de> for UnitSpec {
         });
         Ok(Self {
             deployable: wire.deployable,
+            wears_equipment: wire.wears_equipment,
             max_level,
             research_limit: wire.research_limit,
             formation: wire.formation,

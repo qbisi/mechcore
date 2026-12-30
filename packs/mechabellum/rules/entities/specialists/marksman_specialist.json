@@ -1,13 +1,14 @@
 {
   "opening_core_hp": -200,
-  "economy": {
-    "active_round": [
-      2
-    ],
-    "opening_unit": {
+  "grants": [
+    {
+      "round": 1,
+      "unlock": "marksman"
+    },
+    {
+      "round": 2,
       "unit": "marksman",
-      "level": 3,
-      "unlock_round": 1
+      "level": 3
     }
-  }
+  ]
 }

@@ -495,6 +495,7 @@ fn kill_scaling_catalog() -> crate::SimulationCatalog {
                     opening_core_hp: None,
                     card: None,
                     economy: None,
+                    grants: Vec::new(),
                     filter,
                     deferred: false,
                     effects: vec![pack_rules::Effect::Behavior(scaler_eff)],

@@ -2,16 +2,18 @@
   "opening_core_hp": 0,
   "economy": {
     "technology_supply": -50,
-    "active_round": [
-      3
-    ],
-    "opening_unit": {
-      "unit": "sabertooth",
-      "level": 1,
-      "unlock_round": 1
-    },
     "units": [
       "sabertooth"
     ]
-  }
+  },
+  "grants": [
+    {
+      "round": 1,
+      "unlock": "sabertooth"
+    },
+    {
+      "round": 3,
+      "unit": "sabertooth"
+    }
+  ]
 }

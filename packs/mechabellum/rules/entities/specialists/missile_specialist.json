@@ -1,11 +1,9 @@
 {
   "opening_core_hp": 200,
-  "economy": {
-    "active_round": [
-      3
-    ],
-    "tactics": [
-      "heavy_missile_strike"
-    ]
-  }
+  "grants": [
+    {
+      "round": 3,
+      "tactic": "heavy_missile_strike"
+    }
+  ]
 }

@@ -10,7 +10,9 @@ use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
 pub use mechcore_modpack::RoundSupply;
-use mechcore_modpack::pack_rules::{PackRules, ResolvedIds, StructureSpec};
+use mechcore_modpack::pack_rules::{
+    GrantPayload, GrantSpec, GrantTiming, PackRules, ResolvedIds, StructureSpec,
+};
 
 /// Binary build version formatted as `<pkg_version>-<rev>`.
 #[must_use]
@@ -43,11 +45,13 @@ pub fn require_current_build(stated: Option<&str>) -> Result<String, String> {
 #[derive(Clone, Debug)]
 pub struct Economy {
     units: BTreeMap<i32, UnitPrice>,
+    unit_wears_equipment: BTreeMap<i32, bool>,
     technologies: BTreeMap<i32, i32>,
     /// Which unit each technology belongs to, so a repeat can be counted.
     technology_owner: BTreeMap<i32, i32>,
     technology_repeat_step: i32,
     cards: BTreeMap<i32, Card>,
+    equipment_modifiers: BTreeMap<i32, EquipmentEconomy>,
     advance_teams: BTreeMap<i32, AdvanceTeam>,
     unit_reinforcements: BTreeMap<i32, UnitReinforcement>,
     officers: BTreeMap<i32, Officer>,
@@ -74,8 +78,7 @@ pub struct Cooldown {
     pub spent: i32,
 }
 
-/// What one unit costs to buy, to unlock and to raise one level, and whether
-/// its card wears equipment.
+/// What one unit costs to buy, to unlock and to raise one level.
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct UnitPrice {
     pub unit_id: i32,
@@ -83,13 +86,19 @@ pub struct UnitPrice {
     pub upgrade_supply: i32,
     #[serde(default)]
     pub unlock_supply: i32,
-    /// Whether units of this card may equip items.
-    #[serde(default = "wears_equipment")]
-    pub wears_equipment: bool,
 }
 
-const fn wears_equipment() -> bool {
-    true
+/// Economic modifiers carried by an equipment item while worn on an active
+/// formation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct EquipmentEconomy {
+    /// What wearing this adds to its side's income every round.
+    #[serde(default)]
+    pub round_supply: i32,
+    /// What wearing this adds to (or subtracts from) the price of upgrading
+    /// its formation.
+    #[serde(default)]
+    pub upgrade_supply: i32,
 }
 
 /// What kind of thing a card is, and so what taking it changes.
@@ -111,16 +120,6 @@ pub enum CardKind {
 pub struct Card {
     pub kind: CardKind,
     pub supply: i32,
-    /// What wearing this takes off the price of upgrading its formation.
-    ///
-    /// Upgrade Kit is the only item in this build that discounts one, by 100.
-    #[serde(default)]
-    pub upgrade_supply: i32,
-    /// What wearing this adds to its side's income every round.
-    ///
-    /// Command Core is the only item in this build that pays one, at 50.
-    #[serde(default)]
-    pub round_supply: i32,
 }
 
 /// What a side can pick as its opening in round 0.
@@ -136,15 +135,41 @@ pub struct AdvanceTeam {
     pub reactor_core: i32,
 }
 
-/// The unit a specialist officer unlocks and hands out.
-///
-/// The two halves arrive in different rounds. The unit joins the shop in
-/// `unlock_round`, and the squad itself in the officer's `active_round`.
+/// Resolved timing of a [`CompiledGrant`].
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct OpeningUnit {
-    pub unit: i32,
-    pub level: i32,
-    pub unlock_round: i32,
+pub enum CompiledGrantTiming {
+    Round(i32),
+    EveryRound,
+    OnAcquire,
+}
+
+impl CompiledGrantTiming {
+    /// Whether this grant fires at the opening of deployment `round`.
+    #[must_use]
+    pub const fn fires_on_round(self, round: i32) -> bool {
+        match self {
+            Self::Round(r) => r == round,
+            Self::EveryRound => round >= 1,
+            Self::OnAcquire => false,
+        }
+    }
+}
+
+/// Resolved payload of a [`CompiledGrant`], naming compiled entity IDs.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum CompiledGrantPayload {
+    Unlock { unit: i32 },
+    Unit { unit: i32, level: i32 },
+    Equipment { equipment: i32, count: usize },
+    RandomEquipment { pool: Vec<i32> },
+    Tactic { tactic: i32 },
+}
+
+/// One resolved timed grant on an [`Officer`] (or facility upgrade).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CompiledGrant {
+    pub timing: CompiledGrantTiming,
+    pub payload: CompiledGrantPayload,
 }
 
 /// The two shapes an opening takes.
@@ -179,15 +204,7 @@ fn is_zero_i32(value: &i32) -> bool {
     *value == 0
 }
 
-#[allow(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde skip_serializing_if requires &T"
-)]
-fn is_false(value: &bool) -> bool {
-    !*value
-}
-
-/// An officer that changes what its side pays or earns.
+/// An officer that changes what its side pays, earns, or receives as grants.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Officer {
     #[serde(default, skip_serializing_if = "is_zero_i32")]
@@ -212,31 +229,13 @@ pub struct Officer {
     pub round_supply: i32,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub first_round_supply: i32,
-    #[serde(default, skip_serializing_if = "is_zero_i32")]
-    pub granted_supply: i32,
-    /// Commander skills the officer puts on the panel when it arrives.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub commander_skills: Vec<i32>,
-    /// Equipment it hands out when it arrives.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub equipment: Vec<i32>,
-    /// When true, grants one random item from `equipment` drawn from the
-    /// side's own stream rather than all of them.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub random_equipment: bool,
     /// Extra equipment slots added to every formation of its side.
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub equipment_slots: i32,
-    /// The absolute rounds in which the officer delivers its scheduled grant.
-    ///
-    /// Each entry is an absolute round number rather than an offset from the
-    /// officer's arrival; only officers with scheduled deliveries populate it.
+    /// Timed and on-acquire grants awarded by this officer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub active_round: Vec<i32>,
-    /// A unit it unlocks and hands out a squad of.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub opening_unit: Option<OpeningUnit>,
-    /// The units a discount applies to. Empty applies to every unit.
+    pub grants: Vec<CompiledGrant>,
+    /// The units an economic modifier applies to. Empty applies to every unit.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub units: Vec<i32>,
 }
@@ -282,19 +281,20 @@ impl Economy {
         };
 
         let mut units = BTreeMap::new();
+        let mut unit_wears_equipment = BTreeMap::new();
         for (slug, unit) in &rules.units {
+            let unit_id = unit_i32(slug)?;
+            unit_wears_equipment.insert(unit_id, unit.wears_equipment);
             let Some(price) = unit.price else {
                 continue;
             };
-            let unit_id = unit_i32(slug)?;
             units.insert(
                 unit_id,
                 UnitPrice {
                     unit_id,
                     supply: price.supply,
-                    upgrade_supply: price.effective_upgrade_supply(),
+                    upgrade_supply: price.upgrade_supply.unwrap_or(price.supply / 2),
                     unlock_supply: price.unlock_supply,
-                    wears_equipment: price.wears_equipment,
                 },
             );
         }
@@ -318,7 +318,7 @@ impl Economy {
             let &power_id = ids
                 .tactics
                 .get(slug)
-                .ok_or_else(|| format!("missing resolved id for power {slug:?}"))?;
+                .ok_or_else(|| format!("missing resolved id for tactic {slug:?}"))?;
             cooldowns.insert(
                 power_id,
                 Cooldown {
@@ -332,29 +332,34 @@ impl Economy {
                     Card {
                         kind: CardKind::CommanderSkill,
                         supply: card.supply,
-                        upgrade_supply: card.upgrade_supply,
-                        round_supply: card.round_supply,
                     },
                 );
             }
         }
+        let mut equipment_modifiers = BTreeMap::new();
         for (slug, equip) in &rules.equipments {
-            let Some(card) = equip.card else {
-                continue;
-            };
             let &equip_id = ids
                 .equipments
                 .get(slug)
                 .ok_or_else(|| format!("missing resolved id for equipment {slug:?}"))?;
-            cards.insert(
-                equip_id,
-                Card {
-                    kind: CardKind::Equipment,
-                    supply: card.supply,
-                    upgrade_supply: card.upgrade_supply,
-                    round_supply: card.round_supply,
-                },
-            );
+            if let Some(card) = equip.card {
+                cards.insert(
+                    equip_id,
+                    Card {
+                        kind: CardKind::Equipment,
+                        supply: card.supply,
+                    },
+                );
+            }
+            if let Some(econ) = equip.economy {
+                equipment_modifiers.insert(
+                    equip_id,
+                    EquipmentEconomy {
+                        round_supply: econ.round_supply,
+                        upgrade_supply: econ.upgrade_supply,
+                    },
+                );
+            }
         }
 
         let mut officers = BTreeMap::new();
@@ -370,8 +375,6 @@ impl Economy {
                     Card {
                         kind: CardKind::Officer,
                         supply: card.supply,
-                        upgrade_supply: card.upgrade_supply,
-                        round_supply: card.round_supply,
                     },
                 );
             }
@@ -385,59 +388,37 @@ impl Economy {
                     },
                 );
             }
-            if let Some(econ) = &specialist.economy {
-                let commander_skills = econ
-                    .tactics
+            if specialist.economy.is_some() || !specialist.grants.is_empty() {
+                let grants = specialist
+                    .grants
                     .iter()
-                    .map(|p| {
-                        ids.tactics.get(p).copied().ok_or_else(|| {
-                            format!("specialist {slug} references unknown power {p:?}")
-                        })
+                    .map(|grant| {
+                        compile_grant(grant, ids, &unit_i32, &format!("specialist {slug}"))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                let equipment = econ
-                    .equipments
-                    .iter()
-                    .map(|e| {
-                        ids.equipments.get(e).copied().ok_or_else(|| {
-                            format!("specialist {slug} references unknown equipment {e:?}")
-                        })
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                let opening_unit = econ
-                    .opening_unit
-                    .as_ref()
-                    .map(|ou| -> Result<OpeningUnit, String> {
-                        Ok(OpeningUnit {
-                            unit: unit_i32(&ou.unit)?,
-                            level: ou.level,
-                            unlock_round: ou.unlock_round,
-                        })
-                    })
-                    .transpose()?;
+                let econ = specialist.economy.as_ref();
                 let econ_units = econ
-                    .units
-                    .iter()
-                    .map(|u| unit_i32(u))
-                    .collect::<Result<Vec<_>, _>>()?;
+                    .map(|e| {
+                        e.units
+                            .iter()
+                            .map(|u| unit_i32(u))
+                            .collect::<Result<Vec<_>, _>>()
+                    })
+                    .transpose()?
+                    .unwrap_or_default();
                 officers.insert(
                     spec_id,
                     Officer {
-                        unit_supply: econ.unit_supply,
-                        unlock_supply: econ.unlock_supply,
-                        technology_supply: econ.technology_supply,
-                        upgrade_supply: econ.upgrade_supply,
-                        shop_unit_level: econ.shop_unit_level,
-                        shop_buy_count: econ.shop_buy_count,
-                        round_supply: econ.round_supply,
-                        first_round_supply: econ.first_round_supply,
-                        granted_supply: 0,
-                        commander_skills,
-                        equipment,
-                        random_equipment: econ.random_equipment,
-                        equipment_slots: econ.equipment_slots,
-                        active_round: econ.active_round.clone(),
-                        opening_unit,
+                        unit_supply: econ.map_or(0, |e| e.unit_supply),
+                        unlock_supply: econ.map_or(0, |e| e.unlock_supply),
+                        technology_supply: econ.map_or(0, |e| e.technology_supply),
+                        upgrade_supply: econ.map_or(0, |e| e.upgrade_supply),
+                        shop_unit_level: econ.map_or(0, |e| e.shop_unit_level),
+                        shop_buy_count: econ.map_or(0, |e| e.shop_buy_count),
+                        round_supply: econ.map_or(0, |e| e.round_supply),
+                        first_round_supply: econ.map_or(0, |e| e.first_round_supply),
+                        equipment_slots: econ.map_or(0, |e| e.equipment_slots),
+                        grants,
                         units: econ_units,
                     },
                 );
@@ -572,10 +553,12 @@ impl Economy {
         let econ = &mode.economy;
         Ok(Self {
             units,
+            unit_wears_equipment,
             technologies,
             technology_owner,
             technology_repeat_step: econ.technology_repeat_step,
             cards,
+            equipment_modifiers,
             advance_teams,
             unit_reinforcements,
             officers,
@@ -601,6 +584,16 @@ impl Economy {
     #[must_use]
     pub fn unit(&self, unit: i32) -> Option<UnitPrice> {
         self.units.get(&unit).copied()
+    }
+
+    /// Whether formations of `unit` may wear equipment, independently of
+    /// whether the unit has a shop price.
+    #[must_use]
+    pub fn unit_wears_equipment(&self, unit: i32) -> bool {
+        self.unit_wears_equipment
+            .get(&unit)
+            .copied()
+            .unwrap_or(true)
     }
 
     #[must_use]
@@ -638,17 +631,17 @@ impl Economy {
     /// What an equipment takes off the price of upgrading its formation.
     #[must_use]
     pub fn equipment_upgrade_supply(&self, equipment: i32) -> i32 {
-        self.cards
+        self.equipment_modifiers
             .get(&equipment)
-            .map_or(0, |card| card.upgrade_supply)
+            .map_or(0, |econ| econ.upgrade_supply)
     }
 
     /// What an equipment adds to its side's income every round it is worn.
     #[must_use]
     pub fn equipment_round_supply(&self, equipment: i32) -> i32 {
-        self.cards
+        self.equipment_modifiers
             .get(&equipment)
-            .map_or(0, |card| card.round_supply)
+            .map_or(0, |econ| econ.round_supply)
     }
 
     /// What taking a card costs, whichever kind of card it is.
@@ -781,6 +774,60 @@ impl Economy {
     pub const fn round_supply(&self) -> RoundSupply {
         self.round_supply
     }
+}
+
+pub(crate) fn compile_grant(
+    grant: &GrantSpec,
+    ids: &ResolvedIds,
+    unit_i32: &impl Fn(&str) -> Result<i32, String>,
+    who: &str,
+) -> Result<CompiledGrant, String> {
+    let timing = match grant.timing {
+        GrantTiming::Round(r) => CompiledGrantTiming::Round(r),
+        GrantTiming::EveryRound => CompiledGrantTiming::EveryRound,
+        GrantTiming::OnAcquire => CompiledGrantTiming::OnAcquire,
+    };
+    let payload = match &grant.payload {
+        GrantPayload::Unlock { unit } => CompiledGrantPayload::Unlock {
+            unit: unit_i32(unit)?,
+        },
+        GrantPayload::Unit { unit, level } => CompiledGrantPayload::Unit {
+            unit: unit_i32(unit)?,
+            level: i32::try_from(*level)
+                .map_err(|_| format!("{who}: grant unit level {level} overflows i32"))?,
+        },
+        GrantPayload::Equipment { equipment, count } => {
+            let &id = ids.equipments.get(equipment).ok_or_else(|| {
+                format!("{who}: grant references unknown equipment {equipment:?}")
+            })?;
+            CompiledGrantPayload::Equipment {
+                equipment: id,
+                count: usize::try_from(*count)
+                    .map_err(|_| format!("{who}: grant equipment count {count} overflows usize"))?,
+            }
+        }
+        GrantPayload::RandomEquipment { pool } => {
+            let resolved = pool
+                .iter()
+                .map(|equip| {
+                    ids.equipments.get(equip).copied().ok_or_else(|| {
+                        format!(
+                            "{who}: grant random_equipment references unknown equipment {equip:?}"
+                        )
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            CompiledGrantPayload::RandomEquipment { pool: resolved }
+        }
+        GrantPayload::Tactic { tactic } => {
+            let &id = ids
+                .tactics
+                .get(tactic)
+                .ok_or_else(|| format!("{who}: grant references unknown tactic {tactic:?}"))?;
+            CompiledGrantPayload::Tactic { tactic: id }
+        }
+    };
+    Ok(CompiledGrant { timing, payload })
 }
 
 #[cfg(all(test, feature = "mechabellum-tests"))]

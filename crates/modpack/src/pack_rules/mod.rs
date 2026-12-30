@@ -449,6 +449,19 @@ impl PackRules {
                     ));
                 }
             }
+            if let Some(price) = unit.price {
+                if price.supply < 0 {
+                    return Err(format!("unit {slug:?} price.supply must be >= 0"));
+                }
+                if price.unlock_supply < 0 {
+                    return Err(format!("unit {slug:?} price.unlock_supply must be >= 0"));
+                }
+                if let Some(upg) = price.upgrade_supply
+                    && upg < 0
+                {
+                    return Err(format!("unit {slug:?} price.upgrade_supply must be >= 0"));
+                }
+            }
             if !unit.core_score.is_non_empty() {
                 return Err(format!("unit {slug:?} core_score must not be empty"));
             }
@@ -599,28 +612,10 @@ impl PackRules {
                         ));
                     }
                 }
-                for equip in &economy.equipments {
-                    if !self.equipments.contains_key(equip) {
-                        return Err(format!(
-                            "specialist {slug:?} economy.equipments references unknown equipment {equip:?}"
-                        ));
-                    }
-                }
-                for tactic in &economy.tactics {
-                    if !self.tactics.contains_key(tactic) {
-                        return Err(format!(
-                            "specialist {slug:?} economy.tactics references unknown tactic {tactic:?}"
-                        ));
-                    }
-                }
-                if let Some(opening_unit) = &economy.opening_unit
-                    && !self.units.contains_key(&opening_unit.unit)
-                {
-                    return Err(format!(
-                        "specialist {slug:?} economy.opening_unit references unknown unit {:?}",
-                        opening_unit.unit
-                    ));
-                }
+            }
+            let allow_on_acquire = spec.opening_core_hp.is_none();
+            for grant in &spec.grants {
+                grant.validate(self, &format!("specialist {slug:?}"), allow_on_acquire)?;
             }
             if let Some(filter) = &spec.filter {
                 filter.validate(self, &format!("specialist {slug}"))?;

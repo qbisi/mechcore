@@ -1,13 +1,14 @@
 {
   "opening_core_hp": -400,
-  "economy": {
-    "active_round": [
-      4
-    ],
-    "opening_unit": {
+  "grants": [
+    {
+      "round": 1,
+      "unlock": "rhino"
+    },
+    {
+      "round": 4,
       "unit": "rhino",
-      "level": 2,
-      "unlock_round": 1
+      "level": 2
     }
-  }
+  ]
 }

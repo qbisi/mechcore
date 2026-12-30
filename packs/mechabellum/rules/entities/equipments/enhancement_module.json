@@ -1,6 +1,8 @@
 {
   "card": {
-    "supply": 200,
+    "supply": 200
+  },
+  "economy": {
     "upgrade_supply": -100
   },
   "effects": [

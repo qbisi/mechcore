@@ -369,6 +369,7 @@ mod tests {
                     opening_core_hp: None,
                     card: None,
                     economy: None,
+                    grants: Vec::new(),
                     filter: Some(mechcore_modpack::pack_rules::UnitFilter {
                         non_unit: true,
                         ..mechcore_modpack::pack_rules::UnitFilter::default()

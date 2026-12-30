@@ -263,6 +263,7 @@ fn pack_rules_buff_slug_collectors_cover_triggers_terrains_and_immunities() {
         "test_eq".to_owned(),
         EquipmentSpec {
             card: None,
+            economy: None,
             filter: None,
             deferred: false,
             effects: vec![
@@ -884,6 +885,7 @@ fn production_source_ids_avoid_cross_source_collisions_and_reject_pinned_conflic
         "prod_equip".into(),
         EquipmentSpec {
             card: None,
+            economy: None,
             filter: None,
             deferred: false,
             effects: vec![prod_effect],
@@ -1055,4 +1057,267 @@ fn unit_experience_tables_must_be_non_empty() {
         .loot_exp
         .clear();
     assert!(empty_loot.validate().unwrap_err().contains("loot_exp"));
+}
+
+#[test]
+fn unit_wears_equipment_and_equipment_economy_schema_validate_fail_closed() {
+    let mut rules = (*reference_pack().rules).clone();
+
+    assert!(rules.units["trooper"].wears_equipment);
+    let trooper_val = serde_json::to_value(&rules.units["trooper"]).unwrap();
+    assert!(trooper_val.get("wears_equipment").is_none());
+
+    let mut reward_unit = rules.units["trooper"].clone();
+    reward_unit.price = None;
+    reward_unit.wears_equipment = false;
+    let reward_json = serde_json::to_string(&reward_unit).unwrap();
+    assert!(reward_json.contains(r#""wears_equipment":false"#));
+    let decoded: UnitSpec = serde_json::from_str(&reward_json).unwrap();
+    assert!(!decoded.wears_equipment && decoded.price.is_none());
+    rules.units.insert("reward_trooper".to_owned(), decoded);
+
+    let mut bad_unit = serde_json::to_value(&rules.units["trooper"]).unwrap();
+    bad_unit["price"]["wears_equipment"] = serde_json::json!(false);
+    assert!(
+        serde_json::from_value::<UnitSpec>(bad_unit)
+            .unwrap_err()
+            .to_string()
+            .contains("unknown field `wears_equipment`")
+    );
+
+    let eq: EquipmentSpec =
+        serde_json::from_str(r#"{"economy":{"round_supply":50,"upgrade_supply":-100}}"#).unwrap();
+    assert_eq!(eq.economy.unwrap().round_supply, 50);
+    assert_eq!(eq.economy.unwrap().upgrade_supply, -100);
+    assert!(
+        serde_json::from_str::<EquipmentSpec>(r#"{"card":{"supply":50,"round_supply":50}}"#)
+            .unwrap_err()
+            .to_string()
+            .contains("unknown field `round_supply`")
+    );
+    assert!(
+        serde_json::from_str::<EquipmentSpec>(r#"{"card":{"supply":200,"upgrade_supply":-100}}"#)
+            .unwrap_err()
+            .to_string()
+            .contains("unknown field `upgrade_supply`")
+    );
+
+    rules.equipments.insert("grant_only_core".to_owned(), eq);
+    rules
+        .validate()
+        .expect("valid pack with unpriced unit and equipment economy");
+}
+
+#[test]
+fn grant_spec_roundtrips_valid_forms_and_rejects_invalid_schemas_and_targets() {
+    let valid_cases = [
+        (
+            r#"{"round":1,"unlock":"trooper"}"#,
+            GrantSpec {
+                timing: GrantTiming::Round(1),
+                payload: GrantPayload::Unlock {
+                    unit: "trooper".to_owned(),
+                },
+            },
+        ),
+        (
+            r#"{"round":4,"unit":"trooper","level":2}"#,
+            GrantSpec {
+                timing: GrantTiming::Round(4),
+                payload: GrantPayload::Unit {
+                    unit: "trooper".to_owned(),
+                    level: 2,
+                },
+            },
+        ),
+        (
+            r#"{"round":3,"unit":"trooper"}"#,
+            GrantSpec {
+                timing: GrantTiming::Round(3),
+                payload: GrantPayload::Unit {
+                    unit: "trooper".to_owned(),
+                    level: 1,
+                },
+            },
+        ),
+        (
+            r#"{"every_round":true,"random_equipment":["vital_core","range_optic"]}"#,
+            GrantSpec {
+                timing: GrantTiming::EveryRound,
+                payload: GrantPayload::RandomEquipment {
+                    pool: vec!["vital_core".to_owned(), "range_optic".to_owned()],
+                },
+            },
+        ),
+        (
+            r#"{"on":"acquire","equipment":"vital_core","count":3}"#,
+            GrantSpec {
+                timing: GrantTiming::OnAcquire,
+                payload: GrantPayload::Equipment {
+                    equipment: "vital_core".to_owned(),
+                    count: 3,
+                },
+            },
+        ),
+        (
+            r#"{"on":"acquire","equipment":"vital_core","count":64}"#,
+            GrantSpec {
+                timing: GrantTiming::OnAcquire,
+                payload: GrantPayload::Equipment {
+                    equipment: "vital_core".to_owned(),
+                    count: 64,
+                },
+            },
+        ),
+        (
+            r#"{"round":2,"tactic":"orbital_strike"}"#,
+            GrantSpec {
+                timing: GrantTiming::Round(2),
+                payload: GrantPayload::Tactic {
+                    tactic: "orbital_strike".to_owned(),
+                },
+            },
+        ),
+    ];
+    for (raw, expected) in valid_cases {
+        let parsed: GrantSpec = serde_json::from_str(raw).unwrap();
+        assert_eq!(parsed, expected);
+        let serialized = serde_json::to_string(&parsed).unwrap();
+        let reparsed: GrantSpec = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(reparsed, expected);
+    }
+}
+
+#[test]
+fn grant_spec_rejects_missing_or_conflicting_wire_fields() {
+    let bad_wire = [
+        (r#"{"unlock":"trooper"}"#, "exactly one timing"),
+        (
+            r#"{"round":1,"every_round":true,"tactic":"orbital_strike"}"#,
+            "conflicting timing",
+        ),
+        (
+            r#"{"round":1,"on":"acquire","tactic":"orbital_strike"}"#,
+            "conflicting timing",
+        ),
+        (
+            r#"{"every_round":false,"tactic":"orbital_strike"}"#,
+            "must be `true`",
+        ),
+        (r#"{"round":0,"tactic":"orbital_strike"}"#, "must be >= 1"),
+        (r#"{"round":1}"#, "exactly one reward"),
+        (
+            r#"{"round":1,"unlock":"trooper","unit":"trooper"}"#,
+            "multiple rewards",
+        ),
+        (
+            r#"{"round":1,"unlock":"trooper","level":2}"#,
+            "`level` is only valid with `unit`",
+        ),
+        (
+            r#"{"round":1,"unit":"trooper","count":2}"#,
+            "`count` is only valid with `equipment`",
+        ),
+        (
+            r#"{"round":1,"unit":"trooper","level":0}"#,
+            "level must be >= 1",
+        ),
+        (
+            r#"{"on":"acquire","equipment":"vital_core","count":0}"#,
+            "count must be in 1..=",
+        ),
+        (
+            r#"{"on":"acquire","equipment":"vital_core","count":65}"#,
+            "count must be in 1..=",
+        ),
+        (
+            r#"{"on":"acquire","equipment":"vital_core","count":4294967295}"#,
+            "count must be in 1..=",
+        ),
+        (
+            r#"{"every_round":true,"random_equipment":[]}"#,
+            "must not be empty",
+        ),
+    ];
+    for (raw, token) in bad_wire {
+        let err = serde_json::from_str::<GrantSpec>(raw)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains(token), "case {raw}: got {err}");
+    }
+}
+
+#[test]
+fn grant_spec_validate_enforces_targets_bounds_and_executor_coverage() {
+    let mut base = (*reference_pack().rules).clone();
+    let mut non_deployable = base.units["trooper"].clone();
+    non_deployable.deployable = false;
+    non_deployable.price = None;
+    base.units.insert("summon_only".to_owned(), non_deployable);
+    let mut unpriced = base.units["trooper"].clone();
+    unpriced.price = None;
+    base.units.insert("reward_only".to_owned(), unpriced);
+
+    let valid_reward: GrantSpec =
+        serde_json::from_str(r#"{"round":3,"unit":"reward_only","level":2}"#).unwrap();
+    valid_reward.validate(&base, "test", true).unwrap();
+
+    let bad_semantic = [
+        (
+            r#"{"round":1,"unlock":"missing_unit"}"#,
+            true,
+            "unknown unit",
+        ),
+        (
+            r#"{"round":1,"unlock":"summon_only"}"#,
+            true,
+            "non-deployable",
+        ),
+        (r#"{"round":1,"unlock":"reward_only"}"#, true, "unpriced"),
+        (
+            r#"{"round":2,"unit":"summon_only"}"#,
+            true,
+            "non-deployable",
+        ),
+        (
+            r#"{"round":2,"unit":"trooper","level":99}"#,
+            true,
+            "out of 1..=",
+        ),
+        (
+            r#"{"on":"acquire","equipment":"missing_eq"}"#,
+            true,
+            "unknown equipment",
+        ),
+        (
+            r#"{"every_round":true,"random_equipment":["vital_core","missing_eq"]}"#,
+            true,
+            "unknown equipment",
+        ),
+        (
+            r#"{"round":2,"tactic":"missing_tactic"}"#,
+            true,
+            "unknown tactic",
+        ),
+        (
+            r#"{"on":"acquire","random_equipment":["vital_core"]}"#,
+            true,
+            "not supported",
+        ),
+        (
+            r#"{"every_round":true,"unlock":"trooper"}"#,
+            true,
+            "not supported",
+        ),
+        (
+            r#"{"on":"acquire","equipment":"vital_core"}"#,
+            false,
+            "opening specialists",
+        ),
+    ];
+    for (raw, allow_on_acquire, token) in bad_semantic {
+        let grant: GrantSpec = serde_json::from_str(raw).unwrap();
+        let err = grant.validate(&base, "test", allow_on_acquire).unwrap_err();
+        assert!(err.contains(token), "case {raw}: got {err}");
+    }
 }

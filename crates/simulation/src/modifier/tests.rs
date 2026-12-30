@@ -309,6 +309,7 @@ fn deferred_flag_fails_closed_for_technologies_equipments_and_specialists() {
             "future_equip".to_owned(),
             EquipmentSpec {
                 card: None,
+                economy: None,
                 filter: None,
                 deferred: true,
                 effects: Vec::new(),
@@ -320,6 +321,7 @@ fn deferred_flag_fails_closed_for_technologies_equipments_and_specialists() {
                 opening_core_hp: None,
                 card: None,
                 economy: None,
+                grants: Vec::new(),
                 filter: None,
                 deferred: true,
                 effects: Vec::new(),
@@ -382,18 +384,17 @@ fn targeting_rule_air_toggle_keep_and_domain_bias_work() {
             rules.equipments.insert(
                 "ranged_aa_keep".to_owned(),
                 EquipmentSpec {
-                    card: None,
                     filter: Some(UnitFilter {
                         attack_kind: Some(AttackKind::Ranged),
                         ..UnitFilter::default()
                     }),
-                    deferred: false,
                     effects: vec![Effect::TargetingRule(TargetingRuleEffect {
                         skill_scope: Some(EffectSkillScope::Main),
                         toggle_air_attack: true,
                         keep_air_attack: true,
                         ..TargetingRuleEffect::default()
                     })],
+                    ..EquipmentSpec::default()
                 },
             );
         });
@@ -757,6 +758,7 @@ fn contraption_missile_scaling_and_retention_work() {
                 opening_core_hp: None,
                 card: None,
                 economy: None,
+                grants: Vec::new(),
                 filter: None,
                 deferred: false,
                 effects: vec![Effect::StatModifiers(StatModifiersEffect {
@@ -943,6 +945,7 @@ fn intercept_catalog() -> SimulationCatalog {
                     opening_core_hp: None,
                     card: None,
                     economy: None,
+                    grants: Vec::new(),
                     filter: None,
                     deferred: false,
                     effects: vec![Effect::InterceptMissile(InterceptMissileEffect {
@@ -1083,6 +1086,7 @@ fn build_modifier_group_pack() -> SimulationCatalog {
                     opening_core_hp: None,
                     card: None,
                     economy: None,
+                    grants: Vec::new(),
                     filter: None,
                     deferred: false,
                     effects: vec![Effect::StatModifiers(StatModifiersEffect {

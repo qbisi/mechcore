@@ -432,11 +432,7 @@ pub(crate) fn equipment_rows_from_rules(
 /// Returns why the unit may not wear it.
 pub fn wears(type_name: &str, unit_id: i32, equipment: i32) -> Result<(), String> {
     crate::CompiledCatalog::try_with_current(|catalog| {
-        if !catalog
-            .economy
-            .unit(unit_id)
-            .is_none_or(|card| card.wears_equipment)
-        {
+        if !catalog.economy.unit_wears_equipment(unit_id) {
             return Err(format!("the {type_name} card wears no equipment"));
         }
         let row = catalog

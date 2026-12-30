@@ -80,16 +80,19 @@ fn restored_side(
         .collect();
     let mut next = turn.data.unit_index;
     for officer in &side.officers {
-        if let Some(squad) = economy
-            .officer(*officer)
-            .filter(|row| row.active_round.contains(&round))
-            .and_then(|row| row.opening_unit)
-        {
-            side.units
-                .push(added(squad.unit, next, squad.level, UnitSource::Delivered)?);
-            next = next
-                .checked_add(1)
-                .ok_or("layout replay unit index overflow")?;
+        let Some(row) = economy.officer(*officer) else {
+            continue;
+        };
+        for grant in &row.grants {
+            if grant.timing.fires_on_round(round)
+                && let crate::economy::CompiledGrantPayload::Unit { unit, level } = grant.payload
+            {
+                side.units
+                    .push(added(unit, next, level, UnitSource::Delivered)?);
+                next = next
+                    .checked_add(1)
+                    .ok_or("layout replay unit index overflow")?;
+            }
         }
     }
     for action in &turn.actions.entries {
