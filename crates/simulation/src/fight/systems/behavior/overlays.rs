@@ -449,22 +449,49 @@ impl Simulation {
                 }
             }
         }
-        let stats_changed = !entries.is_empty();
-        if stats_changed {
-            {
-                let actor = self
-                    .actors
-                    .get_mut(&unit_id)
-                    .expect("behavior owner exists");
-                for &(channel, entry) in &entries {
-                    actor.stats.overlays.channel(channel).write(entry);
-                }
+        let had_prior_stats = {
+            let actor = self
+                .actors
+                .get_mut(&unit_id)
+                .expect("behavior owner exists");
+            let had_unit = actor
+                .stats
+                .overlays
+                .channel(Channel::Unit)
+                .has_source(source);
+            let had_skill = actor
+                .stats
+                .overlays
+                .channel(Channel::Skill)
+                .has_source(source);
+            if had_unit {
+                actor.stats.overlays.channel(Channel::Unit).withdraw(source);
             }
+            if had_skill {
+                actor
+                    .stats
+                    .overlays
+                    .channel(Channel::Skill)
+                    .withdraw(source);
+            }
+            for &(channel, entry) in &entries {
+                actor.stats.overlays.channel(channel).write(entry);
+            }
+            had_unit || had_skill
+        };
+        let had_prior_extra = source_kind == RuleSourceKind::Equipment
+            && self.extra_skills.get(&unit_id).is_some_and(|extras| {
+                extras
+                    .iter()
+                    .any(|extra| extra.skill_corrections.iter().any(|e| e.source == source))
+            });
+        let stats_changed = had_prior_stats || had_prior_extra || !entries.is_empty();
+        if stats_changed {
             self.sync_equipment_behavior_extra_skill_entries(
                 unit_id,
                 source_kind,
                 source,
-                false,
+                had_prior_extra,
                 &entries,
             );
             self.refresh_behavior_actor_stats(unit_id)?;

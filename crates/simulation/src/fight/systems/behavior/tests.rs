@@ -1522,3 +1522,86 @@ fn unit_slot_reloading_guard_detects_interrupted_reload_state() {
     );
     assert_eq!(sim.behaviors.instances[&id][0].counter, 98);
 }
+
+#[test]
+fn reborn_equipment_behavior_withdraws_preserved_death_stats_without_doubling_or_leaking() {
+    let mut draft = PackDraft::sandbox();
+    draft
+        .rules_mut(|rules| {
+            rules
+                .units
+                .get_mut("guardian")
+                .unwrap()
+                .skill_slots
+                .insert(
+                    "aux_pod".to_owned(),
+                    serde_json::from_str(
+                        r#"{"order":1,"unlock":{"tech":"aux_pod"},"scheduling":"independent","mounts":[0],"targets":"ground","range":100,"attack_half_angle":360,"timing":{"interval":2.0},"delivery":{"type":"projectile","speed":200},"damage":500}"#,
+                    )
+                    .unwrap(),
+                );
+            rules.equipments.get_mut("vital_core").unwrap().effects = vec![
+                serde_json::from_str(
+                    r#"{"type":"behavior","initial":"anchored","emp_policy":"explicit","states":{"anchored":{"overlays":[{"type":"stat_modifiers","max_life_rate":1.0,"damage_rate":0.5},{"type":"team_anchor"}]},"collapsed":{"overlays":[{"type":"stat_modifiers","max_life_rate":1.0,"damage_rate":0.5}]}},"transitions":[{"from":"anchored","on":"on_death","to":"collapsed"}]}"#,
+                )
+                .unwrap(),
+            ];
+            rules.equipments.get_mut("range_optic").unwrap().effects = vec![
+                serde_json::from_str(
+                    r#"{"type":"behavior","initial":"waiting","emp_policy":"explicit","states":{"waiting":{},"collapsed":{"overlays":[{"type":"stat_modifiers","damage_rate":0.5}]}},"transitions":[{"from":"waiting","on":"on_death","to":"collapsed"}]}"#,
+                )
+                .unwrap(),
+            ];
+        })
+        .tech("guardian", "aux_pod", Vec::new());
+    let catalog = draft.compile();
+    let stats_of = |s: &crate::fight::Simulation, id: u64| {
+        let src = crate::data::OverlaySource::Behavior {
+            unit_id: id,
+            instance_index: 0,
+        };
+        let extra_cnt = s.extra_skills[&id][0]
+            .skill_corrections
+            .iter()
+            .filter(|e| e.source == src)
+            .count();
+        (
+            s.actors[&id].stats.max_life(),
+            s.actors[&id]
+                .stats
+                .attack_damage_against(UnitDomain::Ground),
+            extra_cnt,
+        )
+    };
+
+    // 1. Stats on both `anchored` and `collapsed` must not double-apply on rebirth.
+    let mut sim = LayoutDraft::new()
+        .blue_tech("guardian", &["aux_pod"])
+        .blue_opts("guardian", 0, -40, "equipments: [vital_core]")
+        .red("sniper", 0, -200)
+        .sim(&catalog);
+    let id = unit_on(&sim, 0);
+    assert_eq!(stats_of(&sim, id), (50_000, 3_750, 1));
+    sim.actors.get_mut(&id).unwrap().life = 0;
+    sim.on_behaviors_unit_dead(id).unwrap();
+    assert_eq!(stats_of(&sim, id), (50_000, 3_750, 1));
+    sim.actors.get_mut(&id).unwrap().life = sim.actors[&id].stats.max_life();
+    sim.on_behaviors_unit_reborn(id).unwrap();
+    assert_eq!(stats_of(&sim, id), (50_000, 3_750, 1));
+    assert_eq!(sim.actors[&id].life, 50_000);
+
+    // 2. Empty `initial` state must withdraw preserved death-state stats on rebirth (no leak).
+    let mut leak_sim = LayoutDraft::new()
+        .blue_tech("guardian", &["aux_pod"])
+        .blue_opts("guardian", 0, -40, "equipments: [range_optic]")
+        .red("sniper", 0, -200)
+        .sim(&catalog);
+    let lid = unit_on(&leak_sim, 0);
+    assert_eq!(stats_of(&leak_sim, lid), (25_000, 2_500, 0));
+    leak_sim.actors.get_mut(&lid).unwrap().life = 0;
+    leak_sim.on_behaviors_unit_dead(lid).unwrap();
+    assert_eq!(stats_of(&leak_sim, lid), (25_000, 3_750, 1));
+    leak_sim.actors.get_mut(&lid).unwrap().life = 25_000;
+    leak_sim.on_behaviors_unit_reborn(lid).unwrap();
+    assert_eq!(stats_of(&leak_sim, lid), (25_000, 2_500, 0));
+}

@@ -327,6 +327,12 @@ pub(crate) fn switched_targets(row: AttackTargets, skill: &Overlay) -> AttackTar
 }
 
 impl Overlay {
+    /// Returns whether any entry currently in this overlay came from `source`.
+    pub(crate) fn has_source(&self, source: impl Into<OverlaySource>) -> bool {
+        let source = source.into();
+        self.entries.iter().any(|entry| entry.source == source)
+    }
+
     /// Takes away everything one module wrote.
     pub(crate) fn withdraw(&mut self, source: impl Into<OverlaySource>) {
         let source = source.into();
