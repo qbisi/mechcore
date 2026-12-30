@@ -159,6 +159,7 @@ fn engine_compiles_all_catalog_entities_and_exports_valid_json() {
 
     assert_eq!(engine.pack_info().id, pack.manifest.id);
     assert_eq!(engine.pack_info().version, pack.manifest.version);
+    assert_eq!(engine.pack_info().schema_version, pack.rules.schema_version);
     assert_eq!(engine.pack_info().fingerprint, pack.fingerprint);
     assert!(
         engine.default_map_id().is_some(),

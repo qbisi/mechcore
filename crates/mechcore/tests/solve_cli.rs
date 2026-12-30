@@ -31,6 +31,11 @@ for line in sys.stdin:
         continue
     msg = json.loads(line)
     if msg["method"] == "initialize":
+        p = msg["params"]
+        assert p["protocol"] == "mechcore-rpc"
+        assert sorted(p["pack"].keys()) == ["fingerprint", "id", "schema_version", "version"]
+        assert p["pack"]["schema_version"] == 2
+        assert p["capabilities"]["methods"] == ["rules", "convert", "act", "simulate"]
         print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"name": "smart-bot"}}), flush=True)
         continue
     assert msg["method"] == "solve"
@@ -54,10 +59,14 @@ for line in sys.stdin:
             pick = {"type": "choose_reinforce_item", "index": len(offers) - 1, "name": offers[-1]["name"]}
             acts.append(pick)
             opp_acts.append(pick)
-        print(json.dumps({"jsonrpc": "2.0", "id": 0, "method": "catalog"}), flush=True)
-        cat_rep = json.loads(input())
-        assert "marksman" in cat_rep["result"]["units"]
-        assert cat_rep["result"]["world"]["tick_rate"] == 20
+        print(json.dumps({"jsonrpc": "2.0", "id": 0, "method": "rules"}), flush=True)
+        rules_rep = json.loads(input())
+        assert rules_rep["result"]["schema_version"] == 2
+        assert "marksman" in rules_rep["result"]["units"]
+        assert rules_rep["result"]["world"]["tick_rate"] == 20
+        print(json.dumps({"jsonrpc": "2.0", "id": 99, "method": "catalog"}), flush=True)
+        legacy_rep = json.loads(input())
+        assert legacy_rep["error"]["code"] == -32601
         print(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "act", "params": {"context": {"ref": p["ref"]}, "actions": {side: acts}}}), flush=True)
         rep1 = json.loads(input())
         print(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "act", "params": {"context": {"state": st}, "actions": {side: acts}}}), flush=True)

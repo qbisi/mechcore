@@ -7,7 +7,7 @@ pub(crate) mod wire;
 use std::{num::NonZeroUsize, sync::Arc};
 
 use mechcore_engine::MechEngine;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -20,13 +20,31 @@ use wire::{
 pub(crate) const fn supported_methods() -> &'static [&'static str] {
     #[cfg(feature = "timeline")]
     {
-        &[
-            "catalog", "assets", "convert", "act", "simulate", "timeline",
-        ]
+        &["rules", "assets", "convert", "act", "simulate", "timeline"]
     }
     #[cfg(not(feature = "timeline"))]
     {
-        &["catalog", "assets", "convert", "act", "simulate"]
+        &["rules", "assets", "convert", "act", "simulate"]
+    }
+}
+
+/// Minimal pack identity shared by standalone RPC `initialize` results and
+/// `arena`/`solve` reverse `initialize` handshake params.
+#[derive(Serialize)]
+pub(crate) struct RpcPackIdentity {
+    id: String,
+    version: String,
+    schema_version: u32,
+    fingerprint: String,
+}
+
+pub(crate) fn rpc_pack_identity(engine: &MechEngine) -> RpcPackIdentity {
+    let info = engine.pack_info();
+    RpcPackIdentity {
+        id: info.id,
+        version: info.version,
+        schema_version: info.schema_version,
+        fingerprint: info.fingerprint,
     }
 }
 
@@ -45,7 +63,7 @@ struct InitializeParams {
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct CatalogParams {
+struct RulesParams {
     #[serde(default)]
     build: Option<String>,
 }
@@ -146,32 +164,29 @@ fn encode_base64_standard(input: &[u8]) -> String {
     out
 }
 
-/// Validates and serves a stateless `catalog` request without claiming a worker slot.
-pub(crate) fn handle_catalog_request(
+/// Validates and serves a stateless `rules` request without claiming a worker slot.
+pub(crate) fn handle_rules_request(
     id: &RequestId,
     params: Option<Value>,
     pool: &ComputePool,
 ) -> Value {
     if pool.contains_id(id) {
-        return RpcError::invalid_params(
-            "catalog",
-            Failure::usage("duplicate in-flight request id"),
-        )
-        .to_response(Some(id));
+        return RpcError::invalid_params("rules", Failure::usage("duplicate in-flight request id"))
+            .to_response(Some(id));
     }
     let params = match params {
-        Some(params_val) => match serde_json::from_value::<CatalogParams>(params_val) {
+        Some(params_val) => match serde_json::from_value::<RulesParams>(params_val) {
             Ok(parsed) => parsed,
             Err(e) => {
-                return RpcError::invalid_params("catalog", Failure::usage(e.to_string()))
+                return RpcError::invalid_params("rules", Failure::usage(e.to_string()))
                     .to_response(Some(id));
             }
         },
-        None => CatalogParams::default(),
+        None => RulesParams::default(),
     };
     match pool.engine().export_catalog_json(params.build.as_deref()) {
-        Ok(catalog) => ok_response(id, catalog),
-        Err(error) => RpcError::from_failure("catalog", Failure::from(error)).to_response(Some(id)),
+        Ok(rules) => ok_response(id, rules),
+        Err(error) => RpcError::from_failure("rules", Failure::from(error)).to_response(Some(id)),
     }
 }
 
@@ -307,7 +322,7 @@ async fn handle_item(
                     "protocol": "mechcore-rpc",
                     "version": mechcore_document::version(),
                     "game_build": engine.game_build(),
-                    "pack": engine.pack_info(),
+                    "pack": rpc_pack_identity(engine),
                     "parallel": parallel,
                     "capabilities": {
                         "methods": supported_methods(),
@@ -317,8 +332,8 @@ async fn handle_item(
                 write_response(stdout, &ok_response(&id, result)).await?;
                 return Ok(());
             }
-            if method == "catalog" {
-                let resp = handle_catalog_request(&id, params, pool);
+            if method == "rules" {
+                let resp = handle_rules_request(&id, params, pool);
                 write_response(stdout, &resp).await?;
                 return Ok(());
             }

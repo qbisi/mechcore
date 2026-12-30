@@ -201,9 +201,9 @@ impl<'a> BotProcess<'a> {
                 "protocol": "mechcore-rpc",
                 "version": mechcore_document::version(),
                 "game_build": engine.game_build(),
-                "pack": engine.pack_info(),
+                "pack": crate::rpc::rpc_pack_identity(engine),
                 "capabilities": {
-                    "methods": ["catalog", "convert", "act", "simulate"],
+                    "methods": ["rules", "convert", "act", "simulate"],
                     "parallel": parallel,
                 }
             }
@@ -440,8 +440,8 @@ impl<'a> BotProcess<'a> {
                         }
                         continue;
                     }
-                    if method == "catalog" {
-                        let resp = crate::rpc::handle_catalog_request(&id, params, pool);
+                    if method == "rules" {
+                        let resp = crate::rpc::handle_rules_request(&id, params, pool);
                         if let Err(e) = self.send_json("solve", &resp).await {
                             return Some(SolveOutcome::Failed(e));
                         }
