@@ -272,7 +272,7 @@ recovered: [8]
 - **`level`**：可选等级，范围 `1..=max_level`（标准 1v1 单位为 `1..=9`），缺省为 `1`。
 - **`exp`**：当前等级内经验槽位进度，写作 `"<current>/<maximum>"` 字符串（如 `12/650`）。`current` 为非负整数，`maximum` 须严格匹配当前 `ModPack` 的 `rules/entities/units/` 中该单位该等级（`1..=max_level`）对应的满槽上限（满经验条件为 `current >= maximum`，规范形式在 `current == 0` 时省略整个 `exp` 字段）。
 - **`rotated`**：可选布尔值，缺省 `false`，含义见上文[区域感知旋转](#区域感知旋转碰撞空间与网格对齐)。
-- **`equipments`**：该编队穿戴的装备蛇形英文名列表（缺省 `[]`），**严格按装配先后顺序排列（不可重排）**。每支编队基础拥有 1 个装备槽，每名阵营持有的军官叠加其在 `rules/tactics/specialists.json` 中定义的 `economy.equipment_slots`。列表长度超过可用槽位上限、为不可佩戴装备的单位（`rules/entities/units/` 中 `wears_equipment: false`）佩戴装备、或装备 `mech_type` 与目标单位不匹配，一律拒绝。
+- **`equipments`**：该编队穿戴的装备蛇形英文名列表（缺省 `[]`），**严格按装配先后顺序排列（不可重排）**。每支编队基础拥有 1 个装备槽，每名阵营持有的军官叠加其在 `rules/tactics/specialists.json` 中定义的 `economy.equipment_slots`。列表长度超过可用槽位上限、为不可佩戴装备的单位（`rules/entities/units/` 中 `price.wears_equipment: false`）佩戴装备、或不满足 `rules/tactics/equipments.json` 中该装备的 `filter`（`UnitFilter`）匹配条件，一律拒绝。
 - **`travelling`**：可选布尔值，缺省 `false`。仅允许位于侧翼的单位声明 `true`（主区单位写 `true` 非法；第 2 回合侧翼单位写 `false` 或省略同样非法）。
 
 ### 建筑（`constructions`）
@@ -309,10 +309,10 @@ battle_skills:
         6: [48, 124, 126, 254, 255, 511, 1023, 2047, 2046, 2046, 1020, 240]
 ```
 
-滞留条目对应游戏存储在面板技能槽 `rangeItems` 中跨越回合存活的场地对象，在开战前直接重建而非作为本回合释放，既不占用技能库存也不占用释放顺序。仅护盾类（`effect.type == "shield"`）与跨回合线式油污类（`deployment.shape.type == "line"` 且 `rounds == 2`）战场技能允许携带 `standing`（支持同一规则包中多个护盾或油污技能并存并各自保留真实 `name` 独立校验与恢复；标准 1v1 中对应 `shield_airdrop` 与 `sticky_oil_bomb`；其他任何技能出现 `standing` 即按名拒绝）：
+滞留条目对应游戏存储在面板技能槽 `rangeItems` 中跨越回合存活的场地对象，在开战前直接重建而非作为本回合释放，既不占用技能库存也不占用释放顺序。仅护盾类（`effect.category == "shield"`）与跨回合线式油污类（`deployment.shape.type == "line"`、`effect.category == "terrain"`、`effect.kind == "oil"` 且 `effect.rounds == 2`）战场技能允许携带 `standing`（支持同一规则包中多个护盾或油污技能并存并各自保留真实 `name` 独立校验与恢复；标准 1v1 中对应 `shield_airdrop` 与 `sticky_oil_bomb`；其他任何技能出现 `standing` 即按名拒绝）：
 
 - **滞留护盾（如 `shield_airdrop`）**：写作 `standing: {position: {x, y}}`。空投护盾在被击破前可跨多回合持续存在（回合间自动恢复满能量），同一阵营可同时持有多个（每座盾一条）。它通过技能途径而非装置途径创建，没有装置 `index`，只需中心落在全图范围 `x ∈ [-360, 360], y ∈ [-310, 310]` 内即可（圆盘可探出部署半区）。同一回合新释放的护盾技能记为释放条目而非滞留条目。
-- **滞留油田（如 `sticky_oil_bomb`）**：写作 `standing: {control_points: [p0, p1], grid_rows}`，按原始释放次序每发一条（跨回合油田限定 `line` 部署且 `rounds == 2`，其他地形或 `rounds == 1` 绝不会跨回合遗留）：
+- **滞留油田（如 `sticky_oil_bomb`）**：写作 `standing: {control_points: [p0, p1], grid_rows}`，按原始释放次序每发一条（跨回合油田限定 `deployment.shape.type == "line"`、`effect.category == "terrain"`、`effect.kind == "oil"` 且 `effect.rounds == 2`，其他地形或 `effect.rounds == 1` 绝不会跨回合遗留）：
   - `control_points`：恰好两个阵营局部整数点 `[起点, 终点]`，两者确定直线路径；须满足该源技能 `deployment.shape.length` 的固定长度截断规则（如 `sticky_oil_bomb` 为 105 米），且经该技能半径外扩后必须与全图 `[-360, 360] × [-310, 310]` 有交叠（含边缘相切）。原生 `FixedMath` 的线式散射函数据此精确展开出下标 `0..count` 共 `count` 个定点油斑圆心（如 `sticky_oil_bomb` 为 `0..=6` 共 7 个；由于步长与定点数开方精度原因，中间与末点均会落在带小数的 Q32.32 定点值上，无法以整数位置表达，必须由控制点重算恢复）。
   - `grid_rows`：可选映射，键为存活圆点下标 `0..count`。若省略或为空映射 `{}`，表示全部 `count` 个完整圆形均完整存活；若非空，则其键集合即为**存活圆点全集**（缺席键代表该油斑已被提前清除或完全消除）：映射值若为空列表 `[]` 表示该圆完整未受裁切，否则必须匹配由源技能半径按 5 米格推导出的 `N × N` 圆格位掩码尺寸（如 30 米半径对应恰好 12 个 `0..=4095` 无符号整数，至少 1 个活跃格，禁止越界高位），构成被护盾裁切后的占格位掩码——第 `i` 项对应局部 `+x` 方向的列 `i`，低 `N` 位对应局部 `+y` 方向的行格（红方整体按局部系翻转 180°）。
   - 由于跨回合油田总寿命限定为 2 回合，跨回合进入下一战时必然仅剩 1 回合且单场战斗过程本身不消耗剩余回合数，因此滞留条目不设剩余回合字段（执行器与模拟器重建时固定按 `elapsed_rounds = 1`、剩余 1 回合恢复）；存活圆点集合已由 `grid_rows` 的键集唯一表达，也不再另设独立存活下标列表。
