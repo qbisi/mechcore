@@ -1066,14 +1066,17 @@ fn magazine_reload_preserves_lock_refills_and_records_reloading_state() {
         br"kind: layout
 round: 1
 seed: 7
-blue:
-  units:
-  - {name: fortress, index: 0, position: {x: 140, y: -30}}
-red:
-  units:
-  - {name: marksman, index: 0, position: {x: -140, y: -250}}
-  constructions:
-  - {name: rapid_fire_turret, index: 0, position: {x: -140, y: -60}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: fortress, index: 0, position: {x: 140, y: -30}}
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, position: {x: -140, y: -250}}
+    constructions:
+    - {name: rapid_fire_turret, index: 0, position: {x: -140, y: -60}}
 ",
     )
     .unwrap();

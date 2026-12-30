@@ -1729,8 +1729,8 @@ fn settle_round_sides(
             Some(fight) => {
                 let (deployed_side, stream) = settle_input(side)?;
                 let (layout_side, outcome_side) = match side {
-                    Side::Blue => (&fight.blue, &fight.outcome.blue),
-                    Side::Red => (&fight.red, &fight.outcome.red),
+                    Side::Blue => (fight.blue().map_err(Error::failed)?, &fight.outcome.blue),
+                    Side::Red => (fight.red().map_err(Error::failed)?, &fight.outcome.red),
                 };
                 transition::settle(
                     economy,

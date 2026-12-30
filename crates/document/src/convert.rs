@@ -1054,38 +1054,55 @@ fn formations_with_equipment(
 
 /// The snapshot portion of a synthetic layout replay. Its restoration commands
 /// are read separately; this shares the native-to-document mapping with matches.
-pub(crate) fn layout_snapshot(data: &PlayerData, red: bool) -> Result<crate::Side, String> {
+/// Returns `(side, pure_economic_officers, doc_tower_levels)`.
+pub(crate) fn layout_snapshot(
+    data: &PlayerData,
+    map: &crate::territory::Standard1v1Map,
+    red: bool,
+) -> Result<(crate::Side, Vec<i32>, Vec<i32>), String> {
     let seat = if red { Seat::Red } else { Seat::Blue };
-    Ok(crate::Side {
-        officers: data
-            .officers
-            .values
+    let team = if red {
+        crate::Team::Red
+    } else {
+        crate::Team::Blue
+    };
+    let raw_officers: Vec<i32> = data
+        .officers
+        .values
+        .iter()
+        .copied()
+        .filter(|id| !CHAIN_OFFICERS.contains(id))
+        .collect();
+    let blueprints = data.blueprints.values.clone();
+    let modifiers = crate::project::project_modifiers(&raw_officers, &blueprints, &[])?;
+    let mut extra_officers = crate::CompiledCatalog::try_with_current(|catalog| {
+        Ok(raw_officers
             .iter()
             .copied()
-            .filter(|id| !CHAIN_OFFICERS.contains(id))
-            .collect(),
+            .filter(|&id| catalog.side_modifier_for_specialist(id).is_none())
+            .collect::<Vec<_>>())
+    })?;
+    extra_officers.sort_unstable();
+    let doc_tower_levels = map.doc_tower_levels(red, &data.tower_strengthen_levels.values)?;
+    let side = crate::Side {
+        team,
+        modifiers,
         techs: data
             .active_technologies
             .entries
             .iter()
             .flat_map(|row| row.techs.entries.iter().map(|tech| tech.data))
             .collect(),
-        blueprints: data.blueprints.values.clone(),
-        energy_tower_skills: Vec::new(),
-        tower_strengthen_levels: crate::territory::doc_tower_levels(
-            red,
-            &data.tower_strengthen_levels.values,
-        )?,
         units: formations(data, seat)?
             .iter()
             .filter(|entry| !entry.recovered)
             .map(StateUnit::placement)
             .collect::<Result<_, _>>()?,
-        recovered: Vec::new(),
         constructions: constructions(data, seat)?,
         contraptions: contraptions(data, seat)?,
-        battle_skills: Vec::new(),
-    })
+        tactics: Vec::new(),
+    };
+    Ok((side, extra_officers, doc_tower_levels))
 }
 
 fn constructions(data: &PlayerData, seat: Seat) -> Result<Vec<StaticPlacement>, String> {
@@ -2431,8 +2448,15 @@ mod tests {
         let equipments = super::unfitted_equipment(&round.data, &units).unwrap();
         assert_eq!(equipments, [13_030_001]);
         assert_eq!(units[0].equipments, [13_030_002, 13_030_001]);
+        let map = crate::CompiledCatalog::test_mechabellum()
+            .resolve_1v1_map(None)
+            .unwrap();
         assert_eq!(
-            super::layout_snapshot(&round.data, false).unwrap().units[0].equipments,
+            super::layout_snapshot(&round.data, &map, false)
+                .unwrap()
+                .0
+                .units[0]
+                .equipments,
             [13_030_002, 13_030_001]
         );
         let indexed = with_equipment
@@ -2451,13 +2475,22 @@ mod tests {
             super::unfitted_equipment(&indexed.data, &worn).unwrap(),
             equipments
         );
+        let equip_exp = crate::CompiledCatalog::test_mechabellum()
+            .names
+            .officers
+            .id("equipment_expansion")
+            .unwrap();
         let state = crate::r#match::SideState {
+            officers: vec![equip_exp],
             equipments,
             units,
             ..Default::default()
         };
         assert_eq!(
-            crate::project::project_side(&state, "blue").unwrap().units[0].equipments,
+            crate::project::project_side(&state, crate::Team::Blue, "blue")
+                .unwrap()
+                .units[0]
+                .equipments,
             [13_030_002, 13_030_001]
         );
     }

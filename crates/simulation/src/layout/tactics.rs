@@ -774,16 +774,19 @@ mod tests {
             .parse_layout_yaml(
                 br"kind: layout
 round: 2
-blue:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-  battle_skills:
-    - {name: zz_shield, standing: {position: {x: 40, y: -100}}}
-    - {name: shield_drop, standing: {position: {x: -40, y: -100}}}
-    - {name: aa_oil, standing: {control_points: [{x: -30, y: 20}, {x: 30, y: 20}]}}
-red:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-  battle_skills:
-    - {name: aa_oil, standing: {control_points: [{x: -30, y: 20}, {x: 30, y: 20}], grid_rows: {0: [1, 0, 0, 0, 0, 0, 0, 0]}}}
+sides:
+  south:
+    team: blue
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+    tactics:
+      - {name: zz_shield, standing: {position: {x: 40, y: -100}}}
+      - {name: shield_drop, standing: {position: {x: -40, y: -100}}}
+      - {name: aa_oil, standing: {control_points: [{x: -30, y: 20}, {x: 30, y: 20}]}}
+  north:
+    team: red
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+    tactics:
+      - {name: aa_oil, standing: {control_points: [{x: -30, y: 20}, {x: 30, y: 20}], grid_rows: {0: [1, 0, 0, 0, 0, 0, 0, 0]}}}
 ",
             )
             .unwrap();

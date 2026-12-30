@@ -53,12 +53,11 @@ Each fight supplies four rows in the report. `convert` hashes
 the fight and writes MCFR in separate runs. Warm `rpc simulate` measures a
 single request and four requests on four workers.
 
-Before timing, `simulate --fight` turns the same fight into a standalone
-deployment, preserving the seed, map, round, formations and ordered skill
-targets. It fills in the state-only economy and allocator fields and sends
-no deployment actions. The reader supports this round's area releases.
-Full simulations must match the fixture's end tick and both core damage
-values.
+Before timing, `simulate --fight` extracts the fight's starting `layout`
+document (preserving its physical map, seed, round, slot-keyed sides,
+modifiers, tactics, and `structure_levels`) and benchmarks `rpc simulate`
+directly against that `layout` context. Full simulations must match the
+fixture's end tick and both core damage values.
 
 After one warmup per binary, five samples alternate order. The table uses
 median elapsed time per sample and the JSON keeps the individual timings.

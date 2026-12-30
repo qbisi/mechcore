@@ -601,5 +601,9 @@ pub(crate) fn embedded_layout(
     catalog
         .canonical_layout_json(layout)
         .map_err(Error::invalid)?;
-    Ok(layout.clone().normalized())
+    let mut normalized = layout.clone().normalized();
+    if normalized.map.is_none() {
+        normalized.map = Some(catalog.default_physical_map().to_owned());
+    }
+    Ok(normalized)
 }

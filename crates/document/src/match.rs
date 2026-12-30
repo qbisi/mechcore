@@ -674,6 +674,11 @@ impl SideState {
         if let Some(index) = spent.iter().find(|index| !indices.contains(index)) {
             return Err(format!("recovery of formation {index} has no tombstone"));
         }
+        self.check_modifiers_and_equipment()?;
+        Ok(())
+    }
+
+    fn check_modifiers_and_equipment(&self) -> Result<(), String> {
         for (index, &bp) in self.blueprints.iter().enumerate() {
             if self.blueprints[..index].contains(&bp) {
                 return Err(format!("blueprints contains duplicate ID {bp}"));
@@ -689,6 +694,105 @@ impl SideState {
         .unwrap_or(false);
         if holds_superseded {
             return Err("blueprints holds a superseded upgrade alongside its successor".into());
+        }
+        crate::CompiledCatalog::try_with_current(|catalog| {
+            for (index, &officer) in self.officers.iter().enumerate() {
+                if crate::catalog::chain_blueprint(officer).is_some() {
+                    return Err(format!(
+                        "officers[{index}] is a chain blueprint's officer; name its blueprint in blueprints instead"
+                    ));
+                }
+                if self.officers[..index].contains(&officer)
+                    && catalog.rules.single_mode()?.is_some()
+                    && !crate::reinforcement::repeatable(officer)?
+                {
+                    let name =
+                        <crate::names::Officer as crate::names::Kind>::name(catalog, officer)
+                            .unwrap_or("?");
+                    return Err(format!(
+                        "side holds officer {name} ({officer}) more than once: the pool deals it once"
+                    ));
+                }
+            }
+            let opening_specialists: Vec<i32> = self
+                .officers
+                .iter()
+                .copied()
+                .filter(|officer| {
+                    catalog
+                        .economy
+                        .advance_team(*officer)
+                        .is_some_and(|team| team.kind == crate::economy::OpeningKind::Officer)
+                })
+                .collect();
+            if let [first, second, ..] = opening_specialists[..] {
+                let first_name =
+                    <crate::names::Officer as crate::names::Kind>::name(catalog, first)
+                        .unwrap_or("?");
+                let second_name =
+                    <crate::names::Officer as crate::names::Kind>::name(catalog, second)
+                        .unwrap_or("?");
+                return Err(format!(
+                    "side holds opening specialists {first_name} ({first}) and {second_name} ({second}): a side picks one opening"
+                ));
+            }
+            let slots = catalog.economy.equipment_slots(&self.officers);
+            for unit in self.active_units() {
+                if unit.equipments.len() > slots {
+                    return Err(format!(
+                        "formation {} ({:?}) wears {} equipment, exceeding the side's {slots} slot(s)",
+                        unit.index,
+                        unit.type_name,
+                        unit.equipments.len()
+                    ));
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Validates mode-level flank opening round and travelling-history rules
+    /// on a deployment round (`round >= 1`).
+    pub(crate) fn check_flank_round(
+        &self,
+        round: i32,
+        map: &crate::territory::Standard1v1Map,
+        red: bool,
+    ) -> Result<(), String> {
+        let territory = map.side_territory(red);
+        for unit in self.active_units() {
+            let Some(position) = unit.position else {
+                continue;
+            };
+            let travelling = unit.travelling.unwrap_or(false);
+            let in_ambush = territory.region_of(position).is_flank();
+            if travelling && !in_ambush {
+                return Err(format!(
+                    "unit {:?} at ({}, {}) sets travelling=true outside the ambush zones",
+                    unit.type_name, position.x, position.y
+                ));
+            }
+            if !in_ambush {
+                continue;
+            }
+            if round == 1 {
+                return Err(format!(
+                    "unit {:?} at ({}, {}) cannot occupy an ambush zone in round 1",
+                    unit.type_name, position.x, position.y
+                ));
+            }
+            if round == 2 && !travelling {
+                return Err(format!(
+                    "unit {:?} at ({}, {}) must set travelling=true: a round 2 ambush unit is always a first flank deployment",
+                    unit.type_name, position.x, position.y
+                ));
+            }
+            if !travelling && unit.source != UnitSource::Legacy {
+                return Err(format!(
+                    "unit {} at ({}, {}) stands on a flank without travelling, and is not legacy: a unit that joins during the round reaches a flank by travelling",
+                    unit.type_name, position.x, position.y
+                ));
+            }
         }
         Ok(())
     }
@@ -2367,7 +2471,13 @@ mod tests {
         .unwrap();
         assert_eq!(unit.equipments, [13_030_002, 13_030_001]);
 
+        let equip_exp = crate::CompiledCatalog::test_mechabellum()
+            .names
+            .officers
+            .id("equipment_expansion")
+            .unwrap();
         let side = SideState {
+            officers: vec![equip_exp],
             equipments: vec![13_030_001, 13_030_001],
             units: vec![unit],
             ..Default::default()

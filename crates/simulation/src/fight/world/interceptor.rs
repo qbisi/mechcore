@@ -928,14 +928,17 @@ mod tests {
         let yaml = br"kind: layout
 round: 1
 seed: 42
-blue:
-  techs: {sniper: [am_normal], guardian: [am_immune]}
-  units:
-  - {name: sniper, index: 0, position: {x: -40, y: -60}}
-  - {name: guardian, index: 1, position: {x: 20, y: -60}}
-red:
-  units: [{name: guardian, index: 0, position: {x: 0, y: -150}}]
-  contraptions: [{name: missile, index: 0, position: {x: 0, y: -10}}]
+sides:
+  south:
+    team: blue
+    techs: {sniper: [am_normal], guardian: [am_immune]}
+    units:
+    - {name: sniper, index: 0, position: {x: -40, y: -60}}
+    - {name: guardian, index: 1, position: {x: 20, y: -60}}
+  north:
+    team: red
+    units: [{name: guardian, index: 0, position: {x: 0, y: -150}}]
+    contraptions: [{name: missile, index: 0, position: {x: 0, y: -10}}]
 ";
         let parsed = catalog.document.parse_layout_yaml(yaml).unwrap();
         let (_, compiled) = crate::layout::compile_deployment(parsed, &catalog, false).unwrap();

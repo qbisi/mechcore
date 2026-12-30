@@ -453,6 +453,16 @@ impl StandaloneState {
                 s.check_towers_for_map(self.map_id, true)?;
                 s.blue.check_board(false)?;
                 s.red.check_board(false)?;
+                if let Ok(map) =
+                    crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(self.map_id))
+                {
+                    s.blue
+                        .check_flank_round(self.round, &map, false)
+                        .map_err(|e| format!("side blue: {e}"))?;
+                    s.red
+                        .check_flank_round(self.round, &map, true)
+                        .map_err(|e| format!("side red: {e}"))?;
+                }
                 for (idx, (side_name, side)) in
                     [("blue", &s.blue), ("red", &s.red)].into_iter().enumerate()
                 {
@@ -1505,7 +1515,7 @@ mod tests {
                     {"index": 0, "name": "field_recovery", "cooldown": 0, "release": {"target": {"unit": 1}}}
                 ],
                 "units": [
-                    {"name": "phantom_ray", "index": 0, "value": 200, "position": {"x": 320, "y": 55}},
+                    {"name": "phantom_ray", "index": 0, "value": 200, "position": {"x": 320, "y": 55}, "travelling": true},
                     {"name": "crawler", "index": 1, "value": 100, "recovered": true}
                 ],
                 "constructions": [

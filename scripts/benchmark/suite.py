@@ -184,11 +184,12 @@ def _write_synthetic_fixtures(workdir: Path, build: str) -> dict[str, tuple[str,
         layout_doc = {
             "kind": "layout",
             "game_build": build,
-            "map_id": spec["map_id"],
             "seed": spec["seed"],
             "round": spec["round"],
-            "blue": spec["blue"],
-            "red": spec["red"],
+            "sides": {
+                "north": {"team": "red", **spec["red"]},
+                "south": {"team": "blue", **spec["blue"]},
+            },
         }
         state_doc = {
             "kind": "state",

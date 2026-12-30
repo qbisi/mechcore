@@ -61,10 +61,13 @@ pub(crate) fn deployments_with(
     let Some(layout) = layout else {
         return Vec::new();
     };
+    let Ok(((_, blue), (_, red))) = layout.blue_red_slots() else {
+        return Vec::new();
+    };
     let mut result = Vec::new();
-    for (team, side) in [(0, &layout.blue), (1, &layout.red)] {
+    for (team, side) in [(0, blue), (1, red)] {
         let turn = if team == 0 { 100 } else { -100 };
-        for (ordinal, entry) in side.battle_skills.iter().enumerate() {
+        for (ordinal, entry) in side.tactics.iter().enumerate() {
             let BattleSkillEntry::Release(release) = entry else {
                 continue;
             };
@@ -127,14 +130,17 @@ mod tests {
             br"
 kind: layout
 round: 2
-blue:
-  units: []
-  battle_skills:
-  - {name: mobile_beacon, positions: [{x: -100, y: -200}, {x: 50, y: 0}, {x: 50, y: 100}]}
-red:
-  units: []
-  battle_skills:
-  - {name: mobile_beacon_card, positions: [{x: 60, y: -120}, {x: 60, y: -120}, {x: -20, y: 80}]}
+sides:
+  south:
+    team: blue
+    units: []
+    tactics:
+    - {name: mobile_beacon, positions: [{x: -100, y: -200}, {x: 50, y: 0}, {x: 50, y: 100}]}
+  north:
+    team: red
+    units: []
+    tactics:
+    - {name: mobile_beacon_card, positions: [{x: 60, y: -120}, {x: 60, y: -120}, {x: -20, y: 80}]}
 ",
         );
         assert_eq!(releases.len(), 2);
@@ -161,17 +167,20 @@ red:
             br"
 kind: layout
 round: 2
-blue:
-  units: []
-  battle_skills:
-  - {name: electromagnetic_impact, positions: [{x: -40, y: 60}]}
-  - {name: electromagnetic_blast, positions: [{x: 40, y: 60}]}
-  - {name: photon_emission, positions: [{x: 0, y: -110}]}
-red:
-  units: []
-  battle_skills:
-  - {name: shield_airdrop, positions: [{x: 30, y: -80}]}
-  - {name: shield_airdrop, standing: {position: {x: -80, y: -100}}}
+sides:
+  south:
+    team: blue
+    units: []
+    tactics:
+    - {name: electromagnetic_impact, positions: [{x: -40, y: 60}]}
+    - {name: electromagnetic_blast, positions: [{x: 40, y: 60}]}
+    - {name: photon_emission, positions: [{x: 0, y: -110}]}
+  north:
+    team: red
+    units: []
+    tactics:
+    - {name: shield_airdrop, positions: [{x: 30, y: -80}]}
+    - {name: shield_airdrop, standing: {position: {x: -80, y: -100}}}
 ",
         );
         assert_eq!(
@@ -201,15 +210,17 @@ red:
             br"
 kind: layout
 round: 1
-blue:
-  units: []
-  battle_skills:
-  - {name: underground_threat, positions: [{x: 0, y: 70}]}
-  - {name: rhino_assault, positions: [{x: 0, y: 70}]}
-  - {name: wasp_swarm, positions: [{x: 0, y: 70}]}
-  - {name: mobilize_battleship, positions: [{x: 0, y: 70}]}
-  - {name: vulcans_descent, positions: [{x: 0, y: 70}]}
-red: {units: []}
+sides:
+  south:
+    team: blue
+    units: []
+    tactics:
+    - {name: underground_threat, positions: [{x: 0, y: 70}]}
+    - {name: rhino_assault, positions: [{x: 0, y: 70}]}
+    - {name: wasp_swarm, positions: [{x: 0, y: 70}]}
+    - {name: mobilize_battleship, positions: [{x: 0, y: 70}]}
+    - {name: vulcans_descent, positions: [{x: 0, y: 70}]}
+  north: {team: red, units: []}
 ",
         );
         assert_eq!(
@@ -232,17 +243,20 @@ red: {units: []}
             br"
 kind: layout
 round: 1
-blue:
-  units: []
-  battle_skills:
-  - {name: missile_strike, positions: [{x: -35, y: 70}]}
-  - {name: heavy_missile_strike, positions: [{x: 60, y: 100}]}
-  - {name: nuke, positions: [{x: 0, y: 80}]}
-  - {name: orbital_javelin, positions: [{x: 30, y: 70}]}
-red:
-  units: []
-  battle_skills:
-  - {name: nuke, positions: [{x: 90, y: 40}]}
+sides:
+  south:
+    team: blue
+    units: []
+    tactics:
+    - {name: missile_strike, positions: [{x: -35, y: 70}]}
+    - {name: heavy_missile_strike, positions: [{x: 60, y: 100}]}
+    - {name: nuke, positions: [{x: 0, y: 80}]}
+    - {name: orbital_javelin, positions: [{x: 30, y: 70}]}
+  north:
+    team: red
+    units: []
+    tactics:
+    - {name: nuke, positions: [{x: 90, y: 40}]}
 ",
         );
         assert_eq!(releases.len(), 5);
@@ -275,14 +289,17 @@ red:
             br"
 kind: layout
 round: 1
-blue:
-  units: []
-  battle_skills:
-  - {name: orbital_bombardment, positions: [{x: -25, y: 40}]}
-red:
-  units: []
-  battle_skills:
-  - {name: lightning_storm, positions: [{x: 90, y: 70}]}
+sides:
+  south:
+    team: blue
+    units: []
+    tactics:
+    - {name: orbital_bombardment, positions: [{x: -25, y: 40}]}
+  north:
+    team: red
+    units: []
+    tactics:
+    - {name: lightning_storm, positions: [{x: 90, y: 70}]}
 ",
         );
         assert_eq!(releases.len(), 2);
@@ -311,14 +328,17 @@ red:
             br"
 kind: layout
 round: 1
-blue:
-  units: []
-  battle_skills:
-  - {name: ion_blast, positions: [{x: -90, y: 40}, {x: 90, y: 40}]}
-red:
-  units: []
-  battle_skills:
-  - {name: ion_blast, positions: [{x: -90, y: 40}, {x: 90, y: 40}]}
+sides:
+  south:
+    team: blue
+    units: []
+    tactics:
+    - {name: ion_blast, positions: [{x: -90, y: 40}, {x: 90, y: 40}]}
+  north:
+    team: red
+    units: []
+    tactics:
+    - {name: ion_blast, positions: [{x: -90, y: 40}, {x: 90, y: 40}]}
 ",
         );
         assert_eq!(releases.len(), 2);
@@ -339,17 +359,20 @@ red:
             br"
 kind: layout
 round: 2
-blue:
-  units: []
-  battle_skills:
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: -50, y: -40}, {x: 55, y: -40}]}}
-  - {name: incendiary_bomb, positions: [{x: -70, y: -40}, {x: 70, y: -40}]}
-  - {name: acid_blast, positions: [{x: -70, y: -20}, {x: 70, y: -20}]}
-red:
-  units: []
-  battle_skills:
-  - {name: smoke_bomb, positions: [{x: -80, y: -40}, {x: 80, y: -40}]}
-  - {name: sticky_oil_bomb, positions: [{x: -50, y: -60}, {x: 55, y: -60}]}
+sides:
+  south:
+    team: blue
+    units: []
+    tactics:
+    - {name: sticky_oil_bomb, standing: {control_points: [{x: -50, y: -40}, {x: 55, y: -40}]}}
+    - {name: incendiary_bomb, positions: [{x: -70, y: -40}, {x: 70, y: -40}]}
+    - {name: acid_blast, positions: [{x: -70, y: -20}, {x: 70, y: -20}]}
+  north:
+    team: red
+    units: []
+    tactics:
+    - {name: smoke_bomb, positions: [{x: -80, y: -40}, {x: 80, y: -40}]}
+    - {name: sticky_oil_bomb, positions: [{x: -50, y: -60}, {x: 55, y: -60}]}
 ",
         );
         assert_eq!(releases.len(), 4);

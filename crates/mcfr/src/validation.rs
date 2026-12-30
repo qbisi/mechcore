@@ -21,8 +21,8 @@ fn row<'a, T>(rows: &'a [T], id: u64, name: &str) -> Result<&'a T> {
 
 fn side(layout: &Layout, team: u32) -> Result<&Side> {
     match team {
-        0 => Ok(&layout.blue),
-        1 => Ok(&layout.red),
+        0 => layout.blue().map_err(Error::invalid),
+        1 => layout.red().map_err(Error::invalid),
         _ => Err(Error::invalid(format!("unknown team {team}"))),
     }
 }
@@ -62,7 +62,7 @@ fn check_device<'a>(
 
 fn release(layout: &Layout, team: u32, ordinal: u32) -> Result<&BattleSkillEntry> {
     side(layout, team)?
-        .battle_skills
+        .tactics
         .get(ordinal as usize)
         .ok_or_else(|| Error::invalid("battle skill ordinal is out of range"))
 }
@@ -113,7 +113,9 @@ impl IdentitiesValidator<'_> {
     ) -> Result<()> {
         sequential(self.units.iter().map(|u| u.unit_id), "unit")?;
         sequential(self.formations.iter().map(|f| f.formation_id), "formation")?;
-        if self.formations.len() != layout.blue.units.len() + layout.red.units.len()
+        let blue = layout.blue().map_err(Error::invalid)?;
+        let red = layout.red().map_err(Error::invalid)?;
+        if self.formations.len() != blue.units.len() + red.units.len()
             || self
                 .formations
                 .iter()
@@ -212,8 +214,10 @@ impl IdentitiesValidator<'_> {
     ) -> Result<()> {
         sequential(self.skills.iter().map(|s| s.skill_id), "battle skill")?;
         let mut skills = self.skills.iter();
-        for (team_id, side) in [(0, &layout.blue), (1, &layout.red)] {
-            for (ordinal, entry) in side.battle_skills.iter().enumerate() {
+        let blue = layout.blue().map_err(Error::invalid)?;
+        let red = layout.red().map_err(Error::invalid)?;
+        for (team_id, side) in [(0, blue), (1, red)] {
+            for (ordinal, entry) in side.tactics.iter().enumerate() {
                 let BattleSkillEntry::Release(r) = entry else {
                     continue;
                 };
@@ -1137,14 +1141,17 @@ mod tests {
             .parse_layout_yaml(
                 br"kind: layout
 round: 2
-blue:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-  battle_skills:
-    - {name: aa_oil, standing: {control_points: [{x: -30, y: 20}, {x: 30, y: 20}]}}
-    - {name: wide_oil, standing: {control_points: [{x: -50, y: 40}, {x: 50, y: 40}]}}
-    - {name: single_oil, positions: [{x: 0, y: 0}]}
-red:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+sides:
+  south:
+    team: blue
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+    tactics:
+      - {name: aa_oil, standing: {control_points: [{x: -30, y: 20}, {x: 30, y: 20}]}}
+      - {name: wide_oil, standing: {control_points: [{x: -50, y: 40}, {x: 50, y: 40}]}}
+      - {name: single_oil, positions: [{x: 0, y: 0}]}
+  north:
+    team: red
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
 ",
             )
             .unwrap()

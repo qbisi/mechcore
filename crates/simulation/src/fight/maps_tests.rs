@@ -124,12 +124,9 @@ fn two_maps_spawn_independent_towers_crystals_and_instance_levels() {
 
     let doc = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
     let sim_cat = SimulationCatalog::from_document(doc).unwrap();
-    let large_id = sim_cat.document.ids.maps["large_std"];
-    let small_id = sim_cat.document.ids.maps["small_twin"];
-
-    let run_snap = |map_id: i32| {
+    let run_snap = |map_slug: &str, blue_t0: &str, red_t1: &str| {
         let yaml = format!(
-            "kind: layout\nmap_id: {map_id}\nround: 1\nblue:\n  tower_strengthen_levels: [1, 0]\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\nred:\n  tower_strengthen_levels: [0, 2]\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n"
+            "kind: layout\nmap: {map_slug}\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n  north:\n    team: red\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\nstructure_levels:\n  {blue_t0}: 1\n  {red_t1}: 2\n"
         );
         let parsed = sim_cat.document.parse_layout_yaml(yaml.as_bytes()).unwrap();
         let (_, compiled, _) = prepare(parsed, &sim_cat).unwrap();
@@ -138,8 +135,8 @@ fn two_maps_spawn_independent_towers_crystals_and_instance_levels() {
         (sim.snapshot(), sim.rvo.map_crystals.len())
     };
 
-    let (large_snap, large_crystals) = run_snap(large_id);
-    let (small_snap, small_crystals) = run_snap(small_id);
+    let (large_snap, large_crystals) = run_snap("large_std", "south_energy", "north_research");
+    let (small_snap, small_crystals) = run_snap("small_twin", "south_left", "north_left");
 
     assert_eq!(large_crystals, 0);
     assert_eq!(small_crystals, 1);
@@ -197,16 +194,15 @@ fn renaming_structure_keys_does_not_change_combat_building_ids_or_order() {
         rules.maps = BTreeMap::from([("arena".to_owned(), small_same_type_map(rename_keys))]);
         let doc = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
         let sim_cat = SimulationCatalog::from_document(doc).unwrap();
-        let yaml = br"kind: layout
-round: 1
-blue:
-  tower_strengthen_levels: [2, 1]
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-red:
-  tower_strengthen_levels: [1, 3]
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-";
-        let parsed = sim_cat.document.parse_layout_yaml(yaml).unwrap();
+        let (s0, s1, n0, n1) = if rename_keys {
+            ("z_south_a", "a_south_b", "z_north_a", "a_north_b")
+        } else {
+            ("south_left", "south_right", "north_left", "north_right")
+        };
+        let yaml = format!(
+            "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n  north:\n    team: red\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\nstructure_levels:\n  {s0}: 2\n  {s1}: 1\n  {n1}: 1\n  {n0}: 3\n"
+        );
+        let parsed = sim_cat.document.parse_layout_yaml(yaml.as_bytes()).unwrap();
         let (_, compiled, _) = prepare(parsed, &sim_cat).unwrap();
         let mut sim = Simulation::new_unprepared_with_catalog(&compiled, &sim_cat, 19).unwrap();
         sim.prepare_and_enter_fight().unwrap();

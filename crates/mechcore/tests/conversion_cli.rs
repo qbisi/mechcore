@@ -39,7 +39,7 @@ fn layout(at: &Path) {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marksman-vs-arclight.yaml");
     let mut layout = mechcore_document::parse_yaml(&fs::read(input).unwrap()).unwrap();
     layout.seed = Some(7);
-    layout.map_id = Some(1021);
+    layout.map = Some("training_base".to_owned());
     layout.round = 3;
     fs::write(at, mechcore_document::canonical_yaml(layout).unwrap()).unwrap();
 }
@@ -53,12 +53,12 @@ fn parallel_conversion_preserves_the_recorded_fight() {
     let input = dir.path().join("crowd.yaml");
     let file = dir.path().join("crowd.mcfr");
     let side = "
-  units:
-  - {name: crawler, index: 0, position: {x: -45, y: -30}}
-  - {name: crawler, index: 1, position: {x: 45, y: -30}}";
+    units:
+    - {name: crawler, index: 0, position: {x: -45, y: -30}}
+    - {name: crawler, index: 1, position: {x: 45, y: -30}}";
     fs::write(
         &input,
-        format!("kind: layout\nseed: 7\nround: 1\nblue:{side}\nred:{side}\n"),
+        format!("kind: layout\nseed: 7\nround: 1\nsides:\n  south:\n    team: blue{side}\n  north:\n    team: red{side}\n"),
     )
     .unwrap();
     let serial = converted(&input, "mcfr", None, &[]);
@@ -167,7 +167,7 @@ fn convert_expanded_writes_sub_effects_for_layout_fight_and_match_and_refuses_ot
     let input = dir.path().join("layout.yaml");
     fs::write(
         &input,
-        "kind: layout\nseed: 7\nround: 3\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: 0, y: -50}}\n  battle_skills:\n  - {name: orbital_bombardment, positions: [{x: 0, y: 120}]}\nred:\n  units:\n  - {name: arclight, index: 0, position: {x: 0, y: -50}}\n",
+        "kind: layout\nmap: training_base\nseed: 7\nround: 3\nsides:\n  south:\n    team: blue\n    units:\n    - {name: marksman, index: 0, position: {x: 0, y: -50}}\n    tactics:\n    - {name: orbital_bombardment, positions: [{x: 0, y: 120}]}\n  north:\n    team: red\n    units:\n    - {name: arclight, index: 0, position: {x: 0, y: -50}}\n",
     )
     .unwrap();
 

@@ -811,6 +811,65 @@ impl Standard1v1Map {
         }
         Ok(out)
     }
+
+    /// Validates root-level `structure_levels` against this bound 1v1 map's
+    /// active structures, rejecting unknown instance IDs and out-of-range
+    /// levels, and returns only non-zero entries.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any structure instance ID does not exist on this
+    /// map's bound slots or its level lies outside `0..=structure.max_level`.
+    pub fn validate_structure_levels(
+        &self,
+        structure_levels: &BTreeMap<String, i32>,
+    ) -> Result<BTreeMap<String, i32>, String> {
+        let mut by_id: BTreeMap<&str, &CompiledMapStructure> = BTreeMap::new();
+        for seat in 0..2 {
+            for structure in &self.doc_structures[seat] {
+                by_id.insert(structure.id.as_str(), structure);
+            }
+        }
+        let mut out = BTreeMap::new();
+        for (id, &level) in structure_levels {
+            let Some(structure) = by_id.get(id.as_str()) else {
+                return Err(format!(
+                    "structure_levels references unknown structure {id:?} on map {:?}",
+                    self.map_slug
+                ));
+            };
+            if !(0..=structure.max_level).contains(&level) {
+                return Err(format!(
+                    "structure_levels[{id:?}] must be 0..={} (got {level})",
+                    structure.max_level
+                ));
+            }
+            if level > 0 {
+                out.insert(id.clone(), level);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Extracts native-ordered per-tower strengthen levels for one side from
+    /// validated root-level `structure_levels` (returning empty when all 0).
+    #[must_use]
+    pub fn native_tower_levels_from_structure_levels(
+        &self,
+        red: bool,
+        structure_levels: &BTreeMap<String, i32>,
+    ) -> Vec<i32> {
+        let natives = &self.native_structures[usize::from(red)];
+        let levels: Vec<i32> = natives
+            .iter()
+            .map(|s| structure_levels.get(&s.id).copied().unwrap_or(0))
+            .collect();
+        if levels.iter().all(|&level| level == 0) {
+            Vec::new()
+        } else {
+            levels
+        }
+    }
 }
 
 /// Registry of independently compiled physical maps and optional mode scenario
@@ -973,6 +1032,28 @@ impl MapRegistry {
             .get(map_slug)
             .ok_or_else(|| format!("unknown physical map {map_slug:?}"))?;
         map.bind_1v1(slots)
+    }
+
+    pub(crate) fn resolve_1v1_physical(
+        &self,
+        map_slug: Option<&str>,
+        slots: Option<&[String; 2]>,
+    ) -> Result<Standard1v1Map, String> {
+        let slug = map_slug.unwrap_or(&self.default_physical_map);
+        self.resolve_1v1_by_slug(slug, slots)
+    }
+
+    pub(crate) fn scenario_ids_for_physical_map(&self, map_slug: &str) -> Vec<i32> {
+        self.scenario_bindings
+            .iter()
+            .filter_map(|(&id, (slug, _))| (slug == map_slug).then_some(id))
+            .collect()
+    }
+
+    pub(crate) fn physical_map_id_for_slug(&self, map_slug: &str) -> Option<i32> {
+        self.physical_map_ids
+            .iter()
+            .find_map(|(&id, slug)| (slug == map_slug).then_some(id))
     }
 
     pub(crate) fn require_default_1v1(&self) -> Result<&Standard1v1Map, String> {

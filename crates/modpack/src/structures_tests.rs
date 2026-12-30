@@ -358,3 +358,71 @@ fn tower_validation_restricts_facility_grants_and_accepts_custom_curves() {
     }
     assert!(minimal.validate().is_ok());
 }
+
+#[test]
+fn side_modifiers_auto_derive_from_rules_and_reject_cross_table_collisions() {
+    let mut rules = sandbox_builder().rules;
+    rules.modes.clear();
+    let table = rules.side_modifiers().unwrap();
+    // Combat specialists, combat facility upgrades, and combat facility actions are included.
+    assert_eq!(
+        table["tactical_officer"].origin,
+        crate::SideModifierOrigin::Specialist
+    );
+    assert_eq!(
+        table["attack_boost"].origin,
+        crate::SideModifierOrigin::FacilityUpgrade
+    );
+    assert_eq!(
+        table["enhanced_range"].origin,
+        crate::SideModifierOrigin::FacilityAction
+    );
+    // Pure-economic entities are excluded and explicitly flagged as economy-only.
+    assert!(!table.contains_key("supply_officer"));
+    assert!(rules.is_economy_only_side_entity("supply_officer"));
+    assert!(!table.contains_key("mass_recruit"));
+    assert!(rules.is_economy_only_side_entity("mass_recruit"));
+    assert!(!rules.is_economy_only_side_entity("nonexistent_modifier"));
+
+    // Cross-table combat slug collision fails closed at validation time.
+    let mut colliding = rules.clone();
+    if let StructureSpec::Tower { actions, .. } =
+        colliding.structures.get_mut("energy_tower").unwrap()
+    {
+        actions.insert(
+            "tactical_officer".to_owned(),
+            FacilityActionSpec {
+                supply: 50,
+                economy: None,
+                filter: None,
+                effects: vec![Effect::StatModifiers(StatModifiersEffect {
+                    damage_rate: Some(ScalarOrByLevel::Scalar(0.1)),
+                    ..StatModifiersEffect::default()
+                })],
+            },
+        );
+    }
+    let err = colliding.validate().unwrap_err();
+    assert!(err.contains("duplicate combat side modifier slug"), "{err}");
+
+    // Same for specialist vs facility upgrade collision.
+    let mut colliding_upg = rules;
+    if let StructureSpec::Tower { upgrades, .. } =
+        colliding_upg.structures.get_mut("research_center").unwrap()
+    {
+        upgrades.insert(
+            "tactical_officer".to_owned(),
+            FacilityUpgradeSpec {
+                supply: 100,
+                successor: None,
+                grants: Vec::new(),
+                effects: vec![Effect::StatModifiers(StatModifiersEffect {
+                    damage_rate: Some(ScalarOrByLevel::Scalar(0.1)),
+                    ..StatModifiersEffect::default()
+                })],
+            },
+        );
+    }
+    let err = colliding_upg.validate().unwrap_err();
+    assert!(err.contains("duplicate combat side modifier slug"), "{err}");
+}

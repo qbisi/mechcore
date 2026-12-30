@@ -26,7 +26,7 @@ impl Drop for ActiveCatalogGuard {
 use mechcore_modpack::{
     AliasesCatalog, BehaviorSet, CompiledBehaviorSet, CompiledMovementMachine, ContraptionKind,
     ModPack, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds, SemanticBindings,
-    compute_fingerprint,
+    SideModifierOrigin, compute_fingerprint,
     pack_rules::{
         BattleSkillMapRuleSpec, BattleSkillShapeSpec, StructureSpec, TacticEffectSpec,
         TechInitOrder, TerrainKind, UnitDomain, decimal_to_q32_trunc, derive_semantic_bindings,
@@ -185,6 +185,19 @@ pub struct SkillPresentation {
     pub count: u32,
 }
 
+/// Auto-derived combat side modifier compiled from a specialist, tower-hosted
+/// facility upgrade, or tower-hosted facility action with non-empty `effects`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompiledSideModifier {
+    pub slug: String,
+    pub origin: SideModifierOrigin,
+    /// Stable numeric source ID (`ids.specialists`, `ids.facility_upgrade_officers`,
+    /// or `ids.facility_actions`) preserving behavior source identity and overlay order.
+    pub source_id: i32,
+    /// Facility upgrade ID (`ids.facility_upgrades`) when `origin == FacilityUpgrade`.
+    pub upgrade_id: Option<i32>,
+}
+
 /// Complete compiled static catalog for one loaded [`ModPack`].
 pub struct CompiledCatalog {
     pub rules: Arc<PackRules>,
@@ -203,6 +216,10 @@ pub struct CompiledCatalog {
     contraptions_by_id: BTreeMap<i32, String>,
     battle_skills: BTreeMap<String, BattleSkillSpec>,
     battle_skills_by_id: BTreeMap<i32, String>,
+    side_modifiers: BTreeMap<String, CompiledSideModifier>,
+    specialist_modifier_by_id: BTreeMap<i32, String>,
+    upgrade_modifier_by_id: BTreeMap<i32, String>,
+    action_modifier_by_id: BTreeMap<i32, String>,
     pub bindings: SemanticBindings,
     pub(crate) names: Names,
     pub economy: Economy,
@@ -1011,6 +1028,49 @@ impl CompiledCatalog {
             blueprints: blueprint_cards,
         };
 
+        let mut side_modifiers = BTreeMap::new();
+        let mut specialist_modifier_by_id = BTreeMap::new();
+        let mut upgrade_modifier_by_id = BTreeMap::new();
+        let mut action_modifier_by_id = BTreeMap::new();
+        for (slug, entry) in rules.side_modifiers()? {
+            let (source_id, upgrade_id) = match entry.origin {
+                SideModifierOrigin::Specialist => {
+                    let &id = ids
+                        .specialists
+                        .get(slug)
+                        .ok_or_else(|| format!("missing resolved id for specialist {slug:?}"))?;
+                    specialist_modifier_by_id.insert(id, slug.to_owned());
+                    (id, None)
+                }
+                SideModifierOrigin::FacilityUpgrade => {
+                    let &officer_id = ids.facility_upgrade_officers.get(slug).ok_or_else(|| {
+                        format!("missing resolved officer id for facility upgrade {slug:?}")
+                    })?;
+                    let &upg_id = ids.facility_upgrades.get(slug).ok_or_else(|| {
+                        format!("missing resolved id for facility upgrade {slug:?}")
+                    })?;
+                    upgrade_modifier_by_id.insert(upg_id, slug.to_owned());
+                    (officer_id, Some(upg_id))
+                }
+                SideModifierOrigin::FacilityAction => {
+                    let &id = ids.facility_actions.get(slug).ok_or_else(|| {
+                        format!("missing resolved id for facility action {slug:?}")
+                    })?;
+                    action_modifier_by_id.insert(id, slug.to_owned());
+                    (id, None)
+                }
+            };
+            side_modifiers.insert(
+                slug.to_owned(),
+                CompiledSideModifier {
+                    slug: slug.to_owned(),
+                    origin: entry.origin,
+                    source_id,
+                    upgrade_id,
+                },
+            );
+        }
+
         Ok(Self {
             rules,
             ids,
@@ -1028,6 +1088,10 @@ impl CompiledCatalog {
             contraptions_by_id,
             battle_skills,
             battle_skills_by_id,
+            side_modifiers,
+            specialist_modifier_by_id,
+            upgrade_modifier_by_id,
+            action_modifier_by_id,
             bindings,
             names,
             economy,
@@ -1069,6 +1133,70 @@ impl CompiledCatalog {
     }
 
     // ---- Entity lookups ----
+
+    /// Returns the complete auto-derived combat side-modifier table.
+    #[must_use]
+    pub const fn side_modifiers(&self) -> &BTreeMap<String, CompiledSideModifier> {
+        &self.side_modifiers
+    }
+
+    /// Resolves one auto-derived combat side modifier by slug.
+    #[must_use]
+    pub fn side_modifier(&self, slug: &str) -> Option<&CompiledSideModifier> {
+        self.side_modifiers.get(slug)
+    }
+
+    /// Returns the combat modifier slug for a specialist ID if it has combat effects.
+    #[must_use]
+    pub fn side_modifier_for_specialist(&self, id: i32) -> Option<&str> {
+        self.specialist_modifier_by_id.get(&id).map(String::as_str)
+    }
+
+    /// Returns the combat modifier slug for a facility upgrade ID if it has combat effects.
+    #[must_use]
+    pub fn side_modifier_for_upgrade(&self, id: i32) -> Option<&str> {
+        self.upgrade_modifier_by_id.get(&id).map(String::as_str)
+    }
+
+    /// Returns the combat modifier slug for a facility action ID if it has combat effects.
+    #[must_use]
+    pub fn side_modifier_for_action(&self, id: i32) -> Option<&str> {
+        self.action_modifier_by_id.get(&id).map(String::as_str)
+    }
+
+    /// Returns whether `slug` names a known specialist, facility upgrade, or
+    /// facility action that has empty `effects` (purely economic).
+    #[must_use]
+    pub fn is_economy_only_side_entity(&self, slug: &str) -> bool {
+        self.rules.is_economy_only_side_entity(slug)
+    }
+
+    /// Resolves a physical map by optional slug and optional explicit `[blue_slot, red_slot]`
+    /// pair into a 1v1 execution binding without consulting mode scenarios.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the map slug is unknown or the map/slot binding cannot
+    /// execute under standard 1v1 rules.
+    pub fn resolve_1v1_physical_map(
+        &self,
+        map_slug: Option<&str>,
+        slots: Option<&[String; 2]>,
+    ) -> Result<Standard1v1Map, String> {
+        self.maps.resolve_1v1_physical(map_slug, slots)
+    }
+
+    /// Returns all mode scenario IDs that reference physical `map_slug`.
+    #[must_use]
+    pub fn scenario_ids_for_physical_map(&self, map_slug: &str) -> Vec<i32> {
+        self.maps.scenario_ids_for_physical_map(map_slug)
+    }
+
+    /// Returns the resolved numeric physical map ID for `map_slug`, if any.
+    #[must_use]
+    pub fn physical_map_id_for_slug(&self, map_slug: &str) -> Option<i32> {
+        self.maps.physical_map_id_for_slug(map_slug)
+    }
 
     /// Resolves a deployable unit type ID to its canonical name and deployment footprint.
     #[must_use]
@@ -1981,22 +2109,25 @@ mod reference_pack_tests {
         let yaml = br"kind: layout
 round: 1
 seed: 42
-blue:
-  officers: [supply_officer]
-  techs:
-    sniper: [long_barrel]
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -50}, equipments: [range_optic]}
-red:
-  units:
-  - {name: trooper, index: 0, position: {x: 5, y: -50}}
+sides:
+  south:
+    team: blue
+    modifiers: [tactical_officer]
+    techs:
+      sniper: [long_barrel]
+    units:
+    - {name: sniper, index: 0, position: {x: 0, y: -50}, equipments: [range_optic]}
+  north:
+    team: red
+    units:
+    - {name: trooper, index: 0, position: {x: 5, y: -50}}
 ";
         let layout = compiled
             .parse_layout_yaml(yaml)
             .expect("reference layout parses and compiles");
         assert_eq!(layout.game_build, "1.0.0");
-        assert_eq!(layout.blue.units[0].type_name, "sniper");
-        assert_eq!(layout.red.units[0].type_name, "trooper");
+        assert_eq!(layout.blue().unwrap().units[0].type_name, "sniper");
+        assert_eq!(layout.red().unwrap().units[0].type_name, "trooper");
 
         let plan = compiled
             .compile_layout(layout.clone())
@@ -2015,10 +2146,13 @@ red:
         let alien = br"kind: layout
 round: 1
 seed: 42
-blue:
-  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
-red:
-  units: [{name: trooper, index: 0, position: {x: 0, y: -50}}]
+sides:
+  south:
+    team: blue
+    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
+  north:
+    team: red
+    units: [{name: trooper, index: 0, position: {x: 0, y: -50}}]
 ";
         assert!(compiled.parse_layout_yaml(alien).is_err());
     }
@@ -2102,13 +2236,16 @@ red:
                 br"kind: layout
 round: 1
 seed: 77
-blue:
-  officers: [supply_officer]
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -120}}
-red:
-  units:
-  - {name: trooper, index: 0, position: {x: 5, y: -120}}
+sides:
+  south:
+    team: blue
+    modifiers: [tactical_officer]
+    units:
+    - {name: sniper, index: 0, position: {x: 0, y: -120}}
+  north:
+    team: red
+    units:
+    - {name: trooper, index: 0, position: {x: 5, y: -120}}
 ",
             )
             .expect("reference layout parses and compiles");
@@ -2194,63 +2331,63 @@ red:
         let unscoped = crate::Layout {
             kind: crate::DocumentKind::Layout,
             game_build: catalog.build.clone(),
-            map_id: Some(catalog.default_map_id()),
+            map: Some(catalog.default_physical_map().to_owned()),
             seed: Some(1),
             round: 2,
-            blue: crate::Side {
-                officers: Vec::new(),
-                techs: Vec::new(),
-                blueprints: Vec::new(),
-                energy_tower_skills: Vec::new(),
-                tower_strengthen_levels: Vec::new(),
-                units: Vec::new(),
-                recovered: Vec::new(),
-                constructions: Vec::new(),
-                contraptions: Vec::new(),
-                battle_skills: vec![
-                    crate::BattleSkillEntry::Standing(crate::StandingBattleSkill {
-                        type_name: "oil_drop".to_owned(),
-                        standing: crate::Standing::Oil(crate::OilArea {
-                            control_points: vec![
-                                crate::Position { x: -30, y: 0 },
-                                crate::Position { x: 30, y: 0 },
-                            ],
-                            grid_rows: BTreeMap::new(),
-                        }),
-                    }),
-                    crate::BattleSkillEntry::Standing(crate::StandingBattleSkill {
-                        type_name: "shield_drop".to_owned(),
-                        standing: crate::Standing::Shield {
-                            position: crate::Position { x: 0, y: 0 },
-                        },
-                    }),
-                ],
-            },
-            red: empty_side(),
+            sides: BTreeMap::from([
+                (
+                    "south".to_owned(),
+                    crate::Side {
+                        team: crate::Team::Blue,
+                        modifiers: Vec::new(),
+                        techs: Vec::new(),
+                        units: Vec::new(),
+                        constructions: Vec::new(),
+                        contraptions: Vec::new(),
+                        tactics: vec![
+                            crate::BattleSkillEntry::Standing(crate::StandingBattleSkill {
+                                type_name: "oil_drop".to_owned(),
+                                standing: crate::Standing::Oil(crate::OilArea {
+                                    control_points: vec![
+                                        crate::Position { x: -30, y: 0 },
+                                        crate::Position { x: 30, y: 0 },
+                                    ],
+                                    grid_rows: BTreeMap::new(),
+                                }),
+                            }),
+                            crate::BattleSkillEntry::Standing(crate::StandingBattleSkill {
+                                type_name: "shield_drop".to_owned(),
+                                standing: crate::Standing::Shield {
+                                    position: crate::Position { x: 0, y: 0 },
+                                },
+                            }),
+                        ],
+                    },
+                ),
+                ("north".to_owned(), empty_side(crate::Team::Red)),
+            ]),
+            structure_levels: BTreeMap::new(),
         };
         let normalized = unscoped.normalized();
         assert!(matches!(
-            &normalized.blue.battle_skills[0],
+            &normalized.blue().unwrap().tactics[0],
             crate::BattleSkillEntry::Standing(s) if s.type_name == "oil_drop"
         ));
         assert!(matches!(
-            &normalized.blue.battle_skills[1],
+            &normalized.blue().unwrap().tactics[1],
             crate::BattleSkillEntry::Standing(s) if s.type_name == "shield_drop"
         ));
     }
 
-    fn empty_side() -> crate::Side {
+    fn empty_side(team: crate::Team) -> crate::Side {
         crate::Side {
-            officers: Vec::new(),
+            team,
+            modifiers: Vec::new(),
             techs: Vec::new(),
-            blueprints: Vec::new(),
-            energy_tower_skills: Vec::new(),
-            tower_strengthen_levels: Vec::new(),
             units: Vec::new(),
-            recovered: Vec::new(),
             constructions: Vec::new(),
             contraptions: Vec::new(),
-            battle_skills: Vec::new(),
+            tactics: Vec::new(),
         }
     }
 
@@ -2298,15 +2435,18 @@ red:
             .parse_layout_yaml(
                 br"kind: layout
 round: 2
-blue:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-  battle_skills:
-    - {name: zz_shield, standing: {position: {x: 50, y: -100}}}
-    - {name: oil_drop, standing: {control_points: [{x: -50, y: 0}, {x: 55, y: 0}]}}
-    - {name: shield_drop, standing: {position: {x: -50, y: -100}}}
-    - {name: aa_oil, standing: {control_points: [{x: -30, y: 40}, {x: 30, y: 40}], grid_rows: {0: [], 3: [1, 0, 0, 0, 0, 0, 0, 0]}}}
-red:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+sides:
+  south:
+    team: blue
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+    tactics:
+      - {name: zz_shield, standing: {position: {x: 50, y: -100}}}
+      - {name: oil_drop, standing: {control_points: [{x: -50, y: 0}, {x: 55, y: 0}]}}
+      - {name: shield_drop, standing: {position: {x: -50, y: -100}}}
+      - {name: aa_oil, standing: {control_points: [{x: -30, y: 40}, {x: 30, y: 40}], grid_rows: {0: [], 3: [1, 0, 0, 0, 0, 0, 0, 0]}}}
+  north:
+    team: red
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
 ",
             )
             .unwrap();
@@ -2328,18 +2468,21 @@ red:
 
         let full_aa_yaml = br"kind: layout
 round: 2
-blue:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-  battle_skills:
-    - {name: aa_oil, standing: {control_points: [{x: -30, y: 40}, {x: 30, y: 40}], grid_rows: {0: [], 1: [], 2: [], 3: []}}}
-red:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+sides:
+  south:
+    team: blue
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+    tactics:
+      - {name: aa_oil, standing: {control_points: [{x: -30, y: 40}, {x: 30, y: 40}], grid_rows: {0: [], 1: [], 2: [], 3: []}}}
+  north:
+    team: red
+    units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
 ";
         let full_aa = CompiledCatalog::scope(&catalog, || {
             crate::parse_yaml(full_aa_yaml).unwrap().normalized()
         });
         assert!(matches!(
-            &full_aa.blue.battle_skills[0],
+            &full_aa.blue().unwrap().tactics[0],
             crate::BattleSkillEntry::Standing(s)
                 if matches!(&s.standing, crate::Standing::Oil(area) if area.grid_rows.is_empty())
         ));
@@ -2370,7 +2513,7 @@ red:
             "{name: single_oil, standing: {control_points: [{x: -30, y: 40}, {x: 30, y: 40}]}}",
         ] {
             let bad_yaml = format!(
-                "kind: layout\nround: 2\nblue:\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n  battle_skills:\n    - {bad_entry}\nred:\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n"
+                "kind: layout\nround: 2\nsides:\n  south:\n    team: blue\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n    tactics:\n      - {bad_entry}\n  north:\n    team: red\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n"
             );
             assert!(
                 catalog

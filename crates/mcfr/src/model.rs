@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Result, TransitionEvents, WorldSnapshot, canonical};
 
 /// The format: how a recording is stored, which the hash does not read.
-pub const MCFR_FORMAT: &str = "0.30.0";
+pub const MCFR_FORMAT: &str = "0.31.0";
 
 /// The hash domain, numbered independently of the physical format. A global
 /// encoding or domain change moves every pin. An optional field omitted while

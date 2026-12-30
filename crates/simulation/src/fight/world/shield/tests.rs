@@ -206,7 +206,7 @@ fn shield_contraption_scales_with_specialist_and_retains_surviving_index() {
     let catalog = draft.compile();
 
     let mut sim = LayoutDraft::new()
-        .blue_raw("officers: [shield_booster]")
+        .blue_raw("modifiers: [shield_booster]")
         .blue_contraption("{name: shield, index: 3, position: {x: 0, y: -80}}")
         .blue("guardian", 0, -50)
         .red("guardian", 0, -50)

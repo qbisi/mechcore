@@ -2,6 +2,9 @@
 //! Re-encoding must reproduce the embedded XML exactly, so ignored native
 //! fields or unrecognized restoration commands cannot silently lose state.
 
+use std::collections::BTreeMap;
+
+use crate::layout_replay::{LayoutReplayContext, LayoutReplaySideContext};
 use crate::record::{ActionRecord, PlayerRoundRecord, PositionRecord};
 use crate::{
     BattleSkillEntry, BattleSkillRelease, Layout, Position, Side, UnitPlacement, UnitSource,
@@ -12,8 +15,21 @@ use crate::{
 /// # Errors
 ///
 /// Refuses another build, an unavailable round, unknown restoration commands,
-/// or an XML document this writer cannot reproduce from the restored layout.
+/// or an XML document this writer cannot reproduce from the restored layout
+/// and replay provenance context.
 pub fn read(grbr: &[u8], round: i32) -> Result<Layout, String> {
+    read_with_context(grbr, round).map(|(layout, _)| layout)
+}
+
+/// Restores both the pure [`Layout`] and its non-combat [`LayoutReplayContext`]
+/// (scenario `map_id`, pure-economic officers, and recovered squad indices)
+/// from a canonical synthetic layout replay.
+///
+/// # Errors
+///
+/// Refuses another build, an unavailable round, unknown restoration commands,
+/// or an XML document this writer cannot reproduce losslessly.
+pub fn read_with_context(grbr: &[u8], round: i32) -> Result<(Layout, LayoutReplayContext), String> {
     let selected = crate::record::select_round(grbr, Some(round))?;
     if !selected.synthetic {
         return Err("this is not a synthetic layout replay".into());
@@ -27,6 +43,7 @@ pub fn read(grbr: &[u8], round: i32) -> Result<Layout, String> {
             record.version
         ));
     }
+    let map = catalog.resolve_1v1_map(Some(record.info.map_id))?;
     let retained = crate::grbr::retained_from_grbr_round(
         grbr,
         u32::try_from(round).map_err(|_| "layout replay round must be positive")?,
@@ -38,19 +55,28 @@ pub fn read(grbr: &[u8], round: i32) -> Result<Layout, String> {
             .iter()
             .find(|turn| turn.round == round)
             .ok_or("layout replay has no selected snapshot")?;
-        restored_side(&catalog.economy, turn, red, round, standing)
+        restored_side(&catalog, &map, turn, red, round, standing)
     };
+    let (blue, blue_ctx, blue_levels) = side(0, false, retained.blue)?;
+    let (red, red_ctx, red_levels) = side(1, true, retained.red)?;
+    let structure_levels = map.structure_levels_from_sides(&blue_levels, &red_levels)?;
+    let sides = BTreeMap::from([(map.slots[0].clone(), blue), (map.slots[1].clone(), red)]);
     let layout = Layout {
         kind: crate::DocumentKind::Layout,
         game_build: catalog.build.clone(),
-        map_id: Some(record.info.map_id),
+        map: Some(map.map_slug),
         seed: Some(record.info.system_seed),
         round,
-        blue: side(0, false, retained.blue)?,
-        red: side(1, true, retained.red)?,
+        sides,
+        structure_levels,
+    };
+    let context = LayoutReplayContext {
+        map_id: Some(record.info.map_id),
+        blue: blue_ctx,
+        red: red_ctx,
     };
     let plan = crate::compile_layout(layout.clone())?;
-    let encoded = super::layout_replay(&plan, &catalog.build)?;
+    let encoded = super::layout_replay_with_context(&plan, &catalog.build, &context)?;
     if crate::record::embedded_xml(&encoded)? != crate::record::embedded_xml(grbr)? {
         return Err(
             "synthetic replay is not a canonical layout replay: its restored layout \
@@ -58,18 +84,21 @@ pub fn read(grbr: &[u8], round: i32) -> Result<Layout, String> {
                 .into(),
         );
     }
-    Ok(layout)
+    Ok((layout, context))
 }
 
 fn restored_side(
-    economy: &crate::economy::Economy,
+    catalog: &crate::CompiledCatalog,
+    map: &crate::territory::Standard1v1Map,
     turn: &PlayerRoundRecord,
     red: bool,
     round: i32,
     standing: Vec<crate::grbr::GrbrStanding>,
-) -> Result<Side, String> {
-    let mut side = crate::convert::layout_snapshot(&turn.data, red)?;
-    side.battle_skills = standing
+) -> Result<(Side, LayoutReplaySideContext, Vec<i32>), String> {
+    let economy = &catalog.economy;
+    let (mut side, extra_officers, doc_levels) =
+        crate::convert::layout_snapshot(&turn.data, map, red)?;
+    side.tactics = standing
         .into_iter()
         .map(|entry| {
             BattleSkillEntry::Standing(crate::layout::StandingBattleSkill {
@@ -79,7 +108,7 @@ fn restored_side(
         })
         .collect();
     let mut next = turn.data.unit_index;
-    for officer in &side.officers {
+    for officer in &turn.data.officers.values {
         let Some(row) = economy.officer(*officer) else {
             continue;
         };
@@ -95,9 +124,21 @@ fn restored_side(
             }
         }
     }
+    let mut recovered = Vec::new();
     for action in &turn.actions.entries {
-        restore_action(&mut side, turn, action, red, &mut next)?;
+        restore_action(
+            catalog,
+            map,
+            &mut side,
+            &mut recovered,
+            turn,
+            action,
+            red,
+            &mut next,
+        )?;
     }
+    recovered.sort_unstable();
+    side.modifiers.sort();
     for unit in &mut side.units {
         if unit.record_position == Some(unit.position) {
             unit.record_position = None;
@@ -106,7 +147,11 @@ fn restored_side(
             unit.record_rotated = None;
         }
     }
-    Ok(side)
+    let ctx = LayoutReplaySideContext {
+        extra_officers,
+        recovered,
+    };
+    Ok((side, ctx, doc_levels))
 }
 
 fn added(id: i32, index: i32, level: i32, source: UnitSource) -> Result<UnitPlacement, String> {
@@ -147,16 +192,20 @@ fn position(record: &PositionRecord, red: bool) -> Position {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn restore_action(
+    catalog: &crate::CompiledCatalog,
+    map: &crate::territory::Standard1v1Map,
     side: &mut Side,
+    recovered: &mut Vec<i32>,
     turn: &PlayerRoundRecord,
     action: &ActionRecord,
     red: bool,
     next: &mut i32,
 ) -> Result<(), String> {
     match action.kind.as_str() {
-        "PAD_TestCommand" => restore_test(side, action, red, next)?,
-        "PAD_MoveUnit" => restore_moves(side, action, red, false)?,
+        "PAD_TestCommand" => restore_test(map, side, action, red, next)?,
+        "PAD_MoveUnit" => restore_moves(map, side, action, red, false)?,
         "PAD_UpgradeUnit" => {
             let unit = unit(side, action.unit_index_allocated)?;
             unit.level = Some(unit.level.unwrap_or(1) + 1);
@@ -167,10 +216,14 @@ fn restore_action(
                 .equipments
                 .push(field(action.equipment_id, "equipment ID")?);
         }
-        "PAD_ActiveEnergyTowerSkill" => side
-            .energy_tower_skills
-            .push(field(action.skill_id, "skill ID")?),
-        "PAD_ReleaseCommanderSkill" => restore_skill(side, turn, action, red)?,
+        "PAD_ActiveEnergyTowerSkill" => {
+            let skill_id = field(action.skill_id, "skill ID")?;
+            let slug = catalog.side_modifier_for_action(skill_id).ok_or_else(|| {
+                format!("layout restoration energy tower skill {skill_id} is not a combat modifier")
+            })?;
+            side.modifiers.push(slug.to_owned());
+        }
+        "PAD_ReleaseCommanderSkill" => restore_skill(side, recovered, turn, action, red)?,
         "PAD_FinishDeploy" => (),
         name => return Err(format!("layout replay restoration does not admit {name}")),
     }
@@ -178,6 +231,7 @@ fn restore_action(
 }
 
 fn restore_test(
+    map: &crate::territory::Standard1v1Map,
     side: &mut Side,
     action: &ActionRecord,
     red: bool,
@@ -212,7 +266,7 @@ fn restore_test(
                 UnitSource::Joined,
             )?);
         }
-        "MAD_MoveUnit" => restore_moves(side, command, red, true)?,
+        "MAD_MoveUnit" => restore_moves(map, side, command, red, true)?,
         name => {
             return Err(format!(
                 "layout replay restoration does not admit test command {name}"
@@ -223,6 +277,7 @@ fn restore_test(
 }
 
 fn restore_moves(
+    map: &crate::territory::Standard1v1Map,
     side: &mut Side,
     action: &ActionRecord,
     red: bool,
@@ -245,7 +300,7 @@ fn restore_moves(
         let travelling = if forced {
             movement.travelling
         } else {
-            unit.source != UnitSource::Legacy && crate::Region::of(unit.position).is_flank()
+            unit.source != UnitSource::Legacy && map.region_of(red, unit.position).is_flank()
         };
         unit.travelling = Some(travelling).filter(|travelling| *travelling);
     }
@@ -254,6 +309,7 @@ fn restore_moves(
 
 fn restore_skill(
     side: &mut Side,
+    recovered: &mut Vec<i32>,
     turn: &PlayerRoundRecord,
     action: &ActionRecord,
     red: bool,
@@ -278,7 +334,7 @@ fn restore_skill(
             .position(|unit| unit.index == index)
             .ok_or_else(|| format!("layout restoration recovers absent unit {index}"))?;
         side.units.remove(at);
-        side.recovered.push(index);
+        recovered.push(index);
     } else if is_training {
         let unit = unit(side, action.unit_index)?;
         let level = unit.level.unwrap_or(1);
@@ -292,7 +348,7 @@ fn restore_skill(
             .positions
             .as_ref()
             .ok_or("battle skill release has no Positions")?;
-        side.battle_skills
+        side.tactics
             .push(BattleSkillEntry::Release(BattleSkillRelease {
                 type_name: name,
                 positions: positions

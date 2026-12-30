@@ -40,12 +40,15 @@ fn formation_index_is_the_stated_unit_index_across_a_gap() {
     let yaml = "\
 kind: layout
 round: 1
-blue:
-  units:
-    - {name: sniper, index: 0, position: {x: 20, y: -100}}
-    - {name: brawler, index: 5, position: {x: -15, y: -105}}
-red:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]
+sides:
+  south:
+    team: blue
+    units:
+      - {name: sniper, index: 0, position: {x: 20, y: -100}}
+      - {name: brawler, index: 5, position: {x: -15, y: -105}}
+  north:
+    team: red
+    units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]
 ";
     let layout = compile_yaml(sandbox_catalog(), yaml).unwrap();
     assert_eq!(layout.placements[1].type_name, "brawler");
@@ -105,23 +108,23 @@ fn specialists_and_facility_upgrades_compile_across_effect_kinds() {
     let catalog = draft.compile();
 
     for noop in ["supply_officer", "command_officer"] {
-        let layout = compile_yaml(
-            &catalog,
-            &LayoutDraft::new()
-                .blue_raw(&format!("officers: [{noop}]"))
-                .blue("sniper", 0, -50)
-                .red("sniper", 0, -50)
-                .to_yaml(),
-        )
-        .unwrap();
-        assert_eq!(layout.placements[0].corrections.as_slice(), []);
+        assert!(
+            compile_yaml(
+                &catalog,
+                &LayoutDraft::new()
+                    .blue_raw(&format!("modifiers: [{noop}]"))
+                    .blue("sniper", 0, -50)
+                    .red("sniper", 0, -50)
+                    .to_yaml(),
+            )
+            .is_err()
+        );
     }
 
     let combat = compile_yaml(
         &catalog,
         &LayoutDraft::new()
-            .blue_raw("officers: [tactical_officer]")
-            .blue_raw("blueprints: [attack_boost]")
+            .blue_raw("modifiers: [tactical_officer, attack_boost]")
             .blue("sniper", 0, -50)
             .red("sniper", 0, -50)
             .to_yaml(),
@@ -132,7 +135,7 @@ fn specialists_and_facility_upgrades_compile_across_effect_kinds() {
     let boosted = compile_yaml(
         &catalog,
         &LayoutDraft::new()
-            .blue_raw("officers: [missile_boost]")
+            .blue_raw("modifiers: [missile_boost]")
             .blue_contraption("{name: missile, index: 0, position: {x: 0, y: -100}}")
             .blue("sniper", 0, -50)
             .red("sniper", 0, -50)
@@ -145,7 +148,7 @@ fn specialists_and_facility_upgrades_compile_across_effect_kinds() {
     let shielded = compile_yaml(
         &catalog,
         &LayoutDraft::new()
-            .blue_raw("officers: [shield_boost]")
+            .blue_raw("modifiers: [shield_boost]")
             .blue_contraption("{name: shield, index: 1, position: {x: 0, y: -80}}")
             .blue("sniper", 0, -50)
             .red("sniper", 0, -50)
@@ -158,7 +161,7 @@ fn specialists_and_facility_upgrades_compile_across_effect_kinds() {
     let berserk = compile_yaml(
         &catalog,
         &LayoutDraft::new()
-            .blue_raw("officers: [berserk_brawler]")
+            .blue_raw("modifiers: [berserk_brawler]")
             .blue("brawler", 5, -55)
             .red("sniper", 0, -50)
             .to_yaml(),
@@ -344,7 +347,7 @@ fn facility_actions_compile_filter_and_apply_across_all_grouped_slots() {
         .record(&catalog);
     let buffed_rec = LayoutDraft::new()
         .seed(4242)
-        .blue_raw("energy_tower_skills: [enhanced_range, high_mobility]")
+        .blue_raw("modifiers: [enhanced_range, high_mobility]")
         .blue("guardian", 0, -60)
         .red("sniper", 0, -60)
         .record(&catalog);
@@ -380,7 +383,7 @@ fn travelling_formation_compiles_and_combines_with_facility_actions() {
     let draft = LayoutDraft::new()
         .round(2)
         .seed(4242)
-        .blue_raw("energy_tower_skills: [enhanced_range, high_mobility]")
+        .blue_raw("modifiers: [enhanced_range, high_mobility]")
         .blue_opts("sniper", -330, 150, "travelling: true")
         .red("sniper", 0, -50);
     let layout = compile_yaml(catalog, &draft.to_yaml()).unwrap();
@@ -514,4 +517,100 @@ fn burning_extra_weapons_auto_derive_and_stack_without_double_counting() {
         fire_stats(&["fire_bomb", "oil_bomb", "standalone_fire_boost"], true),
         (36 * Q32, 24 * Q32)
     );
+}
+
+#[test]
+fn modeless_layout_preserves_modifier_order_stacking_scopes_and_round1_flank_travel() {
+    let mut draft = PackDraft::sandbox();
+    draft.rules_mut(|rules| {
+        rules.modes.clear();
+        rules.specialists.insert(
+            "berserk_brawler".to_owned(),
+            serde_json::from_str(
+                r#"{"filter":{"units":["brawler"]},"effects":[{"type":"behavior","template":"proximity_stance","params":{"threshold":25,"damage_rate":0.5,"move_speed_add":4}}]}"#,
+            )
+            .unwrap(),
+        );
+    });
+    let catalog = draft.compile();
+
+    // 1. Reordering unified `modifiers` produces identical compiled corrections & hashes.
+    let order_a = LayoutDraft::new()
+        .seed(123)
+        .blue_raw("modifiers: [enhanced_range, tactical_officer, attack_boost, tactical_officer, berserk_brawler]")
+        .blue_tech("sniper", &["long_barrel"])
+        .blue_opts("sniper", 0, -50, "equipments: [range_optic]")
+        .blue("brawler", 35, -55)
+        .red("sniper", 0, -50)
+        .to_yaml();
+    let order_b = LayoutDraft::new()
+        .seed(123)
+        .blue_raw("modifiers: [berserk_brawler, tactical_officer, enhanced_range, tactical_officer, attack_boost]")
+        .blue_tech("sniper", &["long_barrel"])
+        .blue_opts("sniper", 0, -50, "equipments: [range_optic]")
+        .blue("brawler", 35, -55)
+        .red("sniper", 0, -50)
+        .to_yaml();
+    let plan_a = compile_yaml(&catalog, &order_a).unwrap();
+    let plan_b = compile_yaml(&catalog, &order_b).unwrap();
+    assert_eq!(
+        plan_a.placements[0].corrections,
+        plan_b.placements[0].corrections
+    );
+    assert_eq!(
+        plan_a.behaviors[&(0, 1)][0].source_id,
+        catalog.document.ids.specialists["berserk_brawler"]
+    );
+    // Two stacked copies of `tactical_officer` (+20% each) + `attack_boost` (+15%) produce
+    // strictly higher attack damage than a single copy.
+    let single_yaml = LayoutDraft::new()
+        .seed(123)
+        .blue_raw("modifiers: [tactical_officer, attack_boost]")
+        .blue("sniper", 0, -50)
+        .red("sniper", 0, -50)
+        .to_yaml();
+    let single = compile_yaml(&catalog, &single_yaml).unwrap();
+    let sniper = catalog.config.units.get("sniper").unwrap();
+    let dmg_stacked = Stats::corrected(sniper, 1, &plan_a.placements[0].corrections)
+        .unwrap()
+        .attack_damage_against(UnitDomain::Ground);
+    let dmg_single = Stats::corrected(sniper, 1, &single.placements[0].corrections)
+        .unwrap()
+        .attack_damage_against(UnitDomain::Ground);
+    assert!(dmg_stacked > dmg_single, "{dmg_stacked} > {dmg_single}");
+
+    // 2. Round-1 flank executes strictly by `travelling` without mode history:
+    // `travelling: true` starts at 40% HP with disabled skills; `travelling: false` starts full HP with enabled skills.
+    let travelling_rec = LayoutDraft::new()
+        .round(1)
+        .seed(7)
+        .blue_opts("sniper", -330, 150, "travelling: true")
+        .red("brawler", -265, -285)
+        .record(&catalog);
+    let standing_rec = LayoutDraft::new()
+        .round(1)
+        .seed(7)
+        .blue_opts("sniper", -330, 150, "travelling: false")
+        .red("brawler", -265, -285)
+        .record(&catalog);
+    let t_s0 = travelling_rec
+        .state(0)
+        .unwrap()
+        .live_units
+        .iter()
+        .find(|u| u.team_id == 0)
+        .unwrap()
+        .clone();
+    let s_s0 = standing_rec
+        .state(0)
+        .unwrap()
+        .live_units
+        .iter()
+        .find(|u| u.team_id == 0)
+        .unwrap()
+        .clone();
+    assert!(t_s0.life.current < t_s0.life.maximum);
+    assert!(t_s0.skills.iter().all(|s| s.enabled.is_none()));
+    assert_eq!(s_s0.life.current, s_s0.life.maximum);
+    assert!(s_s0.skills.iter().all(|s| s.enabled.is_some()));
 }

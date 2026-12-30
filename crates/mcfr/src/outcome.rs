@@ -363,13 +363,15 @@ fn read_parts(
         ended: &ended,
         identities,
     };
-    let sides = Side::BOTH.map(|side| {
+    let blue_layout = scene::side_of(&layout, Side::Blue)?;
+    let red_layout = scene::side_of(&layout, Side::Red)?;
+    let sides = [(Side::Blue, blue_layout), (Side::Red, red_layout)].map(|(side, side_layout)| {
         let mut unresolved_here = Vec::new();
         let reading = SideReading {
             core_damage: damage[side.seat()],
-            exp: experience(catalog, &layout, side, &scene, &mut unresolved_here),
-            contraptions: contraptions(&layout, side, settlement),
-            battle_skills: battle_skills(catalog, &layout, side, &scene, &mut unresolved_here),
+            exp: experience(catalog, side_layout, side, &scene, &mut unresolved_here),
+            contraptions: contraptions(side_layout, side, settlement),
+            battle_skills: battle_skills(catalog, side_layout, side, &scene, &mut unresolved_here),
         };
         (reading, unresolved_here)
     });
@@ -427,32 +429,34 @@ impl Reading {
         }
         let Layout {
             game_build,
-            map_id,
+            map,
             seed,
             round,
-            blue,
-            red,
+            sides,
+            structure_levels,
             ..
         } = self.layout;
         let seed = seed.ok_or_else(|| Error::invalid("the recording embeds no seed"))?;
         let [blue_reading, red_reading] = self.sides;
+        let layout_for_ctx = Layout {
+            kind: mechcore_document::DocumentKind::Layout,
+            game_build: game_build.clone(),
+            map: map.clone(),
+            seed: Some(seed),
+            round,
+            sides: sides.clone(),
+            structure_levels: structure_levels.clone(),
+        };
+        let blue = layout_for_ctx.blue().map_err(Error::invalid)?;
+        let red = layout_for_ctx.red().map_err(Error::invalid)?;
         let outcome = if want_expanded {
             let bundle = self
                 .expanded
                 .ok_or_else(|| Error::internal("expanded reading missing ExpandedBundle"))?;
-            let (blue_exps, blue_oils) = side_exp_and_oils(&self.catalog, &blue, &blue_reading)?;
-            let (red_exps, red_oils) = side_exp_and_oils(&self.catalog, &red, &red_reading)?;
-            let blue_side = outcome_side(&self.catalog, &blue, blue_reading)?;
-            let red_side = outcome_side(&self.catalog, &red, red_reading)?;
-            let layout_for_ctx = Layout {
-                kind: mechcore_document::DocumentKind::Layout,
-                game_build: game_build.clone(),
-                map_id,
-                seed: Some(seed),
-                round,
-                blue: blue.clone(),
-                red: red.clone(),
-            };
+            let (blue_exps, blue_oils) = side_exp_and_oils(&self.catalog, blue, &blue_reading)?;
+            let (red_exps, red_oils) = side_exp_and_oils(&self.catalog, red, &red_reading)?;
+            let blue_side = outcome_side(&self.catalog, blue, blue_reading)?;
+            let red_side = outcome_side(&self.catalog, red, red_reading)?;
             let ctx = ExpandedContext {
                 catalog: &self.catalog,
                 identities: &bundle.identities,
@@ -473,14 +477,14 @@ impl Reading {
             )?
         } else {
             FightOutcome {
-                blue: outcome_side(&self.catalog, &blue, blue_reading)?,
-                red: outcome_side(&self.catalog, &red, red_reading)?,
+                blue: outcome_side(&self.catalog, blue, blue_reading)?,
+                red: outcome_side(&self.catalog, red, red_reading)?,
             }
         };
         let fight = Fight {
             kind: FightKind::Fight,
             game_build,
-            map_id,
+            map,
             seed,
             round,
             source: self.source,
@@ -492,8 +496,8 @@ impl Reading {
             // fixture's.
             asserts: Vec::new(),
             outcome,
-            blue,
-            red,
+            sides,
+            structure_levels,
         };
         self.catalog.validate_fight(&fight).map_err(|error| {
             Error::internal(format!("the fight read is not a valid fight: {error}"))
@@ -514,12 +518,7 @@ fn side_exp_and_oils(
         .map(|exp| exp.ok_or_else(answered))
         .collect::<Result<Vec<_>, _>>()?;
     let mut oils = BTreeMap::new();
-    for ((ordinal, entry), outcome) in side
-        .battle_skills
-        .iter()
-        .enumerate()
-        .zip(&read.battle_skills)
-    {
+    for ((ordinal, entry), outcome) in side.tactics.iter().enumerate().zip(&read.battle_skills) {
         let (retained, grid_rows) = outcome.as_ref().ok_or_else(answered)?;
         if scene::is_oil_release_entry(catalog, entry) {
             oils.insert(ordinal, (*retained, grid_rows.clone()));
@@ -587,12 +586,7 @@ fn outcome_side(
     }
 
     let mut oils = Vec::new();
-    for ((ordinal, entry), outcome) in side
-        .battle_skills
-        .iter()
-        .enumerate()
-        .zip(read.battle_skills)
-    {
+    for ((ordinal, entry), outcome) in side.tactics.iter().enumerate().zip(read.battle_skills) {
         let (retained, grid_rows) = outcome.ok_or_else(answered)?;
         if scene::is_shield_battle_skill_entry(catalog, entry) {
             if !retained {
@@ -717,7 +711,7 @@ fn scores(settlement: &crate::Settlement) -> Result<[Option<i64>; 2], Error> {
 /// from a combat snapshot or truncated by the consumer.
 fn experience(
     catalog: &CompiledCatalog,
-    layout: &Layout,
+    side_layout: &mechcore_document::Side,
     side: Side,
     scene: &Scene,
     unresolved: &mut Vec<String>,
@@ -731,7 +725,8 @@ fn experience(
     };
     let whole = |raw: i64| (raw % ONE == 0).then_some(raw / ONE);
     let gained = |raw: i64| if raw == -ONE { Some(0) } else { whole(raw) };
-    scene::units_of(layout, side)
+    side_layout
+        .units
         .iter()
         .map(|placement| {
             let at = format!(
@@ -820,9 +815,13 @@ fn unit_experience(
 }
 
 /// Each deployment's retention, from the native final contraption records.
-fn contraptions(layout: &Layout, side: Side, settlement: &crate::Settlement) -> Vec<Option<bool>> {
+fn contraptions(
+    side_layout: &mechcore_document::Side,
+    side: Side,
+    settlement: &crate::Settlement,
+) -> Vec<Option<bool>> {
     let retained = &settlement.teams[side.seat()].retained_contraptions;
-    scene::side_of(layout, side)
+    side_layout
         .contraptions
         .iter()
         .map(|placed| Some(retained.binary_search(&placed.index).is_ok()))
@@ -841,14 +840,14 @@ fn stands(ended: &WorldSnapshot, shield: u64) -> bool {
 /// releases at exactly the same point.
 fn battle_skills(
     catalog: &CompiledCatalog,
-    layout: &Layout,
+    side_layout: &mechcore_document::Side,
     side: Side,
     scene: &Scene,
     unresolved: &mut Vec<String>,
 ) -> Vec<Option<BattleSkillOutcomeReading>> {
     let ids = scene.identities;
-    scene::side_of(layout, side)
-        .battle_skills
+    side_layout
+        .tactics
         .iter()
         .enumerate()
         .map(|(at, entry)| {

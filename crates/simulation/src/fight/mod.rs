@@ -657,17 +657,13 @@ impl Simulation {
         } else {
             None
         };
-        let map_1v1 = if layout.map.is_empty() {
-            document.resolve_1v1_map(Some(layout.map_id))
-        } else {
-            document.resolve_1v1_map_by_slug(&layout.map, explicit_slots.as_ref())
-        }
-        .map_err(Error::new)?;
-        let map_slug = if layout.map.is_empty() {
-            map_1v1.map_slug.as_str()
-        } else {
-            layout.map.as_str()
-        };
+        let map_1v1 = document
+            .resolve_1v1_physical_map(
+                (!layout.map.is_empty()).then_some(layout.map.as_str()),
+                explicit_slots.as_ref(),
+            )
+            .map_err(Error::new)?;
+        let map_slug = map_1v1.map_slug.as_str();
         let slot_teams = if layout.slot_teams.is_empty() {
             map_1v1.slot_teams()
         } else {

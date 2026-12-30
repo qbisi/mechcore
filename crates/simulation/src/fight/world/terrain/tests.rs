@@ -88,16 +88,19 @@ fn field() -> Simulation {
         .parse_layout_yaml(
             br"kind: layout
 round: 2
-blue:
-  units: [{name: probe, index: 0, position: {x: 0, y: -20}}]
-  battle_skills: [{name: mist, positions: [{x: 0, y: 20}]}]
-red:
-  units: [{name: probe, index: 0, position: {x: 0, y: -20}}]
-  battle_skills:
-    - name: trail
-      standing:
-        control_points: [{x: 80, y: -60}, {x: 140, y: -60}]
-        grid_rows: {0: [0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0], 2: []}
+sides:
+  south:
+    team: blue
+    units: [{name: probe, index: 0, position: {x: 0, y: -20}}]
+    tactics: [{name: mist, positions: [{x: 0, y: 20}]}]
+  north:
+    team: red
+    units: [{name: probe, index: 0, position: {x: 0, y: -20}}]
+    tactics:
+      - name: trail
+        standing:
+          control_points: [{x: 80, y: -60}, {x: 140, y: -60}]
+          grid_rows: {0: [0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0], 2: []}
 ",
         )
         .unwrap();
@@ -329,7 +332,7 @@ fn line_oil_power_retains_restores_next_round_and_expires_while_weapon_rejects_m
         SimulationCatalog::from_document(std::sync::Arc::clone(&sim_base.document)).unwrap();
     let open = |round: u32, skill_line: &str| {
         let yaml = format!(
-            "kind: layout\nround: {round}\nblue:\n  units: [{{name: probe, index: 0, position: {{x: 0, y: -20}}}}]\n  battle_skills:\n    - {skill_line}\nred:\n  units: [{{name: probe, index: 0, position: {{x: 0, y: -20}}}}]\n"
+            "kind: layout\nround: {round}\nsides:\n  south:\n    team: blue\n    units: [{{name: probe, index: 0, position: {{x: 0, y: -20}}}}]\n    tactics:\n      - {skill_line}\n  north:\n    team: red\n    units: [{{name: probe, index: 0, position: {{x: 0, y: -20}}}}]\n"
         );
         let layout = catalog.document.parse_layout_yaml(yaml.as_bytes()).unwrap();
         let (_, prepared, _) = prepare(layout, &catalog).unwrap();

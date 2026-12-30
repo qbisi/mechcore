@@ -44,7 +44,7 @@ impl Table {
         if self.name == "layout" {
             transaction.execute(
                 "INSERT INTO layout VALUES (?1, ?2, ?3, ?4)",
-                params![layout.game_build, layout.map_id, layout.seed, layout.round],
+                params![layout.game_build, layout.map, layout.seed, layout.round],
             )?;
         } else {
             let path = self
@@ -68,7 +68,7 @@ impl Table {
 pub(super) const TABLES: &[Table] = &[
     Table {
         name: "layout", key: &[],
-        columns: "game_build TEXT NOT NULL, map_id INTEGER, seed INTEGER NOT NULL, round INTEGER NOT NULL",
+        columns: "game_build TEXT NOT NULL, map TEXT, seed INTEGER NOT NULL, round INTEGER NOT NULL",
         projection: "",
     },
     Table {

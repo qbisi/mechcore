@@ -14,10 +14,13 @@ use crate::{SimulationCatalog, layout::prepare};
 const DUEL_YAML: &[u8] = b"kind: layout
 round: 1
 seed: 42
-blue:
-  units: [{name: melee, index: 0, position: {x: 0, y: -120}}]
-red:
-  units: [{name: ranged, index: 0, position: {x: 0, y: -120}}]
+sides:
+  south:
+    team: blue
+    units: [{name: melee, index: 0, position: {x: 0, y: -120}}]
+  north:
+    team: red
+    units: [{name: ranged, index: 0, position: {x: 0, y: -120}}]
 ";
 
 fn burrow_pack(enter: f64, exit: f64, exit_keep: f64, exit_range: f64) -> TestPackBuilder {
@@ -40,7 +43,7 @@ fn duel_yaml_with_blue_techs(techs: &[&str]) -> Vec<u8> {
     }
     let list = techs.join(", ");
     format!(
-        "kind: layout\nround: 1\nseed: 42\nblue:\n  techs: {{melee: [{list}]}}\n  units: [{{name: melee, index: 0, position: {{x: 0, y: -120}}}}]\nred:\n  units: [{{name: ranged, index: 0, position: {{x: 0, y: -120}}}}]\n"
+        "kind: layout\nround: 1\nseed: 42\nsides:\n  south:\n    team: blue\n    techs: {{melee: [{list}]}}\n    units: [{{name: melee, index: 0, position: {{x: 0, y: -120}}}}]\n  north:\n    team: red\n    units: [{{name: ranged, index: 0, position: {{x: 0, y: -120}}}}]\n"
     )
     .into_bytes()
 }
@@ -753,13 +756,16 @@ fn visible_isolated_rvo_channel_retention_and_enter_scaling() {
     let yaml = b"kind: layout
 round: 1
 seed: 42
-blue:
-  techs: {cruiser_a: [fast_exit], cruiser_b: [fast_enter]}
-  units:
-  - {name: cruiser_a, index: 0, position: {x: -30, y: -120}}
-  - {name: cruiser_b, index: 1, position: {x: 30, y: -120}}
-red:
-  units: [{name: ranged, index: 0, position: {x: 0, y: -120}}]
+sides:
+  south:
+    team: blue
+    techs: {cruiser_a: [fast_exit], cruiser_b: [fast_enter]}
+    units:
+    - {name: cruiser_a, index: 0, position: {x: -30, y: -120}}
+    - {name: cruiser_b, index: 1, position: {x: 30, y: -120}}
+  north:
+    team: red
+    units: [{name: ranged, index: 0, position: {x: 0, y: -120}}]
 ";
     let mut sim = build_sim(&pack, yaml);
     let a_id = sim
@@ -889,10 +895,13 @@ fn host_binding_rejects_invalid_event_state_action_and_param_contracts() {
     let bad_layout = b"kind: layout
 round: 1
 seed: 42
-blue:
-  units: [{name: melee, index: 0, position: {x: 0, y: -120}, equipments: [burrow_badge]}]
-red:
-  units: [{name: ranged, index: 0, position: {x: 0, y: -120}}]
+sides:
+  south:
+    team: blue
+    units: [{name: melee, index: 0, position: {x: 0, y: -120}, equipments: [burrow_badge]}]
+  north:
+    team: red
+    units: [{name: ranged, index: 0, position: {x: 0, y: -120}}]
 ";
     let parsed = catalog.document.parse_layout_yaml(bad_layout).unwrap();
     assert!(prepare(parsed, &catalog).is_err());
@@ -1160,11 +1169,14 @@ fn bind_and_activate_movement_behavior_isolates_travellers_and_domain_state() {
     let travel_yaml = b"kind: layout
 round: 2
 seed: 42
-blue:
-  techs: {melee: [deferred_speed]}
-  units: [{name: melee, index: 0, position: {x: -330, y: 40}, travelling: true}]
-red:
-  units: [{name: ranged, index: 0, position: {x: 0, y: -120}}]
+sides:
+  south:
+    team: blue
+    techs: {melee: [deferred_speed]}
+    units: [{name: melee, index: 0, position: {x: -330, y: 40}, travelling: true}]
+  north:
+    team: red
+    units: [{name: ranged, index: 0, position: {x: 0, y: -120}}]
 ";
     let mut travel_sim = build_sim(&travel_pack, travel_yaml);
     let traveller = first_team_unit(&travel_sim, 0);
@@ -1299,10 +1311,13 @@ fn custom_exit_range_and_waypoint_exit_without_livelock() {
     let yaml = b"kind: layout
 round: 1
 seed: 7
-blue:
-  units: [{name: melee, index: 0, position: {x: 0, y: -70}}]
-red:
-  units: [{name: ranged, index: 0, position: {x: 0, y: -60}}]
+sides:
+  south:
+    team: blue
+    units: [{name: melee, index: 0, position: {x: 0, y: -70}}]
+  north:
+    team: red
+    units: [{name: ranged, index: 0, position: {x: 0, y: -60}}]
 ";
     let mut sim = build_sim(&pack, yaml);
     let b_id = first_team_unit(&sim, 0);
@@ -1335,11 +1350,14 @@ red:
     let wp_yaml = b"kind: layout
 round: 1
 seed: 7
-blue:
-  units: [{name: melee, index: 0, position: {x: 0, y: -70}}]
-  battle_skills: [{name: beacon, positions: [{x: 0, y: -70}, {x: 0, y: -40}, {x: 0, y: 40}]}]
-red:
-  units: [{name: ranged, index: 0, position: {x: 0, y: -60}}]
+sides:
+  south:
+    team: blue
+    units: [{name: melee, index: 0, position: {x: 0, y: -70}}]
+    tactics: [{name: beacon, positions: [{x: 0, y: -70}, {x: 0, y: -40}, {x: 0, y: 40}]}]
+  north:
+    team: red
+    units: [{name: ranged, index: 0, position: {x: 0, y: -60}}]
 ";
     let mut wp_sim = build_sim(&wp_pack, wp_yaml);
     let wb = first_team_unit(&wp_sim, 0);
@@ -1381,10 +1399,13 @@ fn positive_min_range_narrow_band_and_runtime_modifier_fallback() {
     let yaml = b"kind: layout
 round: 1
 seed: 19
-blue:
-  units: [{name: melee, index: 0, position: {x: 0, y: -90}}]
-red:
-  units: [{name: ranged, index: 0, position: {x: 0, y: -50}}]
+sides:
+  south:
+    team: blue
+    units: [{name: melee, index: 0, position: {x: 0, y: -90}}]
+  north:
+    team: red
+    units: [{name: ranged, index: 0, position: {x: 0, y: -50}}]
 ";
     let mut sim = build_sim(&pack, yaml);
     let r_id = first_team_unit(&sim, 1);

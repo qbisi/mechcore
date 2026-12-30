@@ -342,21 +342,24 @@ fn rpc_convert_variants() {
 
 const SAMPLE_LAYOUT_YAML: &str = "\
 kind: layout
-map_id: 1021
+map: training_base
 seed: 4242
 round: 3
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 290, y: -10}}
-  battle_skills:
-  - {name: lightning_storm, positions: [{x: 0, y: 100}]}
-red:
-  units:
-  - {name: crawler, index: 0, position: {x: -275, y: -20}}
-  battle_skills:
-  - {name: shield_airdrop, standing: {position: {x: -255, y: -10}}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -150}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 290, y: -10}}
+    tactics:
+    - {name: lightning_storm, positions: [{x: 0, y: 100}]}
+  north:
+    team: red
+    units:
+    - {name: crawler, index: 0, position: {x: -275, y: -20}}
+    tactics:
+    - {name: shield_airdrop, standing: {position: {x: -255, y: -10}}}
 ";
 
 #[test]
@@ -481,7 +484,7 @@ fn rpc_convert_to_layout_target() {
     let l_exp = &by_id(1)["result"]["layout"];
     assert_eq!(by_id(1)["result"]["source_kind"], "layout");
     assert_eq!(
-        l_exp["blue"]["battle_skills"][0]["sub_effects"]
+        l_exp["sides"]["south"]["tactics"][0]["sub_effects"]
             .as_array()
             .unwrap()
             .len(),
@@ -489,13 +492,13 @@ fn rpc_convert_to_layout_target() {
     );
     let l_cmp = &by_id(2)["result"]["layout"];
     assert!(
-        l_cmp["blue"]["battle_skills"][0]
+        l_cmp["sides"]["south"]["tactics"][0]
             .get("sub_effects")
             .is_none()
     );
     assert_eq!(by_id(3)["result"]["source_kind"], "fight");
     assert!(
-        by_id(3)["result"]["layout"]["blue"]["battle_skills"][0]
+        by_id(3)["result"]["layout"]["sides"]["south"]["tactics"][0]
             .get("sub_effects")
             .is_none()
     );
@@ -506,7 +509,7 @@ fn rpc_convert_to_layout_target() {
         json!({"jsonrpc": "2.0", "id": 101, "method": "convert", "params": {"input": l_cmp, "to": "layout"}}),
     ]);
     assert_eq!(
-        obj_replies[0]["result"]["layout"]["blue"]["battle_skills"][0]["sub_effects"]
+        obj_replies[0]["result"]["layout"]["sides"]["south"]["tactics"][0]["sub_effects"]
             .as_array()
             .unwrap()
             .len(),
@@ -530,7 +533,7 @@ fn rpc_convert_to_fight_target() {
     assert_eq!(f_exp["source_kind"], "fight");
     assert_eq!(f_exp["fight"]["kind"], "fight");
     assert_eq!(
-        f_exp["fight"]["blue"]["battle_skills"][0]["sub_effects"]
+        f_exp["fight"]["sides"]["south"]["tactics"][0]["sub_effects"]
             .as_array()
             .unwrap()
             .len(),
@@ -543,7 +546,7 @@ fn rpc_convert_to_fight_target() {
 
     let f_cmp = &by_id(2)["result"]["fight"];
     assert!(
-        f_cmp["blue"]["battle_skills"][0]
+        f_cmp["sides"]["south"]["tactics"][0]
             .get("sub_effects")
             .is_none()
     );
@@ -1335,17 +1338,29 @@ fn rpc_rules_export_and_param_validation() {
 }
 
 fn layout_to_state(layout: &Value) -> Value {
-    let mut state = layout.clone();
-    state["kind"] = json!("state");
-    for side in ["blue", "red"] {
-        state[side]["reactor_core"] = json!(4500);
-        state[side]["supply"] = json!(0);
-        state[side]["next_index"] = json!({"unit": 100, "contraption": 100});
-        if let Some(skills) = state[side]
-            .get("battle_skills")
-            .and_then(Value::as_array)
-            .cloned()
-        {
+    let map_id = match layout.get("map").and_then(Value::as_str) {
+        Some("forest_eye") => 1011,
+        Some("railway_town") => 1001,
+        _ => 1021,
+    };
+    let mut state = json!({
+        "kind": "state",
+        "map_id": map_id,
+        "seed": layout["seed"],
+        "round": layout["round"],
+    });
+    for side_val in layout["sides"].as_object().unwrap().values() {
+        let team = side_val["team"].as_str().unwrap();
+        let mut s = side_val.as_object().unwrap().clone();
+        s.remove("team");
+        s.remove("modifiers");
+        s.insert("reactor_core".into(), json!(4500));
+        s.insert("supply".into(), json!(0));
+        s.insert(
+            "next_index".into(),
+            json!({"unit": 100, "contraption": 100}),
+        );
+        if let Some(skills) = s.remove("tactics").and_then(|v| v.as_array().cloned()) {
             let mut release_order = 0_usize;
             let panel: Vec<Value> = skills
                 .into_iter()
@@ -1361,8 +1376,9 @@ fn layout_to_state(layout: &Value) -> Value {
                     }
                 })
                 .collect();
-            state[side]["battle_skills"] = Value::Array(panel);
+            s.insert("battle_skills".into(), Value::Array(panel));
         }
+        state[team] = Value::Object(s);
     }
     state
 }
@@ -1456,23 +1472,26 @@ fn rpc_expanded_outcome_parity_rebirth_evolution_mind_control_and_towers() {
     let dir = TempDir::new().unwrap();
     let layout = "\
 kind: layout
-map_id: 1021
+map: training_base
 seed: 4242
 round: 2
-blue:
-  techs:
-    rhino: [combat_evolvement]
-    phoenix: [quantum_reassembly]
-    crawler: [replicate]
-  units:
-  - {name: rhino, index: 0, position: {x: 5, y: -35}}
-  - {name: phoenix, index: 1, position: {x: 0, y: -150}}
-  - {name: crawler, index: 2, position: {x: 5, y: -180}}
-red:
-  units:
-  - {name: hacker, index: 0, position: {x: 5, y: -45}, equipments: [dominion_core]}
-  - {name: arclight, index: 1, position: {x: 0, y: -80}}
-  - {name: phoenix, index: 2, position: {x: 0, y: -220}}
+sides:
+  south:
+    team: blue
+    techs:
+      rhino: [combat_evolvement]
+      phoenix: [quantum_reassembly]
+      crawler: [replicate]
+    units:
+    - {name: rhino, index: 0, position: {x: 5, y: -35}}
+    - {name: phoenix, index: 1, position: {x: 0, y: -150}}
+    - {name: crawler, index: 2, position: {x: 5, y: -180}}
+  north:
+    team: red
+    units:
+    - {name: hacker, index: 0, position: {x: 5, y: -45}, equipments: [dominion_core]}
+    - {name: arclight, index: 1, position: {x: 0, y: -80}}
+    - {name: phoenix, index: 2, position: {x: 0, y: -220}}
 ";
     let (fight, fight_yaml) = assert_three_way_expanded_parity(dir.path(), layout);
     let outcome = &fight["outcome"];

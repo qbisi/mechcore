@@ -273,8 +273,13 @@ fn smoke_fight_is_deterministic_and_consistent_across_apis() {
 
     let x = aligned_coord(0, unit_spec.formation.footprint.width);
     let y = aligned_coord(-50, unit_spec.formation.footprint.depth);
+    let bound = engine
+        .catalog()
+        .resolve_1v1_physical_map(None, None)
+        .expect("default physical map must bind 1v1");
+    let [blue_slot, red_slot] = &bound.slots;
     let layout_yaml = format!(
-        "kind: layout\nseed: 42\nround: 1\nblue:\n  units:\n  - {{name: {unit_slug}, index: 0, position: {{x: {x}, y: {y}}}}}\nred:\n  units:\n  - {{name: {unit_slug}, index: 0, position: {{x: {x}, y: {y}}}}}\n"
+        "kind: layout\nseed: 42\nround: 1\nsides:\n  {blue_slot}:\n    team: blue\n    units:\n    - {{name: {unit_slug}, index: 0, position: {{x: {x}, y: {y}}}}}\n  {red_slot}:\n    team: red\n    units:\n    - {{name: {unit_slug}, index: 0, position: {{x: {x}, y: {y}}}}}\n"
     );
 
     let layout = engine

@@ -40,12 +40,15 @@ fn ref_layout() -> Layout {
             br"kind: layout
 seed: 101
 round: 1
-blue:
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -120}}
-red:
-  units:
-  - {name: trooper, index: 0, position: {x: 5, y: -120}}
+sides:
+  south:
+    team: blue
+    units:
+    - {name: sniper, index: 0, position: {x: 0, y: -120}}
+  north:
+    team: red
+    units:
+    - {name: trooper, index: 0, position: {x: 5, y: -120}}
 ",
         )
         .unwrap()
@@ -562,14 +565,17 @@ fn annotated_stream_is_transparent_and_emits_all_authoritative_annotations() {
             br"kind: layout
 seed: 77
 round: 1
-blue:
-  techs: {worm: [fast_emerge, volatile_death]}
-  units:
-  - {name: worm, index: 0, position: {x: 0, y: -120}}
-red:
-  techs: {sweeper: [overdrive_tech]}
-  units:
-  - {name: sweeper, index: 0, position: {x: 0, y: -120}}
+sides:
+  south:
+    team: blue
+    techs: {worm: [fast_emerge, volatile_death]}
+    units:
+    - {name: worm, index: 0, position: {x: 0, y: -120}}
+  north:
+    team: red
+    techs: {sweeper: [overdrive_tech]}
+    units:
+    - {name: sweeper, index: 0, position: {x: 0, y: -120}}
 ",
         )
         .unwrap();

@@ -16,14 +16,17 @@ fn verify_reports_shared_compiler_summary() {
 kind: layout
 seed: -17
 round: 1
-blue:
-  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
-  constructions: [{name: defensive_wall, index: 0, position: {x: 140, y: -105}}]
-  contraptions: [{name: interceptor, index: 0, position: {x: 35, y: -85}}]
-  battle_skills:
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: 40}, {x: 45, y: 40}]}}
-red:
-  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
+sides:
+  south:
+    team: blue
+    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
+    constructions: [{name: defensive_wall, index: 0, position: {x: 140, y: -105}}]
+    contraptions: [{name: interceptor, index: 0, position: {x: 35, y: -85}}]
+    tactics:
+    - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: 40}, {x: 45, y: 40}]}}
+  north:
+    team: red
+    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
 ",
     )
     .unwrap();
@@ -63,7 +66,7 @@ fn verify_rejects_the_zero_seed_sentinel() {
     let layout = directory.path().join("layout.yaml");
     fs::write(
         &layout,
-        "kind: layout\nseed: 0\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
+        "kind: layout\nseed: 0\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\n  north:\n    team: red\n    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
     )
     .unwrap();
 
@@ -103,12 +106,15 @@ fn verify_rejects_contraptions_in_formations() {
         r"
 kind: layout
 round: 1
-blue:
-  units:
-    - {name: marksman, index: 0, position: {x: 0, y: -50}}
-    - {name: shield, index: 1, position: {x: 0, y: -100}}
-red:
-  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
+sides:
+  south:
+    team: blue
+    units:
+      - {name: marksman, index: 0, position: {x: 0, y: -50}}
+      - {name: shield, index: 1, position: {x: 0, y: -100}}
+  north:
+    team: red
+    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
 ",
     )
     .unwrap();
@@ -149,10 +155,13 @@ fn verify_reads_a_batch_of_paths_from_standard_input() {
         &good,
         "kind: layout
 round: 1
-blue:
-  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
-red:
-  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
+sides:
+  south:
+    team: blue
+    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
+  north:
+    team: red
+    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
 ",
     )
     .unwrap();
@@ -227,12 +236,15 @@ fn format_emits_canonical_defaults_and_supports_in_place_write() {
         r"
 kind: layout
 round: 1
-blue:
-  units: [{name: marksman, index: 0, position: {x: 0, y: -50}, level: 1, rotated: false}]
-  battle_skills:
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: 40}, {x: 45, y: 40}]}}
-red:
-  units: [{name: arclight, index: 0, position: {x: 0, y: -50}, travelling: false}]
+sides:
+  south:
+    team: blue
+    units: [{name: marksman, index: 0, position: {x: 0, y: -50}, level: 1, rotated: false}]
+    tactics:
+    - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: 40}, {x: 45, y: 40}]}}
+  north:
+    team: red
+    units: [{name: arclight, index: 0, position: {x: 0, y: -50}, travelling: false}]
 ",
     )
     .unwrap();
@@ -254,10 +266,10 @@ red:
     assert!(!canonical.contains("rotated:"));
     assert!(!canonical.contains("travelling:"));
     assert!(canonical.contains(
-        "battle_skills:\n  - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: 40}, {x: 45, y: 40}]}}\n"
+        "tactics:\n    - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: 40}, {x: 45, y: 40}]}}\n"
     ));
     assert!(
-        canonical.contains("  - {name: marksman, index: 0, position: {x: 0, y: -50}}\n"),
+        canonical.contains("    - {name: marksman, index: 0, position: {x: 0, y: -50}}\n"),
         "a unit stays on one line: {canonical}"
     );
     assert!(!canonical.contains("grid_rows:"));
@@ -300,7 +312,7 @@ fn format_preserves_layout_and_fight_comment_headers() {
             ""
         };
         let source = format!(
-            "{header}---\nkind: {kind}\nround: 1 # body comment\n{fields}blue:\n  units:\n    - name: marksman\n      index: 0\n      position: {{x: 0, y: -50}}\n\nred:\n  units: [{{name: arclight, index: 0, position: {{x: 0, y: -50}}}}]\n{outcome}"
+            "{header}---\nkind: {kind}\nround: 1 # body comment\n{fields}sides:\n  north:\n    team: red\n    units: [{{name: arclight, index: 0, position: {{x: 0, y: -50}}}}]\n  south:\n    team: blue\n    units:\n      - name: marksman\n        index: 0\n        position: {{x: 0, y: -50}}\n{outcome}"
         );
         let path = directory.path().join(format!("{kind}.yaml"));
         fs::write(&path, &source).unwrap();
@@ -363,12 +375,12 @@ fn diff_compares_normalized_fields() {
     let right = directory.path().join("right.yaml");
     fs::write(
         &left,
-        "kind: layout\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}, level: 1}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
+        "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: marksman, index: 0, position: {x: 0, y: -50}, level: 1}]\n  north:\n    team: red\n    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
     )
     .unwrap();
     fs::write(
         &right,
-        "kind: layout\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
+        "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\n  north:\n    team: red\n    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
     )
     .unwrap();
 
@@ -390,7 +402,7 @@ fn diff_compares_normalized_fields() {
 
     fs::write(
         &right,
-        "kind: layout\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 20, y: -50}}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
+        "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: marksman, index: 0, position: {x: 20, y: -50}}]\n  north:\n    team: red\n    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
     )
     .unwrap();
     let different = Command::new(env!("CARGO_BIN_EXE_mechcore"))
@@ -407,7 +419,7 @@ fn diff_compares_normalized_fields() {
     let report: serde_json::Value = serde_json::from_slice(&different.stdout).unwrap();
     assert_eq!(
         report["differences"][0]["path"],
-        "/blue/units/index=0/position/x"
+        "/sides/south/units/index=0/position/x"
     );
 }
 
@@ -436,7 +448,7 @@ fn fight_to_layout_reads_the_starting_position_without_running_the_fight() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("fight.yaml");
     let output = directory.path().join("layout.yaml");
-    let source = "kind: fight\nsource: game\nseed: 17\nround: 5\nblue:\n  units: [{name: marksman, index: 0, level: 2, position: {x: 0, y: -50}, exp: 700/1465}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}, exp: 300/750}]\noutcome:\n  blue:\n    core_damage: 123\n    units: [{index: 0, exp: 800}]\n  red:\n    core_damage: 0\n    units: [{index: 0, exp: 350}]\nticks: 1\nhash: 23:0000000000000000000000000000000000000000000000000000000000000000\n";
+    let source = "kind: fight\nsource: game\nseed: 17\nround: 5\nsides:\n  south:\n    team: blue\n    units: [{name: marksman, index: 0, level: 2, position: {x: 0, y: -50}, exp: 700/1465}]\n  north:\n    team: red\n    units: [{name: arclight, index: 0, position: {x: 0, y: -50}, exp: 300/750}]\noutcome:\n  blue:\n    core_damage: 123\n    units: [{index: 0, exp: 800}]\n  red:\n    core_damage: 0\n    units: [{index: 0, exp: 350}]\nticks: 1\nhash: 23:0000000000000000000000000000000000000000000000000000000000000000\n";
     fs::write(&input, source).unwrap();
     let expected = mechcore_document::fight::project(
         &mechcore_document::fight::parse_yaml(source.as_bytes()).unwrap(),
@@ -458,7 +470,7 @@ fn fight_to_layout_reads_the_starting_position_without_running_the_fight() {
     );
     let projected: yaml_serde::Value = yaml_serde::from_slice(&fs::read(&output).unwrap()).unwrap();
     assert_eq!(
-        projected["blue"]["units"][0]["exp"].as_str(),
+        projected["sides"]["south"]["units"][0]["exp"].as_str(),
         Some("700/1465")
     );
     assert!(projected.get("source").is_none());
@@ -581,7 +593,7 @@ fn format_sql_preserves_sqlite_results_and_is_idempotent() {
     let sql = r#"-- SELECT and FROM here are a comment
 with [values](n, [order]) as (values (1, 'FROM WHERE'), (2, 'a''b')) select n, [order], sum(n) over (order by n rows between unbounded preceding and current row) as total, hex(x'CAFE') as bytes, json_extract('{"SELECT":"FROM"}', '$.SELECT') as text from [values] where n between 1 and 2 order by n"#;
     let mut source: yaml_serde::Value = yaml_serde::from_str(
-        "kind: fight\nsource: game\nseed: 7\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\noutcome:\n  blue: {core_damage: 0}\n  red: {core_damage: 0}\nticks: 1\nhash: 23:0000000000000000000000000000000000000000000000000000000000000000\n",
+        "kind: fight\nsource: game\nseed: 7\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\n  north:\n    team: red\n    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\noutcome:\n  blue: {core_damage: 0}\n  red: {core_damage: 0}\nticks: 1\nhash: 23:0000000000000000000000000000000000000000000000000000000000000000\n",
     ).unwrap();
     source["asserts"] =
         yaml_serde::to_value(serde_json::json!([{"sql": sql, "rows": []}])).unwrap();
@@ -730,7 +742,7 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
     assert_expanded_round_trip(&full_path, &full_text, true);
 
     let layout = directory.path().join("layout.yaml");
-    let compact_layout = "kind: layout\nround: 3\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: 0, y: -50}}\n  battle_skills:\n  - {name: orbital_bombardment, positions: [{x: 0, y: 120}]}\n  - {name: lightning_storm, positions: [{x: 30, y: 140}]}\nred:\n  units:\n  - {name: arclight, index: 0, position: {x: 0, y: -50}}\n";
+    let compact_layout = "kind: layout\nround: 3\nsides:\n  north:\n    team: red\n    units:\n    - {name: arclight, index: 0, position: {x: 0, y: -50}}\n  south:\n    team: blue\n    units:\n    - {name: marksman, index: 0, position: {x: 0, y: -50}}\n    tactics:\n    - {name: orbital_bombardment, positions: [{x: 0, y: 120}]}\n    - {name: lightning_storm, positions: [{x: 30, y: 140}]}\n";
     fs::write(&layout, compact_layout).unwrap();
     let expanded_layout = run_ok(&["format", "--expanded", layout.to_str().unwrap()]);
     assert_eq!(expanded_layout.matches("sub_effects:").count(), 2);
