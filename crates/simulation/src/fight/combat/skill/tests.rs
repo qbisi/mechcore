@@ -697,3 +697,110 @@ fn damage_multipliers_burst_projectiles_share_attack_index_per_cycle() {
         }
     }
 }
+
+fn magazine_turret_catalog() -> crate::SimulationCatalog {
+    let mut draft = PackDraft::sandbox();
+    draft.rules_mut(|rules| {
+        rules.behaviors.insert(
+            "magazine_reload".into(),
+            serde_json::from_str(
+                r#"{"kind":"skill","params":{"capacity":"integer","reload":"seconds"},"initial":"ready","states":{"ready":{"on_enter":[{"kind":"set_counter","value":{"param":"capacity"}}]},"reloading":{}},"transitions":[{"from":"ready","on":"on_slot_blow_committed","guard":{"kind":"slot_is","slot":"main"},"actions":[{"kind":"add_counter","by":-1}],"to":"ready"},{"from":"ready","on":"on_slot_pre_update","guard":{"kind":"all","guards":[{"kind":"slot_is","slot":"main"},{"kind":"counter","op":"le","value":0}]},"actions":[{"kind":"set_counter_steps","duration":{"param":"reload"}},{"kind":"begin_slot_reload","slot":"main"}],"to":"reloading"},{"from":"reloading","on":"on_slot_pre_update","guard":{"kind":"all","guards":[{"kind":"slot_is","slot":"main"},{"kind":"not","guard":{"kind":"slot_reloading"}}]},"actions":[{"kind":"set_counter_steps","duration":{"param":"reload"}},{"kind":"begin_slot_reload","slot":"main"}],"to":"reloading"},{"from":"reloading","on":"on_slot_pre_update","guard":{"kind":"all","guards":[{"kind":"slot_is","slot":"main"},{"kind":"counter","op":"le","value":1}]},"actions":[{"kind":"finish_slot_reload","slot":"main"}],"to":"ready"},{"from":"reloading","on":"on_slot_pre_update","guard":{"kind":"slot_is","slot":"main"},"actions":[{"kind":"add_counter","by":-1}],"to":"reloading"}]}"#,
+            )
+            .unwrap(),
+        );
+        rules.structures.insert(
+            "sentry_turret".into(),
+            serde_json::from_str(
+                r#"{"kind":"fortification","footprint":{"width":20,"depth":20},"segment_offsets":[0],"recovers":100,"max_life":3650,"rotate_speed":120,"exp":0,"collider_priority":10,"radius":12,"enable_search_target":true,"main_weapon":{"mounts":{"layout":"standalone","indices":[0],"per_skill":1},"targets":"ground","range":115,"attack_half_angle":20,"timing":{"interval":0.3},"delivery":{"type":"projectile","speed":400},"damage":80},"behaviors":[{"template":"magazine_reload","params":{"capacity":2,"reload":0.5}}]}"#,
+            )
+            .unwrap(),
+        );
+    });
+    draft.compile()
+}
+
+#[test]
+fn interrupted_magazine_reload_restarts_countdown_on_target_team_change() {
+    let catalog = magazine_turret_catalog();
+    let mut sim = LayoutDraft::new()
+        .blue("sniper", -140, -250)
+        .blue_construction("{name: sentry_turret, index: 0, position: {x: 0, y: -60}}")
+        .red("sniper", 0, -20)
+        .red("sniper", 20, -20)
+        .sim(&catalog);
+    let turret_id = *sim.constructions.active.keys().next().unwrap();
+    let skill_ref = SkillRef::main(FightActorRef::Building(turret_id));
+    let mut red_ids: Vec<u64> = sim
+        .actors
+        .iter()
+        .filter(|(_, a)| a.placement.team == 1)
+        .map(|(&id, _)| id)
+        .collect();
+    red_ids.sort_unstable();
+    let (turned_id, other_id) = (red_ids[0], red_ids[1]);
+
+    // Exhaust 2-round magazine while locked on `turned_id`, then enter 10-tick (0.5s) reload at tick 10.
+    sim.skill_mut(skill_ref)
+        .write_lock(Some(FightActorRef::Unit(turned_id)));
+    sim.on_construction_slot_blow_committed(turret_id);
+    sim.on_construction_slot_blow_committed(turret_id);
+    let order = sim.target_search_order();
+    for step in 10..15 {
+        assert!(
+            sim.update_skill(skill_ref, step, &order, &mut Vec::new())
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(sim.skill(skill_ref).state, SkillState::Reloading);
+    }
+
+    // Target turns blue at tick 15: `lock_changed_team` drops the lock and exits `Reloading` to `Idle`.
+    sim.change_team(turned_id, (0, &[]), 15, &mut Vec::new())
+        .unwrap();
+    assert_eq!(sim.skill(skill_ref).lock_target, None);
+    assert_eq!(
+        sim.skill(skill_ref).state,
+        SkillState::Idle { ready_step: None }
+    );
+
+    // Tick 15 pre-update detects `!slot_reloading` and restarts the full 10-tick reload (15..=25)
+    // without locking `other_id` prematurely.
+    let order = sim.target_search_order();
+    for step in 15..25 {
+        assert!(
+            sim.update_skill(skill_ref, step, &order, &mut Vec::new())
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(sim.skill(skill_ref).state, SkillState::Reloading);
+        assert_eq!(sim.skill(skill_ref).lock_target, None);
+    }
+    assert_eq!(sim.constructions.active[&turret_id].behaviors[0].counter, 1);
+
+    // Interrupting on the final reload tick (counter == 1) also restarts rather than finishing early.
+    sim.skill_mut(skill_ref)
+        .enter(SkillState::Idle { ready_step: None });
+    for step in 25..=35 {
+        assert!(
+            sim.update_skill(skill_ref, step, &order, &mut Vec::new())
+                .unwrap()
+                .is_none()
+        );
+    }
+    assert_eq!(sim.constructions.active[&turret_id].behaviors[0].counter, 2);
+    assert_eq!(
+        sim.skill(skill_ref).state,
+        SkillState::Idle { ready_step: None }
+    );
+    assert_eq!(sim.skill(skill_ref).lock_target, None);
+
+    assert!(
+        sim.update_skill(skill_ref, 36, &order, &mut Vec::new())
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(
+        sim.skill(skill_ref).lock_target,
+        Some(FightActorRef::Unit(other_id))
+    );
+}

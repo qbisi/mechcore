@@ -605,3 +605,33 @@ fn template_validate_and_compile_with_args_both_enforce_declared_param_dimension
         );
     }
 }
+
+#[test]
+fn slot_reloading_guard_compiles_on_slot_pre_update_and_fails_closed_elsewhere() {
+    let valid: BehaviorMachineSpec = serde_json::from_str(
+        r#"{"initial":"reloading","states":{"reloading":{}},"transitions":[{"from":"reloading","on":"on_slot_pre_update","guard":{"kind":"all","guards":[{"kind":"slot_is","slot":"main"},{"kind":"not","guard":{"kind":"slot_reloading"}}]},"actions":[{"kind":"begin_slot_reload","slot":"main"}],"to":"reloading"}]}"#,
+    )
+    .unwrap();
+    let compiled = valid.compile("reload_guard_ok").unwrap();
+    assert_eq!(
+        compiled.transitions[0].guard,
+        CompiledGuard::All(vec![
+            CompiledGuard::SlotIs {
+                slot: "main".to_owned(),
+            },
+            CompiledGuard::Not(Box::new(CompiledGuard::SlotReloading)),
+        ])
+    );
+
+    for bad_hook in ["on_slot_blow_committed", "on_pre_step"] {
+        let invalid: BehaviorMachineSpec = serde_json::from_str(&format!(
+            r#"{{"initial":"reloading","states":{{"reloading":{{}}}},"transitions":[{{"from":"reloading","on":"{bad_hook}","guard":{{"kind":"slot_reloading"}},"to":"reloading"}}]}}"#
+        ))
+        .unwrap();
+        let err = invalid.compile("reload_guard_bad").unwrap_err();
+        assert!(
+            err.contains("slot_reloading guard is only valid on on_slot_pre_update"),
+            "{bad_hook}: {err}"
+        );
+    }
+}

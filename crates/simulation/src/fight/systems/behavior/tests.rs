@@ -1490,3 +1490,35 @@ fn on_death_overlay_transition_withdraws_stats_before_rebirth_and_applies_preser
     assert!(!eq_sim.behaviors.instances[&eq_id][0].is_active());
     assert!(eq_sim.behaviors.anchor_teams.is_empty());
 }
+
+#[test]
+fn unit_slot_reloading_guard_detects_interrupted_reload_state() {
+    let mut draft = PackDraft::sandbox();
+    draft.behavior_tech(
+        "guardian",
+        "mag_probe",
+        r#"{"initial":"reloading","states":{"reloading":{}},"transitions":[{"from":"reloading","on":"on_slot_pre_update","guard":{"kind":"all","guards":[{"kind":"slot_is","slot":"main"},{"kind":"not","guard":{"kind":"slot_reloading"}}]},"actions":[{"kind":"set_counter","value":99},{"kind":"begin_slot_reload","slot":"main"}],"to":"reloading"},{"from":"reloading","on":"on_slot_pre_update","guard":{"kind":"all","guards":[{"kind":"slot_is","slot":"main"},{"kind":"slot_reloading"}]},"actions":[{"kind":"add_counter","by":-1}],"to":"reloading"}]}"#,
+    );
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .blue_tech("guardian", &["mag_probe"])
+        .blue("guardian", 0, -40)
+        .red("sniper", 0, -200)
+        .sim(&catalog);
+    let id = unit_on(&sim, 0);
+
+    // Initially `Idle` (`!slot_reloading`): restarts counter to 99 and enters `Reloading`.
+    assert!(
+        sim.on_behaviors_slot_pre_update(id, SkillSlot::Main, 0)
+            .unwrap()
+    );
+    assert_eq!(sim.actors[&id].skills.main.state, SkillState::Reloading);
+    assert_eq!(sim.behaviors.instances[&id][0].counter, 99);
+
+    // While `Reloading` (`slot_reloading`): decrements counter without re-triggering restart.
+    assert!(
+        !sim.on_behaviors_slot_pre_update(id, SkillSlot::Main, 0)
+            .unwrap()
+    );
+    assert_eq!(sim.behaviors.instances[&id][0].counter, 98);
+}

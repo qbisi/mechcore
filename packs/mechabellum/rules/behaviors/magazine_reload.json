@@ -76,6 +76,38 @@
             "slot": "main"
           },
           {
+            "kind": "not",
+            "guard": {
+              "kind": "slot_reloading"
+            }
+          }
+        ]
+      },
+      "actions": [
+        {
+          "kind": "set_counter_steps",
+          "duration": {
+            "param": "reload"
+          }
+        },
+        {
+          "kind": "begin_slot_reload",
+          "slot": "main"
+        }
+      ],
+      "to": "reloading"
+    },
+    {
+      "from": "reloading",
+      "on": "on_slot_pre_update",
+      "guard": {
+        "kind": "all",
+        "guards": [
+          {
+            "kind": "slot_is",
+            "slot": "main"
+          },
+          {
             "kind": "counter",
             "op": "le",
             "value": 1

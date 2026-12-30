@@ -110,6 +110,7 @@ pub enum CompiledGuard {
     SlotIs {
         slot: String,
     },
+    SlotReloading,
     CanPreempt,
     HasPermanentPreemption,
     MainAtRest,
@@ -928,6 +929,13 @@ fn validate_guard_hook_placement(
                 "{who}: slot_is guard is only valid on slot lifecycle hooks"
             ));
         }
+        BehaviorGuardSpec::SlotReloading {}
+            if *trigger != BehaviorTrigger::Hook(BehaviorHook::OnSlotPreUpdate) =>
+        {
+            return Err(format!(
+                "{who}: slot_reloading guard is only valid on on_slot_pre_update transitions"
+            ));
+        }
         _ => {}
     }
     Ok(())
@@ -1409,6 +1417,7 @@ impl BehaviorGuardSpec {
                 }
                 Ok(Some(CompiledGuard::SlotIs { slot: slot.clone() }))
             }
+            Self::SlotReloading {} => Ok(Some(CompiledGuard::SlotReloading)),
             Self::CanPreempt {} => Ok(Some(CompiledGuard::CanPreempt)),
             Self::HasPermanentPreemption {} => Ok(Some(CompiledGuard::HasPermanentPreemption)),
             Self::MainAtRest {} => Ok(Some(CompiledGuard::MainAtRest)),
