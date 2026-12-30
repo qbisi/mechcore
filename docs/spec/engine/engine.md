@@ -18,8 +18,8 @@
 - [`rpc.md`](../mechcore/rpc.md) 与 [`arena.md`](../mechcore/arena.md)：定义 JSON-RPC 2.0 线路帧协议、并发计算池及 Bot 子进程调度；其底层目录导出、决策校验、有界模拟与对局推进均委托给本契约；
 - [`state.md`](../document/state.md)、[`action.md`](../document/action.md)、[`layout.md`](../document/layout.md)、[`fight.md`](../document/fight.md) 与 [`match.md`](../document/match.md)：定义各类文档形态、14 种决策转移规则与投影语义；
 - [`mcfr.md`](../mcfr/mcfr.md)：定义 MCFR 录制档案结构、对象标识与内容哈希；
-- [`stream.md`](../mcfr/stream.md)：定义模拟器、外部实时录制器与归档读取器共享的 `FrameStream` / `FrameSink` 流式帧接口契约；
-- [`timeline.md`](timeline.md)：定义 `Timeline`（`schema: "mechcore.timeline"`，`schema_version: 2`）的完整字段契约、语义键与流式投影规则、规范形式以及引擎层与渲染宿主层的职责边界。
+- [`stream.md`](../mcfr/stream.md)：定义 `mechcore-frame` 的 `TickFrame` / `FrameSink` 规范帧流契约与 `TickAnnotations` / `AnnotatedFrameSink` 权威执行注解流契约；
+- [`timeline.md`](timeline.md)：定义 `Timeline`（`schema: "mechcore.timeline"`，`schema_version: 3`）的纯 `S(0)` 布局时间轴契约、字段结构、规范形式以及引擎层与渲染宿主层的职责边界。
 
 明确不在本契约范围内的内容：
 
@@ -40,7 +40,7 @@
 | `state` | `StateContext`、`ActActions`、`RawActActions`、`ActResult`、`PreparedFight`、`PreparedCombat`、`AdvanceOptions`、`StatelessAdvance`、`MatchGame`、`MatchOptions`、`AdvanceResult` | 单回合无状态部署上下文（单边校验委托 `SideDeployer`，支持类型化与原始 JSON 动作步进/战前准备）、无状态跨回合战斗结算推进（`StateContext::advance` / `MechEngine::advance`）与整场对局开局发牌/推进 |
 | `simulate` | `ObservationOutput`、`ObservationPlan`、`SimulationOptions`、`SimulationResult`、`SimulationComparison`、`Parallelism`、`Record` | 全路径支持协作式取消（`&AtomicBool`）的战斗模拟选项与输出类型；模拟、录制比对、零帧战前预览与观测计划执行统一经由 `MechEngine` 门面调用 |
 | `outcome` | `Reading` | 委托 `mechcore-mcfr::outcome` 从 MCFR 录制或结算证据提取紧凑/展开态 `Fight` 战果并映射统一 `Error`（入口经由 `MechEngine` 门面调用） |
-| `timeline` | `Timeline`、`TimelineView`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`compute_round`、`compute_round_cancellable` | （受 `timeline` Cargo feature 控制，外部二进制回放支持受 `convert` feature 控制）将可回放文档、布局、状态或录制按需投影为纯数据 `Timeline` 并支持视图裁剪（门面入口位于 `MechEngine`） |
+| `timeline` | `Timeline`、`TimelineView`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`compute_round`、`compute_round_cancellable` | （受 `timeline` Cargo feature 控制，外部二进制回放支持受 `convert` feature 控制）将布局或可回放文档的每回合战斗经由 `AnnotatedFrameSink` 直投为纯 `S(0)` `Timeline` v3 并支持视图裁剪（门面入口位于 `MechEngine`） |
 | `error` | `Error`、`ErrorKind`、`Result<T>` | 统一可判定错误分类、模拟器拒绝位置（`sites`）与结构化详情（`details`） |
 
 ---
@@ -64,7 +64,7 @@
   - 文档与投影：`parse_layout`、`parse_fight`、`fight_to_json`、`project_match`、`require_build`；
   - 模拟与战果：`simulate_fight`、`fight_outcome`、`simulate_recording`、`compare_recording`（`archive`）、`preview_layout`、`simulate_observed`、`open_recording`（`archive`）、`recording_fight`（`archive`）、`recording_fight_expanded`（`archive`）、`read_outcome`、`read_outcome_expanded`、`observed_outcome`、`observed_outcome_expanded`；
   - 状态与对局：`state_context`、`state_context_from_json`、`state_context_from_yaml`、`advance`、`new_match`、`load_match_file`、`reopen_match`；
-  - 时间轴（`timeline` feature）：`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_recording`、`timeline_from_layout`、`timeline_from_state`（`timeline::compute_round` 与 `timeline::compute_round_cancellable` 亦因 `RoundSpec` 内嵌 `Arc<SimulationCatalog>` 可直接按回合规格调用）。
+  - 时间轴（`timeline` feature）：`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_layout`（`timeline::compute_round` 与 `timeline::compute_round_cancellable` 亦因 `RoundSpec` 内嵌 `Arc<SimulationCatalog>` 可直接按回合规格调用）。
 
 所有可选 Cargo feature（`archive`、`parallel`、`timeline`、`convert`）默认关闭（`default = []`），由上层宿主按需显式启用；所有需要 `ModPack` 上下文的操作统一经由 `MechEngine` 实例访问，不保留依赖线程局部状态的顶层过渡自由函数。
 
@@ -168,12 +168,10 @@
   - 非 `Layout` 输入传入 `seed` 按 `Usage` 拒绝；
   - 对历史版本的 `Layout`、`Fight`、`Match` 自动执行透明升级投影；
   - 对 `Match` 与外部整局回放自动排除无完整决策的尾部开局回合与认输回合，并为每个可玩回合生成稳定的 `blake3` 内容缓存键（`RoundSpec.key`）；无任何可玩回合时按 `Refused` 拒绝。
-- `MechEngine::compute_round(spec: &RoundSpec) -> Result<ComputedRound>` / `MechEngine::compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Result<ComputedRound>`（亦提供模块自由函数 `timeline::compute_round` / `timeline::compute_round_cancellable`）：按需运行单回合可取消模拟（经由 [`FrameSink`](../mcfr/stream.md) 流式驱动 `TimelineBuilder`）并组装完整 `Timeline` 与非致命降级告警（`warnings`，如幸存者归因失败回退团队总分）。
-- `MechEngine::timeline_from_recording(recording: &dyn Recording) -> Result<(Timeline, Vec<String>)>`：直接从任意 `Recording`（例如 `MatchGame::advance_round(..., true, ...)` 或 `advance(..., AdvanceOptions { capture_recording: true, .. }, ...)` 产出的 `MemoryRecording`）生成带部署等级、原生技能 `trigger_tick` 与幸存者归因的 `Timeline`；不二次初始化模拟器。
-- `MechEngine::timeline_from_layout(layout: &Layout, seed: Option<i32>, parallelism: Parallelism, cancel: &AtomicBool) -> Result<ComputedRound>`：直接从独立 `Layout` 运行单回合可取消模拟并构建 `ComputedRound`（与 `compute_round_cancellable` 共享单回合布局模拟与时间轴投影管线，按 `opening_from_layout` 产出开战首帧并将双边核心 `begin` 置为 `1`）。
-- `MechEngine::timeline_from_state(ctx: &StateContext, actions: &TurnActions, deployed_sides: [&SideState; 2], layout: &Layout, seed: i32, seed_source: &'static str, parallelism: Parallelism, cancel: &AtomicBool) -> Result<ComputedRound>`：从回合开局 `StateContext`、已校验 `TurnActions`、部署终态 `deployed_sides` 与投影战斗布局 `layout` 直接运行单回合可取消模拟并构建包含完整 `opening`、`cores`、`rosters` 与 `arsenals` 富化信息的 `ComputedRound`。
+- `MechEngine::compute_round(spec: &RoundSpec) -> Result<ComputedRound>` / `MechEngine::compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Result<ComputedRound>`（亦提供模块自由函数 `timeline::compute_round` / `timeline::compute_round_cancellable`）：按需运行单回合可取消模拟（经由 [`AnnotatedFrameSink`](../mcfr/stream.md) 流式驱动 `TimelineBuilder`）并组装纯 `S(0)` `Timeline` v3 与非致命降级告警（`warnings`，如幸存者归因失败回退团队总分）。
+- `MechEngine::timeline_from_layout(layout: &Layout, seed: Option<i32>, parallelism: Parallelism, cancel: &AtomicBool) -> Result<ComputedRound>`：直接从独立 `Layout`（或经 `StateContext::prepare_combat_raw` 投影得到的战斗 `Layout`）运行单回合可取消注解模拟并构建 `ComputedRound`（与 `compute_round_cancellable` 共享同一 `S(0)` 布局模拟与时间轴投影管线，不含跨回合部署差分与离线 `.mcfr` 回放入口）。
 - **无视觉资产与展示文案内嵌约定**：
-  - `Timeline` 仅输出与 MCFR 同源的逻辑事实与 `ModPack` 语义键（如 `units[].kind`、`units[].skills[].skill_key`、`arsenals` 与 `cores[].officers[].key`），不内嵌前端图标表、视觉样式参数、展示名称或效果说明文案；多语言文案与视觉素材统一由上层宿主按语义键从 [`ModPack` 资产与本地化清单](../modpack/pack.md#视觉与本地化资产清单assets)关联。
+  - `Timeline` 仅输出自 `S(0)` 起与战斗事实同源的逻辑轨道与 `ModPack` 语义键（如 `units[].kind`、`units[].skills[].skill_key`、`deployments[].key`、`custom_states[].machine`），不承载战前部署差分、商店经济、前端图标表、视觉样式参数、展示名称或效果说明文案；多语言文案与视觉素材统一由上层宿主按语义键从 [`ModPack` 资产与本地化清单](../modpack/pack.md#视觉与本地化资产清单assets)关联。
 
 ---
 

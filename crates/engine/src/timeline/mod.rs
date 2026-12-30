@@ -1,57 +1,39 @@
-//! Frontend-independent playback [`Timeline`] projection aligned with MCFR.
+//! Frontend-independent playback [`Timeline`] v3 projection from live
+//! simulation [`mechcore_frame::AnnotatedTick`] streams.
 //!
 //! See `docs/spec/engine/timeline.md` for the authoritative schema contract.
 
-pub mod arsenal;
 mod builder;
 pub mod deployment;
 mod keys;
-mod locomotion;
-pub mod opening;
-pub mod roster;
 pub mod session;
 pub mod skills;
-pub mod tower;
 pub mod track;
 
-pub use arsenal::{Arsenal, HeldItem, SkillSlot, arsenal, released_with as released_arsenal_with};
 pub use builder::TimelineBuilder;
 pub use deployment::{Deployment, DeploymentGeometry};
-pub(crate) use locomotion::locomotion_for_unit_with_events;
-pub use opening::{
-    AppliedDeploymentSkill, DeploymentSkillKind, EquippedItem, NewContraption, Opening,
-    OpeningAction, OpeningFormation, OpeningOrigin, OpeningReinforceChoice, OpeningSide,
-    RecoveredConstruction, Stance, opening_from_layout, opening_from_match, placement_stance,
-};
-pub use roster::{RosterEntry, RosterTechnology, unit_roster_with};
 pub use session::{
     ComputedRound, PreparedSession, RoundSpec, compute_round, compute_round_cancellable,
 };
-pub(crate) use session::{
-    prepare_session_with, timeline_from_layout_with, timeline_from_recording_with,
-    timeline_from_state_with,
-};
+pub(crate) use session::{prepare_session_with, timeline_from_layout_with};
 pub use skills::{
     AttackCycle, PreemptiveSpan, SkillDeliveryKind, SkillRole, SkillSlotMeta, SkillSlotStatus,
     SkillStateSpan, SkillTargetSpan, SkillTiming, SlotSchedulingKind, SweepStroke,
 };
-pub use tower::{TowerCards, TowerChoice, tower_cards_with, tower_cards_with_opening};
 pub use track::{Step, Track};
 
-use mechcore_document::{CompiledCatalog, Layout, Region};
-use mechcore_mcfr::{
+use mechcore_document::{CompiledCatalog, Region};
+use mechcore_frame::{
     BuffDataRef, BuffRemovedReason, BuildingDestroyedReason, ObjectRef, QVec3, RecorderKind,
-    Recording, ShieldDestroyedReason, ShieldOrigin, ShieldRoundPolicy, ShieldSourceKind,
-    TerrainGridState, TerrainOrigin, TerrainRemovedReason, TerrainType, UnitDeathReason,
-    UnitOrigin,
+    ShieldDestroyedReason, ShieldOrigin, ShieldRoundPolicy, ShieldSourceKind, TerrainGridState,
+    TerrainOrigin, TerrainRemovedReason, TerrainType, UnitDeathReason, UnitOrigin,
 };
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA: &str = "mechcore.timeline";
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
-/// Logic ticks per second: the `1/20` logic step MCFR's `DurableContext`
-/// fixes for every producer.
+/// Logic ticks per second: the `1/20` logic step fixed by `DurableContext`.
 pub(crate) const TICKS_PER_SECOND: u32 = 20;
 
 /// Room left around the six deployment regions and the farthest object, 25
@@ -69,8 +51,8 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-impl From<mechcore_mcfr::Error> for Error {
-    fn from(error: mechcore_mcfr::Error) -> Self {
+impl From<mechcore_frame::Error> for Error {
+    fn from(error: mechcore_frame::Error) -> Self {
         Self(error.to_string())
     }
 }
@@ -81,7 +63,7 @@ impl From<String> for Error {
     }
 }
 
-/// Controls how much of the MCFR event stream is retained in a [`Timeline`].
+/// Controls how much of the transition event stream is retained in a [`Timeline`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TimelineView {
@@ -91,32 +73,29 @@ pub enum TimelineView {
     /// `events[]`.
     #[default]
     Playback,
-    /// Lossless `Timeline` payload retaining all 15 MCFR event variants.
+    /// Lossless `Timeline` payload retaining all 15 event variants.
     Full,
 }
 
-/// Complete playback timeline projected from an MCFR [`Recording`] and
-/// optional match context (`docs/spec/engine/timeline.md`).
+/// Complete single-round `S(0)`-based playback timeline projected directly from
+/// a live simulation [`mechcore_frame::AnnotatedTick`] stream
+/// (`docs/spec/engine/timeline.md`).
 #[derive(Debug, Serialize)]
 pub struct Timeline {
     pub schema: &'static str,
     pub schema_version: u32,
     pub game_build: String,
-    /// Who fought it: `game` or `simulator`.
+    /// Who fought it: `simulator`.
     pub producer: &'static str,
     pub round: i32,
     /// The last tick; state tracks cover `0..=ticks` (`S(0)..S(ticks)`) and events cover `1..=ticks`.
     pub ticks: u32,
     pub ticks_per_second: u32,
     pub cores: [Core; 2],
-    pub rosters: [Vec<RosterEntry>; 2],
-    pub arsenals: [Arsenal; 2],
     /// Survivors' score contributions, checked against recorded settlement.
     pub score_sources: Vec<ScoreSource>,
     pub field: Field,
     pub regions: Vec<DeploymentRegion>,
-    /// Pre-combat opening (`S(0)`) state and net round deployment operations.
-    pub opening: Opening,
     pub units: Vec<Unit>,
     pub rebirths: Vec<Rebirth>,
     pub buildings: Vec<Building>,
@@ -144,22 +123,11 @@ impl Timeline {
     }
 }
 
-/// Player core health, supply, officers, and tower cards.
+/// Per-side combat settlement core damage.
 #[derive(Debug, Serialize)]
 pub struct Core {
     pub seat: crate::Side,
-    pub begin: Option<i32>,
     pub damage: i32,
-    /// Remaining supply after deployment; zero when the input has no economy.
-    pub supply: i32,
-    pub officers: Vec<Officer>,
-    pub tower_cards: TowerCards,
-}
-
-/// Officer held in this deployment, identified solely by its `ModPack` semantic key.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-pub struct Officer {
-    pub key: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -212,7 +180,8 @@ pub struct Field {
 }
 
 /// One combat unit with multi-span alive segments, authoritative identity,
-/// skill slot metadata, attack cycles, buffs, mind-control, and production.
+/// skill slot metadata, attack cycles, buffs, mind-control, production,
+/// locomotion transitions, and stateful declarative behavior spans.
 #[derive(Debug, Serialize)]
 pub struct Unit {
     pub id: u64,
@@ -249,11 +218,7 @@ pub struct Unit {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub production_lines: Vec<ProductionLineTrack>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub underground: Option<Underground>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub locomotion: Option<Locomotion>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub fly_transitions: Vec<FlyTransition>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub custom_states: Vec<CustomStateSpan>,
 }
@@ -288,8 +253,6 @@ pub struct UnitSpan {
     pub active: Option<Track>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub targetable: Option<Track>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub siege_elapsed: Option<Track>,
 }
 
 /// Personal shield tracks (`LiveUnitState.personal_shield`).
@@ -366,40 +329,21 @@ pub struct ProductionLineTrack {
     pub counter: Track,
 }
 
-/// Reserved extension span `[from, to]` for declarative custom state machines
-/// (`behaviors`), emitted in `(machine, from, state)` order.
+/// Contiguous inclusive state span `[from, to]` for any stateful declarative
+/// behavior FSM (`states.len() > 1`), emitted in `(machine, from, state)` order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CustomStateSpan {
     pub machine: String,
     pub state: String,
     pub from: u32,
     pub to: u32,
-}
-
-/// Burrowing transition metadata for underground-capable units.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Underground {
-    pub transitions: Vec<UndergroundTransition>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UndergroundTransitionKind {
-    Burrow,
-    Emerge,
-}
-
-/// One contiguous burrow or emerge transition `[from, to)` in world ticks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub struct UndergroundTransition {
-    pub kind: UndergroundTransitionKind,
-    pub from: u32,
-    pub to: u32,
-    pub duration: u32,
+    /// Optional scheduled timer duration in logic ticks upon entering `state`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration: Option<u32>,
 }
 
 /// Generic transition-gated locomotion metadata for units declaring
-/// `UnitSpec.locomotion` (both `burrow` presets and custom `transition` specs).
+/// `UnitSpec.locomotion`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Locomotion {
     pub transitions: Vec<LocomotionTransition>,
@@ -421,26 +365,7 @@ pub struct LocomotionTransition {
     pub duration: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FlyTransitionKind {
-    Ascend,
-    Descend,
-}
-
-/// One contiguous vertical domain transition `[from, to)` in world ticks for
-/// domain-toggling technologies (`flyTechDatas`), capturing both the EMP-on
-/// lead window before the physical domain snap and the EMP-off landing/ascent
-/// window after it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub struct FlyTransition {
-    pub kind: FlyTransitionKind,
-    pub from: u32,
-    pub to: u32,
-    pub duration: u32,
-}
-
-/// Rebirth waiting tasks for one `unit_id` (from `rebirths.parquet`).
+/// Rebirth waiting tasks for one `unit_id`.
 #[derive(Debug, Serialize)]
 pub struct Rebirth {
     pub unit_id: u64,
@@ -605,8 +530,7 @@ pub struct TerrainGrid {
     pub rows: Vec<u32>,
 }
 
-/// Per-tick cumulative formation experience track (`formations.parquet` +
-/// `identities.formations` + `settlement.formations`).
+/// Per-tick cumulative formation experience track.
 #[derive(Debug, Serialize)]
 pub struct FormationTrack {
     pub formation_id: u64,
@@ -621,11 +545,11 @@ pub struct FormationTrack {
     pub experience: Track,
     /// Full-bar experience cap in hundredths (`0.01` exp).
     pub max_experience: i64,
-    /// Post-settlement truncated whole experience from `meta.json.settlement`.
+    /// Post-settlement truncated whole experience.
     pub settled_experience: i64,
 }
 
-/// Per-tick cumulative combat damage and kill statistics (`statistics.parquet`).
+/// Per-tick cumulative combat damage and kill statistics.
 #[derive(Debug, Serialize)]
 pub struct StatisticTrack {
     pub team: u32,
@@ -639,7 +563,7 @@ pub struct StatisticTrack {
     pub damage_taken: Track,
 }
 
-/// One discrete transition event aligned 1:1 with MCFR `events.parquet`.
+/// One discrete transition event aligned 1:1 with `TransitionEvents`.
 #[derive(Debug)]
 pub struct TimelineEvent {
     pub tick: u32,
@@ -874,7 +798,7 @@ impl Serialize for TimelineEvent {
     }
 }
 
-/// Lossless 15-variant event payload mirroring MCFR `EventPayload`.
+/// Lossless 15-variant event payload mirroring `EventPayload`.
 #[derive(Debug)]
 pub enum TimelineEventPayload {
     ProjectileReleased {
@@ -971,24 +895,7 @@ pub enum TimelineEventPayload {
     },
 }
 
-/// Projects a [`Recording`] into a [`Timeline`] against an explicit
-/// [`CompiledCatalog`] by replaying the recording into [`TimelineBuilder`].
-///
-/// # Errors
-///
-/// Returns an error when a tick of the recording cannot be read.
-pub fn timeline_with(
-    catalog: &CompiledCatalog,
-    recording: &dyn Recording,
-) -> Result<Timeline, Error> {
-    mechcore_mcfr::replay_recording_into(
-        recording,
-        TimelineBuilder::new(catalog, recording.layout().clone()),
-    )?
-    .ok_or_else(|| Error("timeline builder stopped replay early".into()))
-}
-
-/// Undoes MCFR's transposed `TerrainGridState` storage into spatial rows.
+/// Undoes transposed `TerrainGridState` storage into spatial rows.
 pub(crate) fn terrain_grid(grid: &TerrainGridState) -> TerrainGrid {
     let mut rows = vec![0_u32; usize::try_from(grid.size_x).unwrap_or_default()];
     for (x, column) in grid.rows.iter().copied().enumerate().take(32) {
@@ -1030,365 +937,13 @@ pub(crate) fn scaled(raw: i64, scale: i64) -> i64 {
     i64::try_from(value).unwrap_or(if value < 0 { i64::MIN } else { i64::MAX })
 }
 
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "clamped positive tick duration fits comfortably in u32"
-)]
-pub(crate) fn ticks_from_seconds(seconds: f64) -> u32 {
-    (seconds * f64::from(TICKS_PER_SECOND))
-        .round()
-        .clamp(1.0, f64::from(u32::MAX)) as u32
-}
-
 pub(crate) fn unit_kind_with(catalog: &CompiledCatalog, unit_type: u32) -> String {
     if let Some(name) = catalog.any_unit_name_from_id(unit_type) {
-        return name.to_owned();
-    }
-    i32::try_from(unit_type)
-        .ok()
-        .and_then(|id| catalog.unit_type_from_id(id))
-        .map_or_else(|| format!("unit_{unit_type}"), |(name, _)| name.to_owned())
-}
-
-pub(crate) fn layout_side_techs(layout: &Layout, original_team: u32) -> &[i32] {
-    match original_team {
-        0 => layout.blue.techs.as_slice(),
-        1 => layout.red.techs.as_slice(),
-        _ => &[],
-    }
-}
-
-pub(crate) fn tech_ignores_emp(catalog: &CompiledCatalog, unit_kind: &str, tech_id: i32) -> bool {
-    catalog
-        .ids
-        .technologies_by_id
-        .get(&tech_id)
-        .is_some_and(|(owner, tech_slug)| {
-            owner == unit_kind && catalog.is_tech_emp_immune(unit_kind, tech_slug)
-        })
-}
-
-#[allow(
-    clippy::cast_precision_loss,
-    reason = "Q32.32 transition delays are small durations exact enough in f64 for tick rounding"
-)]
-fn q32_seconds_to_ticks(raw: i64) -> u32 {
-    if raw <= 0 {
-        0
+        name.to_owned()
     } else {
-        ticks_from_seconds(raw as f64 / mechcore_modpack::fixed::Q32_ONE as f64)
+        format!("unit_{unit_type}")
     }
 }
 
-/// Projects declarative custom state machines from catalog behavior IR and
-/// recorded tracks (e.g. `siege_mode_fsm`: `entrenched`, `unpacking`, `mobile`).
-pub(crate) fn custom_states_for_unit(
-    catalog: &CompiledCatalog,
-    unit_kind: &str,
-    original_team: u32,
-    spans: &[UnitSpan],
-    layout: &Layout,
-) -> Vec<CustomStateSpan> {
-    let side_techs = layout_side_techs(layout, original_team);
-    if side_techs.is_empty() {
-        return Vec::new();
-    }
-    let Some(unit_spec) = catalog.rules.units.get(unit_kind) else {
-        return Vec::new();
-    };
-    let Some(unpack_delay_q32) = unit_spec.technologies.iter().find_map(|(tech_slug, tech)| {
-        let tid = catalog.ids.technology_id(unit_kind, tech_slug)?;
-        if !side_techs.contains(&tid) {
-            return None;
-        }
-        tech.effects
-            .iter()
-            .enumerate()
-            .find_map(|(effect_index, _)| {
-                catalog
-                    .behaviors
-                    .technology_behavior(unit_kind, tech_slug, effect_index)?
-                    .siege_unpack_delay_q32()
-            })
-    }) else {
-        return Vec::new();
-    };
-    let unpack_ticks = q32_seconds_to_ticks(unpack_delay_q32);
-    let mut out = Vec::new();
-    for span in spans {
-        out.extend(classify_siege_mode_states(
-            span.siege_elapsed.as_ref().map(Track::values),
-            span.motion.values(),
-            span.from,
-            unpack_ticks,
-        ));
-    }
-    out.sort_by(|a, b| {
-        a.machine
-            .cmp(&b.machine)
-            .then_with(|| a.from.cmp(&b.from))
-            .then_with(|| a.state.cmp(&b.state))
-    });
-    out
-}
-
-fn classify_siege_mode_states(
-    siege_elapsed: Option<&[i64]>,
-    motion: &[i64],
-    from: u32,
-    unpack_ticks: u32,
-) -> Vec<CustomStateSpan> {
-    const STOPPED: i64 = 3;
-
-    let n = motion.len();
-    if n == 0 {
-        return Vec::new();
-    }
-    let elapsed_at = |idx: usize| {
-        siege_elapsed
-            .and_then(|track| track.get(idx))
-            .copied()
-            .unwrap_or(-1)
-    };
-    let mut out: Vec<CustomStateSpan> = Vec::new();
-    let mut saw_entrenched = false;
-    let mut unpack_seen: u32 = 0;
-
-    for (i, &m) in motion.iter().enumerate() {
-        let tick = from + u32::try_from(i).unwrap_or(0);
-        let state = if elapsed_at(i) >= 0 {
-            saw_entrenched = true;
-            unpack_seen = 0;
-            "entrenched"
-        } else if saw_entrenched && unpack_seen < unpack_ticks && m == STOPPED {
-            unpack_seen += 1;
-            "unpacking"
-        } else {
-            if saw_entrenched {
-                unpack_seen = unpack_ticks;
-            }
-            "mobile"
-        };
-        if let Some(last) = out.last_mut()
-            && last.state == state
-            && last.to + 1 == tick
-        {
-            last.to = tick;
-        } else {
-            out.push(CustomStateSpan {
-                machine: "siege_mode_fsm".to_owned(),
-                state: state.to_owned(),
-                from: tick,
-                to: tick,
-            });
-        }
-    }
-    out
-}
-
-/// Projects vertical domain transitions (`fly_transitions`) for units with an
-/// active domain-toggling behavior technology, reconciling EMP-on delayed
-/// domain flips and EMP-off immediate domain snaps.
-pub(crate) fn fly_transitions_for_unit(
-    catalog: &CompiledCatalog,
-    unit_kind: &str,
-    original_team: u32,
-    unit_air: bool,
-    spans: &[UnitSpan],
-    tech_disabled: &[TickSpan],
-    layout: &Layout,
-) -> Vec<FlyTransition> {
-    let side_techs = layout_side_techs(layout, original_team);
-    if side_techs.is_empty() {
-        return Vec::new();
-    }
-    let Some(unit_spec) = catalog.rules.units.get(unit_kind) else {
-        return Vec::new();
-    };
-    let Some(duration_q32) = unit_spec.technologies.iter().find_map(|(tech_slug, tech)| {
-        let tid = catalog.ids.technology_id(unit_kind, tech_slug)?;
-        if !side_techs.contains(&tid) {
-            return None;
-        }
-        tech.effects
-            .iter()
-            .enumerate()
-            .find_map(|(effect_index, _)| {
-                catalog
-                    .behaviors
-                    .technology_behavior(unit_kind, tech_slug, effect_index)?
-                    .domain_transition_delay_q32()
-            })
-    }) else {
-        return Vec::new();
-    };
-    let duration = q32_seconds_to_ticks(duration_q32);
-    let base_air = unit_spec.domain == mechcore_modpack::pack_rules::UnitDomain::Air;
-    let mut out = Vec::new();
-    for span in spans {
-        out.extend(classify_fly_transitions(
-            span.domain.as_ref().map(Track::values),
-            unit_air,
-            base_air,
-            span.from,
-            span.to,
-            tech_disabled,
-            duration,
-        ));
-    }
-    out
-}
-
-fn classify_fly_transitions(
-    domain: Option<&[i64]>,
-    unit_air: bool,
-    base_air: bool,
-    span_from: u32,
-    span_to: u32,
-    tech_disabled: &[TickSpan],
-    duration: u32,
-) -> Vec<FlyTransition> {
-    if duration == 0 || span_to < span_from {
-        return Vec::new();
-    }
-    let is_air_at = |tick: u32| -> bool {
-        let idx = usize::try_from(tick.saturating_sub(span_from)).unwrap_or(usize::MAX);
-        domain
-            .and_then(|track| track.get(idx))
-            .map_or(unit_air, |&v| v != 0)
-    };
-    let mut out: Vec<FlyTransition> = Vec::new();
-    let revert_kind = if base_air {
-        FlyTransitionKind::Ascend
-    } else {
-        FlyTransitionKind::Descend
-    };
-    let restore_kind = if base_air {
-        FlyTransitionKind::Descend
-    } else {
-        FlyTransitionKind::Ascend
-    };
-
-    for td in tech_disabled {
-        if td.to < span_from || td.from > span_to {
-            continue;
-        }
-        // EMP onset inside this span: native `FlyTechBehaviour.DoDisableTech`
-        // begins the 1.0s tween immediately while `FlyTechEffectProvider`
-        // delays the physical domain flip by `duration`.
-        if td.from >= span_from && is_air_at(td.from) != base_air {
-            if let Some(prev) = out.last_mut()
-                && prev.to > td.from
-            {
-                prev.to = td.from;
-            }
-            let end = td.from.saturating_add(duration).min(span_to + 1);
-            if end > td.from {
-                out.push(FlyTransition {
-                    kind: revert_kind,
-                    from: td.from,
-                    to: end,
-                    duration,
-                });
-            }
-        }
-        // EMP release inside this span: native `DoEnableInFight` snaps physical
-        // domain back to `!base_air` immediately on `t_end` ONLY if the unit
-        // had already flipped to `base_air`; `FlyTechBehaviour.DoEnableTech`
-        // simultaneously begins its 1.0s tween to `!base_air`.
-        let t_end = td.to.saturating_add(1);
-        if t_end > span_from
-            && t_end <= span_to
-            && is_air_at(t_end - 1) == base_air
-            && is_air_at(t_end) != base_air
-        {
-            if let Some(prev) = out.last_mut()
-                && prev.to > t_end
-            {
-                prev.to = t_end;
-            }
-            let end = t_end.saturating_add(duration).min(span_to + 1);
-            if end > t_end {
-                out.push(FlyTransition {
-                    kind: restore_kind,
-                    from: t_end,
-                    to: end,
-                    duration,
-                });
-            }
-        }
-    }
-    out
-}
-
-/// Computes the on-death detonation splash radius (in centimetres, including
-/// unit collision radius) when `unit`'s death triggers an explosion skill or
-/// `death_explosion` technology.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "explosion radii in centimetres stay well within i64"
-)]
-pub(crate) fn unit_death_explosion_radius(
-    catalog: &CompiledCatalog,
-    layout: &Layout,
-    unit: &Unit,
-    emp_disabled: bool,
-    reason: UnitDeathReason,
-) -> Option<i64> {
-    let profile = catalog.unit_timeline_profile(&unit.kind)?;
-    let side_techs = layout_side_techs(layout, unit.original_team);
-    let side_tech_set: std::collections::HashSet<i32> = side_techs.iter().copied().collect();
-    let collision_cm = (profile.collision_radius * 100.0).round() as i64;
-
-    let resolved_slots = catalog.resolve_unit_skill_slots(&unit.kind, &side_tech_set);
-
-    // 1. Main-skill self-destruct explosion: always detonates.
-    if let Some(main) = resolved_slots
-        .iter()
-        .find(|s| s.role == mechcore_modpack::skills::SkillSlotRole::Main)
-        && main.skill.is_self_destruct()
-    {
-        let splash_cm = (main.skill.splash_radius * 100.0).round() as i64;
-        return Some(splash_cm.saturating_add(collision_cm));
-    }
-
-    // 2. Extra-skill self-destruct explosion (e.g. a suicide charge tech):
-    // detonates on suicide or any non-EMP death (or when EMP-immune).
-    if let Some(extra) = resolved_slots.iter().find(|s| {
-        s.role == mechcore_modpack::skills::SkillSlotRole::Extra && s.skill.is_self_destruct()
-    }) {
-        if reason == UnitDeathReason::Suicide || !emp_disabled || extra.emp_immune {
-            let splash_cm = (extra.skill.splash_radius * 100.0).round() as i64;
-            return Some(splash_cm.saturating_add(collision_cm));
-        }
-        return None;
-    }
-
-    // 3. On-death self-detonation behavior technology (`detonate_self`).
-    if let Some(unit_spec) = catalog.rules.units.get(&unit.kind)
-        && let Some(radius_q32) = unit_spec.technologies.iter().find_map(|(tech_slug, tech)| {
-            let tid = catalog.ids.technology_id(&unit.kind, tech_slug)?;
-            if !side_techs.contains(&tid) || (emp_disabled && !tech.emp_immune) {
-                return None;
-            }
-            tech.effects
-                .iter()
-                .enumerate()
-                .find_map(|(effect_index, _)| {
-                    catalog
-                        .behaviors
-                        .technology_behavior(&unit.kind, tech_slug, effect_index)?
-                        .self_detonation_radius_q32()
-                })
-        })
-    {
-        return Some(centimetres(radius_q32).saturating_add(collision_cm));
-    }
-
-    None
-}
-
-#[cfg(test)]
 #[cfg(test)]
 mod tests;

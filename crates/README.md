@@ -8,11 +8,11 @@ other crate is reached through.
 | --- | --- |
 | [`document/`](document/) | document formats (layout, fight, state, action, match), content identification, compiled build catalog (`CompiledCatalog`), and non-combat deterministic rules (shop pricing, board geometry, deployment transitions, deals, and settlement projection) |
 | [`engine/`](engine/README.md) | stateless Rust facade for external hosts and the CLI: catalog, document helpers, non-combat rules re-exports, cancellable battle simulation and MCFR recording/comparison orchestration, cross-round match orchestration (`advance`, `MatchGame`), and optional HTML-free playback `Timeline` (`timeline` feature) |
-| [`frame/`](frame/README.md) | zero-internal-dependency leaf crate defining the canonical per-tick combat frame (`TickFrame`, `WorldSnapshot`, `TransitionEvents`, `Identities`, `Settlement`, `UnitNumbering`), settlement evidence, and `FrameSink` streaming contract |
+| [`frame/`](frame/README.md) | zero-internal-dependency leaf crate defining the canonical per-tick combat frame (`TickFrame`, `WorldSnapshot`, `TransitionEvents`, `Identities`, `Settlement`, `UnitNumbering`), evolvable single-tick `annotations::TickAnnotations`, settlement evidence, and `FrameSink` / `AnnotatedFrameSink` streaming contracts |
 | [`mcfr/`](mcfr/) | the MCFR world-recording codec: canonicalization, BLAKE3 content hashing, Parquet archive I/O (`archive` feature), `HashSink` / `MemorySink` / `McfrWriter`, and recording-to-`Fight` outcome extraction |
 | [`mechcore/`](mechcore/) | the simulator and offline CLI (routes combat execution through `mechcore-engine`) |
 | [`modpack/`](modpack/) | runtime `ModPack` v2 loader (directory, JSON, and `.mpack` archives), `PackProfile` resolution, RFC 7396 overlay merge, thin `assets/` container, rule/skill/behavior schemas, compile-time typed behavior template expansion, and Q32.32 fixed-point math |
-| [`simulation/`](simulation/) | pure single-round combat kernel: simulates a `&Layout` into a `mechcore-frame::FrameSink` or streaming observation with uniform cooperative cancellation and zero dependency on `mechcore-mcfr` |
+| [`simulation/`](simulation/) | pure single-round combat kernel: simulates a `&Layout` into a `mechcore-frame::FrameSink` / `AnnotatedFrameSink` or streaming observation with uniform cooperative cancellation and zero dependency on `mechcore-mcfr` |
 
 Crate code, comments, diagnostics and tests describe the contracts they own.
 Keep references to consuming projects and their maintenance commands outside

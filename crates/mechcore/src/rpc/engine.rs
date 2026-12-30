@@ -977,18 +977,15 @@ pub(crate) fn run_timeline(
                     } else {
                         "state"
                     };
-                    let computed = engine
-                        .timeline_from_state(
-                            &ctx,
-                            &prepared.actions,
-                            [&prepared.deployed.blue, &prepared.deployed.red],
+                    let mut computed = engine
+                        .timeline_from_layout(
                             &prepared.layout,
-                            prepared.seed,
-                            seed_source,
+                            Some(prepared.seed),
                             parallelism,
                             cancel,
                         )
                         .map_err(|e| engine_rpc_error("timeline", e))?;
+                    computed.seed_source = Some(seed_source);
                     (computed, prepared.warnings)
                 }
             }

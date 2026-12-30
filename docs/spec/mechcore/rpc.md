@@ -339,16 +339,16 @@ mechcore --profile <target> rpc [--parallel <N>]
 
 ### `timeline`（请求）
 
-无状态地执行一次完整战斗模拟并导出符合 [`timeline.md`](../engine/timeline.md) 的播放时间轴文档（`schema: "mechcore.timeline"`，`schema_version: 2`），供外部回放宿主或调试沙盘直接消费。仅在独立 `mechcore rpc` 服务端启用 `timeline` Cargo feature（默认开启）时提供；不写入 MCFR 录制文件，也不维护任何服务端会话状态。
+无状态地执行一次完整战斗模拟并导出符合 [`timeline.md`](../engine/timeline.md) 的纯 `S(0)` 播放时间轴文档（`schema: "mechcore.timeline"`，`schema_version: 3`），供外部回放宿主或调试沙盘直接消费。仅在独立 `mechcore rpc` 服务端启用 `timeline` Cargo feature（默认开启）时提供；不写入 MCFR 录制文件，也不维护任何服务端会话状态。
 
 - **Params**：
   - `context`（必填）：`{"state": <JSON object>}`、`{"ref": "<string>"}` 或 `{"layout": <JSON object>}`；
   - `actions`（可选，默认 `{}`）：`{"blue"?: [Action, ...], "red"?: [Action, ...]}`；仅当 `context` 为 `state` 或 `ref` 时合法（对 `layout` 传入 `actions` 返回 `-32602` `usage`）；
   - `seed`（可选 `i32`）：显式指定战斗随机种子（禁止传入 `0`，`0` 返回 `-32602` `usage`）。对 `state`/`ref` 覆盖 `state.seed`；对 `layout` 覆盖 `layout.seed`，若两者均省略则自动生成非零种子并通过 `seed`/`seed_source` 返回；
-  - `view`（可选，`"playback" | "full"`，默认 `"playback"`）：控制 `timeline.events` 裁剪级别。`"playback"` 保留全部实体轨道（包括 `units[].buffs` 的 `BuffSpan` 区间）同时省略高频逐跳 `buff_applied`/`buff_removed` 事件；`"full"` 保留完整 15 类 MCFR 事件。
+  - `view`（可选，`"playback" | "full"`，默认 `"playback"`）：控制 `timeline.events` 裁剪级别。`"playback"` 保留全部实体轨道（包括 `units[].buffs` 的 `BuffSpan` 区间）同时省略高频逐跳 `buff_applied`/`buff_removed` 事件；`"full"` 保留完整 15 类事件。
 - **执行与投影语义**：
-  - **`context: {"state" | "ref"}`**：校验非终局并应用双边 `actions` 后投影布局并运行完整战斗，产出带完整 `opening`（含本回合净变更与部署动作日志 `actions`）、双边 `cores`（`begin`/`supply`/`tower_cards`）、`rosters`（含本回合新激活科技与报价）与 `arsenals` 的 `Timeline`；对 `round: 0` 或存在 `concede` 的无战斗回合返回 `-32001`（`refused`）；
-  - **`context: {"layout"}`**：直接运行孤立布局战斗，按 [`timeline.md`](../engine/timeline.md) 约定以 `opening_from_layout` 产出 `opening`，并将双边核心 `begin` 置为 `1`。
+  - **`context: {"state" | "ref"}`**：校验非终局并应用双边 `actions` 后在 RPC 边界投影为战斗 `Layout`，再进入同一纯 `S(0)` 注解模拟管线输出 `Timeline` v3（不含战前部署差分、商店经济与开局核血）；对 `round: 0` 或存在 `concede` 的无战斗回合返回 `-32001`（`refused`）；
+  - **`context: {"layout"}`**：直接运行孤立布局注解模拟输出 `Timeline` v3。
 - **Result**：
   ```json
   {
@@ -359,7 +359,7 @@ mechcore --profile <target> rpc [--parallel <N>]
     "seed_source": "state",
     "timeline": {
       "schema": "mechcore.timeline",
-      "schema_version": 2,
+      "schema_version": 3,
       "game_build": "<pack.compat_build>",
       "producer": "simulator",
       "round": 1,
@@ -374,7 +374,7 @@ mechcore --profile <target> rpc [--parallel <N>]
   - `view`：实际应用的事件视图（`"playback"` 或 `"full"`）；
   - `seed` / `seed_source`（可选）：实际采用的随机种子及其来源（`"state"`、`"layout"`、`"external"`、`"generated"` 等）；
   - `warnings`（可选字符串数组）：顺序敏感投影或时间轴构建告警，空时省略；
-  - `timeline`：完整 `mechcore.timeline` v2 对象（服务端经流式序列化直出，不构建中间 DOM）。
+  - `timeline`：完整 `mechcore.timeline` v3 对象（服务端经流式序列化直出，不构建中间 DOM）。
 - **拒绝与错误**：
   - 未启用 `timeline` feature 时返回 `-32601`（`usage`）；
   - 缺少 `params`、非法 `view`、`seed: 0`、多态 `context` 歧义、或 `context.layout` 携带 `actions`：返回 `-32602`（`usage`）；

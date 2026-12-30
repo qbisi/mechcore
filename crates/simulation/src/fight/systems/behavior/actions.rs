@@ -361,26 +361,9 @@ impl Simulation {
                                 .flat_slot_of(SkillSlot::Extra(index), 0),
                         )
                         .unwrap_or(0);
-                        let duration_ticks = actions
-                            .iter()
-                            .find_map(|act| match act {
-                                CompiledBehaviorAction::ScheduleTimer { delay_q32, .. }
-                                    if *delay_q32 > 0 =>
-                                {
-                                    u32::try_from(seconds_q32_to_steps(*delay_q32)).ok()
-                                }
-                                _ => None,
-                            })
-                            .unwrap_or(0);
-                        if let Some(ann) = self.tick_annotations.as_mut() {
-                            ann.preemptions.push(
-                                mechcore_frame::annotations::PreemptionAnnotation {
-                                    unit_id,
-                                    slot: flat_slot,
-                                    duration_ticks,
-                                },
-                            );
-                        }
+                        self.behaviors
+                            .pending_permanent_preemptions
+                            .push((unit_id, idx, flat_slot));
                     }
                     if acquired
                         && *mode == BehaviorPreemptKind::Transient

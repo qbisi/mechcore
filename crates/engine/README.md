@@ -21,10 +21,12 @@ or JSON strings) for
   (`state`),
 - cancellable battle simulation, recording comparison, zero-tick deployment
   previews, and settlement outcome extraction (`simulate`, `outcome`), and
-- optional HTML-free playback `Timeline` assembly (`timeline`, gated by the
-  `timeline` Cargo feature; all optional capabilities—`archive`, `parallel`,
-  `timeline`, and `convert`—are opt-in with `default = []`, and domain types under `assets`, `pack_profile`,
-  `rules`, and `timeline` are exposed through their submodules rather than
+- optional HTML-free playback `Timeline` v3 projection (`timeline`, gated by
+  the `timeline` Cargo feature; projects live simulation `AnnotatedTick`
+  streams directly from `S(0)` `Layout` inputs via `AnnotatedFrameSink`, with
+  all optional capabilities—`archive`, `parallel`, `timeline`, and `convert`—
+  opt-in under `default = []`, and domain types under `assets`, `pack_profile`,
+  `rules`, and `timeline` exposed through their submodules rather than
   flattened at the crate root).
 
 [engine.md](../../docs/spec/engine/engine.md) holds the facade interface contract,
@@ -36,12 +38,13 @@ live-game IPC, and no embedded web assets.
 ## Testing
 
 - **Facade & projection unit tests**: keep state-machine, match-progression,
-  and timeline classifier unit tests on minimal synthetic tracks/inputs in
+  and timeline projection unit tests on minimal synthetic tracks/annotations in
   dedicated test modules (`*_tests.rs` or `tests/*.rs`), rather than growing
   large inline `#[cfg(test)]` blocks inside production `mod.rs` files.
 - **Integration & pack conformance**: keep cross-crate pipeline checks
-  (`document -> simulation -> mcfr -> timeline`) and runtime-parameterized
-  conformance tests (`tests/pack_conformance.rs`, configurable via
-  `MECHCORE_CONFORMANCE_PACK` and optional `MECHCORE_CONFORMANCE_OVERLAYS`,
-  defaulting to the in-memory `mechcore_modpack::testing` sandbox pack) in
-  `tests/*.rs` using public `MechEngine` entry points.
+  (`document -> simulation -> mcfr` and `document -> simulation -> timeline`)
+  and runtime-parameterized conformance tests (`tests/pack_conformance.rs`,
+  configurable via `MECHCORE_CONFORMANCE_PACK` and optional
+  `MECHCORE_CONFORMANCE_OVERLAYS`, defaulting to the in-memory
+  `mechcore_modpack::testing` sandbox pack) in `tests/*.rs` using public
+  `MechEngine` entry points.

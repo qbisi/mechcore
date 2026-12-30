@@ -791,7 +791,7 @@ fn supersede_tech_by_equipment(draft: &mut UnitLoadoutDraft) {
                 crate::modifier::BoundDamageAction::HealAttacker { .. }
             )
     });
-    let equip_behavior_templates: BTreeSet<String> = draft
+    let equip_behavior_templates: BTreeSet<std::sync::Arc<str>> = draft
         .behaviors
         .iter()
         .filter(|b| b.source_kind == crate::modifier::RuleSourceKind::Equipment)
@@ -801,7 +801,7 @@ fn supersede_tech_by_equipment(draft: &mut UnitLoadoutDraft) {
         draft.behaviors.retain(|b| {
             !(b.source_kind == crate::modifier::RuleSourceKind::Technology
                 && b.template
-                    .as_ref()
+                    .as_deref()
                     .is_some_and(|tpl| equip_behavior_templates.contains(tpl)))
         });
     }
@@ -812,7 +812,7 @@ fn supersede_tech_by_equipment(draft: &mut UnitLoadoutDraft) {
             Some(crate::modifier::EmpSingleSourceKind::CarriedShield) => !equip_carried_shield,
             Some(crate::modifier::EmpSingleSourceKind::HealAttacker) => !equip_heal_attacker,
             Some(crate::modifier::EmpSingleSourceKind::BehaviorTemplate(tpl)) => {
-                !equip_behavior_templates.contains(tpl)
+                !equip_behavior_templates.contains(tpl.as_str())
             }
             None => true,
         });

@@ -28,7 +28,7 @@ use crate::simulate::SimulationComparison;
 #[cfg(feature = "timeline")]
 use crate::{
     document::DocumentKind,
-    timeline::{self, ComputedRound, PreparedSession, RoundSpec, Timeline},
+    timeline::{self, ComputedRound, PreparedSession, RoundSpec},
 };
 use crate::{
     error::{Error, Result},
@@ -721,20 +721,7 @@ impl MechEngine {
         timeline::compute_round_cancellable(spec, cancel)
     }
 
-    /// Builds an enriched [`Timeline`] from any [`Recording`] against this pack.
-    ///
-    /// # Errors
-    ///
-    /// Propagates build mismatch or timeline assembly errors.
-    #[cfg(feature = "timeline")]
-    pub fn timeline_from_recording(
-        &self,
-        recording: &dyn Recording,
-    ) -> Result<(Timeline, Vec<String>)> {
-        timeline::timeline_from_recording_with(self.catalog(), recording)
-    }
-
-    /// Computes a single-round [`Timeline`] directly from a standalone [`Layout`].
+    /// Computes a single-round [`timeline::Timeline`] directly from a [`Layout`].
     ///
     /// # Errors
     ///
@@ -749,39 +736,5 @@ impl MechEngine {
         cancel: &AtomicBool,
     ) -> Result<ComputedRound> {
         timeline::timeline_from_layout_with(&self.simulation, layout, seed, parallelism, cancel)
-    }
-
-    /// Computes a single-round [`Timeline`] from a round-opening [`StateContext`],
-    /// validated [`TurnActions`], closing deployed side states, and projected
-    /// combat [`Layout`].
-    ///
-    /// # Errors
-    ///
-    /// Propagates cancellation, build mismatch, simulation refusal, or opening
-    /// projection errors.
-    #[cfg(feature = "timeline")]
-    #[allow(clippy::too_many_arguments)]
-    pub fn timeline_from_state(
-        &self,
-        ctx: &StateContext,
-        actions: &TurnActions,
-        deployed_sides: [&mechcore_document::r#match::SideState; 2],
-        layout: &Layout,
-        seed: i32,
-        seed_source: &'static str,
-        parallelism: Parallelism,
-        cancel: &AtomicBool,
-    ) -> Result<ComputedRound> {
-        timeline::timeline_from_state_with(
-            &self.simulation,
-            ctx,
-            actions,
-            deployed_sides,
-            layout,
-            seed,
-            seed_source,
-            parallelism,
-            cancel,
-        )
     }
 }

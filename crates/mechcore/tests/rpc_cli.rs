@@ -1554,8 +1554,9 @@ fn rpc_layout_context_and_timeline_roundtrip() {
     assert_eq!(tl_layout["seed"], 4242);
     assert_eq!(tl_layout["seed_source"], "layout");
     assert_eq!(tl_layout["timeline"]["schema"], "mechcore.timeline");
-    assert_eq!(tl_layout["timeline"]["schema_version"], 2);
-    assert_eq!(tl_layout["timeline"]["cores"][0]["begin"], 1);
+    assert_eq!(tl_layout["timeline"]["schema_version"], 3);
+    assert!(tl_layout["timeline"].get("opening").is_none());
+    assert!(tl_layout["timeline"]["cores"][0].get("begin").is_none());
     assert!(tl_layout["timeline"]["ticks"].as_u64().unwrap() > 0);
     for event in tl_layout["timeline"]["events"].as_array().unwrap() {
         assert_ne!(event["kind"], "buff_applied");
@@ -1590,10 +1591,11 @@ fn rpc_layout_context_and_timeline_roundtrip() {
     assert_eq!(tl_state["view"], "playback");
     assert_eq!(tl_state["seed_source"], "state");
     assert_eq!(tl_state["timeline"]["schema"], "mechcore.timeline");
-    assert_eq!(tl_state["timeline"]["schema_version"], 2);
-    assert!(tl_state["timeline"]["cores"][0]["begin"].as_i64().unwrap() > 1);
+    assert_eq!(tl_state["timeline"]["schema_version"], 3);
+    assert!(tl_state["timeline"].get("opening").is_none());
+    assert!(tl_state["timeline"]["cores"][0].get("begin").is_none());
     assert!(tl_state["timeline"]["ticks"].as_u64().unwrap() > 0);
-    assert!(tl_state["timeline"]["opening"]["formations"].is_array());
+    assert!(tl_state["timeline"]["formations"].is_array());
 
     // Round 0 and conceded rounds are refused by `timeline`
     assert_eq!(find(&replies, 32)["error"]["code"], -32001);

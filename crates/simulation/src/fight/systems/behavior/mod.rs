@@ -77,7 +77,7 @@ enum InstanceLifecycle {
 pub(in crate::fight) struct BehaviorInstance {
     source_kind: RuleSourceKind,
     source_id: i32,
-    template: Option<String>,
+    template: Option<std::sync::Arc<str>>,
     emp_immune: bool,
     level: i64,
     machine: CompiledBehavior,
@@ -288,6 +288,11 @@ pub(in crate::fight) struct BehaviorSystem {
     /// `None` when any `OnHitTargetKilled` / `OnHitTargetDied` subscriber needs
     /// unbounded history; `Some(max_window_q32)` when all use bounded windows.
     hit_history_max_window_q32: Option<i64>,
+    /// Permanent preemptions acquired during the current transition/hook
+    /// execution (`(unit_id, instance_idx, flat_slot)`), flushed once actions
+    /// and destination `on_enter` settle so `duration_ticks` reflects the
+    /// effective timer.
+    pending_permanent_preemptions: Vec<(u64, usize, u16)>,
 }
 
 impl BehaviorSystem {
@@ -819,6 +824,7 @@ impl Simulation {
                 None,
             )?;
             self.apply_behavior_overlays(unit_id, idx)?;
+            self.flush_pending_permanent_preemptions(unit_id, idx);
         }
         if self.has_stepped {
             self.emit_behavior_state(unit_id, idx);
@@ -2166,39 +2172,7 @@ impl Simulation {
                     }
                 }
                 BehaviorEmpPolicy::Reset => {
-                    if disabled {
-                        self.cancel_behavior_timer(unit_id, idx);
-                        self.retract_behavior_overlays(unit_id, idx)?;
-                        let changed = {
-                            let inst =
-                                &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
-                            let prev = inst.current_state;
-                            inst.current_state = initial_state;
-                            inst.counter = 0;
-                            inst.cycles = 0;
-                            inst.timer_q32 = 0;
-                            inst.delay_timer_q32 = 0;
-                            prev != initial_state
-                        };
-                        if changed {
-                            self.emit_behavior_state(unit_id, idx);
-                        }
-                    } else {
-                        let on_enter = self.behaviors.instances[&unit_id][idx].machine.states
-                            [initial_state]
-                            .on_enter
-                            .clone();
-                        self.execute_behavior_actions(
-                            unit_id,
-                            idx,
-                            &on_enter,
-                            BehaviorHookContext::None,
-                            None,
-                            None,
-                            None,
-                        )?;
-                        self.apply_behavior_overlays(unit_id, idx)?;
-                    }
+                    self.apply_behavior_emp_reset(unit_id, idx, initial_state, disabled)?;
                 }
                 BehaviorEmpPolicy::Explicit => {
                     let hook = if disabled {
@@ -2217,6 +2191,63 @@ impl Simulation {
                     )?;
                 }
             }
+        }
+        Ok(())
+    }
+
+    fn apply_behavior_emp_reset(
+        &mut self,
+        unit_id: u64,
+        idx: usize,
+        initial_state: usize,
+        disabled: bool,
+    ) -> Result<()> {
+        if disabled {
+            let prev_had_timer = self.behaviors.instances[&unit_id][idx]
+                .active_timer
+                .is_some();
+            self.cancel_behavior_timer(unit_id, idx);
+            self.retract_behavior_overlays(unit_id, idx)?;
+            let changed = {
+                let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
+                let prev = inst.current_state;
+                inst.current_state = initial_state;
+                inst.counter = 0;
+                inst.cycles = 0;
+                inst.timer_q32 = 0;
+                inst.delay_timer_q32 = 0;
+                prev != initial_state
+            };
+            if changed || prev_had_timer {
+                self.emit_behavior_state(unit_id, idx);
+            }
+            return Ok(());
+        }
+        let (prev_state, prev_timer, on_enter) = {
+            let inst = &self.behaviors.instances[&unit_id][idx];
+            (
+                inst.current_state,
+                inst.active_timer,
+                inst.machine.states[initial_state].on_enter.clone(),
+            )
+        };
+        self.execute_behavior_actions(
+            unit_id,
+            idx,
+            &on_enter,
+            BehaviorHookContext::None,
+            None,
+            None,
+            None,
+        )?;
+        self.apply_behavior_overlays(unit_id, idx)?;
+        self.flush_pending_permanent_preemptions(unit_id, idx);
+        let (next_state, next_timer) = {
+            let inst = &self.behaviors.instances[&unit_id][idx];
+            (inst.current_state, inst.active_timer)
+        };
+        if next_state != prev_state || next_timer != prev_timer {
+            self.emit_behavior_state(unit_id, idx);
         }
         Ok(())
     }
@@ -2360,12 +2391,14 @@ impl Simulation {
             target_search_order,
         )?;
         if next_state == current_state {
-            return self.refresh_scaled_overlays_if_counter_changed(
+            let changed = self.refresh_scaled_overlays_if_counter_changed(
                 unit_id,
                 idx,
                 prev_counter,
                 current_state,
-            );
+            )?;
+            self.flush_pending_permanent_preemptions(unit_id, idx);
+            return Ok(changed);
         }
         // Dead or inactive instances driven by `allow_dead` callbacks may still
         // execute death/domain-cleanup actions and advance `current_state`, but
@@ -2399,6 +2432,7 @@ impl Simulation {
         )? {
             stats_changed = true;
         }
+        self.flush_pending_permanent_preemptions(unit_id, idx);
         self.emit_behavior_state(unit_id, idx);
         Ok(stats_changed)
     }
@@ -2425,14 +2459,14 @@ impl Simulation {
         Ok(false)
     }
 
-    /// Resolves a neutral machine identifier for a stateful behavior instance
+    /// Resolves the base semantic machine slug for a stateful behavior instance
     /// (template slug when instantiated from a template, else source semantic slug).
-    fn behavior_machine_name(&self, unit_id: u64, inst: &BehaviorInstance) -> Option<String> {
+    fn behavior_base_machine_name(&self, unit_id: u64, inst: &BehaviorInstance) -> Option<String> {
         if inst.machine.states.len() <= 1 {
             return None;
         }
         if let Some(tpl) = &inst.template {
-            return Some(tpl.clone());
+            return Some(tpl.to_string());
         }
         match inst.source_kind {
             RuleSourceKind::Technology => {
@@ -2454,21 +2488,78 @@ impl Simulation {
         }
     }
 
+    /// Resolves a deterministic, collision-free machine identifier for
+    /// `(unit_id, idx)`. Preserves the bare semantic slug when unique on the
+    /// unit, and disambiguates collisions as `<slug>#<ordinal>`.
+    fn behavior_machine_name(&self, unit_id: u64, idx: usize) -> Option<String> {
+        let list = self.behaviors.instances.get(&unit_id)?;
+        let base = self.behavior_base_machine_name(unit_id, list.get(idx)?)?;
+        let mut ordinal = 0usize;
+        let mut total = 0usize;
+        for (i, other) in list.iter().enumerate() {
+            if self.behavior_base_machine_name(unit_id, other).as_deref() == Some(base.as_str()) {
+                if i < idx {
+                    ordinal += 1;
+                }
+                total += 1;
+            }
+        }
+        if total > 1 {
+            Some(format!("{base}#{ordinal}"))
+        } else {
+            Some(base)
+        }
+    }
+
+    /// Flushes permanent preemptions acquired during the settled transition /
+    /// `on_enter` for `(unit_id, idx)`, deriving `duration_ticks` from the
+    /// effective runtime timer rather than scanning static action lists.
+    fn flush_pending_permanent_preemptions(&mut self, unit_id: u64, idx: usize) {
+        if self.behaviors.pending_permanent_preemptions.is_empty() {
+            return;
+        }
+        let duration_ticks = self
+            .behaviors
+            .instances
+            .get(&unit_id)
+            .and_then(|list| list.get(idx))
+            .and_then(|inst| inst.active_timer)
+            .and_then(|(_, due, _)| u32::try_from(due.saturating_sub(self.step_now)).ok())
+            .unwrap_or(0);
+        let mut remaining = Vec::new();
+        let pending = std::mem::take(&mut self.behaviors.pending_permanent_preemptions);
+        for entry in pending {
+            if entry.0 == unit_id && entry.1 == idx {
+                if let Some(ann) = self.tick_annotations.as_mut() {
+                    ann.preemptions
+                        .push(mechcore_frame::annotations::PreemptionAnnotation {
+                            unit_id: entry.0,
+                            slot: entry.2,
+                            duration_ticks,
+                        });
+                }
+            } else {
+                remaining.push(entry);
+            }
+        }
+        self.behaviors.pending_permanent_preemptions = remaining;
+    }
+
     /// Emits a `BehaviorStateAnnotation` for `(unit_id, idx)` when annotations
     /// are enabled and the instance is a stateful machine (`states.len() > 1`).
     pub(in crate::fight) fn emit_behavior_state(&mut self, unit_id: u64, idx: usize) {
         if self.tick_annotations.is_none() {
             return;
         }
+        let Some(machine) = self.behavior_machine_name(unit_id, idx) else {
+            return;
+        };
         let Some(inst) = self
             .behaviors
             .instances
             .get(&unit_id)
             .and_then(|list| list.get(idx))
         else {
-            return;
-        };
-        let Some(machine) = self.behavior_machine_name(unit_id, inst) else {
             return;
         };
         let state = inst.machine.states[inst.current_state].name.clone();

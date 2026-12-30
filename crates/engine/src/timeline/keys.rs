@@ -1,40 +1,15 @@
 //! Deterministic `CompiledCatalog` ID-to-semantic-key resolution helpers for
-//! `Timeline` v2 (`docs/spec/engine/timeline.md`).
+//! `Timeline` v3 (`docs/spec/engine/timeline.md`).
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use mechcore_document::CompiledCatalog;
-use mechcore_mcfr::{BuffDataKind, BuffDataRef};
+use mechcore_frame::{BuffDataKind, BuffDataRef};
 use mechcore_modpack::behaviors::{BehaviorOwnerKey, CompiledBehaviorAction};
 use mechcore_modpack::pack_rules::{
     ContraptionSpec, DamageRuleAction, Effect, PowerEffectSpec, StructureSpec,
 };
-
-/// Resolves an officer (specialist) ID to its canonical `ModPack` semantic key.
-#[must_use]
-pub(crate) fn officer_key(catalog: &CompiledCatalog, id: i32) -> String {
-    catalog
-        .specialist_key(id)
-        .map_or_else(|| format!("officer_{id}"), str::to_owned)
-}
-
-/// Resolves a commander skill (power) ID (area or deployment-phase) to its
-/// canonical `ModPack` semantic key.
-#[must_use]
-pub(crate) fn commander_skill_key(catalog: &CompiledCatalog, id: i32) -> String {
-    catalog
-        .power_key(id)
-        .map_or_else(|| format!("skill_{id}"), str::to_owned)
-}
-
-/// Resolves an equipment ID to its canonical `ModPack` semantic key.
-#[must_use]
-pub(crate) fn equipment_key(catalog: &CompiledCatalog, id: i32) -> String {
-    catalog
-        .equipment_key(id)
-        .map_or_else(|| format!("equipment_{id}"), str::to_owned)
-}
 
 /// Resolves a technology ID to its canonical `ModPack` semantic key, preferring
 /// `unit_kind`'s technology table when provided.
@@ -57,45 +32,9 @@ pub(crate) fn technology_key<'a>(
         .map(|(_, tech_slug)| tech_slug.as_str())
 }
 
-/// Resolves an Energy Tower skill (facility action) ID to its canonical
-/// `ModPack` semantic key.
-#[must_use]
-pub(crate) fn energy_tower_skill_key(catalog: &CompiledCatalog, id: i32) -> String {
-    catalog
-        .facility_action_key(id)
-        .map_or_else(|| format!("energy_tower_skill_{id}"), str::to_owned)
-}
-
-/// Resolves a Research Center blueprint (facility upgrade) ID to its canonical
-/// `ModPack` semantic key.
-#[must_use]
-pub(crate) fn blueprint_key(catalog: &CompiledCatalog, id: i32) -> String {
-    catalog
-        .facility_upgrade_key(id)
-        .map_or_else(|| format!("blueprint_{id}"), str::to_owned)
-}
-
-/// Resolves a reinforcement card ID (specialist, power, equipment, or unit
-/// reinforcement card) to its canonical `ModPack` semantic key.
-#[must_use]
-pub(crate) fn reinforce_card_key(catalog: &CompiledCatalog, id: i32) -> String {
-    if let Some(key) = catalog.specialist_key(id) {
-        return key.to_owned();
-    }
-    if let Some(key) = catalog.power_key(id) {
-        return key.to_owned();
-    }
-    if let Some(key) = catalog.equipment_key(id) {
-        return key.to_owned();
-    }
-    if let Some(key) = catalog.unit_card_key(id) {
-        return key.to_owned();
-    }
-    format!("card_{id}")
-}
-
-/// Resolves a unit production line `source_id` (technology or equipment ID) to
-/// its canonical semantic key.
+/// Resolves a unit production line `source_id` (technology, equipment, or
+/// `Always`-unlocked `gate_production` skill slot ID) to its canonical semantic
+/// key.
 #[must_use]
 pub(crate) fn production_source_key(
     catalog: &CompiledCatalog,
@@ -107,6 +46,17 @@ pub(crate) fn production_source_key(
     }
     if let Some(key) = catalog.equipment_key(source_id) {
         return key.to_owned();
+    }
+    if let Some(slot_id) =
+        catalog
+            .ids
+            .skill_production_sources
+            .iter()
+            .find_map(|((unit, slot), &id)| {
+                (unit == unit_kind && id == source_id).then_some(slot.as_str())
+            })
+    {
+        return slot_id.to_owned();
     }
     format!("source_{source_id}")
 }
@@ -184,8 +134,8 @@ fn register_effect_buffs(
     }
 }
 
-/// Pre-indexed lookup table mapping MCFR `BuffDataRef` and event `buff_id`
-/// values to deterministic `ModPack` semantic keys.
+/// Pre-indexed lookup table mapping `BuffDataRef` and event `buff_id` values to
+/// deterministic `ModPack` semantic keys.
 ///
 /// IDs shared by multiple distinct semantic keys are marked ambiguous (`None`)
 /// and omitted rather than stamped with an arbitrary first-seen slug.
@@ -328,6 +278,7 @@ mod tests {
 
     use super::*;
     use mechcore_modpack::NativeIds;
+    use mechcore_modpack::skills::SkillSlotSpec;
 
     fn build_buff_key_test_catalog() -> CompiledCatalog {
         let base_catalog = CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
@@ -337,10 +288,9 @@ mod tests {
         let template = rules
             .powers
             .get("oil_drop")
-            .expect("reference pack has oil_drop")
+            .expect("sandbox pack has oil_drop")
             .clone();
 
-        // Two distinct powers sharing one buff slug/ID -> ambiguous (must resolve to None).
         let mut alpha = template.clone();
         if let PowerEffectSpec::Terrain {
             buff: Some(buff), ..
@@ -350,9 +300,6 @@ mod tests {
         }
         let beta = alpha.clone();
 
-        // One power whose pinned buff ID collides with a technology ID (`long_barrel` = 2011)
-        // under a different slug -> distinct namespaces keep their own BuffDataRef keys,
-        // while namespace-less event resolution returns None.
         let mut tech_collision = template;
         if let PowerEffectSpec::Terrain {
             buff: Some(buff), ..
@@ -366,6 +313,18 @@ mod tests {
         rules
             .powers
             .insert("conflicting_buff_skill".to_owned(), tech_collision);
+
+        // Add an `Always`-unlocked `gate_production` slot to verify skill_production_sources lookup.
+        let drone_bay: SkillSlotSpec = serde_json::from_str(
+            r#"{"order":10,"unlock":"always","scheduling":"transient_preemptive","mounts":[],"targets":"none","range":50,"attack_half_angle":360,"lock_target":false,"quick_switch_target":false,"timing":{"prepare":0.2},"delivery":{"type":"gate_production","line":{"unit":"trooper","level":1,"max_batch":1,"max_alive":1,"per_time":1,"interval":5,"appear":0.2,"frame":"parent_body","offsets":[{"x":0,"y":15}]}}}"#,
+        )
+        .unwrap();
+        rules
+            .units
+            .get_mut("guardian")
+            .unwrap()
+            .skill_slots
+            .insert("drone_bay".to_owned(), drone_bay);
 
         let mut native_ids = NativeIds::default();
         native_ids.buffs.insert("oil_drop_slow".to_owned(), 400_002);
@@ -393,7 +352,6 @@ mod tests {
         let compiled = build_buff_key_test_catalog();
         let table = BuffKeyTable::from_catalog(&compiled);
 
-        // Unique buff ID resolves cleanly.
         let oil_buff_id = compiled.buff_id("oil_drop_slow").unwrap();
         assert_eq!(oil_buff_id, 400_002);
         assert_eq!(
@@ -408,7 +366,6 @@ mod tests {
             Some("oil_drop".to_owned())
         );
 
-        // Same slug repeated across tower levels stays unambiguous.
         let tower_buff_id = compiled
             .buff_id(&compiled.rules.world.tower_levels[0].loss_buff)
             .unwrap();
@@ -421,7 +378,6 @@ mod tests {
             Some("tower_destroyed".to_owned())
         );
 
-        // Ambiguous buff ID shared by two distinct slugs resolves to None.
         assert_eq!(
             table.resolve_ref(BuffDataRef {
                 kind: BuffDataKind::Buff,
@@ -430,8 +386,6 @@ mod tests {
             None
         );
         assert_eq!(table.resolve_event_id(999_001), None);
-
-        // BuffDataKind::Technology never falls back into by_buff_id (unique or ambiguous).
         assert_eq!(
             table.resolve_ref(BuffDataRef {
                 kind: BuffDataKind::Technology,
@@ -446,8 +400,6 @@ mod tests {
             }),
             None
         );
-
-        // Unique technology ID resolves under Technology and event lookup.
         assert_eq!(
             table.resolve_ref(BuffDataRef {
                 kind: BuffDataKind::Technology,
@@ -459,9 +411,6 @@ mod tests {
             table.resolve_event_id(2012),
             Some("double_burst".to_owned())
         );
-
-        // Cross-namespace numeric collision keeps each BuffDataKind accurate
-        // and omits the namespace-less event buff_key.
         assert_eq!(
             table.resolve_ref(BuffDataRef {
                 kind: BuffDataKind::Technology,
@@ -477,5 +426,18 @@ mod tests {
             Some("conflicting_buff_skill".to_owned())
         );
         assert_eq!(table.resolve_event_id(2011), None);
+    }
+
+    #[test]
+    fn production_source_key_resolves_always_unlocked_gate_production_slots() {
+        let compiled = build_buff_key_test_catalog();
+        let prod_id = compiled
+            .ids
+            .skill_production_source_id("guardian", "drone_bay")
+            .expect("always-unlocked gate_production slot gets a source id");
+        assert_eq!(
+            production_source_key(&compiled, "guardian", prod_id),
+            "drone_bay"
+        );
     }
 }
