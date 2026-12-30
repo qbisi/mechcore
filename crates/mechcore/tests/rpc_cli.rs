@@ -87,9 +87,8 @@ fn rpc_cli_rejects_invalid_arguments_as_usage() {
     }
 }
 
-#[test]
-fn rpc_initialize_framing_batching_and_cancel() {
-    let minimal_state = json!({
+fn minimal_round1_state() -> Value {
+    json!({
         "kind": "state",
         "round": 1,
         "seed": 7,
@@ -105,7 +104,39 @@ fn rpc_initialize_framing_batching_and_cancel() {
             "next_index": {"unit": 1, "contraption": 0},
             "units": [{"name": "arclight", "index": 0, "value": 100, "position": {"x": 0, "y": -100}}]
         }
-    });
+    })
+}
+
+fn assert_rpc_initialize_response(init_output: &Value) {
+    assert_eq!(init_output["protocol"], "mechcore-rpc");
+    assert_eq!(init_output["version"], mechcore_document::version());
+    assert_eq!(init_output["game_build"], mechabellum_build());
+    assert_eq!(init_output["parallel"], 1);
+    let pack_obj = init_output["pack"].as_object().unwrap();
+    let mut pack_keys: Vec<&str> = pack_obj.keys().map(String::as_str).collect();
+    pack_keys.sort_unstable();
+    assert_eq!(
+        pack_keys,
+        ["fingerprint", "id", "schema_version", "version"]
+    );
+    assert_eq!(pack_obj["id"], "mechabellum");
+    assert_eq!(pack_obj["version"], mechabellum_build());
+    assert_eq!(pack_obj["schema_version"], 2);
+    assert!(
+        pack_obj["fingerprint"]
+            .as_str()
+            .is_some_and(|fp| !fp.is_empty())
+    );
+    assert_eq!(
+        init_output["capabilities"]["methods"],
+        json!(["rules", "assets", "convert", "act", "simulate", "timeline"])
+    );
+    assert_eq!(init_output["capabilities"]["has_assets"], true);
+}
+
+#[test]
+fn rpc_initialize_framing_batching_and_cancel() {
+    let minimal_state = minimal_round1_state();
 
     let init_req = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"client": {"name": "test"}}});
     let bad_batch = "[]";
@@ -162,31 +193,7 @@ fn rpc_initialize_framing_batching_and_cancel() {
     assert!(status.success());
 
     let by_id = |id: Value| replies.iter().find(|r| r["id"] == id).unwrap().clone();
-    let init_output = &by_id(json!(1))["result"];
-    assert_eq!(init_output["protocol"], "mechcore-rpc");
-    assert_eq!(init_output["version"], mechcore_document::version());
-    assert_eq!(init_output["game_build"], mechabellum_build());
-    assert_eq!(init_output["parallel"], 1);
-    let pack_obj = init_output["pack"].as_object().unwrap();
-    let mut pack_keys: Vec<&str> = pack_obj.keys().map(String::as_str).collect();
-    pack_keys.sort_unstable();
-    assert_eq!(
-        pack_keys,
-        ["fingerprint", "id", "schema_version", "version"]
-    );
-    assert_eq!(pack_obj["id"], "mechabellum");
-    assert_eq!(pack_obj["version"], mechabellum_build());
-    assert_eq!(pack_obj["schema_version"], 2);
-    assert!(
-        pack_obj["fingerprint"]
-            .as_str()
-            .is_some_and(|fp| !fp.is_empty())
-    );
-    assert_eq!(
-        init_output["capabilities"]["methods"],
-        json!(["rules", "assets", "convert", "act", "simulate", "timeline"])
-    );
-    assert_eq!(init_output["capabilities"]["has_assets"], true);
+    assert_rpc_initialize_response(&by_id(json!(1))["result"]);
 
     let null_errors: Vec<_> = replies.iter().filter(|r| r["id"].is_null()).collect();
     assert_eq!(null_errors.len(), 3);
@@ -219,23 +226,7 @@ fn rpc_initialize_framing_batching_and_cancel() {
 
 #[test]
 fn rpc_pipelining_cancel_and_id_reuse() {
-    let minimal_state = json!({
-        "kind": "state",
-        "round": 1,
-        "seed": 7,
-        "blue": {
-            "reactor_core": 4500,
-            "supply": 200,
-            "next_index": {"unit": 1, "contraption": 0},
-            "units": [{"name": "marksman", "index": 0, "value": 100, "position": {"x": 0, "y": -50}}]
-        },
-        "red": {
-            "reactor_core": 4500,
-            "supply": 200,
-            "next_index": {"unit": 1, "contraption": 0},
-            "units": [{"name": "arclight", "index": 0, "value": 100, "position": {"x": 0, "y": -100}}]
-        }
-    });
+    let minimal_state = minimal_round1_state();
 
     let mut child = spawn_rpc(&["--parallel", "1"]);
     let mut stdin = child.stdin.take().unwrap();
@@ -1567,7 +1558,7 @@ fn rpc_layout_context_and_timeline_roundtrip() {
     assert_eq!(tick0_layout["tick"], 0);
     assert_eq!(tick0_layout["settled"], false);
     let tick0_deaths = tick0_layout["collect"]["deaths"].as_array().unwrap();
-    assert!(!tick0_deaths.is_empty());
+    assert_eq!(tick0_deaths.len(), 25);
     assert!(
         tick0_deaths
             .iter()
