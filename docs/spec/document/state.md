@@ -366,7 +366,7 @@ battle_skills:
 - **`name`** / **`cooldown`**：技能蛇形名称与当前剩余冷却回合数。
   - 新技能加入面板时取当前 `ModPack` `rules/tactics/powers.json` 中该技能的 `cooldown.initial`（部分高阶技能为 `1`）；
   - 每个新回合开启时，上一回合曾释放（含部署期释放）的槽位重置为该技能的 `cooldown.spent`，其余未释放槽位递减 `1`（下限 `0`）。
-- **`standing`**：先前回合遗留在场上的技能造物列表（无滞留物时省略）。仅护盾类（`effect.type == "shield"`）与跨回合线式油污类（`deployment.shape.type == "line"` 且 `rounds == 2`）战场技能允许携带 `standing`（标准 1v1 中对应 `shield_airdrop` 与 `sticky_oil_bomb`），其余技能若带该字段按名字拒绝；同一槽位在先后回合可留下多个滞留物。
+- **`standing`**：先前回合遗留在场上的技能造物列表（无滞留物时省略）。仅护盾类（`effect.category == "shield"`）与跨回合线式油污类（`deployment.shape.type == "line"`、`effect.category == "terrain"`、`effect.kind == "oil"` 且 `effect.rounds == 2`）战场技能允许携带 `standing`（标准 1v1 中对应 `shield_airdrop` 与 `sticky_oil_bomb`），其余技能若带该字段按名字拒绝；同一槽位在先后回合可留下多个滞留物。
 - **`release`（仅部署态）**：记录本回合对该槽位执行 `release_commander_skill` 后的释放信息；开局态下必须省略。
   - 战斗释放（投放战场技能）：包含 0-based 释放顺序号 `order` 与 `target`；
   - 部署期释放（`field_recovery`、`redeployment`、`intensive_training`）：已即时改写状态，只保留 `target` 而省略 `order`。

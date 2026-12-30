@@ -132,7 +132,7 @@ layout = project(fight)
 
 ### 新释放油田留存（`oils`）
 
-仅用于承载本回合新释放的跨回合线式油田技能（`rounds == 2`，标准 1v1 中为 `sticky_oil_bomb`）之跨回合油田交接（滞留油田处于其第二且最后一回合，战后必不留存，不出现在 `oils` 中）：
+仅用于承载本回合新释放的跨回合线式油田技能（`deployment.shape.type == "line"`、`effect.category == "terrain"`、`effect.kind == "oil"` 且 `effect.rounds == 2`，标准 1v1 中为 `sticky_oil_bomb`）之跨回合油田交接（滞留油田处于其第二且最后一回合，战后必不留存，不出现在 `oils` 中）：
 
 - `ordinal`（0-based 下标）必须引用本方 `layout.battle_skills` 中本回合释放的跨回合线式油田条目，不得重复；
 - `grid_rows` 遵循 [`layout.md`](layout.md#滞留条目) 中按源技能 `count`（`0..count`）与半径推导出的 5 米圆格位掩码格式（标准 1v1 `sticky_oil_bomb` 为 `0..=6` 七点映射与 `12 × 12` 位掩码）；
