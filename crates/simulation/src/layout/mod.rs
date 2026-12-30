@@ -197,9 +197,10 @@ pub(crate) struct CompiledLayout {
     pub(crate) production_profiles: ProductionProfiles,
 }
 
+#[cfg(test)]
 impl CompiledLayout {
     /// A layout of units and nothing else on a specific map, for focused kernel tests.
-    #[cfg(all(test, any(feature = "parallel", feature = "mechabellum-tests")))]
+    #[cfg(any(feature = "parallel", feature = "mechabellum-tests"))]
     pub(crate) fn of_units_on(round: u32, map_id: i32, placements: Vec<Placement>) -> Self {
         Self {
             round,
@@ -240,7 +241,7 @@ impl CompiledLayout {
     }
 
     /// A layout of units and nothing else, for focused kernel tests.
-    #[cfg(all(test, feature = "mechabellum-tests"))]
+    #[cfg(feature = "mechabellum-tests")]
     pub(crate) fn of_units(round: u32, placements: Vec<Placement>) -> Self {
         Self::of_units_on(
             round,
