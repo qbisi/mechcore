@@ -16,7 +16,7 @@ use crate::{
         BoundBehavior, BoundBuffDeathSummon, BoundBuffImmunity, BoundBuffTrigger,
         BoundCarriedShield, BoundDamageRule, BoundDeathSummon, BoundPersonalShield,
         BoundProductionLine, BoundRebirth, BoundSquadLink, BoundUnitInterceptor,
-        CompiledSquadLinkMode, ProductionArrival, UnitRuntimeTraits,
+        CompiledSquadLinkMode, ProductionArrival, UnitLoadoutDraft, UnitRuntimeTraits,
     },
     rules::{AttackPath, CompiledSlotKind, UnitConfig, UnitConfigs},
 };
@@ -764,7 +764,377 @@ struct CompiledFormation {
     rebirth: Option<BoundRebirth>,
 }
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[derive(Clone, Copy)]
+struct FormationEquipContext<'a> {
+    index: usize,
+    same_type_count: usize,
+    worn: &'a [i32],
+    side_equipments: &'a [(usize, &'a [i32])],
+}
+
+/// Drops EMP refresh entries and duplicate behavior instances for single-source
+/// technologies superseded by higher-priority equipment (personal shield,
+/// carried dome, lifesteal, or shared behavior template).
+fn supersede_tech_by_equipment(draft: &mut UnitLoadoutDraft) {
+    let equip_personal_shield = draft
+        .personal_shields
+        .iter()
+        .any(|s| s.source_kind == crate::modifier::RuleSourceKind::Equipment);
+    let equip_carried_shield = draft
+        .carried_shields
+        .iter()
+        .any(|s| s.source_kind == crate::modifier::RuleSourceKind::Equipment);
+    let equip_heal_attacker = draft.damage_rules.iter().any(|r| {
+        r.source_kind == crate::modifier::RuleSourceKind::Equipment
+            && matches!(
+                r.action,
+                crate::modifier::BoundDamageAction::HealAttacker { .. }
+            )
+    });
+    let equip_behavior_templates: BTreeSet<String> = draft
+        .behaviors
+        .iter()
+        .filter(|b| b.source_kind == crate::modifier::RuleSourceKind::Equipment)
+        .filter_map(|b| b.template.clone())
+        .collect();
+    if !equip_behavior_templates.is_empty() {
+        draft.behaviors.retain(|b| {
+            !(b.source_kind == crate::modifier::RuleSourceKind::Technology
+                && b.template
+                    .as_ref()
+                    .is_some_and(|tpl| equip_behavior_templates.contains(tpl)))
+        });
+    }
+    draft
+        .emp_tech_sources
+        .retain(|src| match &src.superseded_if {
+            Some(crate::modifier::EmpSingleSourceKind::PersonalShield) => !equip_personal_shield,
+            Some(crate::modifier::EmpSingleSourceKind::CarriedShield) => !equip_carried_shield,
+            Some(crate::modifier::EmpSingleSourceKind::HealAttacker) => !equip_heal_attacker,
+            Some(crate::modifier::EmpSingleSourceKind::BehaviorTemplate(tpl)) => {
+                !equip_behavior_templates.contains(tpl)
+            }
+            None => true,
+        });
+}
+
+fn bind_behaviors_to_movement(
+    side_name: &str,
+    unit_label: &str,
+    rules: &UnitConfig,
+    behaviors: &[BoundBehavior],
+    refused: &mut Refusals,
+) -> bool {
+    let mut all_ok = true;
+    for (beh_idx, beh) in behaviors.iter().enumerate() {
+        let bind_who = match beh.template.as_deref() {
+            Some(tpl) => {
+                format!("side {side_name} {unit_label} behavior[{beh_idx}] (template {tpl:?})")
+            }
+            None => format!("side {side_name} {unit_label} behavior[{beh_idx}]"),
+        };
+        if refused
+            .hold(crate::rules::bind_behavior_to_movement(
+                &bind_who,
+                &beh.machine,
+                rules.movement_ability.as_deref(),
+            ))
+            .is_none()
+        {
+            all_ok = false;
+        }
+    }
+    all_ok
+}
+
+fn resolve_domain_corrections(
+    side_name: &str,
+    rules: &UnitConfig,
+    level: i64,
+    side: &SidePlan,
+    catalog: &crate::SimulationCatalog,
+    behaviors: &[BoundBehavior],
+    refused: &mut Refusals,
+) -> Option<Vec<DomainCorrection>> {
+    if behaviors.iter().any(|b| b.machine.changes_domain()) {
+        refused.hold(
+            catalog
+                .modifiers
+                .specialist_domain_corrections(&side.techs.officers, rules, level)
+                .map_err(|error| error.context(format!("side {side_name}"))),
+        )
+    } else {
+        Some(Vec::new())
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_side_and_extra_modifiers(
+    side_name: &str,
+    rules: &UnitConfig,
+    level: i64,
+    side: &SidePlan,
+    catalog: &crate::SimulationCatalog,
+    equip: Option<FormationEquipContext<'_>>,
+    draft: &mut UnitLoadoutDraft,
+    refused: &mut Refusals,
+) -> bool {
+    let mut ok = refused
+        .hold(
+            catalog
+                .modifiers
+                .apply_facility_actions(
+                    &side.energy_tower_skills,
+                    rules,
+                    level,
+                    &mut draft.corrections,
+                    &mut draft.experience_rate,
+                )
+                .map_err(|error| error.context(format!("side {side_name}"))),
+        )
+        .is_some();
+    let (same_type_count, worn) = equip.map_or((0, &[][..]), |eq| (eq.same_type_count, eq.worn));
+    ok &= refused
+        .hold(
+            catalog
+                .modifiers
+                .apply_extra_skill_modifiers(
+                    &rules.type_name,
+                    rules,
+                    level,
+                    same_type_count,
+                    worn,
+                    &side.energy_tower_skills,
+                    &side.techs.officers,
+                    &side.techs.units,
+                    &mut draft.extra_skills,
+                )
+                .map_err(|error| error.context(format!("side {side_name}"))),
+        )
+        .is_some();
+    if let Some(eq) = equip {
+        ok &= refused
+            .hold(
+                catalog
+                    .modifiers
+                    .apply_related_equipments(
+                        eq.index,
+                        eq.side_equipments,
+                        eq.worn,
+                        level,
+                        &mut draft.corrections,
+                        &mut draft.experience_rate,
+                    )
+                    .map_err(|error| error.context(format!("side {side_name}"))),
+            )
+            .is_some();
+    }
+    ok
+}
+
+/// Shared pre-battle modifier assembly for deployed formations and mid-battle
+/// joining units. Preserves exact overlay insertion order: specialists ->
+/// unit technologies -> worn equipments -> facility actions -> allied-aura
+/// equipments -> caller extra corrections.
+#[allow(clippy::too_many_arguments)]
+fn assemble_unit_loadout(
+    side_name: &str,
+    unit_label: &str,
+    rules: &UnitConfig,
+    level: i64,
+    side: &SidePlan,
+    catalog: &crate::SimulationCatalog,
+    equip: Option<FormationEquipContext<'_>>,
+    extra_corrections: &[(Channel, Entry)],
+    refused: &mut Refusals,
+) -> (UnitLoadoutDraft, bool) {
+    let mut draft = UnitLoadoutDraft::default();
+    let mut applied_ok = refused
+        .hold(
+            catalog
+                .modifiers
+                .apply_specialists(&side.techs.officers, rules, level, &mut draft)
+                .map_err(|error| error.context(format!("side {side_name}"))),
+        )
+        .is_some();
+    applied_ok &= refused
+        .hold(
+            catalog
+                .modifiers
+                .apply_technologies(
+                    &side.techs.units,
+                    &rules.type_name,
+                    rules,
+                    level,
+                    &mut draft,
+                )
+                .map_err(|error| error.context(format!("side {side_name}"))),
+        )
+        .is_some();
+    draft.extra_skills.sort_by(|a, b| {
+        a.order
+            .cmp(&b.order)
+            .then_with(|| a.slot_id.cmp(&b.slot_id))
+    });
+    append_gate_production_lines(&draft.extra_skills, &mut draft.production_lines);
+    if let Some(eq) = equip {
+        applied_ok &= refused
+            .hold(
+                catalog
+                    .modifiers
+                    .apply_equipments(eq.worn, eq.same_type_count, rules, level, &mut draft)
+                    .map_err(|error| error.context(format!("side {side_name}"))),
+            )
+            .is_some();
+        supersede_tech_by_equipment(&mut draft);
+    }
+    push_intrinsic_skill_behaviors(rules, level, &mut draft.behaviors);
+    // Run registered hit callbacks in ascending order of their first source ID.
+    draft.damage_rules.sort_by_key(|rule| rule.source_id);
+    draft
+        .buff_triggers
+        .sort_by_key(|trigger| (trigger.source_id, trigger.declaration_index));
+    if draft
+        .squad_links
+        .iter()
+        .filter(|link| matches!(link.mode, CompiledSquadLinkMode::ShareDamage))
+        .count()
+        > 1
+    {
+        refused.push(format!(
+            "side {side_name} {unit_label} binds multiple share_damage squad_link effects, which is not supported"
+        ));
+    }
+    applied_ok &= apply_side_and_extra_modifiers(
+        side_name, rules, level, side, catalog, equip, &mut draft, refused,
+    );
+    draft.corrections.extend(extra_corrections.iter().copied());
+    let stats_ok = applied_ok
+        && refused
+            .hold(
+                draft
+                    .traits
+                    .validate(rules)
+                    .and_then(|()| Stats::corrected(rules, level, &draft.corrections))
+                    .and_then(|stats| {
+                        stats.refuse_fieldless_corrections()?;
+                        Ok(stats)
+                    })
+                    .map_err(|error| error.context(format!("side {side_name} {unit_label}"))),
+            )
+            .is_some();
+    (draft, stats_ok)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_movement_event_productions(
+    side_name: &str,
+    unit_label: &str,
+    rules: &UnitConfig,
+    lines: Vec<(String, BoundProductionLine)>,
+    level: i64,
+    units: &UnitConfigs,
+    side: &SidePlan,
+    catalog: &crate::SimulationCatalog,
+    refused: &mut Refusals,
+) -> Option<Vec<(crate::rules::MovementEventId, CompiledProduction)>> {
+    let mut ok = true;
+    let mut out = Vec::with_capacity(lines.len());
+    for (event_name, line) in lines {
+        let Some(event_id) = rules
+            .movement_ability
+            .as_ref()
+            .and_then(|ability| ability.exports.resolve_event(&event_name))
+        else {
+            refused.push(format!(
+                "side {side_name} {unit_label} binds production to unknown movement event {event_name:?}"
+            ));
+            ok = false;
+            continue;
+        };
+        if let Some(compiled) =
+            compile_one_production(side_name, line, level, 0, units, side, catalog, refused)
+        {
+            out.push((event_id, compiled));
+        } else {
+            ok = false;
+        }
+    }
+    ok.then_some(out)
+}
+
+fn build_formation_placement(
+    document: &mechcore_document::CompiledCatalog,
+    team: u32,
+    formation_index: i32,
+    formation: &mechcore_document::Placement,
+    level: i64,
+    draft: &mut UnitLoadoutDraft,
+) -> Placement {
+    let (world_x, world_z, rotation) = world_placement(document, formation.position, team);
+    let record_origin = (formation.record_position.is_some() || formation.record_rotated.is_some())
+        .then(|| {
+            let (x, z, facing) = world_placement(
+                document,
+                formation.record_position.unwrap_or(formation.position),
+                team,
+            );
+            (
+                x,
+                z,
+                facing,
+                formation.record_rotated.unwrap_or(formation.rotated),
+            )
+        });
+    Placement {
+        team,
+        unit_id: 0,
+        formation_id: 0,
+        formation_index,
+        type_name: formation.type_name.clone(),
+        world_x,
+        world_z,
+        record_origin,
+        rotation,
+        rotated: formation.rotated,
+        travelling: formation.travelling,
+        level,
+        exp: i64::from(formation.exp.unwrap_or(0)),
+        experience_rate: draft.experience_rate,
+        unit_experience_rate: draft.unit_experience_rate,
+        corrections: std::mem::take(&mut draft.corrections),
+    }
+}
+
+fn build_compiled_formation(
+    placement: Placement,
+    draft: UnitLoadoutDraft,
+    domain_corrections: Vec<DomainCorrection>,
+    productions: Vec<CompiledProduction>,
+    event_productions: Vec<(crate::rules::MovementEventId, CompiledProduction)>,
+) -> CompiledFormation {
+    CompiledFormation {
+        placement,
+        traits: draft.traits,
+        damage_rules: draft.damage_rules,
+        squad_links: draft.squad_links,
+        unit_interceptors: draft.unit_interceptors,
+        behaviors: draft.behaviors,
+        domain_corrections,
+        personal_shields: draft.personal_shields,
+        carried_shields: draft.carried_shields,
+        buff_triggers: draft.buff_triggers,
+        buff_immunities: draft.buff_immunities,
+        extra_skills: draft.extra_skills,
+        emp_tech_sources: draft.emp_tech_sources,
+        productions,
+        event_productions,
+        death_summon: draft.death_summon,
+        rebirth: draft.rebirth,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn compile_formation(
     side_name: &str,
     team: u32,
@@ -797,218 +1167,23 @@ fn compile_formation(
     );
     let fits = refused.hold(validate_formation_footprint(side_name, formation, rules));
     let level = i64::from(formation.level.unwrap_or(1));
-
-    let mut corrections = Vec::new();
-    let mut experience_rate = ExperienceRate::default();
-    let mut unit_experience_rate = ExperienceRate::default();
-    let mut traits = UnitRuntimeTraits::default();
-    let mut damage_rules = Vec::new();
-    let mut squad_links = Vec::new();
-    let mut unit_interceptors = Vec::new();
-    let mut behaviors = Vec::new();
-    let mut personal_shields = Vec::new();
-    let mut carried_shields = Vec::new();
-    let mut buff_triggers = Vec::new();
-    let mut buff_immunities = Vec::new();
-    let mut extra_skills = Vec::new();
-    let mut production_lines = Vec::new();
-    let mut movement_event_lines = Vec::new();
-    let mut death_summon = None;
-    let mut rebirth = None;
-    let mut emp_tech_sources = Vec::new();
-
-    // Preserve exact overlay insertion order: specialists (incl. expanded
-    // chain blueprints) -> unit technologies -> active worn equipments ->
-    // facility actions -> allied-aura equipment corrections.
-    let specialists_ok = refused.hold(
-        catalog
-            .modifiers
-            .apply_specialists(
-                &side.techs.officers,
-                rules,
-                level,
-                &mut corrections,
-                &mut experience_rate,
-                &mut behaviors,
-            )
-            .map_err(|error| error.context(format!("side {side_name}"))),
+    let unit_label = format!("unit type {:?}", formation.type_name);
+    let (mut draft, stats_ok) = assemble_unit_loadout(
+        side_name,
+        &unit_label,
+        rules,
+        level,
+        side,
+        catalog,
+        Some(FormationEquipContext {
+            index,
+            same_type_count,
+            worn: &formation.equipment,
+            side_equipments,
+        }),
+        &[],
+        refused,
     );
-    let techs_ok = refused.hold(
-        catalog
-            .modifiers
-            .apply_technologies(
-                &side.techs.units,
-                &formation.type_name,
-                rules,
-                level,
-                &mut corrections,
-                &mut unit_experience_rate,
-                &mut traits,
-                &mut damage_rules,
-                &mut squad_links,
-                &mut unit_interceptors,
-                &mut behaviors,
-                &mut personal_shields,
-                &mut carried_shields,
-                &mut buff_triggers,
-                &mut buff_immunities,
-                &mut extra_skills,
-                &mut production_lines,
-                &mut movement_event_lines,
-                &mut death_summon,
-                &mut rebirth,
-                &mut emp_tech_sources,
-            )
-            .map_err(|error| error.context(format!("side {side_name}"))),
-    );
-    extra_skills.sort_by(|a, b| {
-        a.order
-            .cmp(&b.order)
-            .then_with(|| a.slot_id.cmp(&b.slot_id))
-    });
-    append_gate_production_lines(&extra_skills, &mut production_lines);
-    let equips_ok = refused.hold(
-        catalog
-            .modifiers
-            .apply_equipments(
-                &formation.equipment,
-                same_type_count,
-                rules,
-                level,
-                &mut corrections,
-                &mut experience_rate,
-                &mut traits,
-                &mut damage_rules,
-                &mut squad_links,
-                &mut behaviors,
-                &mut personal_shields,
-                &mut carried_shields,
-                &mut buff_triggers,
-                &mut buff_immunities,
-                &mut production_lines,
-            )
-            .map_err(|error| error.context(format!("side {side_name}"))),
-    );
-    // Drop EMP refresh entries and duplicate behavior instances for
-    // single-source technologies superseded by higher-priority equipment
-    // (personal shield, carried dome, lifesteal, or shared behavior template).
-    let equip_personal_shield = personal_shields
-        .iter()
-        .any(|s| s.source_kind == crate::modifier::RuleSourceKind::Equipment);
-    let equip_carried_shield = carried_shields
-        .iter()
-        .any(|s| s.source_kind == crate::modifier::RuleSourceKind::Equipment);
-    let equip_heal_attacker = damage_rules.iter().any(|r| {
-        r.source_kind == crate::modifier::RuleSourceKind::Equipment
-            && matches!(
-                r.action,
-                crate::modifier::BoundDamageAction::HealAttacker { .. }
-            )
-    });
-    let equip_behavior_templates: BTreeSet<String> = behaviors
-        .iter()
-        .filter(|b| b.source_kind == crate::modifier::RuleSourceKind::Equipment)
-        .filter_map(|b| b.template.clone())
-        .collect();
-    if !equip_behavior_templates.is_empty() {
-        behaviors.retain(|b| {
-            !(b.source_kind == crate::modifier::RuleSourceKind::Technology
-                && b.template
-                    .as_ref()
-                    .is_some_and(|tpl| equip_behavior_templates.contains(tpl)))
-        });
-    }
-    emp_tech_sources.retain(|src| match &src.superseded_if {
-        Some(crate::modifier::EmpSingleSourceKind::PersonalShield) => !equip_personal_shield,
-        Some(crate::modifier::EmpSingleSourceKind::CarriedShield) => !equip_carried_shield,
-        Some(crate::modifier::EmpSingleSourceKind::HealAttacker) => !equip_heal_attacker,
-        Some(crate::modifier::EmpSingleSourceKind::BehaviorTemplate(tpl)) => {
-            !equip_behavior_templates.contains(tpl)
-        }
-        None => true,
-    });
-    push_intrinsic_skill_behaviors(rules, level, &mut behaviors);
-    // Run registered hit callbacks in ascending order of their first source ID.
-    damage_rules.sort_by_key(|rule| rule.source_id);
-    buff_triggers.sort_by_key(|trigger| (trigger.source_id, trigger.declaration_index));
-    if squad_links
-        .iter()
-        .filter(|link| matches!(link.mode, CompiledSquadLinkMode::ShareDamage))
-        .count()
-        > 1
-    {
-        refused.push(format!(
-            "side {side_name} unit type {:?} binds multiple share_damage squad_link effects, which is not supported",
-            formation.type_name
-        ));
-    }
-    let actions_ok = refused.hold(
-        catalog
-            .modifiers
-            .apply_facility_actions(
-                &side.energy_tower_skills,
-                rules,
-                level,
-                &mut corrections,
-                &mut experience_rate,
-            )
-            .map_err(|error| error.context(format!("side {side_name}"))),
-    );
-    let extra_mods_ok = refused.hold(
-        catalog
-            .modifiers
-            .apply_extra_skill_modifiers(
-                &formation.type_name,
-                rules,
-                level,
-                same_type_count,
-                &formation.equipment,
-                &side.energy_tower_skills,
-                &side.techs.officers,
-                &side.techs.units,
-                &mut extra_skills,
-            )
-            .map_err(|error| error.context(format!("side {side_name}"))),
-    );
-    let related_ok = refused.hold(
-        catalog
-            .modifiers
-            .apply_related_equipments(
-                index,
-                side_equipments,
-                &formation.equipment,
-                level,
-                &mut corrections,
-                &mut experience_rate,
-            )
-            .map_err(|error| error.context(format!("side {side_name}"))),
-    );
-    let stats_ok = if specialists_ok.is_some()
-        && techs_ok.is_some()
-        && equips_ok.is_some()
-        && actions_ok.is_some()
-        && extra_mods_ok.is_some()
-        && related_ok.is_some()
-    {
-        refused.hold(
-            traits
-                .validate(rules)
-                .and_then(|()| Stats::corrected(rules, level, &corrections))
-                .and_then(|stats| {
-                    stats.refuse_fieldless_corrections()?;
-                    Ok(stats)
-                })
-                .map_err(|error| {
-                    error.context(format!(
-                        "side {side_name} unit type {:?}",
-                        formation.type_name
-                    ))
-                }),
-        )
-    } else {
-        None
-    };
-
     let formation_index = refused.hold(formation.index.map_or_else(
         || {
             i32::try_from(index)
@@ -1016,10 +1191,9 @@ fn compile_formation(
         },
         Ok,
     ));
-
     let productions = compile_production_list(
         side_name,
-        production_lines,
+        std::mem::take(&mut draft.production_lines),
         level,
         0,
         units,
@@ -1027,124 +1201,51 @@ fn compile_formation(
         catalog,
         refused,
     );
-    let mut event_productions_ok = true;
-    let mut event_productions = Vec::with_capacity(movement_event_lines.len());
-    for (event_name, line) in movement_event_lines {
-        let Some(event_id) = rules
-            .movement_ability
-            .as_ref()
-            .and_then(|ability| ability.exports.resolve_event(&event_name))
-        else {
-            refused.push(format!(
-                "side {side_name} unit type {:?} binds production to unknown movement event {event_name:?}",
-                rules.type_name
-            ));
-            event_productions_ok = false;
-            continue;
-        };
-        if let Some(compiled) =
-            compile_one_production(side_name, line, level, 0, units, side, catalog, refused)
-        {
-            event_productions.push((event_id, compiled));
-        } else {
-            event_productions_ok = false;
-        }
-    }
-    let mut behaviors_bound_ok = true;
-    for (beh_idx, beh) in behaviors.iter().enumerate() {
-        let bind_who = match beh.template.as_deref() {
-            Some(tpl) => format!(
-                "side {side_name} unit type {:?} behavior[{beh_idx}] (template {tpl:?})",
-                rules.type_name
-            ),
-            None => format!(
-                "side {side_name} unit type {:?} behavior[{beh_idx}]",
-                rules.type_name
-            ),
-        };
-        if refused
-            .hold(crate::rules::bind_behavior_to_movement(
-                &bind_who,
-                &beh.machine,
-                rules.movement_ability.as_deref(),
-            ))
-            .is_none()
-        {
-            behaviors_bound_ok = false;
-        }
-    }
-
-    let (Some(()), Some(()), Some(_), Some(formation_index), Some(productions)) =
-        (fired, fits, stats_ok, formation_index, productions)
+    let event_productions = compile_movement_event_productions(
+        side_name,
+        &unit_label,
+        rules,
+        std::mem::take(&mut draft.movement_event_lines),
+        level,
+        units,
+        side,
+        catalog,
+        refused,
+    );
+    let behaviors_bound_ok =
+        bind_behaviors_to_movement(side_name, &unit_label, rules, &draft.behaviors, refused);
+    let (Some(formation_index), Some(productions), Some(event_productions)) =
+        (formation_index, productions, event_productions)
     else {
         return None;
     };
-    if !event_productions_ok || !behaviors_bound_ok {
+    if fired.is_none() || fits.is_none() || !stats_ok || !behaviors_bound_ok {
         return None;
     }
-
-    let (world_x, world_z, rotation) = world_placement(&catalog.document, formation.position, team);
-    let domain_corrections = if behaviors.iter().any(|b| b.machine.changes_domain()) {
-        refused.hold(
-            catalog
-                .modifiers
-                .specialist_domain_corrections(&side.techs.officers, rules, level)
-                .map_err(|error| error.context(format!("side {side_name}"))),
-        )?
-    } else {
-        Vec::new()
-    };
-
-    Some(CompiledFormation {
-        placement: Placement {
-            team,
-            unit_id: 0,
-            formation_id: 0,
-            formation_index,
-            type_name: formation.type_name.clone(),
-            world_x,
-            world_z,
-            record_origin: (formation.record_position.is_some()
-                || formation.record_rotated.is_some())
-            .then(|| {
-                let (x, z, facing) = world_placement(
-                    &catalog.document,
-                    formation.record_position.unwrap_or(formation.position),
-                    team,
-                );
-                (
-                    x,
-                    z,
-                    facing,
-                    formation.record_rotated.unwrap_or(formation.rotated),
-                )
-            }),
-            rotation,
-            rotated: formation.rotated,
-            travelling: formation.travelling,
-            level,
-            exp: i64::from(formation.exp.unwrap_or(0)),
-            experience_rate,
-            unit_experience_rate,
-            corrections,
-        },
-        traits,
-        damage_rules,
-        squad_links,
-        unit_interceptors,
-        behaviors,
+    let domain_corrections = resolve_domain_corrections(
+        side_name,
+        rules,
+        level,
+        side,
+        catalog,
+        &draft.behaviors,
+        refused,
+    )?;
+    let placement = build_formation_placement(
+        &catalog.document,
+        team,
+        formation_index,
+        formation,
+        level,
+        &mut draft,
+    );
+    Some(build_compiled_formation(
+        placement,
+        draft,
         domain_corrections,
-        personal_shields,
-        carried_shields,
-        buff_triggers,
-        buff_immunities,
-        extra_skills,
-        emp_tech_sources,
         productions,
         event_productions,
-        death_summon,
-        rebirth,
-    })
+    ))
 }
 
 fn push_intrinsic_skill_behaviors(
@@ -1319,7 +1420,7 @@ fn compile_one_production(
 
 /// Compiles a complete side-loadout (officers, technologies, facility actions,
 /// no equipment or allied-aura equipments) for a unit joining combat mid-battle.
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments)]
 fn compile_joining_loadout(
     side_name: &str,
     type_name: &str,
@@ -1342,160 +1443,37 @@ fn compile_joining_loadout(
             .fired()
             .map_err(|error| error.context(format!("side {side_name}"))),
     )?;
-    let mut corrections = Vec::new();
-    let mut experience_rate = ExperienceRate::default();
-    let mut unit_experience_rate = ExperienceRate::default();
-    let mut traits = UnitRuntimeTraits::default();
-    let mut damage_rules = Vec::new();
-    let mut squad_links = Vec::new();
-    let mut unit_interceptors = Vec::new();
-    let mut behaviors = Vec::new();
-    let mut personal_shields = Vec::new();
-    let mut carried_shields = Vec::new();
-    let mut buff_triggers = Vec::new();
-    let mut buff_immunities = Vec::new();
-    let mut extra_skills = Vec::new();
-    let mut production_lines = Vec::new();
-    let mut movement_event_lines = Vec::new();
-    let mut death_summon = None;
-    let mut rebirth = None;
-    let mut emp_tech_sources = Vec::new();
-
-    let specialists_ok = refused.hold(
-        catalog
-            .modifiers
-            .apply_specialists(
-                &side.techs.officers,
-                rules,
-                level,
-                &mut corrections,
-                &mut experience_rate,
-                &mut behaviors,
-            )
-            .map_err(|error| error.context(format!("side {side_name}"))),
+    let unit_label = format!("joining unit type {type_name:?}");
+    let (mut draft, stats_ok) = assemble_unit_loadout(
+        side_name,
+        &unit_label,
+        rules,
+        level,
+        side,
+        catalog,
+        None,
+        extra_corrections,
+        refused,
     );
-    let techs_ok = refused.hold(
-        catalog
-            .modifiers
-            .apply_technologies(
-                &side.techs.units,
-                type_name,
-                rules,
-                level,
-                &mut corrections,
-                &mut unit_experience_rate,
-                &mut traits,
-                &mut damage_rules,
-                &mut squad_links,
-                &mut unit_interceptors,
-                &mut behaviors,
-                &mut personal_shields,
-                &mut carried_shields,
-                &mut buff_triggers,
-                &mut buff_immunities,
-                &mut extra_skills,
-                &mut production_lines,
-                &mut movement_event_lines,
-                &mut death_summon,
-                &mut rebirth,
-                &mut emp_tech_sources,
-            )
-            .map_err(|error| error.context(format!("side {side_name}"))),
-    );
-    if !movement_event_lines.is_empty() {
+    if !draft.movement_event_lines.is_empty() {
         refused.push(format!(
             "side {side_name} joining unit {type_name:?} carries a movement-event production line, which is not supported"
         ));
         return None;
     }
-    extra_skills.sort_by(|a, b| {
-        a.order
-            .cmp(&b.order)
-            .then_with(|| a.slot_id.cmp(&b.slot_id))
-    });
-    append_gate_production_lines(&extra_skills, &mut production_lines);
-    push_intrinsic_skill_behaviors(rules, level, &mut behaviors);
-    for (beh_idx, beh) in behaviors.iter().enumerate() {
-        let bind_who = match beh.template.as_deref() {
-            Some(tpl) => format!(
-                "side {side_name} joining unit {type_name:?} behavior[{beh_idx}] (template {tpl:?})"
-            ),
-            None => format!("side {side_name} joining unit {type_name:?} behavior[{beh_idx}]"),
-        };
-        let _ = refused.hold(crate::rules::bind_behavior_to_movement(
-            &bind_who,
-            &beh.machine,
-            rules.movement_ability.as_deref(),
-        ))?;
-    }
-    damage_rules.sort_by_key(|rule| rule.source_id);
-    buff_triggers.sort_by_key(|trigger| (trigger.source_id, trigger.declaration_index));
-    if squad_links
-        .iter()
-        .filter(|link| matches!(link.mode, CompiledSquadLinkMode::ShareDamage))
-        .count()
-        > 1
+    if !bind_behaviors_to_movement(side_name, &unit_label, rules, &draft.behaviors, refused)
+        || !stats_ok
     {
-        refused.push(format!(
-            "side {side_name} joining unit type {type_name:?} binds multiple share_damage squad_link effects"
-        ));
+        return None;
     }
-    let actions_ok = refused.hold(
-        catalog
-            .modifiers
-            .apply_facility_actions(
-                &side.energy_tower_skills,
-                rules,
-                level,
-                &mut corrections,
-                &mut experience_rate,
-            )
-            .map_err(|error| error.context(format!("side {side_name}"))),
-    );
-    let extra_mods_ok = refused.hold(
-        catalog
-            .modifiers
-            .apply_extra_skill_modifiers(
-                type_name,
-                rules,
-                level,
-                0,
-                &[],
-                &side.energy_tower_skills,
-                &side.techs.officers,
-                &side.techs.units,
-                &mut extra_skills,
-            )
-            .map_err(|error| error.context(format!("side {side_name}"))),
-    );
-    corrections.extend(extra_corrections.iter().copied());
-    let stats_ok = if specialists_ok.is_some()
-        && techs_ok.is_some()
-        && actions_ok.is_some()
-        && extra_mods_ok.is_some()
-    {
-        refused.hold(
-            traits
-                .validate(rules)
-                .and_then(|()| Stats::corrected(rules, level, &corrections))
-                .and_then(|stats| {
-                    stats.refuse_fieldless_corrections()?;
-                    Ok(stats)
-                })
-                .map_err(|error| {
-                    error.context(format!("side {side_name} joining unit type {type_name:?}"))
-                }),
-        )
-    } else {
-        None
-    };
-    stats_ok?;
 
     // Joining units drop self-producing lines (preventing infinite recursion
     // such as electromagnetic_twin) and enforce maximum production depth.
-    production_lines.retain(|line| line.unit_type_id != rules.unit_type_id);
+    draft
+        .production_lines
+        .retain(|line| line.unit_type_id != rules.unit_type_id);
     let next_depth = depth + 1;
-    if !production_lines.is_empty() && next_depth > MAKES_IN_TURN {
+    if !draft.production_lines.is_empty() && next_depth > MAKES_IN_TURN {
         refused.push(format!(
             "side {side_name} unit type {type_name:?} exceeds maximum recursive production depth ({MAKES_IN_TURN})"
         ));
@@ -1503,7 +1481,7 @@ fn compile_joining_loadout(
     }
     let productions = compile_production_list(
         side_name,
-        production_lines,
+        draft.production_lines,
         level,
         next_depth,
         units,
@@ -1511,37 +1489,35 @@ fn compile_joining_loadout(
         catalog,
         refused,
     )?;
-
-    let domain_corrections = if behaviors.iter().any(|b| b.machine.changes_domain()) {
-        refused.hold(
-            catalog
-                .modifiers
-                .specialist_domain_corrections(&side.techs.officers, rules, level)
-                .map_err(|error| error.context(format!("side {side_name}"))),
-        )?
-    } else {
-        Vec::new()
-    };
+    let domain_corrections = resolve_domain_corrections(
+        side_name,
+        rules,
+        level,
+        side,
+        catalog,
+        &draft.behaviors,
+        refused,
+    )?;
 
     Some(CompiledUnitLoadout {
         rules: rules.clone(),
         level,
-        corrections,
-        traits,
-        damage_rules,
-        squad_links,
-        unit_interceptors,
-        behaviors,
+        corrections: draft.corrections,
+        traits: draft.traits,
+        damage_rules: draft.damage_rules,
+        squad_links: draft.squad_links,
+        unit_interceptors: draft.unit_interceptors,
+        behaviors: draft.behaviors,
         domain_corrections,
-        personal_shields,
-        carried_shields,
-        buff_triggers,
-        buff_immunities,
-        extra_skills,
-        emp_tech_sources,
+        personal_shields: draft.personal_shields,
+        carried_shields: draft.carried_shields,
+        buff_triggers: draft.buff_triggers,
+        buff_immunities: draft.buff_immunities,
+        extra_skills: draft.extra_skills,
+        emp_tech_sources: draft.emp_tech_sources,
         productions,
-        death_summon,
-        rebirth,
+        death_summon: draft.death_summon,
+        rebirth: draft.rebirth,
     })
 }
 
