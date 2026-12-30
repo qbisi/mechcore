@@ -2400,11 +2400,14 @@ impl Simulation {
             self.flush_pending_permanent_preemptions(unit_id, idx);
             return Ok(changed);
         }
-        // Dead or inactive instances driven by `allow_dead` callbacks may still
-        // execute death/domain-cleanup actions and advance `current_state`, but
+        // Inactive instances woken by post-death `allow_dead` callbacks may
+        // still execute domain-cleanup actions and advance `current_state`, but
         // must never re-activate or mount live overlays (e.g. `team_anchor`).
-        let mount_overlays = self.actors.get(&unit_id).is_some_and(Actor::alive)
-            && self.behaviors.instances[&unit_id][idx].is_active();
+        // Active instances still executing `OnDeath` before Stage 6 deactivation
+        // must transition overlays so outgoing overlays are withdrawn (avoiding
+        // duplicate stacking after rebirth) and death-state stat overlays are
+        // applied before non-stat retraction.
+        let mount_overlays = self.behaviors.instances[&unit_id][idx].is_active();
         let mut stats_changed = if mount_overlays {
             self.transition_behavior_overlays(unit_id, idx, next_state)?
         } else {
