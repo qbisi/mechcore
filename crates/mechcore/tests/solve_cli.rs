@@ -63,7 +63,7 @@ for line in sys.stdin:
         print(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "act", "params": {"context": {"state": st}, "actions": {side: acts}}}), flush=True)
         rep2 = json.loads(input())
         assert rep1["result"]["state"] == rep2["result"]["state"]
-        print(json.dumps({"jsonrpc": "2.0", "id": 3, "method": "simulate", "params": {"context": {"ref": p["ref"]}, "actions": {side: acts, other: opp_acts}, "until": {"tick": 0}, "collect": {"b": "preview"}}}), flush=True)
+        print(json.dumps({"jsonrpc": "2.0", "id": 3, "method": "simulate", "params": {"context": {"ref": p["ref"]}, "actions": {side: acts, other: opp_acts}, "until": {"tick": 0}, "collect": {"d": "opening_deaths"}}}), flush=True)
         sim1 = json.loads(input())
         assert sim1["result"]["tick"] == 0
         meta = {"value": 0.75}

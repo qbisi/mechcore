@@ -797,7 +797,7 @@ struct SimActions {
     red: Vec<Value>,
 }
 
-/// Executes stateless `simulate` (including tick-0 `preview` and limited battle observation).
+/// Executes stateless `simulate` (full fight or limited battle observation).
 pub(crate) fn run_simulate(
     engine: &Arc<MechEngine>,
     params: Option<Value>,

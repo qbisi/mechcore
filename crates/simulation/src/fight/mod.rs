@@ -64,7 +64,6 @@ use mechcore_document::random::GrRandom;
 use mechcore_modpack::fixed::{C0_1_RAW, LOGIC_DELTA_RAW as NATIVE_LOGIC_DELTA_Q32, Q32_ONE};
 use motion::*;
 use projectile::*;
-pub(crate) use runtime::preview::preview;
 pub(crate) use runtime::run::*;
 pub use runtime::run::{
     Phases, SimulationProfile, SlowestStep, StreamSimulationResult, TeamResult,

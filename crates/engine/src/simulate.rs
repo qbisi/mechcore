@@ -1,5 +1,5 @@
-//! Battle simulation, MCFR recording/comparison orchestration, zero-tick
-//! deployment previews, and settlement extraction.
+//! Battle simulation, MCFR recording/comparison orchestration, and settlement
+//! extraction.
 
 use std::{
     ops::ControlFlow,
@@ -476,30 +476,6 @@ pub(crate) fn compare_recording_with(
         first_divergence,
         divergent_tick,
     })
-}
-
-/// Computes the zero-tick pre-search deployment preview for `layout` against
-/// an explicit [`SimulationCatalog`].
-///
-/// # Errors
-///
-/// Returns [`crate::error::ErrorKind::Cancelled`] if cancelled,
-/// [`crate::error::ErrorKind::Refused`] if the layout fails placement
-/// compilation or build checks, or [`crate::error::ErrorKind::Failed`] on
-/// unexpected internal error.
-pub(crate) fn preview_layout_with(
-    catalog: &SimulationCatalog,
-    layout: Layout,
-    cancel: &AtomicBool,
-) -> Result<Value> {
-    let plan = ObservationPlan::parse(Some(json!({"tick": 0})), Some(json!({"board": "preview"})))
-        .map_err(Error::failed)?;
-    let mut output =
-        simulate_observed_with(catalog, layout, true, plan, cancel, Parallelism::Serial)?;
-    output
-        .collect
-        .remove("board")
-        .ok_or_else(|| Error::failed("preview observation returned no board payload"))
 }
 
 /// Runs an [`ObservationPlan`] against `layout` and an explicit [`SimulationCatalog`].

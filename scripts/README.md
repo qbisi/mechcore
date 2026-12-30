@@ -49,9 +49,9 @@ The first two commands run the PR suite. By default it uses `MECHCORE_PROFILE`
 or `packs/mechabellum`. The second command selects the corpus fixtures
 explicitly. The last two commands select individual cases.
 
-Each fight supplies five rows in the report. `convert` hashes
+Each fight supplies four rows in the report. `convert` hashes
 the fight and writes MCFR in separate runs. Warm `rpc simulate` measures a
-single request, four requests on four workers and a tick-zero preview.
+single request and four requests on four workers.
 
 Before timing, `simulate --fight` turns the same fight into a standalone
 deployment, preserving the seed, map, round, formations and ordered skill

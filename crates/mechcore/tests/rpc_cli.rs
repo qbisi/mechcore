@@ -116,19 +116,29 @@ fn rpc_initialize_framing_batching_and_cancel() {
     let ctx_yaml_str = json!({"jsonrpc": "2.0", "id": "c2", "method": "act", "params": {"context": {"state": "kind: state"}}});
     let unknown_ref = json!({"jsonrpc": "2.0", "id": "c3", "method": "act", "params": {"context": {"ref": "missing"}}});
     let zero_seed = json!({"jsonrpc": "2.0", "id": "s0", "method": "simulate", "params": {"context": {"state": minimal_state}, "seed": 0}});
-    let preview_sim = json!({
+    let tick_zero_sim = json!({
         "jsonrpc": "2.0",
         "id": 10,
         "method": "simulate",
         "params": {
             "context": {"state": minimal_state},
             "until": {"tick": 0},
-            "collect": {"board": "preview", "second_board": "preview"}
+            "collect": {"deaths": "opening_deaths"}
+        }
+    });
+    let removed_preview = json!({
+        "jsonrpc": "2.0",
+        "id": 11,
+        "method": "simulate",
+        "params": {
+            "context": {"state": minimal_state},
+            "until": {"tick": 0},
+            "collect": {"board": "preview"}
         }
     });
     let batch_with_error = json!([
         {"jsonrpc": "2.0", "id": "b1", "method": "simulate", "params": {"context": {"state": minimal_state}, "until": {"bogus": 1}}},
-        {"jsonrpc": "2.0", "id": "b2", "method": "simulate", "params": {"context": {"state": minimal_state}, "until": {"tick": 0}, "collect": {"board": "preview"}}}
+        {"jsonrpc": "2.0", "id": "b2", "method": "simulate", "params": {"context": {"state": minimal_state}, "until": {"tick": 0}}}
     ]);
 
     let (replies, _stderr, status) = roundtrip(
@@ -143,7 +153,8 @@ fn rpc_initialize_framing_batching_and_cancel() {
             &ctx_yaml_str.to_string(),
             &unknown_ref.to_string(),
             &zero_seed.to_string(),
-            &preview_sim.to_string(),
+            &tick_zero_sim.to_string(),
+            &removed_preview.to_string(),
             &batch_with_error.to_string(),
         ],
         &["--parallel", "1"],
@@ -184,14 +195,10 @@ fn rpc_initialize_framing_batching_and_cancel() {
     let p = &by_id(json!(10))["result"];
     assert_eq!(p["tick"], 0);
     assert_eq!(p["settled"], false);
-    assert_eq!(p["collect"]["board"], p["collect"]["second_board"]);
-    assert_ne!(
-        p["collect"]["board"]["objects"]
-            .as_array()
-            .unwrap()
-            .as_slice(),
-        [] as [Value; 0]
-    );
+    let deaths = p["collect"]["deaths"].as_array().unwrap();
+    assert_eq!(deaths.len(), 2);
+    assert!(deaths.iter().all(|row| row["first_death_tick"].is_null()));
+    assert_eq!(by_id(json!(11))["error"]["code"], -32602);
 
     assert_eq!(by_id(json!("b1"))["error"]["code"], -32602);
     assert_eq!(by_id(json!("b2"))["result"]["tick"], 0);
@@ -1508,9 +1515,9 @@ fn rpc_layout_context_and_timeline_roundtrip() {
     // Step 2: exercise `context.layout` on `simulate` & `timeline`, plus `context.state` + `actions`
     // from `convert(to: "match")` directly into `act`, `simulate`, and `timeline`.
     let replies = roundtrip_batch(&[
-        // `simulate` with `context.layout` (full fight + preview at tick 0)
+        // `simulate` with `context.layout` (full fight + tick-0 stop)
         json!({"jsonrpc": "2.0", "id": 10, "method": "simulate", "params": {"context": {"layout": layout_json}, "collect": {"outcome": "outcome"}}}),
-        json!({"jsonrpc": "2.0", "id": 11, "method": "simulate", "params": {"context": {"layout": layout_json}, "until": {"tick": 0}, "collect": {"board": "preview"}}}),
+        json!({"jsonrpc": "2.0", "id": 11, "method": "simulate", "params": {"context": {"layout": layout_json}, "until": {"tick": 0}, "collect": {"deaths": "opening_deaths"}}}),
         // `simulate` rejects `actions` with `layout`, and `act` rejects `layout`
         json!({"jsonrpc": "2.0", "id": 12, "method": "simulate", "params": {"context": {"layout": layout_json}, "actions": {"blue": []}}}),
         json!({"jsonrpc": "2.0", "id": 13, "method": "act", "params": {"context": {"layout": layout_json}}}),
@@ -1538,9 +1545,16 @@ fn rpc_layout_context_and_timeline_roundtrip() {
     assert!(sim_layout["tick"].as_u64().unwrap() > 0);
     assert!(sim_layout["collect"]["outcome"]["blue"].is_object());
 
-    let preview_layout = &find(&replies, 11)["result"];
-    assert_eq!(preview_layout["tick"], 0);
-    assert!(preview_layout["collect"]["board"]["objects"].is_array());
+    let tick0_layout = &find(&replies, 11)["result"];
+    assert_eq!(tick0_layout["tick"], 0);
+    assert_eq!(tick0_layout["settled"], false);
+    let tick0_deaths = tick0_layout["collect"]["deaths"].as_array().unwrap();
+    assert!(!tick0_deaths.is_empty());
+    assert!(
+        tick0_deaths
+            .iter()
+            .all(|row| row["first_death_tick"].is_null())
+    );
 
     assert_eq!(find(&replies, 12)["error"]["code"], -32602);
     assert_eq!(find(&replies, 13)["error"]["code"], -32602);

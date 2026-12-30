@@ -4,7 +4,6 @@
     python3 scripts/benchmark/compare.py ./before ./after convert layout.yaml --seed 7 --after-parallel 8
     python3 scripts/benchmark/compare.py ./before ./after convert fight.mcfr --to fight
     python3 scripts/benchmark/compare.py ./before ./after simulate match.yaml --round 3 --parallel 8 --batch 16
-    python3 scripts/benchmark/compare.py ./before ./after simulate state.yaml --preview
     python3 scripts/benchmark/compare.py ./before ./after simulate fight.yaml --fight
 
 Redirect stdout to keep the JSON report. Each binary warms up once. Timed
@@ -59,9 +58,7 @@ def arguments(argv=None):
     convert.add_argument("--write", action="store_true", help="include publishing a temporary MCFR")
     simulate = modes.add_parser("simulate")
     simulate.add_argument("--batch", type=positive, default=1, help="simultaneous requests per sample")
-    stop = simulate.add_mutually_exclusive_group()
-    stop.add_argument("--ticks", type=int)
-    stop.add_argument("--preview", action="store_true", help="collect only the tick-zero preview")
+    simulate.add_argument("--ticks", type=int)
     for mode in [convert, simulate]:
         mode.add_argument("input", type=Path)
         source = mode.add_mutually_exclusive_group()
@@ -205,9 +202,7 @@ def simulation(binary, workers, args, stack, *, fight=None):
     if index != 0:
         raise ValueError("unexpected RPC conversion reply ID")
     params = dict(context={"state": result["state"]})
-    if args.preview:
-        params.update(until={"tick": 0}, collect={"board": "preview"})
-    elif args.ticks is not None:
+    if args.ticks is not None:
         params.update(until={"tick": args.ticks})
     ids = range(1, args.batch + 1)
     payload = b"".join(request("simulate", params, i) for i in ids)
@@ -227,7 +222,7 @@ def simulation(binary, workers, args, stack, *, fight=None):
         answers = dict(map(reply, lines))
         if answers.keys() != set(ids):
             raise ValueError("missing, duplicate or unexpected RPC reply IDs")
-        if args.fight and not args.preview and args.ticks is None:
+        if args.fight and args.ticks is None:
             check_fight(fight, answers[1])
         first = encode(answers[1])
         if any(encode(answers[i]) != first for i in ids if i != 1):

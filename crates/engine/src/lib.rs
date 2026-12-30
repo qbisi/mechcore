@@ -10,8 +10,8 @@
 //! - [`state`]: stateless deployment validation (`StateContext`), stateless
 //!   round progression (`StateContext::advance`), and round-by-round 1v1 match
 //!   progression (`MatchGame`);
-//! - [`simulate`] and [`outcome`]: cancellable battle simulation, zero-tick
-//!   deployment previews, and fight settlement extraction;
+//! - [`simulate`] and [`outcome`]: cancellable battle simulation and fight
+//!   settlement extraction;
 //! - [`timeline`]: HTML-free playback [`timeline::Timeline`] assembly from
 //!   recordings, layouts, fights, matches, and optional external replays.
 

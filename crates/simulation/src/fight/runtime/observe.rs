@@ -192,7 +192,6 @@ enum Group {
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Preset {
-    Preview,
     Outcome,
     CoreDamage,
     OpeningDeaths,
@@ -536,27 +535,6 @@ impl ObservationPlan {
             .collect()
     }
 
-    fn previews(
-        &self,
-        compiled: &CompiledLayout,
-        layout: &mechcore_document::Layout,
-        catalog: &crate::SimulationCatalog,
-        seed: i32,
-    ) -> Result<BTreeMap<String, Value>> {
-        let mut result = BTreeMap::new();
-        let mut names = self.collectors.iter().filter_map(|(name, collector)| {
-            matches!(collector.spec, Collect::Preset(Preset::Preview)).then_some(name)
-        });
-        if let Some(first) = names.next() {
-            let preview = super::preview(compiled, layout, catalog, seed, "layout")?.into_value();
-            for name in names {
-                result.insert(name.clone(), preview.clone());
-            }
-            result.insert(first.clone(), preview);
-        }
-        Ok(result)
-    }
-
     /// Runs the plan on the supplied deployment in memory against `catalog`.
     ///
     /// # Errors
@@ -595,16 +573,7 @@ impl ObservationPlan {
         let seed = layout
             .seed
             .ok_or_else(|| Error::new("arena simulation requires the match seed"))?;
-        let mut values = self.previews(&compiled, layout, catalog, seed)?;
-        if zero && values.len() == self.collectors.len() && !values.is_empty() {
-            return Ok(Observation {
-                tick: 0,
-                settled: false,
-                stop: json!(self.until),
-                values,
-                evidence: None,
-            });
-        }
+        let mut values = BTreeMap::new();
         let mut sim = Simulation::new_unprepared_with_catalog(&compiled, catalog, seed)?;
         sim.parallelism = parallelism;
         sim.prepare_and_enter_fight()?;
@@ -612,8 +581,7 @@ impl ObservationPlan {
             || self.collectors.values().any(|c| {
                 !matches!(
                     c.spec,
-                    Collect::Preset(Preset::Preview | Preset::CoreDamage | Preset::Outcome)
-                        | Collect::AtStop { .. }
+                    Collect::Preset(Preset::CoreDamage | Preset::Outcome) | Collect::AtStop { .. }
                 )
             });
         let mut observer = BattleObserver::new(&self, &sim, query_events);

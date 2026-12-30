@@ -350,11 +350,8 @@ impl Simulation {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicBool;
-
-    use crate::{
-        ObservationPlan, SimulationCatalog, SimulationOptions, test_support::record_layout,
-    };
+    use super::Simulation;
+    use crate::{SimulationCatalog, SimulationOptions, test_support::record_layout};
 
     fn reference_catalog() -> SimulationCatalog {
         SimulationCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
@@ -454,26 +451,29 @@ red:
 ";
         let layout = sim.document.parse_layout_yaml(yaml).expect("parse layout");
 
-        let plan = ObservationPlan::parse(
-            Some(serde_json::json!({"tick": 0})),
-            Some(serde_json::json!({"preview": "preview"})),
-        )
-        .expect("preview observation plan");
-        let cancel = AtomicBool::new(false);
-        let obs = plan
-            .run(&sim, &layout, &cancel)
-            .expect("deployment preview succeeds");
-        let preview_json = &obs.values["preview"];
-        let blue_obj = preview_json["objects"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|obj| obj["id"] == "blue/unit/0")
-            .expect("blue formation in preview");
-        assert_eq!(blue_obj["members"][0]["travelling"], true);
+        let (_, compiled) =
+            crate::layout::compile_deployment(layout.clone().normalized(), &sim, false)
+                .expect("compile travelling layout");
+        let mut initial_sim = Simulation::new_unprepared_with_catalog(&compiled, &sim, 42)
+            .expect("initialize travelling simulation");
+        initial_sim
+            .prepare_and_enter_fight()
+            .expect("enter travelling fight");
+        let blue_id = initial_sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 0)
+            .expect("blue formation in initial simulation")
+            .placement
+            .unit_id;
+        assert!(initial_sim.is_travelling(blue_id));
         assert!(
-            blue_obj["locks"].as_array().unwrap().is_empty(),
-            "travelling units must not emit preview lock edges"
+            !initial_sim.actors[&blue_id].searched_attack,
+            "travelling units must not run initial attack-target search"
+        );
+        assert!(
+            initial_sim.actors[&blue_id].slot_attack_target(0).is_none(),
+            "travelling units must not expose an initial attack target"
         );
 
         let result = record_layout(&sim, &layout, &SimulationOptions::default())

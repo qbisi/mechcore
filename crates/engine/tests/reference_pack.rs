@@ -73,7 +73,7 @@ fn reference_pack_catalog_and_document_recognition_work() {
 
 #[cfg(feature = "timeline")]
 #[test]
-fn reference_pack_layout_preview_simulation_and_timeline_roundtrip() {
+fn reference_pack_layout_simulation_and_timeline_roundtrip() {
     let engine = reference_engine();
     let cancel = AtomicBool::new(false);
     let layout_yaml = br"
@@ -91,9 +91,6 @@ red:
   - {name: trooper, index: 0, position: {x: 5, y: -50}}
 ";
     let layout = engine.parse_layout(layout_yaml).unwrap();
-    let preview = engine.preview_layout(layout.clone(), &cancel).unwrap();
-    assert_eq!(preview["tick"], 0);
-    assert!(preview["objects"].is_array());
 
     let (result, recording) = engine
         .simulate_recording(&layout, None, Parallelism::Serial, &cancel)

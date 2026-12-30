@@ -199,7 +199,7 @@ pub(crate) struct CompiledLayout {
 
 impl CompiledLayout {
     /// A layout of units and nothing else on a specific map, for focused kernel tests.
-    #[cfg(test)]
+    #[cfg(all(test, any(feature = "parallel", feature = "mechabellum-tests")))]
     pub(crate) fn of_units_on(round: u32, map_id: i32, placements: Vec<Placement>) -> Self {
         Self {
             round,
@@ -281,16 +281,16 @@ pub(crate) fn prepare(
 pub(crate) fn compile_deployment(
     layout: mechcore_document::Layout,
     catalog: &crate::SimulationCatalog,
-    preview: bool,
+    placement_only: bool,
 ) -> Result<(Option<i32>, CompiledLayout)> {
-    compile_deployment_with_units(layout, &catalog.config.units, catalog, preview)
+    compile_deployment_with_units(layout, &catalog.config.units, catalog, placement_only)
 }
 
 fn compile_deployment_with_units(
     layout: mechcore_document::Layout,
     units: &UnitConfigs,
     catalog: &crate::SimulationCatalog,
-    preview: bool,
+    placement_only: bool,
 ) -> Result<(Option<i32>, CompiledLayout)> {
     if layout.game_build != catalog.build() {
         return Err(Error::new(format!(
@@ -299,7 +299,7 @@ fn compile_deployment_with_units(
             catalog.build()
         )));
     }
-    let plan = if preview {
+    let plan = if placement_only {
         catalog.document.compile_placement_layout(layout)
     } else {
         catalog.document.compile_layout(layout)

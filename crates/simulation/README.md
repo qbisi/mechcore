@@ -6,8 +6,8 @@ Given a runtime-compiled `SimulationCatalog` (from a `ModPack`) and a validated
 `Layout`, this crate executes tick-by-tick Q32.32 fixed-point combat and
 streams canonical [`mechcore_frame::TickFrame`]s into a `FrameSink` (or paired
 with authoritative single-tick [`mechcore_frame::TickAnnotations`] into an
-`AnnotatedFrameSink`), streaming observation, or zero-tick deployment preview
-with uniform cooperative cancellation (zero dependency on `mechcore-mcfr`).
+`AnnotatedFrameSink`), or streaming observation with uniform cooperative
+cancellation (zero dependency on `mechcore-mcfr`).
 Enabling or disabling annotations is guaranteed transparent to RNG consumption,
 entity numbering, canonical frames, and settlement.
 
@@ -64,10 +64,9 @@ deterministic core kernel, and extensible combat subsystems:
   (`behavior/{mod,hit_history,actions,overlays}`, including stationary siege
   stances via `siege_mode.json`).
 - **Execution loop, snapshots & observation** (`fight/runtime/`): fight runner
-  (`run`), canonical world/entity snapshot builders (`snapshot`), zero-tick
-  deployment preview (`preview`), streaming observation (`observe`), and
-  experience/statistics accounting (`experience`, `statistics`), plus
-  in-process fight kernel tests under `fight/tests/`.
+  (`run`), canonical world/entity snapshot builders (`snapshot`), streaming
+  observation (`observe`), and experience/statistics accounting (`experience`,
+  `statistics`), plus in-process fight kernel tests under `fight/tests/`.
 - **Optional Cargo features** (`default = []`): `parallel` (enables
   deterministic Rayon worker parallelism without altering combat frames).
 
