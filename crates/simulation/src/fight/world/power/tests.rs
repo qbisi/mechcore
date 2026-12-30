@@ -189,9 +189,9 @@ fn piercing_line_strike_bypasses_shields_hits_constructions_and_spares_towers() 
     assert_eq!(resolved.len(), 3);
     assert_eq!((resolved[0].0, resolved[0].1, resolved[0].3), (12, 0, None));
     assert_eq!(resolved[0].2, -60_i64 << 32);
-    assert_eq!((resolved[1].0, resolved[1].1, resolved[1].3), (16, 1, None));
+    assert_eq!((resolved[1].0, resolved[1].1, resolved[1].3), (17, 1, None));
     assert!(resolved[1].2.abs() < 1024);
-    assert_eq!((resolved[2].0, resolved[2].1, resolved[2].3), (21, 2, None));
+    assert_eq!((resolved[2].0, resolved[2].1, resolved[2].3), (22, 2, None));
     assert!((resolved[2].2 - (60_i64 << 32)).abs() < 1024);
     assert_eq!(
         sim.shields.personal_shield_state(red_unit).energy.current,
@@ -609,4 +609,262 @@ fn support_power_airdrop_records_initial_max_life_on_fatal_landing() {
         .find(|u| matches!(u.origin, mechcore_frame::UnitOrigin::Summon { .. }))
         .expect("support power summon identity must exist");
     assert!(summon.initial_max_life.is_some_and(|hp| hp > 0));
+}
+
+struct ScheduleCase<'a> {
+    name: &'a str,
+    start: f64,
+    move_time: f64,
+    speed: f64,
+    interval: f64,
+    count: u32,
+    expected: &'a [u64],
+}
+
+#[test]
+fn multi_hit_power_schedule_matches_document_across_instant_falling_short_wait_and_fractional() {
+    use mechcore_document::skill_effects::skill_schedule_landings;
+    use mechcore_modpack::pack_rules::decimal_to_q32_trunc;
+
+    let cases = [
+        ScheduleCase {
+            name: "instant_pos_interval",
+            start: 0.2,
+            move_time: 0.0,
+            speed: 0.0,
+            interval: 0.2,
+            count: 3,
+            expected: &[6, 10, 14],
+        },
+        ScheduleCase {
+            name: "short_wait_instant",
+            start: 0.0,
+            move_time: 0.0,
+            speed: 0.0,
+            interval: 0.2,
+            count: 2,
+            expected: &[3, 7],
+        },
+        ScheduleCase {
+            name: "fractional_falling",
+            start: 1.01,
+            move_time: 0.04,
+            speed: 650.0,
+            interval: 0.2,
+            count: 2,
+            expected: &[22, 26],
+        },
+        ScheduleCase {
+            name: "falling_zero_interval",
+            start: 0.5,
+            move_time: 0.25,
+            speed: 200.0,
+            interval: 0.0,
+            count: 3,
+            expected: &[12, 13, 14],
+        },
+    ];
+
+    let mut draft = PackDraft::sandbox();
+    for case in &cases {
+        draft.power(
+            case.name,
+            Some(circle(20)),
+            PowerEffectSpec::Damage {
+                damage: 10,
+                count: case.count,
+                start_time: case.start,
+                move_speed: case.speed,
+                move_time: case.move_time,
+                interval: case.interval,
+                crosses_shields: false,
+                direct_hit: false,
+                buff: None,
+            },
+        );
+    }
+    let catalog = draft.compile();
+
+    for case in cases {
+        let doc_ticks: Vec<u64> = skill_schedule_landings(
+            decimal_to_q32_trunc(case.start).unwrap(),
+            decimal_to_q32_trunc(case.move_time).unwrap(),
+            decimal_to_q32_trunc(case.speed).unwrap(),
+            decimal_to_q32_trunc(case.interval).unwrap(),
+            case.count,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|(tick, _)| tick)
+        .collect();
+        assert_eq!(doc_ticks, case.expected, "{}: document schedule", case.name);
+
+        let mut sim = LayoutDraft::new()
+            .blue("guardian", 0, -250)
+            .blue_power(&format!(
+                "{{name: {}, positions: [{{x: 0, y: 80}}]}}",
+                case.name
+            ))
+            .red("guardian", 0, -250)
+            .sim(&catalog);
+        let mut sim_ticks = Vec::new();
+        for step in 0..40 {
+            for ev in sim.step(step).unwrap().events {
+                if matches!(ev.payload, EventPayload::BattleSkillResolved { .. }) {
+                    sim_ticks.push(step + 1);
+                }
+            }
+        }
+        assert_eq!(
+            sim_ticks, doc_ticks,
+            "{}: runtime matches document",
+            case.name
+        );
+    }
+}
+
+fn targeting_invariants_catalog() -> SimulationCatalog {
+    let slow = || BuffSpec {
+        debuff: true,
+        move_speed_rate: -0.5,
+        ..base_buff("storm_slow", 5.0)
+    };
+    let mut draft = PackDraft::sandbox();
+    draft
+        .power(
+            "instant_slow_strike",
+            Some(circle(40)),
+            PowerEffectSpec::Damage {
+                damage: 200,
+                count: 1,
+                start_time: 0.1,
+                move_speed: 0.0,
+                move_time: 0.0,
+                interval: 0.0,
+                crosses_shields: false,
+                direct_hit: false,
+                buff: Some(slow()),
+            },
+        )
+        .power(
+            "instant_emp",
+            Some(circle(40)),
+            PowerEffectSpec::Buff {
+                shield_damage: 100,
+                start_time: 0.1,
+                move_speed: 0.0,
+                move_time: 0.0,
+                buff: emp_buff("instant_emp_debuff", 5.0, 0.0),
+            },
+        )
+        .power(
+            "piercing_slow_strike",
+            Some(circle(80)),
+            PowerEffectSpec::Damage {
+                damage: 200,
+                count: 1,
+                start_time: 0.2,
+                move_speed: 200.0,
+                move_time: 0.2,
+                interval: 0.0,
+                crosses_shields: true,
+                direct_hit: false,
+                buff: Some(slow()),
+            },
+        )
+        .power(
+            "double_breaker_slow",
+            Some(circle(40)),
+            PowerEffectSpec::Damage {
+                damage: 500,
+                count: 2,
+                start_time: 0.2,
+                move_speed: 200.0,
+                move_time: 0.2,
+                interval: 0.2,
+                crosses_shields: false,
+                direct_hit: false,
+                buff: Some(slow()),
+            },
+        );
+    draft.compile()
+}
+
+#[test]
+fn power_targeting_invariants_center_inside_shield_piercing_buff_and_post_break_reselection() {
+    let catalog = targeting_invariants_catalog();
+
+    // 1. Bomb center strictly inside a shield: unit takes instant splash damage
+    //    (center is inside the dome), yet is excluded from the debuff by `shield_around`.
+    let mut inside_sim = LayoutDraft::new()
+        .blue("guardian", 0, -250)
+        .blue_power("{name: instant_slow_strike, positions: [{x: 0, y: 80}]}")
+        .blue_power("{name: instant_emp, positions: [{x: 0, y: 80}]}")
+        .red("guardian", 0, -80)
+        .red_contraption("{name: shield, index: 0, position: {x: 0, y: -80}}")
+        .sim(&catalog);
+    let red_inside = unit_on(&inside_sim, 1);
+    let hp_before = inside_sim.actors[&red_inside].life;
+    for step in 0..8 {
+        let _ = inside_sim.step(step).unwrap();
+    }
+    assert_eq!(inside_sim.actors[&red_inside].life, hp_before - 200);
+    assert_eq!(inside_sim.actors[&red_inside].buffs.len(), 0);
+
+    // 2. Shield-piercing damage with attached buff: shielded unit takes damage
+    //    without buff; exposed unit in the same blast takes damage AND buff.
+    let mut pierce_sim = LayoutDraft::new()
+        .blue("guardian", 0, -250)
+        .blue_power("{name: piercing_slow_strike, positions: [{x: 0, y: 80}]}")
+        .red("guardian", 0, -80)
+        .red("guardian", 80, -80)
+        .red_contraption("{name: shield, index: 0, position: {x: 0, y: -80}}")
+        .sim(&catalog);
+    let mut reds: Vec<(u64, i64)> = pierce_sim
+        .actors
+        .values()
+        .filter(|a| a.placement.team == 1)
+        .map(|a| (a.placement.unit_id, a.x_q32))
+        .collect();
+    reds.sort_by_key(|&(_, x)| x);
+    let (exposed_red, shielded_red) = (reds[0].0, reds[1].0);
+    let hp_shielded = pierce_sim.actors[&shielded_red].life;
+    let hp_exposed = pierce_sim.actors[&exposed_red].life;
+    for step in 0..12 {
+        let _ = pierce_sim.step(step).unwrap();
+    }
+    assert_eq!(pierce_sim.actors[&shielded_red].life, hp_shielded - 200);
+    assert_eq!(pierce_sim.actors[&shielded_red].buffs.len(), 0);
+    assert_eq!(pierce_sim.actors[&exposed_red].life, hp_exposed - 200);
+    assert_eq!(pierce_sim.actors[&exposed_red].buffs.len(), 1);
+
+    // 3. Multi-hit re-selection after shield break: Hit 1 breaks the fragile
+    //    temporary dome (unit takes 0 damage and 0 buffs); Hit 2 re-selects the
+    //    now-exposed unit and deals damage + applies the slow buff.
+    let mut reselect_sim = LayoutDraft::new()
+        .blue("guardian", 0, -250)
+        .blue_power("{name: double_breaker_slow, positions: [{x: 0, y: 80}]}")
+        .red("guardian", 0, -80)
+        .sim(&catalog);
+    let red_target = unit_on(&reselect_sim, 1);
+    let dome = reselect_sim
+        .spawn_temporary_shield(red_target, 30_i64 << 32, 400)
+        .unwrap();
+    let hp_start = reselect_sim.actors[&red_target].life;
+    let mut hit_count = 0;
+    for step in 0..20 {
+        for ev in reselect_sim.step(step).unwrap().events {
+            if matches!(ev.payload, EventPayload::BattleSkillResolved { .. }) {
+                hit_count += 1;
+                if hit_count == 1 {
+                    assert!(!reselect_sim.shields.is_active(dome));
+                    assert_eq!(reselect_sim.actors[&red_target].life, hp_start);
+                    assert_eq!(reselect_sim.actors[&red_target].buffs.len(), 0);
+                }
+            }
+        }
+    }
+    assert_eq!(hit_count, 2);
+    assert_eq!(reselect_sim.actors[&red_target].life, hp_start - 500);
+    assert_eq!(reselect_sim.actors[&red_target].buffs.len(), 1);
 }
