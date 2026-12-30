@@ -65,7 +65,7 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
     assert!(r0.recording.is_none());
     assert_eq!(game.round(), 1);
 
-    // Round 1: preview at tick 0, then advance with recording capture and build timeline.
+    // Round 1: project combat layout, advance with recording capture, and build timeline.
     let r1_state = game.standalone_opening().unwrap();
     let r1_ctx = engine.state_context(r1_state).unwrap();
     let empty_actions = TurnActions::default();
@@ -73,9 +73,6 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
         .project_layout(&empty_actions, None, &cancel)
         .unwrap()
         .expect("round 1 produces a combat layout");
-    let preview = engine.preview_layout(layout.clone(), &cancel).unwrap();
-    assert_eq!(preview["tick"], 0);
-    assert!(preview["objects"].is_array());
 
     let r1 = game.advance_round(empty_actions, true, &cancel).unwrap();
     assert_eq!(r1.round, 1);

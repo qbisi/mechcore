@@ -19,8 +19,8 @@ or JSON strings) for
 - stateless deployment validation (`StateContext`), cross-round combat
   advancement (`advance`), and round-by-round 1v1 match progression (`MatchGame`)
   (`state`),
-- cancellable battle simulation, recording comparison, zero-tick deployment
-  previews, and settlement outcome extraction (`simulate`, `outcome`), and
+- cancellable battle simulation, recording comparison, and settlement outcome
+  extraction (`simulate`, `outcome`), and
 - optional HTML-free playback `Timeline` v3 projection (`timeline`, gated by
   the `timeline` Cargo feature; projects live simulation `AnnotatedTick`
   streams directly from `S(0)` `Layout` inputs via `AnnotatedFrameSink`, with

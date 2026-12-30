@@ -279,16 +279,6 @@ fn smoke_fight_is_deterministic_and_consistent_across_apis() {
     let layout = engine
         .parse_layout(layout_yaml.as_bytes())
         .expect("parse pack-agnostic smoke layout");
-    let preview = engine
-        .preview_layout(layout.clone(), &cancel)
-        .expect("preview smoke layout");
-    assert_eq!(preview["tick"], 0);
-    assert!(
-        preview["objects"]
-            .as_array()
-            .is_some_and(|objs| !objs.is_empty()),
-        "preview must emit tick-0 objects"
-    );
 
     let (first, first_rec) = engine
         .simulate_recording(&layout, None, Parallelism::Serial, &cancel)

@@ -121,7 +121,6 @@ def _case_specs(names):
         specs[f"convert · {fight} · write"] = ("convert", None)
         specs[f"rpc simulate · {fight} · single"] = ("simulate", 1)
         specs[f"rpc simulate · {fight} · 4 requests / 4 workers"] = ("simulate", 4)
-        specs[f"rpc simulate · {fight} · preview"] = ("simulate", 1)
     return specs
 
 
@@ -141,7 +140,6 @@ def _build_corpus_cases():
         cases[f"rpc simulate · {fight} · 4 requests / 4 workers"] = (
             *simulate, "--batch", "4", "--parallel", "4"
         )
-        cases[f"rpc simulate · {fight} · preview"] = (*simulate, "--preview")
     return cases
 
 
@@ -225,7 +223,6 @@ def _write_synthetic_fixtures(workdir: Path, build: str) -> dict[str, tuple[str,
         cases[f"rpc simulate · {name} · 4 requests / 4 workers"] = (
             *simulate, "--batch", "4", "--parallel", "4"
         )
-        cases[f"rpc simulate · {name} · preview"] = (*simulate, "--preview")
     return cases
 
 

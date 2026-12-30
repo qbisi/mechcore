@@ -463,15 +463,6 @@ impl MechEngine {
         )
     }
 
-    /// Computes the zero-tick pre-search deployment preview for `layout`.
-    ///
-    /// # Errors
-    ///
-    /// Propagates cancellation, layout compilation failures, or internal errors.
-    pub fn preview_layout(&self, layout: Layout, cancel: &AtomicBool) -> Result<Value> {
-        simulate::preview_layout_with(&self.simulation, layout, cancel)
-    }
-
     /// Simulates `layout` to completion and returns its settled [`Fight`].
     ///
     /// # Errors

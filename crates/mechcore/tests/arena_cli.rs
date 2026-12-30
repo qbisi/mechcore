@@ -154,7 +154,7 @@ for raw in sys.stdin:
             batch = [
                 rpc_req("simulate", {"context": {"ref": ref}, "collect": collect}),
                 rpc_req("simulate", {"context": {"ref": ref}, "until": {"count": {"where": death, "at_least": 1}}, "collect": collect}),
-                rpc_req("simulate", {"context": {"ref": ref}, "until": {"tick": 0}, "collect": {"opening": "preview"}}),
+                rpc_req("simulate", {"context": {"ref": ref}, "until": {"tick": 0}, "collect": {"opening": "opening_deaths"}}),
                 rpc_req("simulate", {"context": {"ref": ref}, "until": {"bogus": 5}}),
                 rpc_req("act", {"context": {"ref": ref}, "actions": {"red": [{"type": "invalid"}]}}),
                 rpc_req("act", {"context": {"ref": ref}, "actions": {}}),
@@ -162,8 +162,8 @@ for raw in sys.stdin:
             send(batch)
             replies = {r["id"]: r for r in (read_msg() for _ in range(len(batch)))}
             assert "error" in replies[batch[3]["id"]] and "error" in replies[batch[4]["id"]] and "state" in replies[batch[5]["id"]]["result"]
-            full, limited, preview = (replies[batch[i]["id"]]["result"] for i in [0, 1, 2])
-            assert preview["tick"] == 0 and not preview["settled"] and preview["collect"]["opening"]
+            full, limited, tick0 = (replies[batch[i]["id"]]["result"] for i in [0, 1, 2])
+            assert tick0["tick"] == 0 and not tick0["settled"] and tick0["collect"]["opening"] and all(c["first_death_tick"] is None for c in tick0["collect"]["opening"])
             rows = full["collect"]["timeline"]
             assert full["settled"] and rows and full["collect"]["total"] == len(rows)
             assert [full["collect"][k] for k in ["first", "second", "last"]] == [rows[i]["tick"] for i in [0, 1, -1]]

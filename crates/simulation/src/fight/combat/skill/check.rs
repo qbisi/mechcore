@@ -754,18 +754,6 @@ impl Simulation {
         Ok(true)
     }
 
-    /// Finds the nearest enemy blocking wall obstructing `skill_ref`'s line of
-    /// fire toward `target`.
-    pub(in crate::fight) fn wall_in_the_way(
-        &self,
-        skill_ref: SkillRef,
-        slot: Option<usize>,
-        target: FightActorRef,
-    ) -> Option<u64> {
-        let aimed = self.fight_actor(target)?;
-        self.wall_in_the_way_at(skill_ref, slot, (aimed.x_q32, aimed.z_q32))
-    }
-
     /// Finds the nearest enemy blocking wall within reach whose centre lies
     /// within [`WALL_IN_THE_WAY_WIDTH`] of the segment from the attacker to
     /// `(aimed_x_q32, aimed_z_q32)`.
