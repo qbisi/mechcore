@@ -26,6 +26,7 @@
 ```json
 {
   "deployable": true,
+  "max_level": 9,
   "formation": {
     "members": 1,
     "slot_size": 20,
@@ -85,6 +86,7 @@
 | 字段 | 类型 | 要求 | 说明 |
 | --- | --- | --- | --- |
 | `deployable` | `bool` | 必填 | 是否为商店/布局可直接部署的基础单位；`false` 表示仅能由产兵或召唤衍生的单位。 |
+| `max_level` | `u32` | 推荐显式声明（`>= 1`） | 本单位允许达到的最高等级；缺省时由 `experience.upgrade_exp.len() + 1` 推导，亦约束固定等级产兵（`level == 1` 或 `< max_level`）。 |
 | `research_limit` | `u32` | 可选 | 本单位同时可研究的科技上限；省略时回退至 `rules/world.json` 的 `default_research_limit`。 |
 | `formation` | `{ members, slot_size, footprint }` | 必填 | 编队成员数 `members`、单成员网格槽位尺寸 `slot_size`（米）与编队占地 `footprint`（可部署单位须为正整米，同时作为部署格占地）。 |
 | `domain` | `"ground"` \| `"air"` | 必填 | 单位基础空间域。 |

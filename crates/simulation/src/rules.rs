@@ -1030,7 +1030,7 @@ pub(crate) struct WeaponArc {
 pub(crate) struct CompiledGateProduction {
     pub(crate) source_id: i32,
     pub(crate) unit_type_id: u32,
-    pub(crate) parent_level: bool,
+    pub(crate) level: mechcore_modpack::skills::ProductionLevel,
     pub(crate) max_batch: u32,
     pub(crate) max_alive: u32,
     pub(crate) per_time: u32,
@@ -2659,19 +2659,23 @@ pub(crate) fn attack_config_from_slot_and_skill(
                         pr::decimal_to_q32_trunc(offset.y).map_err(Error::new)?,
                     ));
                 }
-                let parent_level = match line.level {
-                    sk::ProductionLevel::Parent => true,
-                    sk::ProductionLevel::Fixed(1) => false,
-                    sk::ProductionLevel::Fixed(other) => {
-                        return Err(Error::new(format!(
-                            "unit {unit_slug:?} slot {slot_id:?} gate_production fixed level {other} is not supported (expected 1 or \"parent\")"
-                        )));
-                    }
-                };
+                let target = doc.rules.units.get(&line.unit).ok_or_else(|| {
+                    Error::new(format!(
+                        "unit {unit_slug:?} slot {slot_id:?} gate_production references unknown unit {:?}",
+                        line.unit
+                    ))
+                })?;
+                pr::validate_production_level(
+                    line.level,
+                    &line.unit,
+                    target.max_level,
+                    &format!("unit {unit_slug:?} slot {slot_id:?} gate_production"),
+                )
+                .map_err(Error::new)?;
                 AttackPath::GateProduction(Box::new(CompiledGateProduction {
                     source_id,
                     unit_type_id,
-                    parent_level,
+                    level: line.level,
                     max_batch: line.max_batch,
                     max_alive: line.max_alive,
                     per_time: line.per_time,

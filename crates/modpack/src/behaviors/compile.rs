@@ -188,10 +188,10 @@ pub enum CompiledBehaviorAction {
     },
     RecycleWreckageHeal,
     DetonateTarget {
-        damage_base: i64,
+        damage_base: ScalarOrByLevel<i64>,
         range_q32: i64,
         include_allies: bool,
-        scale_with_modifiers: bool,
+        scale_with_tower: bool,
     },
     DetonateSelf {
         damage_basis: BehaviorDamageBasis,
@@ -675,7 +675,8 @@ impl SlotEval<'_> {
                 Self::check_declared(params, who, field, param, expected)?;
                 return Ok(None);
             }
-            (Self::Args { args, .. }, ParamSlot::Param(ParamRef { param })) => {
+            (Self::Args { declared, args }, ParamSlot::Param(ParamRef { param })) => {
+                Self::check_declared(declared, who, field, param, expected)?;
                 let raw = args
                     .get(param)
                     .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
@@ -696,7 +697,8 @@ impl SlotEval<'_> {
                 Self::check_declared(params, who, field, param, BehaviorParamType::Integer)?;
                 Ok(None)
             }
-            (Self::Args { args, .. }, ParamSlot::Param(ParamRef { param })) => {
+            (Self::Args { declared, args }, ParamSlot::Param(ParamRef { param })) => {
+                Self::check_declared(declared, who, field, param, BehaviorParamType::Integer)?;
                 let raw = args
                     .get(param)
                     .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
@@ -723,7 +725,8 @@ impl SlotEval<'_> {
                 Self::check_declared(params, who, field, param, BehaviorParamType::Boolean)?;
                 Ok(None)
             }
-            (Self::Args { args, .. }, ParamSlot::Param(ParamRef { param })) => {
+            (Self::Args { declared, args }, ParamSlot::Param(ParamRef { param })) => {
+                Self::check_declared(declared, who, field, param, BehaviorParamType::Boolean)?;
                 let raw = args
                     .get(param)
                     .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
@@ -748,7 +751,8 @@ impl SlotEval<'_> {
                 Self::check_declared(params, who, field, param, BehaviorParamType::IntegerCurve)?;
                 return Ok(None);
             }
-            (Self::Args { args, .. }, ParamSlot::Param(ParamRef { param })) => {
+            (Self::Args { declared, args }, ParamSlot::Param(ParamRef { param })) => {
+                Self::check_declared(declared, who, field, param, BehaviorParamType::IntegerCurve)?;
                 let raw = args
                     .get(param)
                     .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
@@ -1665,14 +1669,9 @@ impl BehaviorActionSpec {
                 damage_base,
                 range,
                 include_allies,
-                scale_with_modifiers,
+                scale_with_tower,
             } => {
-                let dmg = eval.i64(who, "damage_base", damage_base)?;
-                if let Some(v) = dmg
-                    && (v <= 0 || i32::try_from(v).is_err())
-                {
-                    return Err(format!("{who}.damage_base: must be in 1..=i32::MAX"));
-                }
+                let dmg = eval.int_curve(who, "damage_base", damage_base, true)?;
                 let rng = eval.f64(who, "range", range, BehaviorParamType::Meters)?;
                 if let Some((_, q)) = rng
                     && q <= 0
@@ -1680,18 +1679,18 @@ impl BehaviorActionSpec {
                     return Err(format!("{who}.range: must quantize to > 0"));
                 }
                 let allies = eval.bool(who, "include_allies", include_allies)?;
-                let scaled = eval.bool(who, "scale_with_modifiers", scale_with_modifiers)?;
+                let scaled = eval.bool(who, "scale_with_tower", scale_with_tower)?;
                 Ok(match (dmg, rng, allies, scaled) {
                     (
                         Some(damage_base),
                         Some((_, range_q32)),
                         Some(include_allies),
-                        Some(scale_with_modifiers),
+                        Some(scale_with_tower),
                     ) => Some(CompiledBehaviorAction::DetonateTarget {
                         damage_base,
                         range_q32,
                         include_allies,
-                        scale_with_modifiers,
+                        scale_with_tower,
                     }),
                     _ => None,
                 })

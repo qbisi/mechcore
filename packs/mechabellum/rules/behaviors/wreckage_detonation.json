@@ -1,9 +1,9 @@
 {
   "params": {
-    "damage_base": "integer",
+    "damage_base": "integer_curve",
     "range": "meters",
     "include_allies": "boolean",
-    "scale_with_modifiers": "boolean",
+    "scale_with_tower": "boolean",
     "chains": "boolean",
     "main_skill": "boolean",
     "extra_skill": "boolean"
@@ -29,7 +29,7 @@
           "damage_base": {"param": "damage_base"},
           "range": {"param": "range"},
           "include_allies": {"param": "include_allies"},
-          "scale_with_modifiers": {"param": "scale_with_modifiers"}
+          "scale_with_tower": {"param": "scale_with_tower"}
         }
       ],
       "to": "armed"

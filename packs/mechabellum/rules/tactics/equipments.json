@@ -259,7 +259,6 @@
             "max_alive": 20,
             "per_time": 4,
             "appear": "transition",
-            "start_time": 2,
             "interval": 11,
             "offsets": [
               {
@@ -395,7 +394,6 @@
             "max_alive": 20,
             "per_time": 2,
             "appear": "transition",
-            "start_time": 2,
             "interval": 16,
             "offsets": [
               {
@@ -440,7 +438,6 @@
             "max_alive": 20,
             "per_time": 2,
             "appear": "transition",
-            "start_time": 2,
             "interval": 13,
             "offsets": [
               {

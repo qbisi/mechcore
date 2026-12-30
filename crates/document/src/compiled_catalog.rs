@@ -1695,10 +1695,17 @@ impl CompiledCatalog {
         Self::scope(self, || crate::opening::stated(bytes))
     }
 
+    /// Declared maximum level for unit `type_name`, if known.
+    #[must_use]
+    pub fn unit_max_level(&self, type_name: &str) -> Option<i32> {
+        i32::try_from(self.rules.units.get(type_name)?.max_level).ok()
+    }
+
     /// Experience bar threshold for `(type_name, level)`.
     #[must_use]
     pub fn experience_full(&self, type_name: &str, level: i32) -> Option<i32> {
-        if !(1..=crate::experience::MAX_LEVEL).contains(&level) {
+        let max_level = self.unit_max_level(type_name)?;
+        if !(1..=max_level).contains(&level) {
             return None;
         }
         let row = self.experience.get(type_name)?;

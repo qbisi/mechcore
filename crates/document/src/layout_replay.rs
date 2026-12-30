@@ -785,9 +785,11 @@ fn deployment(
         let unit = &side.units[at];
         if unit.exp.is_some_and(|exp| exp != 0) {
             let level = unit.level.unwrap_or(1);
-            if level < crate::experience::MAX_LEVEL
-                && unit.exp == crate::experience::full(&unit.type_name, level)
-            {
+            let max_level = crate::CompiledCatalog::with_current(|catalog| {
+                catalog.unit_max_level(&unit.type_name)
+            })
+            .unwrap_or(crate::experience::MAX_LEVEL);
+            if level < max_level && unit.exp == crate::experience::full(&unit.type_name, level) {
                 trained.push(at);
             } else {
                 reasons.push(format!(

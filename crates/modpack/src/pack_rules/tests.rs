@@ -931,3 +931,96 @@ fn production_source_ids_avoid_cross_source_collisions_and_reject_pinned_conflic
     let err = ResolvedIds::resolve(&rules, Some(&native)).unwrap_err();
     assert!(err.contains("production source_id conflict"), "{err}");
 }
+
+#[test]
+fn production_rebirth_schema_cleanup_and_unit_max_level_bounds() {
+    // 36-F: ProductionSpec rejects ignored `start_time` and `inherit_technology`.
+    for bad in [
+        r#"{"trigger":"periodic","spec":{"unit":"trooper","level":1,"max_batch":1,"max_alive":1,"per_time":1,"appear":"immediate","start_time":2,"interval":5}}"#,
+        r#"{"trigger":"periodic","spec":{"unit":"trooper","level":1,"max_batch":1,"max_alive":1,"per_time":1,"appear":"immediate","inherit_technology":true,"interval":5}}"#,
+    ] {
+        assert!(serde_json::from_str::<ProductionEffect>(bad).is_err());
+    }
+    // Battlefield support power retains `start_time`.
+    let support: PowerSpec = serde_json::from_str(
+        r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":20},"map_rule":"overlap"},"effect":{"category":"support","unit":"trooper","max_count":4,"per_time":1,"appear":"immediate","start_time":3,"create_interval":0.5}}"#,
+    )
+    .unwrap();
+    let rules = (*crate::testing::sandbox_pack().rules).clone();
+    support.validate(&rules.units, "support_power").unwrap();
+
+    // 36-I & 36-J: RebirthEffect rejects `unit`/`unit_count`, RebirthFollowSpec rejects `follow_rotate_rate`.
+    let ok_rebirth: RebirthEffect =
+        serde_json::from_str(r#"{"count":1,"cost_time":3,"rebirthing_time":1.5}"#).unwrap();
+    ok_rebirth.validate("rebirth").unwrap();
+    for bad in [
+        r#"{"unit":"guardian","count":1,"cost_time":3,"rebirthing_time":1.5}"#,
+        r#"{"unit_count":1,"count":1,"cost_time":3,"rebirthing_time":1.5}"#,
+        r#"{"count":1,"cost_time":3,"rebirthing_time":1.5,"follow":{"follow_rate":0.04,"follow_rotate_rate":0.1,"follow_start_offset_range":[5,5,5],"interval_from_center_z":10,"interval_x":5,"interval_z":5,"per_r":0.04,"random_offset_range":[5,5,5],"speed_in_transfer":40,"transfer_distance_min":50}}"#,
+    ] {
+        assert!(serde_json::from_str::<RebirthEffect>(bad).is_err());
+    }
+
+    // 36-I: UnitSpec.max_level >= 1; fixed production level allows 1 or < product.max_level (and "parent").
+    let mut bad_unit = rules.clone();
+    bad_unit.units.get_mut("trooper").unwrap().max_level = 0;
+    assert!(bad_unit.validate().unwrap_err().contains("max_level"));
+
+    let check_prod = |max_level: u32, level_json: &str| {
+        let mut r = rules.clone();
+        r.units.get_mut("trooper").unwrap().max_level = max_level;
+        r.units.get_mut("guardian").unwrap().technologies.insert(
+            "maker".into(),
+            TechSpec {
+                supply: 100,
+                emp_immune: false,
+                deferred: false,
+                init_order: None,
+                effects: vec![
+                    serde_json::from_str(&format!(
+                        r#"{{"type":"production","trigger":"periodic","spec":{{"unit":"trooper","level":{level_json},"max_batch":1,"max_alive":1,"per_time":1,"appear":"immediate","interval":1}}}}"#
+                    ))
+                    .unwrap(),
+                ],
+            },
+        );
+        r.validate()
+    };
+    check_prod(1, "1").unwrap();
+    check_prod(1, r#""parent""#).unwrap();
+    assert!(check_prod(1, "2").unwrap_err().contains("max_level"));
+    check_prod(4, "3").unwrap();
+    assert!(check_prod(4, "4").unwrap_err().contains("max_level"));
+    assert!(check_prod(4, "5").unwrap_err().contains("max_level"));
+
+    // GateProduction & on_death production enforce the same fixed level < product.max_level bound.
+    let mut bad_death = rules.clone();
+    bad_death.units.get_mut("trooper").unwrap().max_level = 3;
+    bad_death.units.get_mut("guardian").unwrap().technologies.insert(
+        "split".into(),
+        TechSpec {
+            supply: 100,
+            emp_immune: false,
+            deferred: false,
+            init_order: None,
+            effects: vec![
+                serde_json::from_str(
+                    r#"{"type":"production","trigger":"on_death","unit":"trooper","count":2,"level":3}"#,
+                )
+                .unwrap(),
+            ],
+        },
+    );
+    assert!(bad_death.validate().unwrap_err().contains("max_level"));
+
+    let mut bad_gate = rules;
+    bad_gate.units.get_mut("trooper").unwrap().max_level = 3;
+    bad_gate.units.get_mut("guardian").unwrap().skill_slots.insert(
+        "mine_gate".into(),
+        serde_json::from_str(
+            r#"{"order":1,"unlock":"always","scheduling":"independent","mounts":[],"targets":"none","range":50,"attack_half_angle":360,"lock_target":false,"quick_switch_target":false,"timing":{"prepare":0.2},"delivery":{"type":"gate_production","line":{"unit":"trooper","level":3,"max_batch":1,"max_alive":1,"per_time":1,"interval":1,"appear":0.2,"frame":"parent_body","offsets":[{"x":0,"y":10}]}}}"#,
+        )
+        .unwrap(),
+    );
+    assert!(bad_gate.validate().unwrap_err().contains("max_level"));
+}

@@ -28,7 +28,6 @@ const ROOM_Z_Q32: i64 = 5 << 32;
 /// Follow-slot capacity generated per followed ally.
 const POINTS: i64 = 50;
 /// Pilot oscillation and transfer constants in Q32.32.
-const TIME_MAX_Q32: i64 = 3 << 32;
 const TRANSFER_TIME_Q32: i64 = 0xC000_0000;
 const FIRST_R_SUM_Q32: i64 = 0x6_4CCC_CCCC;
 const FOLLOW_RANGE_Q32: i64 = 0x8000_0000;
@@ -58,7 +57,6 @@ struct Pilot {
     target: Option<u64>,
     last_target: Option<u64>,
     flight: Flight,
-    time_sum_q32: i64,
     transfer_sum_q32: i64,
     end: [i64; 3],
     r_sum_q32: i64,
@@ -235,7 +233,6 @@ impl Simulation {
                 target: None,
                 last_target: None,
                 flight: Flight::None,
-                time_sum_q32: 0,
                 transfer_sum_q32: 0,
                 end: [0; 3],
                 r_sum_q32: FIRST_R_SUM_Q32,
@@ -426,7 +423,6 @@ impl Simulation {
         if pilot.last_target == Some(target) {
             if matches!(pilot.flight, Flight::FollowBySpeed | Flight::FollowByLerp) {
                 make_random_offset(pilot, self.side_random(team)?);
-                pilot.time_sum_q32 = pilot.time_sum_q32.saturating_add(NATIVE_LOGIC_DELTA_Q32);
                 let goal = add(end, pilot.offset);
                 task.position = if pilot.flight == Flight::FollowBySpeed {
                     move_towards(
@@ -441,9 +437,6 @@ impl Simulation {
                     && fpoint_less_or_equal(distance(goal, task.position), FOLLOW_RANGE_Q32)
                 {
                     pilot.flight = Flight::FollowByLerp;
-                }
-                if fpoint_greater_or_equal(pilot.time_sum_q32, TIME_MAX_Q32) {
-                    pilot.time_sum_q32 = 0;
                 }
             }
         } else {

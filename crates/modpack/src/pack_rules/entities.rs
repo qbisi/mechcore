@@ -350,6 +350,7 @@ pub struct DeadFire {
 )]
 pub struct UnitSpec {
     pub deployable: bool,
+    pub max_level: u32,
     pub research_limit: Option<usize>,
     pub formation: FormationConfig,
     pub domain: UnitDomain,
@@ -378,6 +379,8 @@ pub struct UnitSpec {
 )]
 struct UnitSpecWire {
     deployable: bool,
+    #[serde(default)]
+    max_level: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     research_limit: Option<usize>,
     formation: FormationConfig,
@@ -412,6 +415,7 @@ impl Serialize for UnitSpec {
         let (main_weapon, skill_slots, technologies) = crate::skills::project_unit_weapons(self);
         UnitSpecWire {
             deployable: self.deployable,
+            max_level: Some(self.max_level),
             research_limit: self.research_limit,
             formation: self.formation,
             domain: self.domain,
@@ -445,8 +449,14 @@ impl<'de> Deserialize<'de> for UnitSpec {
             wire.technologies,
         )
         .map_err(serde::de::Error::custom)?;
+        let max_level = wire.max_level.unwrap_or_else(|| {
+            u32::try_from(wire.experience.upgrade_exp.len())
+                .unwrap_or(0)
+                .saturating_add(1)
+        });
         Ok(Self {
             deployable: wire.deployable,
+            max_level,
             research_limit: wire.research_limit,
             formation: wire.formation,
             domain: wire.domain,

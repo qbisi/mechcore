@@ -1601,15 +1601,18 @@ fn validate_skill_spec(
             if !skill.on_hit.is_empty() {
                 return Err(format!("{ctx}: `gate_production` requires empty `on_hit`"));
             }
-            if !rules.units.contains_key(&line.unit) {
+            let Some(target) = rules.units.get(&line.unit) else {
                 return Err(format!(
                     "{ctx}: `gate_production.line.unit` references unknown unit {:?}",
                     line.unit
                 ));
-            }
-            if matches!(line.level, ProductionLevel::Fixed(0)) {
-                return Err(format!("{ctx}: `gate_production.line.level` must be >= 1"));
-            }
+            };
+            crate::pack_rules::validate_production_level(
+                line.level,
+                &line.unit,
+                target.max_level,
+                &format!("{ctx}.gate_production.line"),
+            )?;
             if line.per_time == 0 {
                 return Err(format!(
                     "{ctx}: `gate_production.line.per_time` must be >= 1"

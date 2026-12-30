@@ -399,6 +399,9 @@ impl PackRules {
             if !is_valid_skill_slug(slug) {
                 return Err(format!("invalid unit slug {slug:?}"));
             }
+            if unit.max_level == 0 {
+                return Err(format!("unit {slug:?} max_level must be >= 1"));
+            }
             if unit.formation.members == 0 {
                 return Err(format!("unit {slug:?} formation.members must be > 0"));
             }
@@ -771,37 +774,40 @@ impl PackRules {
                     return Err(e);
                 }
             }
-            Effect::Production(prod) => match &prod.trigger {
-                ProductionTrigger::Builtin(BuiltinProductionTrigger::Periodic)
-                | ProductionTrigger::MachineEvent(_) => {
-                    if let Some(spec) = &prod.spec
-                        && !self.units.contains_key(&spec.unit)
-                    {
-                        return Err(format!(
-                            "{who}: production references unknown unit {:?}",
-                            spec.unit
-                        ));
-                    }
-                }
-                ProductionTrigger::Builtin(BuiltinProductionTrigger::OnDeath) => {
-                    if let Some(unit) = prod.unit.as_deref()
-                        && !self.units.contains_key(unit)
-                    {
-                        return Err(format!(
-                            "{who}: on_death production references unknown unit {unit:?}"
-                        ));
-                    }
-                }
-            },
-            Effect::Rebirth(reb) if !self.units.contains_key(&reb.unit) => {
-                return Err(format!(
-                    "{who}: rebirth references unknown unit {:?}",
-                    reb.unit
-                ));
-            }
+            Effect::Production(prod) => self.validate_production_effect_refs(prod, who)?,
             _ => {}
         }
         Ok(())
+    }
+
+    fn validate_production_effect_refs(
+        &self,
+        prod: &ProductionEffect,
+        who: &str,
+    ) -> Result<(), String> {
+        let (unit, level) = match &prod.trigger {
+            ProductionTrigger::Builtin(BuiltinProductionTrigger::Periodic)
+            | ProductionTrigger::MachineEvent(_) => match &prod.spec {
+                Some(spec) => (spec.unit.as_str(), spec.level),
+                None => return Ok(()),
+            },
+            ProductionTrigger::Builtin(BuiltinProductionTrigger::OnDeath) => {
+                match prod.unit.as_deref() {
+                    Some(unit) => (
+                        unit,
+                        prod.level
+                            .unwrap_or(crate::skills::ProductionLevel::Fixed(1)),
+                    ),
+                    None => return Ok(()),
+                }
+            }
+        };
+        let Some(target) = self.units.get(unit) else {
+            return Err(format!(
+                "{who}: production references unknown unit {unit:?}"
+            ));
+        };
+        validate_production_level(level, unit, target.max_level, who)
     }
 
     /// Collects every distinct buff slug declared anywhere in these rules

@@ -1350,7 +1350,7 @@ fn append_gate_production_lines(
                 interval_q32: gp.interval_q32,
                 offsets: gp.offsets.clone(),
                 appear_q32: gp.appear_q32,
-                parent_level: gp.parent_level,
+                level: gp.level,
                 body_frame: gp.body_frame,
                 arrival: ProductionArrival::InPlace,
                 make_corrections: Vec::new(),
@@ -1400,7 +1400,10 @@ fn compile_one_production(
         ));
         return None;
     };
-    let child_level = if line.parent_level { parent_level } else { 1 };
+    let child_level = match line.level {
+        mechcore_modpack::skills::ProductionLevel::Parent => parent_level,
+        mechcore_modpack::skills::ProductionLevel::Fixed(fixed) => i64::from(fixed),
+    };
     let child = compile_joining_loadout(
         side_name,
         &made_rules.type_name,
@@ -1658,10 +1661,9 @@ fn collect_production_lines(
     out: &mut Vec<(BoundProductionLine, i64)>,
 ) {
     for prod in productions {
-        let level = if prod.line.parent_level {
-            parent_level
-        } else {
-            1
+        let level = match prod.line.level {
+            mechcore_modpack::skills::ProductionLevel::Parent => parent_level,
+            mechcore_modpack::skills::ProductionLevel::Fixed(fixed) => i64::from(fixed),
         };
         out.push((prod.line.clone(), level));
         collect_production_lines(&prod.child.productions, level, out);

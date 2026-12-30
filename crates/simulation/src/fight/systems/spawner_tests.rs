@@ -54,17 +54,17 @@ fn periodic_gated_and_recursive_production_respect_limits_and_fail_closed() {
         .tech_json(
             "guardian",
             "periodic_troopers",
-            r#"{"supply":100,"effects":[{"type":"production","trigger":"periodic","spec":{"unit":"trooper","level":"parent","max_batch":2,"max_alive":1,"per_time":1,"appear":"immediate","start_time":0,"interval":0.5,"produce_time":0.5,"offsets":[{"x":0,"z":10}]}}]}"#,
+            r#"{"supply":100,"effects":[{"type":"production","trigger":"periodic","spec":{"unit":"trooper","level":"parent","max_batch":2,"max_alive":1,"per_time":1,"appear":"immediate","interval":0.5,"produce_time":0.5,"offsets":[{"x":0,"z":10}]}}]}"#,
         )
         .tech_json(
             "guardian",
             "self_loop",
-            r#"{"supply":100,"effects":[{"type":"production","trigger":"periodic","spec":{"unit":"guardian","level":1,"max_batch":1,"max_alive":1,"per_time":1,"appear":"immediate","start_time":0,"interval":1,"produce_time":1}}]}"#,
+            r#"{"supply":100,"effects":[{"type":"production","trigger":"periodic","spec":{"unit":"guardian","level":1,"max_batch":1,"max_alive":1,"per_time":1,"appear":"immediate","interval":1,"produce_time":1}}]}"#,
         )
         .tech_json(
             "trooper",
             "make_guardians",
-            r#"{"supply":100,"effects":[{"type":"production","trigger":"periodic","spec":{"unit":"guardian","level":1,"max_batch":1,"max_alive":1,"per_time":1,"appear":"immediate","start_time":0,"interval":1,"produce_time":1}}]}"#,
+            r#"{"supply":100,"effects":[{"type":"production","trigger":"periodic","spec":{"unit":"guardian","level":1,"max_batch":1,"max_alive":1,"per_time":1,"appear":"immediate","interval":1,"produce_time":1}}]}"#,
         );
     add_gate_slot(&mut draft, "mine_drop", "gated_troopers", 1, 1, 0.5);
     let catalog = draft.compile();
@@ -218,10 +218,32 @@ fn surfacing_death_split_and_parasitic_buff_summons_work_without_chaining() {
 
 #[test]
 fn gate_production_fixed_level_multi_slot_matching_and_surfacing_owner_cleanup() {
-    // 1. GateProduction fixed level > 1 fails closed.
+    // 1. GateProduction fixed level < product.max_level spawns at that exact level,
+    //    while fixed level >= product.max_level fails closed (36-I).
+    let mut fixed_ok = PackDraft::sandbox();
+    add_gate_slot(&mut fixed_ok, "lv3_gate", "lv3_gate_tech", 1, 3, 0.5);
+    let fixed_cat = fixed_ok.compile();
+    let mut sim_lv3 = LayoutDraft::new()
+        .blue_tech("guardian", &["lv3_gate_tech"])
+        .blue("guardian", 0, -200)
+        .red("guardian", 0, -200)
+        .sim(&fixed_cat);
+    let mut lv3_ids = Vec::new();
+    for step in 0..30 {
+        for ev in sim_lv3.step(step).unwrap().events {
+            if matches!(ev.payload, EventPayload::UnitCreated { .. }) {
+                lv3_ids.push(ev.subject.unwrap().id);
+            }
+        }
+    }
+    assert_eq!(lv3_ids.len(), 1);
+    assert_eq!(sim_lv3.actors[&lv3_ids[0]].placement.level, 3);
+
     let mut bad = PackDraft::sandbox();
-    add_gate_slot(&mut bad, "bad_gate", "bad_gate_tech", 1, 3, 1.0);
-    let bad_cat = bad.compile();
+    add_gate_slot(&mut bad, "bad_gate", "bad_gate_tech", 1, 9, 1.0);
+    let bad_pack = bad.into_pack();
+    assert!(bad_pack.rules.validate().unwrap_err().contains("max_level"));
+    let bad_cat = crate::SimulationCatalog::from_pack(&bad_pack).unwrap();
     let bad_yaml = LayoutDraft::new()
         .blue_tech("guardian", &["bad_gate_tech"])
         .blue("guardian", 0, -200)
@@ -236,7 +258,7 @@ fn gate_production_fixed_level_multi_slot_matching_and_surfacing_owner_cleanup()
     )
     .unwrap_err()
     .to_string();
-    assert!(err.contains("fixed level 3"), "{err}");
+    assert!(err.contains("max_level"), "{err}");
 
     // 2. Two gate_production extra slots (including two sharing the same unlocking
     //    technology, 36-E) get distinct production source_ids, match their own clocks,

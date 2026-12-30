@@ -1,5 +1,6 @@
 {
   "deployable": true,
+  "max_level": 9,
   "research_limit": 6,
   "formation": {
     "members": 1,
@@ -109,8 +110,7 @@
                 "x": 0,
                 "z": 40
               }
-            ],
-            "inherit_technology": true
+            ]
           }
         }
       ]

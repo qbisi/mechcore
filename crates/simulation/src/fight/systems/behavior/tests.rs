@@ -601,7 +601,7 @@ fn detonate_target_halts_on_survivor_and_respects_domain() {
     draft.behavior_tech(
         "sniper",
         "lethal_blast",
-        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","guard":{"kind":"hit_context","main_skill":true,"extra_skill":false,"allow_secondary":false},"actions":[{"kind":"detonate_target","damage_base":80,"range":60,"include_allies":true,"scale_with_modifiers":false}],"to":"a"}]}"#,
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","guard":{"kind":"hit_context","main_skill":true,"extra_skill":false,"allow_secondary":false},"actions":[{"kind":"detonate_target","damage_base":80,"range":60,"include_allies":true,"scale_with_tower":false}],"to":"a"}]}"#,
     );
     let catalog = draft.compile();
 
@@ -677,36 +677,86 @@ fn detonate_target_halts_on_survivor_and_respects_domain() {
 }
 
 #[test]
-fn detonate_target_uses_flat_damage_base_regardless_of_attacker_level() {
+fn detonate_target_curve_clamping_and_tower_only_scaling() {
     let mut draft = PackDraft::sandbox();
-    draft.behavior_tech(
-        "sniper",
-        "flat_blast",
-        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":115,"range":60,"include_allies":true,"scale_with_modifiers":false}],"to":"a"}]}"#,
-    );
+    draft
+        .behavior_tech(
+            "sniper",
+            "flat_blast",
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":115,"range":60,"include_allies":true,"scale_with_tower":false}],"to":"a"}]}"#,
+        )
+        .behavior_tech(
+            "sniper",
+            "curve_tower_blast",
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":[100,220],"range":60,"include_allies":true,"scale_with_tower":true}],"to":"a"}]}"#,
+        )
+        .behavior_tech(
+            "sniper",
+            "curve_unscaled_blast",
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":[100,220],"range":60,"include_allies":true,"scale_with_tower":false}],"to":"a"}]}"#,
+        )
+        .tech_json(
+            "sniper",
+            "normal_dmg_buffs",
+            r#"{"supply":100,"effects":[{"type":"stat_modifiers","damage_rate":1.0},{"type":"buff_trigger","trigger":"on_battle_start","target":"self","buff":{"slug":"non_tower_dmg","duration":10,"damage_rate":1.0}}]}"#,
+        );
     let catalog = draft.compile();
-    let mut sim = LayoutDraft::new()
-        .blue_tech("sniper", &["flat_blast"])
-        .blue_opts("sniper", 0, -150, "level: 6")
-        .red("trooper", 5, -50)
-        .sim(&catalog);
-    let sniper6 = unit_on(&sim, 0);
-    let reds = units_on(&sim, 1);
-    sim.actors.get_mut(&reds[0]).unwrap().life = 0;
-    sim.actors.get_mut(&reds[1]).unwrap().life = 500;
-    let hit6 = super::DamageHit::of_skill(
-        &sim.actors[&sniper6],
-        0,
-        (FightActorRef::Unit(reds[0]), UnitDomain::Ground),
-        10,
-    );
-    let mut struck6 = super::Struck {
-        targets: vec![FightActorRef::Unit(reds[0])],
-        ..super::Struck::default()
+
+    let run_blast = |techs: &[&str], level: i32, lose_blue_tower: bool| -> i64 {
+        let mut sim = LayoutDraft::new()
+            .blue_tech("sniper", techs)
+            .blue_opts("sniper", 0, -150, &format!("level: {level}"))
+            .red("trooper", 5, -50)
+            .sim(&catalog);
+        sim.step(0).unwrap();
+        if lose_blue_tower {
+            let blue_tower = sim
+                .buildings
+                .iter()
+                .find(|b| b.team_id == 0)
+                .expect("blue tower")
+                .building_id;
+            sim.lose_tower(blue_tower).unwrap();
+        }
+        let sniper = unit_on(&sim, 0);
+        let reds = units_on(&sim, 1);
+        sim.actors.get_mut(&reds[0]).unwrap().life = 0;
+        sim.actors.get_mut(&reds[1]).unwrap().life = 500;
+        let hit = super::DamageHit::of_skill(
+            &sim.actors[&sniper],
+            0,
+            (FightActorRef::Unit(reds[0]), UnitDomain::Ground),
+            10,
+        );
+        let mut struck = super::Struck {
+            targets: vec![FightActorRef::Unit(reds[0])],
+            ..super::Struck::default()
+        };
+        sim.on_behaviors_lethal_hit(&hit, &mut struck, &mut Vec::new())
+            .unwrap();
+        500 - sim.actors[&reds[1]].life
     };
-    sim.on_behaviors_lethal_hit(&hit6, &mut struck6, &mut Vec::new())
-        .unwrap();
-    assert_eq!(sim.actors[&reds[1]].life, 500 - 115);
+
+    // Scalar base ignores attacker level.
+    assert_eq!(run_blast(&["flat_blast"], 6, false), 115);
+    // Curve indexes by attacker level and clamps at the last entry (lv6 -> 220).
+    assert_eq!(run_blast(&["curve_tower_blast"], 1, false), 100);
+    assert_eq!(run_blast(&["curve_tower_blast"], 2, false), 220);
+    assert_eq!(run_blast(&["curve_tower_blast"], 6, false), 220);
+    // Normal stat/buff damage_rate does NOT scale detonation even with scale_with_tower: true.
+    assert_eq!(
+        run_blast(&["curve_tower_blast", "normal_dmg_buffs"], 6, false),
+        220
+    );
+    // Tower destruction debuff (-90%) scales detonation iff scale_with_tower: true.
+    assert_eq!(
+        run_blast(&["curve_tower_blast", "normal_dmg_buffs"], 6, true),
+        22
+    );
+    assert_eq!(
+        run_blast(&["curve_unscaled_blast", "normal_dmg_buffs"], 6, true),
+        220
+    );
 }
 
 #[test]

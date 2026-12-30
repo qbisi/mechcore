@@ -1,5 +1,6 @@
 {
   "deployable": true,
+  "max_level": 9,
   "formation": {
     "members": 1,
     "slot_size": 20,
@@ -132,7 +133,6 @@
             "max_alive": 100,
             "per_time": 1,
             "appear": "transition",
-            "start_time": 1,
             "frame": "none",
             "offsets": [
               {
@@ -140,7 +140,6 @@
                 "z": -25
               }
             ],
-            "inherit_technology": true,
             "unit_life_rate": -1,
             "unit_damage_rate": -0.7
           }

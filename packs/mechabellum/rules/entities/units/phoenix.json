@@ -1,5 +1,6 @@
 {
   "deployable": true,
+  "max_level": 9,
   "formation": {
     "members": 2,
     "slot_size": 20,
@@ -162,8 +163,6 @@
       "effects": [
         {
           "type": "rebirth",
-          "unit": "phoenix",
-          "unit_count": 1,
           "count": 1,
           "cost_time": 12,
           "rebirthing_time": 2.5,
@@ -184,8 +183,7 @@
             "transfer_distance_min": 50,
             "speed_in_transfer": 40,
             "per_r": 0.04,
-            "follow_rate": 0.04,
-            "follow_rotate_rate": 0.1
+            "follow_rate": 0.04
           }
         }
       ]

@@ -1,5 +1,6 @@
 {
   "deployable": true,
+  "max_level": 9,
   "research_limit": 6,
   "formation": {
     "members": 1,

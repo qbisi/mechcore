@@ -91,7 +91,7 @@ pub(in crate::fight) struct Creator {
     owner: Option<u64>,
     offsets: Vec<(i64, i64)>,
     appear_ticks: u64,
-    parent_level: bool,
+    level: mechcore_modpack::skills::ProductionLevel,
     body_frame: bool,
     comes_out: bool,
     gate: Gate,
@@ -138,6 +138,7 @@ impl Creator {
         child: CompiledUnitLoadout,
     ) -> Self {
         let interval_ticks = u32::try_from(seconds_q32_to_steps(interval_q32)).unwrap_or(u32::MAX);
+        let child_level = u32::try_from(child.level.max(1)).unwrap_or(1);
         Self {
             origin: UnitOrigin::Summon { skill_id },
             team,
@@ -153,7 +154,7 @@ impl Creator {
             owner: None,
             offsets: Vec::new(),
             appear_ticks: APPEAR_TICKS,
-            parent_level: false,
+            level: mechcore_modpack::skills::ProductionLevel::Fixed(child_level),
             body_frame: false,
             comes_out: false,
             gate: Gate::None,
@@ -203,7 +204,7 @@ impl Creator {
             owner: Some(owner.placement.unit_id),
             offsets: line.offsets.clone(),
             appear_ticks: seconds_q32_to_steps(line.appear_q32),
-            parent_level: line.parent_level,
+            level: line.level,
             body_frame: line.body_frame,
             comes_out: line.arrival == ProductionArrival::ComesOut,
             gate: if line.gated { Gate::Open } else { Gate::None },
@@ -688,9 +689,12 @@ impl Simulation {
         let team = creator
             .owner
             .map_or(creator.team, |owner| self.actors[&owner].placement.team);
-        let level = match creator.owner {
-            Some(owner) if creator.parent_level => self.actors[&owner].placement.level,
-            _ => 1,
+        let level = match (creator.owner, creator.level) {
+            (Some(owner), mechcore_modpack::skills::ProductionLevel::Parent) => {
+                self.actors[&owner].placement.level
+            }
+            (_, mechcore_modpack::skills::ProductionLevel::Fixed(fixed)) => i64::from(fixed),
+            (None, mechcore_modpack::skills::ProductionLevel::Parent) => creator.child.level,
         };
         let mut current = creator.clone();
         if team != creator.team {
