@@ -4,9 +4,12 @@ Pure deterministic single-round combat simulation kernel.
 
 Given a runtime-compiled `SimulationCatalog` (from a `ModPack`) and a validated
 `Layout`, this crate executes tick-by-tick Q32.32 fixed-point combat and
-streams canonical [`mechcore_frame::TickFrame`]s into a `FrameSink`, streaming
-observation, or zero-tick deployment preview with uniform cooperative
-cancellation (zero dependency on `mechcore-mcfr`).
+streams canonical [`mechcore_frame::TickFrame`]s into a `FrameSink` (or paired
+with authoritative single-tick [`mechcore_frame::TickAnnotations`] into an
+`AnnotatedFrameSink`), streaming observation, or zero-tick deployment preview
+with uniform cooperative cancellation (zero dependency on `mechcore-mcfr`).
+Enabling or disabling annotations is guaranteed transparent to RNG consumption,
+entity numbering, canonical frames, and settlement.
 
 ## Architecture
 
@@ -69,7 +72,8 @@ deterministic core kernel, and extensible combat subsystems:
   deterministic Rayon worker parallelism without altering combat frames).
 
 Public entry points stay stable behind `SimulationCatalog`, `simulate_into`,
-`simulate_into_pipelined`, `SimulationOptions`, `Parallelism`,
+`simulate_into_pipelined`, `simulate_annotated_into`,
+`simulate_annotated_into_pipelined`, `SimulationOptions`, `Parallelism`,
 `ObservationPlan`, `StreamSimulationResult`, and `Error`. Recording
 orchestration (`Record::File`, `Record::Memory`, `compare_recording`) lives in
 `mechcore-engine`.

@@ -218,10 +218,10 @@ red:
         }
     }
     assert!(
-        probe
-            .writer()
-            .append_tick(probe.fight.state(end).unwrap().into_owned(), &events)
-            .is_err()
+        events
+            .events
+            .iter()
+            .any(|event| mechcore_frame::validate_event_refs(event).is_err())
     );
     assert_eq!(end, 118);
 }

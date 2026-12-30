@@ -273,6 +273,34 @@ impl Simulation {
                 .and_then(|aimed| self.fight_actor(aimed))
                 .is_some_and(|view| view.domain == UnitDomain::Air);
             sweep.prepared = true;
+            if self.tick_annotations.is_some()
+                && let (Some(first), Some(last)) = (sweep.stretches.front(), sweep.stretches.back())
+            {
+                let actor = &self.actors[&actor_id];
+                let slot =
+                    u16::try_from(actor.skills.flat_slot_of(SkillSlot::Main, 0)).unwrap_or(0);
+                let duration_ticks = sweep.damage_frame.saturating_mul(shape.damage_times).max(1);
+                let crosses_shields = actor.rules.attack.crosses_shields;
+                if let Some(ann) = self.tick_annotations.as_mut() {
+                    ann.sweeps
+                        .push(mechcore_frame::annotations::SweepAnnotation {
+                            unit_id: actor_id,
+                            slot,
+                            start: [
+                                q32_to_centimetres(first.start.x),
+                                q32_to_centimetres(first.start.y),
+                            ],
+                            end: [
+                                q32_to_centimetres(last.end.x),
+                                q32_to_centimetres(last.end.y),
+                            ],
+                            width: q32_to_centimetres(shape.width_q32),
+                            duration_ticks,
+                            targets_air: sweep.targets_air,
+                            crosses_shields,
+                        });
+                }
+            }
         }
         if fpoint_less_than(0, sweep.delay_q32) {
             sweep.delay_q32 = sweep.delay_q32.saturating_sub(NATIVE_LOGIC_DELTA_Q32);

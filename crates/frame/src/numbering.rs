@@ -157,4 +157,35 @@ impl UnitNumbering {
         }
         snapshot.canonicalize();
     }
+
+    /// Applies the same canonical unit-ID renaming to [`crate::TickAnnotations`]
+    /// so every annotation's `unit_id` matches the canonicalized [`WorldSnapshot`].
+    pub fn apply_annotations(&self, annotations: &mut crate::TickAnnotations) {
+        if self.is_identity() {
+            return;
+        }
+        let unit = |id: &mut u64| *id = self.units.get(id).copied().unwrap_or(*id);
+        for binding in &mut annotations.unit_skills {
+            unit(&mut binding.unit_id);
+        }
+        for entry in &mut annotations.locomotion {
+            match entry {
+                crate::annotations::LocomotionAnnotation::Started { unit_id, .. }
+                | crate::annotations::LocomotionAnnotation::DurationUpdated { unit_id, .. }
+                | crate::annotations::LocomotionAnnotation::Ended { unit_id, .. } => unit(unit_id),
+            }
+        }
+        for entry in &mut annotations.behavior_states {
+            unit(&mut entry.unit_id);
+        }
+        for entry in &mut annotations.sweeps {
+            unit(&mut entry.unit_id);
+        }
+        for entry in &mut annotations.death_detonations {
+            unit(&mut entry.unit_id);
+        }
+        for entry in &mut annotations.preemptions {
+            unit(&mut entry.unit_id);
+        }
+    }
 }

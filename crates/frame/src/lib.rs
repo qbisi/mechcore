@@ -5,6 +5,7 @@
 //! semantic hasher), and `mechcore-engine::timeline` (playback projector) share
 //! one frame vocabulary without coupling to one another.
 
+pub mod annotations;
 mod error;
 mod evidence;
 mod identities;
@@ -12,6 +13,9 @@ mod model;
 mod numbering;
 mod stream;
 
+pub use annotations::{
+    AnnotatedFrameSink, AnnotatedTeeSink, AnnotatedTick, IgnoreAnnotations, TickAnnotations,
+};
 pub use error::{Error, Result};
 pub use evidence::{CreatedUnitEvidence, ExpandedEvidence, MissileEvidence, SettlementEvidence};
 pub use identities::*;

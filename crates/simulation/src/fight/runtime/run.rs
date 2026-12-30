@@ -140,6 +140,109 @@ struct StreamExecution<T> {
     finish: Duration,
 }
 
+/// Internal consumer adapter unifying plain [`FrameSink`] (zero annotation
+/// allocation) and [`AnnotatedFrameSink`] execution paths.
+trait StreamConsumer: Sized {
+    type Output;
+    type Payload: Send;
+    const COLLECT_ANNOTATIONS: bool;
+
+    fn on_start(&mut self, header: &FrameHeader) -> mechcore_frame::Result<()>;
+    fn make_payload(
+        frame: TickFrame,
+        annotations: Option<mechcore_frame::TickAnnotations>,
+    ) -> Self::Payload;
+    fn payload_tick(payload: &Self::Payload) -> u32;
+    fn on_payload(&mut self, payload: &Self::Payload) -> mechcore_frame::Result<ControlFlow<()>>;
+    fn on_finish(
+        self,
+        identities: &mechcore_frame::Identities,
+        settlement: &mechcore_frame::Settlement,
+    ) -> mechcore_frame::Result<Self::Output>;
+    fn on_abort(self, reason: AbortReason);
+}
+
+struct PlainConsumer<S>(S);
+
+impl<S: FrameSink> StreamConsumer for PlainConsumer<S> {
+    type Output = S::Output;
+    type Payload = TickFrame;
+    const COLLECT_ANNOTATIONS: bool = false;
+
+    fn on_start(&mut self, header: &FrameHeader) -> mechcore_frame::Result<()> {
+        self.0.on_start(header)
+    }
+
+    fn make_payload(
+        frame: TickFrame,
+        _annotations: Option<mechcore_frame::TickAnnotations>,
+    ) -> Self::Payload {
+        frame
+    }
+
+    fn payload_tick(payload: &Self::Payload) -> u32 {
+        payload.tick
+    }
+
+    fn on_payload(&mut self, payload: &Self::Payload) -> mechcore_frame::Result<ControlFlow<()>> {
+        self.0.on_tick(payload)
+    }
+
+    fn on_finish(
+        self,
+        identities: &mechcore_frame::Identities,
+        settlement: &mechcore_frame::Settlement,
+    ) -> mechcore_frame::Result<Self::Output> {
+        self.0.on_finish(identities, settlement)
+    }
+
+    fn on_abort(self, reason: AbortReason) {
+        self.0.on_abort(reason);
+    }
+}
+
+struct AnnotatedConsumer<S>(S);
+
+impl<S: mechcore_frame::AnnotatedFrameSink> StreamConsumer for AnnotatedConsumer<S> {
+    type Output = S::Output;
+    type Payload = (TickFrame, mechcore_frame::TickAnnotations);
+    const COLLECT_ANNOTATIONS: bool = true;
+
+    fn on_start(&mut self, header: &FrameHeader) -> mechcore_frame::Result<()> {
+        self.0.on_start(header)
+    }
+
+    fn make_payload(
+        frame: TickFrame,
+        annotations: Option<mechcore_frame::TickAnnotations>,
+    ) -> Self::Payload {
+        (frame, annotations.unwrap_or_default())
+    }
+
+    fn payload_tick(payload: &Self::Payload) -> u32 {
+        payload.0.tick
+    }
+
+    fn on_payload(&mut self, payload: &Self::Payload) -> mechcore_frame::Result<ControlFlow<()>> {
+        self.0.on_tick(mechcore_frame::AnnotatedTick {
+            frame: &payload.0,
+            annotations: &payload.1,
+        })
+    }
+
+    fn on_finish(
+        self,
+        identities: &mechcore_frame::Identities,
+        settlement: &mechcore_frame::Settlement,
+    ) -> mechcore_frame::Result<Self::Output> {
+        self.0.on_finish(identities, settlement)
+    }
+
+    fn on_abort(self, reason: AbortReason) {
+        self.0.on_abort(reason);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_into_inline<S: FrameSink>(
     layout: &CompiledLayout,
@@ -151,7 +254,14 @@ pub(crate) fn run_into_inline<S: FrameSink>(
     sink: S,
 ) -> Result<StreamSimulationResult<S::Output>> {
     let started = Clock::now();
-    let execution = execute_into_inline(layout, catalog, seed, parallelism, cancel, sink)?;
+    let execution = execute_into_inline(
+        layout,
+        catalog,
+        seed,
+        parallelism,
+        cancel,
+        PlainConsumer(sink),
+    )?;
     Ok(build_stream_result(
         catalog,
         seed,
@@ -172,7 +282,70 @@ pub(crate) fn run_into_pipelined<S: FrameSink + Send>(
     sink: S,
 ) -> Result<StreamSimulationResult<S::Output>> {
     let started = Clock::now();
-    let execution = execute_into_pipelined(layout, catalog, seed, parallelism, cancel, sink)?;
+    let execution = execute_into_pipelined(
+        layout,
+        catalog,
+        seed,
+        parallelism,
+        cancel,
+        PlainConsumer(sink),
+    )?;
+    Ok(build_stream_result(
+        catalog,
+        seed,
+        seed_source,
+        started,
+        execution,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_annotated_into_inline<S: mechcore_frame::AnnotatedFrameSink>(
+    layout: &CompiledLayout,
+    catalog: &crate::SimulationCatalog,
+    seed: i32,
+    seed_source: &'static str,
+    parallelism: crate::Parallelism,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    sink: S,
+) -> Result<StreamSimulationResult<S::Output>> {
+    let started = Clock::now();
+    let execution = execute_into_inline(
+        layout,
+        catalog,
+        seed,
+        parallelism,
+        cancel,
+        AnnotatedConsumer(sink),
+    )?;
+    Ok(build_stream_result(
+        catalog,
+        seed,
+        seed_source,
+        started,
+        execution,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_annotated_into_pipelined<S: mechcore_frame::AnnotatedFrameSink + Send>(
+    layout: &CompiledLayout,
+    catalog: &crate::SimulationCatalog,
+    seed: i32,
+    seed_source: &'static str,
+    parallelism: crate::Parallelism,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    sink: S,
+) -> Result<StreamSimulationResult<S::Output>> {
+    let started = Clock::now();
+    let execution = execute_into_pipelined(
+        layout,
+        catalog,
+        seed,
+        parallelism,
+        cancel,
+        AnnotatedConsumer(sink),
+    )?;
     Ok(build_stream_result(
         catalog,
         seed,
@@ -297,7 +470,7 @@ fn build_frame_header(
     })
 }
 
-fn abort_for_error<S: FrameSink>(sink: S, error: &Error) {
+fn abort_for_error<C: StreamConsumer>(sink: C, error: &Error) {
     let reason = if error.is_cancelled() {
         AbortReason::Cancelled
     } else {
@@ -306,10 +479,10 @@ fn abort_for_error<S: FrameSink>(sink: S, error: &Error) {
     sink.on_abort(reason);
 }
 
-enum PreparedStream<S> {
+enum PreparedStream<C> {
     Ready {
         simulation: Simulation,
-        sink: S,
+        sink: C,
         numbering: mechcore_frame::UnitNumbering,
     },
     StoppedEarly {
@@ -318,15 +491,15 @@ enum PreparedStream<S> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn prepare_stream_execution<S: FrameSink>(
+fn prepare_stream_execution<C: StreamConsumer>(
     layout: &CompiledLayout,
     catalog: &crate::SimulationCatalog,
     seed: i32,
     parallelism: crate::Parallelism,
     cancel: Option<&std::sync::atomic::AtomicBool>,
-    mut sink: S,
+    mut sink: C,
     costs: &mut Costs,
-) -> Result<PreparedStream<S>> {
+) -> Result<PreparedStream<C>> {
     if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
         sink.on_abort(AbortReason::Cancelled);
         return Err(Error::cancelled("simulation cancelled"));
@@ -347,6 +520,9 @@ fn prepare_stream_execution<S: FrameSink>(
         }
     };
     simulation.parallelism = parallelism;
+    if C::COLLECT_ANNOTATIONS {
+        simulation.enable_annotations();
+    }
     if let Err(err) = sink.on_start(&header) {
         let err = Error::from(err);
         abort_for_error(sink, &err);
@@ -361,6 +537,14 @@ fn prepare_stream_execution<S: FrameSink>(
     let mut s0 = simulation.snapshot();
     s0.canonicalize();
     let numbering = mechcore_frame::UnitNumbering::of_initial_snapshot(&s0);
+    let ann0 = if C::COLLECT_ANNOTATIONS {
+        simulation.emit_s0_annotations();
+        let mut ann = simulation.take_tick_annotations();
+        numbering.apply_annotations(&mut ann);
+        Some(ann)
+    } else {
+        None
+    };
     costs.snapshot += snapshot_started.elapsed();
     let record_started = Clock::now();
     let frame0 = TickFrame {
@@ -368,7 +552,8 @@ fn prepare_stream_execution<S: FrameSink>(
         state: s0,
         events: TransitionEvents { events: Vec::new() },
     };
-    let flow = match sink.on_tick(&frame0) {
+    let payload0 = C::make_payload(frame0, ann0);
+    let flow = match sink.on_payload(&payload0) {
         Ok(flow) => flow,
         Err(err) => {
             let err = Error::from(err);
@@ -388,15 +573,15 @@ fn prepare_stream_execution<S: FrameSink>(
     })
 }
 
-fn finish_stream<S: FrameSink>(
+fn finish_stream<C: StreamConsumer>(
     simulation: Simulation,
     numbering: &mechcore_frame::UnitNumbering,
-    sink: S,
+    sink: C,
     ticks: u32,
     end_reason: &'static str,
     costs: Costs,
     cancel: Option<&std::sync::atomic::AtomicBool>,
-) -> Result<StreamExecution<S::Output>> {
+) -> Result<StreamExecution<C::Output>> {
     if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
         sink.on_abort(AbortReason::Cancelled);
         return Err(Error::cancelled("simulation cancelled"));
@@ -427,14 +612,14 @@ fn finish_stream<S: FrameSink>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn execute_into_inline<S: FrameSink>(
+fn execute_into_inline<C: StreamConsumer>(
     layout: &CompiledLayout,
     catalog: &crate::SimulationCatalog,
     seed: i32,
     parallelism: crate::Parallelism,
     cancel: Option<&std::sync::atomic::AtomicBool>,
-    sink: S,
-) -> Result<StreamExecution<S::Output>> {
+    sink: C,
+) -> Result<StreamExecution<C::Output>> {
     let mut costs = Costs::default();
     let (mut simulation, mut sink, mut numbering) = match prepare_stream_execution(
         layout,
@@ -469,6 +654,13 @@ fn execute_into_inline<S: FrameSink>(
             let stepped = step_started.elapsed();
             let snapshot_started = Clock::now();
             let state = simulation.recorded(&mut numbering, &mut events.events);
+            let ann = if C::COLLECT_ANNOTATIONS {
+                let mut ann = simulation.take_tick_annotations();
+                numbering.apply_annotations(&mut ann);
+                Some(ann)
+            } else {
+                None
+            };
             costs.snapshot += snapshot_started.elapsed();
             costs.stepped(tick, stepped, state.live_units.len());
             let record_started = Clock::now();
@@ -477,7 +669,8 @@ fn execute_into_inline<S: FrameSink>(
                 state,
                 events,
             };
-            let flow = sink.on_tick(&frame)?;
+            let payload = C::make_payload(frame, ann);
+            let flow = sink.on_payload(&payload)?;
             costs.record += record_started.elapsed();
             if flow.is_break() {
                 stopped_early = true;
@@ -510,14 +703,14 @@ fn execute_into_inline<S: FrameSink>(
 
 #[cfg(target_arch = "wasm32")]
 #[allow(clippy::too_many_arguments)]
-fn execute_into_pipelined<S: FrameSink + Send>(
+fn execute_into_pipelined<C: StreamConsumer + Send>(
     layout: &CompiledLayout,
     catalog: &crate::SimulationCatalog,
     seed: i32,
     parallelism: crate::Parallelism,
     cancel: Option<&std::sync::atomic::AtomicBool>,
-    sink: S,
-) -> Result<StreamExecution<S::Output>> {
+    sink: C,
+) -> Result<StreamExecution<C::Output>> {
     execute_into_inline(layout, catalog, seed, parallelism, cancel, sink)
 }
 
@@ -525,25 +718,25 @@ fn execute_into_pipelined<S: FrameSink + Send>(
 const RECORD_CHANNEL_CAPACITY: usize = 32;
 
 #[cfg(not(target_arch = "wasm32"))]
-enum ConsumerOutcome<S> {
-    Streaming(S),
+enum ConsumerOutcome<C> {
+    Streaming(C),
     StoppedEarly { tick: u32 },
     Cancelled,
     ProducerAborted,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn run_consumer_loop<S: FrameSink>(
-    rx: &std::sync::mpsc::Receiver<TickFrame>,
-    mut sink: S,
+fn run_consumer_loop<C: StreamConsumer>(
+    rx: &std::sync::mpsc::Receiver<C::Payload>,
+    mut sink: C,
     stop_early: &std::sync::atomic::AtomicBool,
     producer_aborted: &std::sync::atomic::AtomicBool,
     abort_reason: &std::sync::Mutex<Option<AbortReason>>,
     cancel: Option<&std::sync::atomic::AtomicBool>,
-) -> Result<ConsumerOutcome<S>> {
+) -> Result<ConsumerOutcome<C>> {
     use std::sync::atomic::Ordering;
 
-    while let Ok(frame) = rx.recv() {
+    while let Ok(payload) = rx.recv() {
         if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
             stop_early.store(true, Ordering::Release);
             sink.on_abort(AbortReason::Cancelled);
@@ -558,8 +751,8 @@ fn run_consumer_loop<S: FrameSink>(
             sink.on_abort(reason);
             return Ok(ConsumerOutcome::ProducerAborted);
         }
-        let tick = frame.tick;
-        match sink.on_tick(&frame) {
+        let tick = C::payload_tick(&payload);
+        match sink.on_payload(&payload) {
             Ok(ControlFlow::Continue(())) => {}
             Ok(ControlFlow::Break(())) => {
                 stop_early.store(true, Ordering::Release);
@@ -595,14 +788,14 @@ fn run_consumer_loop<S: FrameSink>(
 /// on a scoped consumer thread fed through a bounded channel.
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-fn execute_into_pipelined<S: FrameSink + Send>(
+fn execute_into_pipelined<C: StreamConsumer + Send>(
     layout: &CompiledLayout,
     catalog: &crate::SimulationCatalog,
     seed: i32,
     parallelism: crate::Parallelism,
     cancel: Option<&std::sync::atomic::AtomicBool>,
-    sink: S,
-) -> Result<StreamExecution<S::Output>> {
+    sink: C,
+) -> Result<StreamExecution<C::Output>> {
     use std::sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
@@ -636,7 +829,7 @@ fn execute_into_pipelined<S: FrameSink + Send>(
         }
     };
 
-    let (tx, rx) = sync_channel::<TickFrame>(RECORD_CHANNEL_CAPACITY);
+    let (tx, rx) = sync_channel::<C::Payload>(RECORD_CHANNEL_CAPACITY);
     let stop_early = AtomicBool::new(false);
     let producer_aborted = AtomicBool::new(false);
     let abort_reason = Mutex::new(None::<AbortReason>);
@@ -656,6 +849,13 @@ fn execute_into_pipelined<S: FrameSink + Send>(
                 let stepped = step_started.elapsed();
                 let snapshot_started = Clock::now();
                 let state = simulation.recorded(&mut numbering, &mut events.events);
+                let ann = if C::COLLECT_ANNOTATIONS {
+                    let mut ann = simulation.take_tick_annotations();
+                    numbering.apply_annotations(&mut ann);
+                    Some(ann)
+                } else {
+                    None
+                };
                 costs.snapshot += snapshot_started.elapsed();
                 costs.stepped(tick, stepped, state.live_units.len());
                 let record_started = Clock::now();
@@ -663,14 +863,18 @@ fn execute_into_pipelined<S: FrameSink + Send>(
                     costs.record += record_started.elapsed();
                     return Ok(true);
                 }
-                let send_res = sender
-                    .as_ref()
-                    .expect("sender stays open until loop completes")
-                    .send(TickFrame {
+                let payload = C::make_payload(
+                    TickFrame {
                         tick,
                         state,
                         events,
-                    });
+                    },
+                    ann,
+                );
+                let send_res = sender
+                    .as_ref()
+                    .expect("sender stays open until loop completes")
+                    .send(payload);
                 costs.record += record_started.elapsed();
                 Ok(send_res.is_err())
             },
@@ -725,7 +929,7 @@ pub(in crate::fight) fn fight_ticks() -> u64 {
 pub(in crate::fight) fn advance_fight(
     simulation: &mut Simulation,
     cancel: Option<&std::sync::atomic::AtomicBool>,
-    mut observe: impl FnMut(&Simulation, u32, TransitionEvents, Clock) -> Result<bool>,
+    mut observe: impl FnMut(&mut Simulation, u32, TransitionEvents, Clock) -> Result<bool>,
 ) -> Result<(u32, &'static str)> {
     let max_steps = fight_ticks();
     let mut tick = 0_u32;

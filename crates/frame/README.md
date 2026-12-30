@@ -17,10 +17,12 @@ frame contract shared by `mechcore-simulation` (producer), `mechcore-mcfr`
      `validate_settlement_formations`, `IdentityDeltaTracker`).
    - Struct fields of all hashed world-frame types stay in byte order so
      canonical JSON serialization needs no runtime key sorting.
-2. **Authoritative Execution Annotations (`annotations`, planned in Phase 2)**:
-   - Single-tick runtime facts decided by `mechcore-simulation` that sit
-     outside the canonical world-recording hash (consumed by `timeline`,
-     ignored by `mcfr`).
+2. **Authoritative Execution Annotations (`annotations`)**:
+   - `TickAnnotations`, `AnnotatedTick`, `AnnotatedFrameSink`, `IgnoreAnnotations`,
+     and `AnnotatedTeeSink`: single-tick runtime facts decided by
+     `mechcore-simulation` (`unit_skills`, `locomotion`, `behavior_states`,
+     `sweeps`, `death_detonations`, `preemptions`) that sit outside the
+     canonical world-recording hash (consumed by `timeline`, ignored by `mcfr`).
 
 ## Testing
 

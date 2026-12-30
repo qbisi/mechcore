@@ -430,6 +430,7 @@ impl Simulation {
         let stop_fight = ready_to_finish || core_step_was_finished;
         if stop_fight {
             let mut drain_vis_sync = Vec::new();
+            let mut interrupted_locomotion = Vec::new();
             let super_deployment = &self.super_deployment;
             let waypoints = &self.powers.waypoints;
             for actor in self.actors.values_mut() {
@@ -446,7 +447,9 @@ impl Simulation {
                 // and lock until final exit.
                 let holding_fire = !ready_to_finish && actor.movement_defers_fight_end_drain();
                 if ready_to_finish {
-                    actor.exit_fight();
+                    if actor.exit_fight() {
+                        interrupted_locomotion.push(actor.placement.unit_id);
+                    }
                     if let Some(group) = &mut actor.skills.main.group {
                         group.mech_lock = None;
                     }
@@ -461,7 +464,9 @@ impl Simulation {
                         && actor.motion.state == MotionState::Idle
                         && actor.movement_ability_is_active()
                     {
-                        actor.clear_movement_ability_on_fight_exit();
+                        if actor.clear_movement_ability_on_fight_exit() {
+                            interrupted_locomotion.push(actor.placement.unit_id);
+                        }
                         drain_vis_sync.push(actor.placement.unit_id);
                     }
                 }
@@ -510,6 +515,15 @@ impl Simulation {
             }
             for unit_id in drain_vis_sync {
                 self.sync_actor_visibility(unit_id);
+            }
+            if let Some(ann) = self.tick_annotations.as_mut() {
+                for unit_id in interrupted_locomotion {
+                    ann.locomotion
+                        .push(mechcore_frame::annotations::LocomotionAnnotation::Ended {
+                            unit_id,
+                            reason: mechcore_frame::annotations::LocomotionEndReason::Interrupted,
+                        });
+                }
             }
         }
         if !ready_to_finish {

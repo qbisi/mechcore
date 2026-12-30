@@ -897,6 +897,7 @@ impl Simulation {
                 self.on_behaviors_slot_reset(actor_id, SkillSlot::Main, 1)?;
                 let has_command = self.has_waypoint_command(actor_id);
                 let mut need_vis_sync = false;
+                let mut interrupted_timed = false;
                 if let Some(actor) = self.actors.get_mut(&actor_id)
                     && actor.skills.alternating_member_drives_motion()
                 {
@@ -912,9 +913,16 @@ impl Simulation {
                         && actor.motion.state == MotionState::Idle
                         && actor.movement_ability_is_active()
                     {
-                        actor.clear_movement_ability_on_fight_exit();
+                        interrupted_timed = actor.clear_movement_ability_on_fight_exit();
                         need_vis_sync = true;
                     }
+                }
+                if interrupted_timed && let Some(ann) = self.tick_annotations.as_mut() {
+                    ann.locomotion
+                        .push(mechcore_frame::annotations::LocomotionAnnotation::Ended {
+                            unit_id: actor_id,
+                            reason: mechcore_frame::annotations::LocomotionEndReason::Interrupted,
+                        });
                 }
                 if need_vis_sync {
                     self.sync_actor_visibility(actor_id);

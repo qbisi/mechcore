@@ -8,11 +8,19 @@ use std::{
 
 use mechcore_document::Layout;
 use mechcore_frame::{
-    AbortReason, FrameHeader, FrameSink, Identities, Settlement, TeeSink, TickFrame,
+    AbortReason, AnnotatedFrameSink, AnnotatedTeeSink, AnnotatedTick, FrameHeader, FrameSink,
+    Identities, IgnoreAnnotations, Settlement, TeeSink, TickAnnotations, TickFrame,
+    annotations::{LocomotionAnnotation, LocomotionEndReason, LocomotionKind},
     validate_settlement_formations, validate_tick_frame,
 };
+use mechcore_modpack::{
+    pack_rules::SweepHitCap,
+    skills::SkillDelivery,
+    testing::{TestMovementBuilder, TestPackBuilder, TestUnitBuilder},
+};
 use mechcore_simulation::{
-    SimulationCatalog, SimulationOptions, simulate_into, simulate_into_pipelined,
+    SimulationCatalog, SimulationOptions, simulate_annotated_into,
+    simulate_annotated_into_pipelined, simulate_into, simulate_into_pipelined,
 };
 
 fn ref_catalog() -> &'static Arc<SimulationCatalog> {
@@ -271,4 +279,345 @@ fn simulate_into_aborts_before_on_finish_when_cancelled_on_terminal_tick() {
     .unwrap_err();
     assert!(err.is_cancelled());
     assert_eq!(*aborted_pipe.lock().unwrap(), Some(AbortReason::Cancelled));
+}
+
+struct CollectAnnotationsSink {
+    collected: Vec<(u32, TickAnnotations)>,
+}
+
+impl CollectAnnotationsSink {
+    fn new() -> Self {
+        Self {
+            collected: Vec::new(),
+        }
+    }
+}
+
+impl AnnotatedFrameSink for CollectAnnotationsSink {
+    type Output = Vec<(u32, TickAnnotations)>;
+
+    fn on_start(&mut self, header: &FrameHeader) -> mechcore_frame::Result<()> {
+        header.validate()
+    }
+
+    fn on_tick(&mut self, tick: AnnotatedTick<'_>) -> mechcore_frame::Result<ControlFlow<()>> {
+        if !tick.annotations.is_empty() {
+            self.collected
+                .push((tick.frame.tick, tick.annotations.clone()));
+        }
+        Ok(ControlFlow::Continue(()))
+    }
+
+    fn on_finish(
+        self,
+        _identities: &Identities,
+        _settlement: &Settlement,
+    ) -> mechcore_frame::Result<Self::Output> {
+        Ok(self.collected)
+    }
+}
+
+fn build_sweeper_spec() -> mechcore_modpack::pack_rules::UnitSpec {
+    let mut sweeper_spec = TestUnitBuilder::ranged()
+        .life(8_000)
+        .range(120.0)
+        .damage(350)
+        .timing(1.5, 0.0, 0.2, 0.1, 0.1)
+        .with_slot_json(
+            "overdrive",
+            r#"{
+                "order": 1,
+                "scheduling": "fsm_controlled",
+                "initially_locked": true,
+                "unlock": { "tech": "overdrive_tech" },
+                "mounts": [1],
+                "targets": "ground",
+                "range": 120,
+                "attack_half_angle": 45,
+                "timing": { "interval": 1.0, "prepare": 0.1, "attack_point": 0.1, "cooling": 0.1 },
+                "delivery": "instant",
+                "damage": 900
+            }"#,
+        )
+        .with_tech_json(
+            "overdrive_tech",
+            r#"{
+                "supply": 100,
+                "effects": [
+                    {
+                        "type": "behavior",
+                        "initial": "dormant",
+                        "states": {
+                            "dormant": {},
+                            "transitioning": {},
+                            "active": {}
+                        },
+                        "transitions": [
+                            {
+                                "from": "dormant",
+                                "on": "on_preemptive_check",
+                                "guard": {
+                                    "kind": "all",
+                                    "guards": [
+                                        { "kind": "alive" },
+                                        { "kind": "not", "guard": { "kind": "has_permanent_preemption" } },
+                                        { "kind": "life_ratio", "op": "le", "value": 0.99 }
+                                    ]
+                                },
+                                "actions": [
+                                    { "kind": "try_preempt", "slot": "overdrive", "mode": "permanent" },
+                                    { "kind": "set_motion_driver", "slot": "overdrive" },
+                                    { "kind": "lock_slot", "slot": "overdrive" },
+                                    { "kind": "schedule_timer", "delay": 0.5 }
+                                ],
+                                "to": "transitioning"
+                            },
+                            {
+                                "from": "transitioning",
+                                "on": "on_timer_fired",
+                                "actions": [
+                                    { "kind": "unlock_slot", "slot": "overdrive" }
+                                ],
+                                "to": "active"
+                            }
+                        ]
+                    }
+                ]
+            }"#,
+        )
+        .build();
+    sweeper_spec
+        .skill_slots
+        .get_mut("main")
+        .unwrap()
+        .skill
+        .as_mut()
+        .unwrap()
+        .delivery = SkillDelivery::Sweep {
+        sweeps: 1,
+        perpendicular: false,
+        length: 20,
+        width: 10,
+        damage_times: 3,
+        damage_interval: 0.1,
+        damage_delay: 0.0,
+        hit_caps: vec![SweepHitCap {
+            radius: 20.0,
+            hits: 2,
+        }],
+    };
+    sweeper_spec
+}
+
+fn build_worm_spec() -> mechcore_modpack::pack_rules::UnitSpec {
+    TestUnitBuilder::melee()
+        .life(3_000)
+        .speed(18.0)
+        .range(15.0)
+        .damage(900)
+        .quick_switch_target(true)
+        .timing(1.2, 0.0, 0.2, 0.1, 0.1)
+        .locomotion(TestMovementBuilder::burrow_call(0.6, 1.0, 0.4, 25.0))
+        .with_tech_json(
+            "fast_emerge",
+            r#"{
+                "supply": 100,
+                "effects": [{
+                    "type": "behavior",
+                    "initial": "ready",
+                    "states": { "ready": {} },
+                    "transitions": [{
+                        "from": "ready",
+                        "on": { "machine": "movement", "event": "emerge_start" },
+                        "actions": [{
+                            "kind": "machine_action",
+                            "machine": "movement",
+                            "action": "scale_transition_time",
+                            "params": { "rate": -0.5 }
+                        }],
+                        "to": "ready"
+                    }]
+                }]
+            }"#,
+        )
+        .with_tech_json(
+            "volatile_death",
+            r#"{
+                "supply": 100,
+                "effects": [{
+                    "type": "behavior",
+                    "initial": "armed",
+                    "states": { "armed": {} },
+                    "transitions": [{
+                        "from": "armed",
+                        "on": "on_deferred_death",
+                        "actions": [{
+                            "kind": "detonate_self",
+                            "damage_basis": "max_life",
+                            "multiplier": 0.5,
+                            "radius": 20,
+                            "include_allies": false
+                        }],
+                        "to": "armed"
+                    }]
+                }]
+            }"#,
+        )
+        .build()
+}
+
+fn build_annotated_test_catalog() -> SimulationCatalog {
+    let pack = TestPackBuilder::minimal()
+        .with_burrow_template()
+        .with_unit("worm", build_worm_spec())
+        .with_unit("sweeper", build_sweeper_spec())
+        .build();
+    SimulationCatalog::from_pack(&pack).expect("pack compiles")
+}
+
+#[test]
+fn annotated_stream_is_transparent_and_emits_all_authoritative_annotations() {
+    let catalog = build_annotated_test_catalog();
+    let layout = catalog
+        .document
+        .parse_layout_yaml(
+            br"kind: layout
+seed: 77
+round: 1
+blue:
+  techs: {worm: [fast_emerge, volatile_death]}
+  units:
+  - {name: worm, index: 0, position: {x: 0, y: -120}}
+red:
+  techs: {sweeper: [overdrive_tech]}
+  units:
+  - {name: sweeper, index: 0, position: {x: 0, y: -120}}
+",
+        )
+        .unwrap();
+
+    let options = SimulationOptions::default();
+    let plain_inline = simulate_into(&catalog, &layout, &options, DigestSink::new()).unwrap();
+    let plain_pipe =
+        simulate_into_pipelined(&catalog, &layout, &options, DigestSink::new()).unwrap();
+    let ann_inline = simulate_annotated_into(
+        &catalog,
+        &layout,
+        &options,
+        IgnoreAnnotations(DigestSink::new()),
+    )
+    .unwrap();
+    let ann_pipe = simulate_annotated_into_pipelined(
+        &catalog,
+        &layout,
+        &options,
+        AnnotatedTeeSink::new(
+            IgnoreAnnotations(DigestSink::new()),
+            CollectAnnotationsSink::new(),
+        ),
+    )
+    .unwrap();
+
+    // Transparency invariant: enabling TickAnnotations has zero effect on
+    // canonical TickFrame stream, Identities, Settlement, or step count.
+    let expected_digest = plain_inline.output.unwrap();
+    assert_eq!(plain_pipe.output.unwrap(), expected_digest);
+    assert_eq!(ann_inline.output.unwrap(), expected_digest);
+    let (ann_pipe_digest, annotations) = ann_pipe.output.unwrap();
+    assert_eq!(ann_pipe_digest, expected_digest);
+    assert_eq!(plain_inline.steps, ann_pipe.steps);
+
+    assert_all_annotations_present(&annotations);
+}
+
+fn assert_all_annotations_present(annotations: &[(u32, TickAnnotations)]) {
+    // 1. S(0) unit skill bindings cover both deployed units (including extra overdrive slot).
+    let s0 = &annotations
+        .iter()
+        .find(|(tick, _)| *tick == 0)
+        .expect("S(0) annotations emitted")
+        .1;
+    assert_eq!(s0.unit_skills.len(), 2);
+    assert!(
+        s0.unit_skills
+            .iter()
+            .any(|b| b.slots.iter().any(|s| s.slot_id == "overdrive"))
+    );
+
+    // 2. Locomotion emits Started (Enter & Exit), DurationUpdated (from scale_exit), and Ended.
+    let loco: Vec<_> = annotations
+        .iter()
+        .flat_map(|(_, ann)| ann.locomotion.iter().copied())
+        .collect();
+    assert!(loco.iter().any(|e| matches!(
+        e,
+        LocomotionAnnotation::Started {
+            kind: LocomotionKind::Enter,
+            ..
+        }
+    )));
+    assert!(loco.iter().any(|e| matches!(
+        e,
+        LocomotionAnnotation::Started {
+            kind: LocomotionKind::Exit,
+            ..
+        }
+    )));
+    assert!(loco.iter().any(|e| matches!(
+        e,
+        LocomotionAnnotation::DurationUpdated {
+            duration_ticks: 10,
+            ..
+        }
+    )));
+    assert!(loco.iter().any(|e| matches!(
+        e,
+        LocomotionAnnotation::Ended {
+            reason: LocomotionEndReason::Completed,
+            ..
+        }
+    )));
+
+    // 3. Stateful behavior FSM emits S(0) dormant + transitioning (timer_ticks=10) + active.
+    let behs: Vec<_> = annotations
+        .iter()
+        .flat_map(|(_, ann)| ann.behavior_states.iter())
+        .collect();
+    assert!(behs.iter().any(|b| b.state == "dormant"));
+    assert!(
+        behs.iter()
+            .any(|b| b.state == "transitioning" && b.timer_ticks == Some(10))
+    );
+    assert!(behs.iter().any(|b| b.state == "active"));
+
+    // 4. Sweeps emit authoritative geometry with positive width and duration.
+    let sweeps: Vec<_> = annotations
+        .iter()
+        .flat_map(|(_, ann)| ann.sweeps.iter().copied())
+        .collect();
+    assert_ne!(sweeps.len(), 0);
+    assert!(
+        sweeps
+            .iter()
+            .all(|s| s.width == 1_000 && s.duration_ticks > 0 && s.start != s.end)
+    );
+
+    // 5. Permanent preemption emits authoritative slot + timer duration (10 ticks).
+    let preempts: Vec<_> = annotations
+        .iter()
+        .flat_map(|(_, ann)| ann.preemptions.iter().copied())
+        .collect();
+    assert!(
+        preempts
+            .iter()
+            .any(|p| p.slot == 1 && p.duration_ticks == 10)
+    );
+
+    // 6. On-death self-detonation emits authoritative splash radius in centimetres.
+    let dets: Vec<_> = annotations
+        .iter()
+        .flat_map(|(_, ann)| ann.death_detonations.iter().copied())
+        .collect();
+    assert_ne!(dets.len(), 0);
+    assert!(dets.iter().all(|d| d.radius_cm > 2_000));
 }
