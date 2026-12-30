@@ -1,7 +1,9 @@
-//! Reference-pack integration tests for `mechcore-engine` (runs by default
-//! with only `packs/reference/`, no Mechabellum data required).
+//! Sandbox-pack integration tests for `mechcore-engine` (runs by default
+//! using the in-memory `mechcore-modpack/test-support` sandbox pack, no
+//! Mechabellum data required).
 
 use std::path::Path;
+use std::sync::OnceLock;
 #[cfg(feature = "timeline")]
 use std::sync::atomic::AtomicBool;
 
@@ -12,9 +14,18 @@ use mechcore_engine::{
     timeline::{SCHEMA_VERSION, TimelineBuilder, compute_round},
 };
 
+fn sandbox_dir() -> &'static Path {
+    static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        mechcore_modpack::testing::write_sandbox_dir(tmp.path()).expect("write sandbox dir");
+        tmp
+    })
+    .path()
+}
+
 fn reference_engine() -> MechEngine {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-    MechEngine::load_pack(dir).expect("packs/reference loads")
+    MechEngine::load_pack(sandbox_dir()).expect("sandbox pack loads")
 }
 
 #[test]
@@ -353,8 +364,8 @@ red:
 
 #[test]
 fn mech_engine_loads_and_exports_reference_pack_assets() {
-    let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-    let base_engine = MechEngine::load_pack(&ref_dir).expect("load reference pack");
+    let ref_dir = sandbox_dir();
+    let base_engine = MechEngine::load_pack(ref_dir).expect("load sandbox pack");
     assert!(base_engine.has_assets());
 
     let loaded = base_engine
@@ -405,8 +416,8 @@ fn mech_engine_loads_and_exports_reference_pack_assets() {
 fn mech_engine_applies_pure_asset_overlay_without_changing_fingerprint() {
     use std::fs;
 
-    let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-    let base_engine = MechEngine::load_pack(&ref_dir).expect("load reference pack");
+    let ref_dir = sandbox_dir();
+    let base_engine = MechEngine::load_pack(ref_dir).expect("load sandbox pack");
     let tmp = tempfile::tempdir().unwrap();
     let overlay_dir = tmp.path().join("overlay");
     fs::create_dir_all(overlay_dir.join("assets/icons")).unwrap();
@@ -433,7 +444,7 @@ fn mech_engine_applies_pure_asset_overlay_without_changing_fingerprint() {
     .unwrap();
 
     let overlaid_engine =
-        MechEngine::load_pack_with_overlays(&ref_dir, &[&overlay_dir]).expect("load with overlay");
+        MechEngine::load_pack_with_overlays(ref_dir, &[&overlay_dir]).expect("load with overlay");
     assert_eq!(
         overlaid_engine.pack_info().fingerprint,
         base_engine.pack_info().fingerprint,
@@ -476,8 +487,8 @@ fn mech_engine_handles_in_memory_pack_assets_cleanly() {
 
     use mechcore_engine::{ModPack, assets::LoadedAssets};
 
-    let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-    let pack = ModPack::load(&ref_dir).expect("load reference ModPack");
+    let ref_dir = sandbox_dir();
+    let pack = ModPack::load(ref_dir).expect("load sandbox ModPack");
     let manifest_json = serde_json::to_string(&pack.manifest).unwrap();
     let catalog_json = serde_json::to_string(pack.rules.as_ref()).unwrap();
     let inline_engine =

@@ -1,5 +1,7 @@
 #![cfg(feature = "query")]
 
+mod support;
+
 use std::{fs, path::Path, path::PathBuf, process::Command};
 
 use mechcore_document::CompiledCatalog;
@@ -9,8 +11,10 @@ fn ref_catalog() -> &'static std::sync::Arc<CompiledCatalog> {
     static CATALOG: std::sync::OnceLock<std::sync::Arc<CompiledCatalog>> =
         std::sync::OnceLock::new();
     CATALOG.get_or_init(|| {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        std::sync::Arc::new(CompiledCatalog::load_pack(dir).expect("packs/reference loads"))
+        std::sync::Arc::new(
+            CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+                .expect("sandbox pack compiles"),
+        )
     })
 }
 
@@ -53,7 +57,7 @@ fn build_recording_with_seed(directory: &Path, seed: u32) -> PathBuf {
         )
         .unwrap();
     }
-    let pack = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+    let pack = support::reference_pack();
     let command = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env("MECHCORE_PROFILE", pack)
         .args(["convert", "--to", "mcfr"])

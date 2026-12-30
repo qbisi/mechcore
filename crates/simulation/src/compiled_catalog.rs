@@ -161,10 +161,8 @@ red:
 
     #[test]
     fn reference_pack_runs_end_to_end_combat_simulation() {
-        let pack_dir =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let sim =
-            SimulationCatalog::load_pack(&pack_dir).expect("reference simulation catalog compiles");
+        let sim = SimulationCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+            .expect("sandbox simulation catalog compiles");
         assert_eq!(sim.build(), "1.0.0");
 
         let yaml = br"kind: layout

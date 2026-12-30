@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A pack-driven heuristic reference opponent for `mechcore arena` and `mechcore solve`.
 
-    mechcore --profile packs/reference arena new \
+    mechcore --profile packs/my-pack arena new \
         --blue 'python3 scripts/arena/game-ai-player.py --seed 1' \
         --red 'python3 scripts/arena/random-player.py --seed 2' > m.yaml
 

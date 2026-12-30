@@ -1386,11 +1386,10 @@ mod tests {
         use mechcore_modpack::pack_rules::{Effect, SweepOverrideEffect, TechSpec};
         use mechcore_modpack::skills::{SkillDelivery, SkillSlotSpec, SlotScheduling, SlotUnlock};
         use std::collections::BTreeMap;
-        use std::path::Path;
         use std::sync::Arc;
 
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let base_catalog = CompiledCatalog::load_pack(dir).expect("reference pack loads");
+        let base_catalog = CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+            .expect("sandbox pack compiles");
         let mut rules = (*base_catalog.rules).clone();
         let guardian = rules.units.get_mut("guardian").unwrap();
         let main_slot = guardian.skill_slots.get_mut("main").unwrap();

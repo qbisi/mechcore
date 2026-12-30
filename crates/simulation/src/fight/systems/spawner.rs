@@ -465,28 +465,6 @@ impl Simulation {
         }
     }
 
-    /// Registers a movement-event-triggered production line on `actor_id`
-    /// directly in unit tests exercising non-burrow movement providers.
-    #[cfg(test)]
-    pub(in crate::fight) fn register_movement_event_production(
-        &mut self,
-        actor_id: u64,
-        event_id: crate::rules::MovementEventId,
-        production: CompiledProduction,
-    ) {
-        let emp_immune = production.line.emp_immune;
-        self.spawner
-            .event_productions
-            .entry(actor_id)
-            .or_default()
-            .push(MovementEventProductionEntry {
-                event_id,
-                production,
-                held: true,
-                emp_immune,
-            });
-    }
-
     /// Toggles all EMP-affected movement-event production lines on `actor_id`.
     pub(in crate::fight) fn switch_movement_event_productions(
         &mut self,
@@ -1488,10 +1466,7 @@ fn summon_placement(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        path::Path,
-        sync::{Arc, OnceLock},
-    };
+    use std::sync::Arc;
 
     use mechcore_mcfr::{EventPayload, ObjectKind, ProductionCause, Recording, UnitOrigin};
     use mechcore_modpack::ModPack;
@@ -1499,11 +1474,7 @@ mod tests {
     use crate::{Record, SimulationCatalog, SimulationOptions, fight::Simulation, layout::prepare};
 
     fn reference_pack() -> &'static ModPack {
-        static PACK: OnceLock<ModPack> = OnceLock::new();
-        PACK.get_or_init(|| {
-            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-            ModPack::load(dir).expect("load reference pack")
-        })
+        mechcore_modpack::testing::sandbox_pack()
     }
 
     fn build_sim(catalog: &SimulationCatalog, yaml: &[u8]) -> Simulation {

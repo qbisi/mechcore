@@ -1,4 +1,6 @@
 //! Two deployed single-member units, shared by synthetic recording tests.
+#![allow(dead_code)]
+
 use mechcore_document::CompiledCatalog;
 use mechcore_mcfr::{
     DamageStatistics, Domain, FormationIdentity, FormationState, GaugeI32, Identities,
@@ -111,7 +113,14 @@ pub fn deployment() -> (WorldSnapshot, Identities) {
 
 #[allow(dead_code)]
 pub fn reference_pack() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference")
+    static DIR: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        mechcore_modpack::testing::write_sandbox_dir(tmp.path()).expect("write sandbox dir");
+        tmp
+    })
+    .path()
+    .to_path_buf()
 }
 
 #[allow(dead_code)]

@@ -3270,12 +3270,13 @@ mod tests {
 #[cfg(test)]
 mod unit_tests {
     use super::*;
-    use std::path::Path;
     use std::sync::Arc;
 
     fn reference_catalog() -> Arc<crate::CompiledCatalog> {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        Arc::new(crate::CompiledCatalog::load_pack(dir).expect("reference pack compiles"))
+        Arc::new(
+            crate::CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+                .expect("sandbox pack compiles"),
+        )
     }
 
     #[test]

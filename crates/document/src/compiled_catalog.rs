@@ -344,14 +344,15 @@ impl CompiledCatalog {
         f(&catalog)
     }
 
-    /// Loads and caches the synthetic `packs/reference` `ModPack` for tests.
+    /// Loads and caches the in-memory neutral sandbox `ModPack` for tests.
     #[cfg(test)]
     pub(crate) fn test_reference() -> &'static Arc<Self> {
         static REFERENCE: OnceLock<Arc<CompiledCatalog>> = OnceLock::new();
         REFERENCE.get_or_init(|| {
-            let dir =
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-            Arc::new(Self::load_pack(dir).expect("packs/reference loads"))
+            Arc::new(
+                Self::from_pack(mechcore_modpack::testing::sandbox_pack())
+                    .expect("sandbox pack compiles"),
+            )
         })
     }
 
@@ -2210,18 +2211,13 @@ mod reference_pack_tests {
     use super::*;
     use crate::reactor_damage::Survivor;
     use mechcore_modpack::PACK_RULES_SCHEMA_VERSION;
-    use std::path::{Path, PathBuf};
-
-    fn repo_packs_dir() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs")
-    }
+    use mechcore_modpack::testing::{sandbox_pack, write_sandbox_dir};
 
     #[test]
     fn loads_and_compiles_reference_pack_and_roundtrips_layout_in_scope() {
-        let pack = ModPack::load(repo_packs_dir().join("reference"))
-            .expect("reference pack loads cleanly");
+        let pack = sandbox_pack();
         let compiled =
-            Arc::new(CompiledCatalog::from_pack(&pack).expect("reference pack compiles cleanly"));
+            Arc::new(CompiledCatalog::from_pack(pack).expect("sandbox pack compiles cleanly"));
         assert_eq!(compiled.pack_id, "reference");
         assert_eq!(compiled.build, "1.0.0");
         assert_eq!(compiled.fingerprint, pack.fingerprint);
@@ -2278,9 +2274,10 @@ red:
     #[test]
     fn compiles_reference_pack_from_mpack_archive() {
         let tmp = tempfile::tempdir().expect("tempdir");
+        let src_dir = tmp.path().join("sandbox");
+        write_sandbox_dir(&src_dir).expect("write sandbox dir");
         let mpack = tmp.path().join("reference.mpack");
-        CompiledCatalog::bundle_pack_dir(repo_packs_dir().join("reference"), &mpack, false)
-            .expect("bundle reference pack");
+        CompiledCatalog::bundle_pack_dir(&src_dir, &mpack, false).expect("bundle sandbox pack");
         let compiled = CompiledCatalog::load_pack(&mpack).expect("compile .mpack");
         assert!(compiled.is_known_unit_name("trooper"));
         assert!(compiled.is_known_unit_name("sniper"));
@@ -2289,22 +2286,9 @@ red:
     #[cfg(feature = "archive")]
     #[test]
     fn inspect_and_bundle_reject_base_pack_with_uncompilable_native_unit_id() {
-        fn copy_dir_all(src: &Path, dst: &Path) {
-            std::fs::create_dir_all(dst).expect("mkdir");
-            for entry in std::fs::read_dir(src).expect("read_dir") {
-                let entry = entry.expect("entry");
-                let target = dst.join(entry.file_name());
-                if entry.file_type().expect("file_type").is_dir() {
-                    copy_dir_all(&entry.path(), &target);
-                } else {
-                    std::fs::copy(entry.path(), &target).expect("copy");
-                }
-            }
-        }
-
         let tmp = tempfile::tempdir().expect("tempdir");
         let bad_pack = tmp.path().join("bad_reference");
-        copy_dir_all(&repo_packs_dir().join("reference"), &bad_pack);
+        write_sandbox_dir(&bad_pack).expect("write sandbox dir");
         std::fs::create_dir_all(bad_pack.join("compat")).expect("mkdir compat");
         std::fs::write(
             bad_pack.join("compat/native_ids.json"),

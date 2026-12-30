@@ -1,11 +1,7 @@
 use super::*;
 
 fn reference_pack() -> &'static crate::ModPack {
-    static PACK: std::sync::OnceLock<crate::ModPack> = std::sync::OnceLock::new();
-    PACK.get_or_init(|| {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        crate::ModPack::load(dir).expect("load reference pack")
-    })
+    crate::testing::sandbox_pack()
 }
 
 fn parse_effect(json: &str) -> Effect {

@@ -51,5 +51,8 @@ libc = { workspace = true, optional = true }
 [target.'cfg(target_env = "musl")'.dependencies]
 mimalloc = "0.1.52"
 
+[dev-dependencies]
+mechcore-modpack = { workspace = true, features = ["archive", "test-support"] }
+
 [lints]
 workspace = true

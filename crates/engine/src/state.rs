@@ -1798,9 +1798,10 @@ mod tests {
     fn reference_simulation() -> &'static Arc<SimulationCatalog> {
         static SIM: OnceLock<Arc<SimulationCatalog>> = OnceLock::new();
         SIM.get_or_init(|| {
-            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-            let pack = mechcore_modpack::ModPack::load(dir).expect("reference pack loads");
-            Arc::new(SimulationCatalog::from_pack(&pack).expect("reference simulation compiles"))
+            Arc::new(
+                SimulationCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+                    .expect("sandbox simulation compiles"),
+            )
         })
     }
 

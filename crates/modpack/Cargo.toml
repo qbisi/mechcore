@@ -12,6 +12,8 @@ archive-memory = ["dep:zip"]
 archive = ["archive-memory", "dep:sha2", "dep:tempfile"]
 # Opt-in tests that load the external `packs/mechabellum/` ModPack.
 mechabellum-tests = []
+# In-memory zero-pack test builders for workspace dev-dependencies (never active in release builds).
+test-support = []
 
 [dependencies]
 blake3.workspace = true

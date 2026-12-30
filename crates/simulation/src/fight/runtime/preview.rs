@@ -753,16 +753,13 @@ red:
 
 #[cfg(test)]
 mod contraption_preview_tests {
-    use std::path::Path;
-
-    use mechcore_modpack::{ModPack, pack_rules};
+    use mechcore_modpack::pack_rules;
 
     use super::*;
 
     #[test]
     fn preview_includes_missiles_with_trigger_forecast_and_interceptor_ranges() {
-        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let mut pack = ModPack::load(pack_dir).expect("load reference pack");
+        let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
         std::sync::Arc::make_mut(&mut pack.rules)
             .specialists
             .insert(

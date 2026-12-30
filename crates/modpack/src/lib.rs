@@ -14,6 +14,9 @@ pub(crate) mod pack_archive;
 pub mod pack_profile;
 pub mod pack_rules;
 pub mod skills;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod testing;
 pub mod types;
 
 pub use assets::{

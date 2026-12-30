@@ -800,17 +800,23 @@ fn collect_bundle_files(
 mod tests {
     use super::*;
 
-    fn repo_packs_dir() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs")
+    fn sandbox_dir() -> &'static Path {
+        static DIR: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        DIR.get_or_init(|| {
+            let tmp = tempfile::tempdir().expect("tempdir");
+            crate::testing::write_sandbox_dir(tmp.path()).expect("write sandbox dir");
+            tmp
+        })
+        .path()
     }
 
     #[test]
     fn bundle_load_compile_and_assets_match_directory_fingerprint() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let ref_dir = repo_packs_dir().join("reference");
+        let ref_dir = sandbox_dir();
         let mpack_path = tmp.path().join("reference-1.0.0.mpack");
 
-        let report = bundle_pack_dir(&ref_dir, &mpack_path, false).expect("bundle reference pack");
+        let report = bundle_pack_dir(ref_dir, &mpack_path, false).expect("bundle reference pack");
         assert_eq!(report.id, "reference");
         assert_eq!(report.version, "1.0.0");
         assert_eq!(report.kind, PackKind::Pack);
@@ -819,16 +825,16 @@ mod tests {
         assert!(report.file_count >= 9);
 
         // Overwrite without --force fails closed.
-        let overwrite_err = bundle_pack_dir(&ref_dir, &mpack_path, false).unwrap_err();
+        let overwrite_err = bundle_pack_dir(ref_dir, &mpack_path, false).unwrap_err();
         assert!(overwrite_err.contains("already exists"), "{overwrite_err}");
 
         // Deterministic bundle produces identical sha256.
         let mpack_path_2 = tmp.path().join("reference-1.0.0-second.mpack");
-        let report_2 = bundle_pack_dir(&ref_dir, &mpack_path_2, false).expect("second bundle");
+        let report_2 = bundle_pack_dir(ref_dir, &mpack_path_2, false).expect("second bundle");
         assert_eq!(report.sha256, report_2.sha256);
 
         // Loading directly from .mpack (disk and in-memory bytes) matches directory ModPack fingerprint & assets.
-        let dir_pack = ModPack::load(&ref_dir).expect("load dir");
+        let dir_pack = ModPack::load(ref_dir).expect("load dir");
         let archive_pack = ModPack::load(&mpack_path).expect("load .mpack");
         assert_eq!(dir_pack.fingerprint, archive_pack.fingerprint);
         let mpack_bytes = fs::read(&mpack_path).expect("read .mpack bytes");
@@ -872,9 +878,9 @@ mod tests {
     #[test]
     fn mixed_mpack_base_and_mpack_rule_and_asset_overlays_work() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let ref_dir = repo_packs_dir().join("reference");
+        let ref_dir = sandbox_dir();
         let base_mpack = tmp.path().join("reference.mpack");
-        bundle_pack_dir(&ref_dir, &base_mpack, false).expect("bundle base");
+        bundle_pack_dir(ref_dir, &base_mpack, false).expect("bundle base");
 
         // Build a rule overlay .mpack.
         let rule_overlay_dir = tmp.path().join("fast_sniper");
@@ -1011,9 +1017,7 @@ mod tests {
                 .expect("write nested behavior template");
             writer.finish().expect("finish");
         }
-        let err =
-            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&nested_move_mpack])
-                .unwrap_err();
+        let err = ModPack::load_with_overlays(sandbox_dir(), &[&nested_move_mpack]).unwrap_err();
         assert!(
             err.contains("unexpected subdirectory \"movement\""),
             "{err}"

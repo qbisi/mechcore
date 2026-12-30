@@ -11,8 +11,10 @@ fn ref_catalog() -> &'static std::sync::Arc<CompiledCatalog> {
     static CATALOG: std::sync::OnceLock<std::sync::Arc<CompiledCatalog>> =
         std::sync::OnceLock::new();
     CATALOG.get_or_init(|| {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        std::sync::Arc::new(CompiledCatalog::load_pack(dir).expect("packs/reference loads"))
+        std::sync::Arc::new(
+            CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+                .expect("sandbox pack compiles"),
+        )
     })
 }
 

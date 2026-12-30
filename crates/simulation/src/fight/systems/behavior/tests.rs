@@ -1,4 +1,4 @@
-use std::{path::Path, sync::OnceLock};
+use std::sync::OnceLock;
 
 use mechcore_mcfr::Recording;
 use mechcore_modpack::{
@@ -19,11 +19,7 @@ use crate::{
 };
 
 fn reference_pack() -> &'static ModPack {
-    static PACK: OnceLock<ModPack> = OnceLock::new();
-    PACK.get_or_init(|| {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        ModPack::load(dir).expect("load reference pack")
-    })
+    mechcore_modpack::testing::sandbox_pack()
 }
 
 fn reference_catalog() -> &'static SimulationCatalog {
