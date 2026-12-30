@@ -120,7 +120,7 @@ mechcore --profile <target> rpc [--parallel <N>]
 - **设计边界与顶层结构**：
   - **版本标识与去修订号**：顶层包含 `schema_version`（固定为 `2`）与 `build`（规则包兼容构建标识 `compat_build` / `pack.version`），**不携带 `mechcore` 自身的 git `rev`/`version`**（引擎版本通过 `initialize` 响应获取）；规则内容完全由当前加载的基础包与叠层序列决定；
   - **零数字 ID、零展示文案、全可读十进制**：所有实体与跨表引用均使用规范蛇形 `slug`，时间/空间/倍率均为可读 JSON 十进制数（不再包含旧版原生数字 `id`、原始 Q32.32 整数或 `localization` 文案；多语言展示名与视觉资产统一通过 [`assets`](#assets请求) 方法读取）；
-  - **顶层段结构**：完整对应 [`PackRules`](../modpack/pack.md) 规范，包含 `schema_version`、`build`、`world`、`units`（含扁平化 `main_weapon`、`skill_slots` 与 `technologies`）、`structures`（`tower` 与 `fortification`）、`contraptions`、`equipments`、`specialists`、`tactics`、`facility_actions`、`facility_upgrades`、`behaviors`（可选编译期行为模板）、`maps` 与 `modes`（`economy`、`opening`、`reinforcements`）。各段字段形态与约束见 [`pack.md`](../modpack/pack.md)、[`unit.md`](../modpack/unit.md)、[`skills.md`](../modpack/skills.md) 与 [`fsm.md`](../modpack/fsm.md)。
+  - **顶层段结构**：完整对应 [`PackRules`](../modpack/pack.md) 规范，包含 `schema_version`、`build`、`world`、`units`（含扁平化 `main_weapon`、`skill_slots` 与 `technologies`）、`structures`（`tower` [含托管 `actions` 与 `upgrades`] 与 `fortification`）、`contraptions`、`equipments`、`specialists`、`tactics`、`behaviors`（可选编译期行为模板）、`maps`（模板展开后的物理地图 `regions`/`slots`/`structures`/`structure_order`/`crystals`）与 `modes`（`economy`、`opening`、`reinforcements`）。各段字段形态与约束见 [`pack.md`](../modpack/pack.md)、[`unit.md`](../modpack/unit.md)、[`skills.md`](../modpack/skills.md) 与 [`fsm.md`](../modpack/fsm.md)。
 - **拒绝与错误**：
   - 重复复用的在途请求 `id`，或 `params` 携带未知字段/非对象/`build` 类型非字符串：返回 `-32602`（`usage`）；
   - 请求与当前加载规则包不一致的构建号或空字符串 `build`：返回 `-32001`（`refused`）；
@@ -162,8 +162,8 @@ mechcore --profile <target> rpc [--parallel <N>]
   - `apply_actions`（可选布尔值，默认 `false`）：仅当 `input` 为 `kind: match` 且 `to: "state"` 时合法（其他组合按 `-32602` `usage` 拒绝）。`false` 导出所选回合的**开局态**；`true` 将所选回合已记录的 `action` 序列应用于该回合开局态，导出**部署终态**（若所选回合尚无 `action` 段或决策不合法按 `refused` 拒绝）；
   - `expanded`（可选布尔值，默认 `true`）：适用于所有 `to` 目标（`"state"`、`"layout"`、`"fight"` 与 `"match"`）。
     - `to: "state"`：`true` 输出展开 `tech_loadout`、完整 `reinforce_pool` 并为可展开的 `battle_skills` 附带 `sub_effects`（见 [state.md](../document/state.md#4-展开态战场技能与-sub_effects-字段)）；`false` 输出规范紧凑形态（省略 `sub_effects`）；
-    - `to: "layout"`：`true` 为可展开的随机圆 `battle_skills` 附带 `sub_effects`（见 [layout.md](../document/layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded)）；`false` 省略 `sub_effects`；
-    - `to: "fight"`：`true` 输出展开战前 `battle_skills`/`sub_effects` 与完整展开 `outcome`；`false` 裁剪 `sub_effects` 与展开战损统计，输出紧凑形态；
+    - `to: "layout"`：`true` 为可展开的随机圆 `tactics` 附带 `sub_effects`（见 [layout.md](../document/layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded)）；`false` 省略 `sub_effects`；
+    - `to: "fight"`：`true` 输出展开战前 `tactics`/`sub_effects` 与完整展开 `outcome`；`false` 裁剪 `sub_effects` 与展开战损统计，输出紧凑形态；
     - `to: "match"`：控制输出的 `opening_state` 与每个 `rounds[].state` 独立状态对象的展开/紧凑形态（规则同 `to: "state"`）。
 - **转换与展开规则**：
   - **`match` → `state`**：将对局头文件中的规则不变量（`build`、`reinforce`、`max_round`、`map_id`、`seed`、双边 `tech_loadout`）并入所选回合的 `state`，丢弃展示溯源字段（`source`、`name`、`elo_score`）。当 `round == 0` 且 `apply_actions == false` 时产出第 0 回合独立开局态；当 `reinforce == true` 且 `expanded == true` 时，`round == 0` 导出由 `seed` 初始化的初始普通增援池，`round >= 1` 依据初始池与当回合 `reinforce_pool` 差值展开完整活跃列表 `initial \ removed ∪ added`；当 `reinforce == false` 时省略 `reinforce_pool`。允许导出流内任意合法存在的回合（包括末回合核心已归零的终局状态）。

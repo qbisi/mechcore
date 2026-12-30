@@ -413,15 +413,15 @@ layout = project(state)
 
 任意合法独立状态（包括部署中任意一步的中间态）都可投影为 `layout` 送入训练场或模拟器，从而实现逐动作粒度的检查与诊断。
 
-1. **直接丢弃（战斗不可见）**：`supply`、`unlocked_units`、`reinforce_offers`、`reinforce_choice`、`reinforce_pool`、根级与双方 `random_state`、`next_index`、`shop`、`recovered` 墓碑（其中被回收的 `delivered` 编队索引收集写入 `Layout.recovered`）、以及本回合既无滞留物也未释放在场上的技能槽位（含所有仅作用于部署期的 `field_recovery`、`redeployment`、`intensive_training` 释放与冷却计数值）。
-2. **直接透传**：根级 `build`、`map_id`、`seed`、`round`；双边 `officers`、`techs`、`constructions`、`contraptions`、`tower_strengthen_levels`（全 `[0, 0]` 时 `layout` 省略）；存活编队的位姿、等级、经验条、`source` 与按槽位序穿戴的 `equipments`（若由起止状态投影完整部署，对比开局与终态还会为发生位姿变化的遗留编队生成 `recordPosition`/`recordRotated`）。
-3. **过滤转换**：
+1. **直接丢弃（战斗不可见）**：`supply`、`unlocked_units`、`reinforce_offers`、`reinforce_choice`、`reinforce_pool`、根级与双方 `random_state`、`next_index`、`shop`、`recovered` 墓碑（非战斗回放溯源另由 `project::replay_context` 提取至 `LayoutReplayContext`）、纯经济专家/经济塔行动与技能类蓝图、以及本回合既无滞留物也未释放在场上的技能槽位（含所有仅作用于部署期的 `field_recovery`、`redeployment`、`intensive_training` 释放与冷却计数值）。
+2. **映射与透传**：根级 `build`、`seed`、`round` 透传；`map_id` 经模式场景表解析为物理地图 slug 写入 `layout.map`，并按场景席位 `[blue_slot, red_slot]` 将 `blue`/`red` 映射至 `layout.sides.<slot>`（各自携带 `team: blue|red`、`techs`、`constructions`、`contraptions` 与存活编队的位姿、等级、经验条、`source` 及按槽位序穿戴的 `equipments`；若由起止状态投影完整部署，对比开局与终态还会为发生位姿变化的遗留编队生成 `recordPosition`/`recordRotated`）。
+3. **过滤合并转换**：
 
 | 状态来源 | 布局目标 | 投影规则 |
 | --- | --- | --- |
-| `blueprints` | `blueprints` | 仅保留增强连锁（`4`、`401`、`5`、`501`）；技能类蓝图（`1`、`2`、`3`）仅经面板释放影响战斗 |
-| `energy_tower_skills` | `energy_tower_skills` | 仅保留战斗可见项 `5`、`6`；经济与招募技能（`1`、`3`、`4`）已分别由资源与新购编队体现 |
-| `battle_skills` | `battle_skills` | 展平为两段：先列各槽位 `standing` 滞留项（按布局规范序），再列带 `order` 的战斗 `release`（转换为 `{name, positions}` 并按 `order` 升序排列） |
+| `blue/red.officers`、`blueprints`、`energy_tower_skills` | `sides.<slot>.modifiers` | 过滤纯经济实体与技能类蓝图，仅保留规则树中 `effects` 非空的战斗专家（保留重复叠加）、攻防强化连锁升级与战斗能量塔行动，统一合并为 `modifiers` |
+| `blue/red.tower_strengthen_levels` | 根级 `structure_levels` | 按所选物理地图具名塔实例 ID 映射双边塔等级，省略零值（全零省略整个字段） |
+| `blue/red.battle_skills` | `sides.<slot>.tactics` | 展平为两段：先列各槽位 `standing` 滞留项（按布局规范序），再列带 `order` 的战斗 `release`（转换为 `{name, positions}` 并按 `order` 升序排列） |
 
 ---
 

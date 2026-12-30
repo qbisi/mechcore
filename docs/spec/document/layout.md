@@ -27,7 +27,7 @@
    - Hound 处于侧翼传送时研发 Fire Extinguisher；
    - Wraith 同时持有 Land Cruiser、Floating Artillery Array 与 Aerial Specialist。
    布局与战斗文档专注于单回合战斗演算的完备性、确定性与游戏一致性，对上述少数无法由终态与原生历史顺序保持一致的行为统一做确定性化简（按科技与军官在部署前就绪结算），不增设字段编码历史初始化副作用；对局验证遇到上述情形时发出投影告警并跳过当回合战斗比对。
-2. **赛制与地图范围边界**：仅覆盖当前规则包 `rules/maps/` 声明的标准 1v1 地图与 `rules/entities/tactics/<slug>.json` 中的位置指向型战斗战场技能；教学模式等非标准地图及非标准 1v1 技能配置不在此契约范围内。
+2. **赛制与地图范围边界**：`layout` 与 `fight` 面向物理地图（`rules/maps/<map>.json`）独立执行，无须加载任何模式（`modes/`）即可编译与模拟；当前标准执行器绑定双席位南北对向的 1v1 物理地图，多席位或其他朝向组合在执行绑定处显式 fail-closed 拒绝。战场技能覆盖 `rules/entities/tactics/<slug>.json` 中的位置指向型战斗技能。
 3. **模拟器模块化闭合边界**：模拟器按[战斗架构](../simulation/architecture.md)显式声明其支持的战斗模块与机制闭包；对于处于该闭包之外的机制、地图障碍或实体组合，模拟器在开战前严格按名拒绝（fail-closed）而不做近似。具体支持范围以模拟器模块注册及拒绝结果为准。
 
 ---
@@ -40,62 +40,64 @@
 | --- | --- | --- |
 | `kind` | 必填常量 | 固定写作 `layout`。仅作为文档根节点判别符（子树不得重复）；读取器最先解析该字段，缺失或指向其他类型时直接拒绝。 |
 | `game_build` | 可选字符串 | 文档所依据的规则包兼容构建版本。缺省时默认取当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`，见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）；写入规范形式时若与当前包一致则省略；严格读取仅接受与当前加载包一致的构建标识，不匹配或空字符串严格拒绝（历史版本通过 [`mechcore migrate`](../mechcore/migrate.md) 迁移）。 |
-| `map_id` | 可选正整数 | 规则包 `rules/maps/`（及 `compat/native_ids.json`）定义的地图 ID，缺省使用当前规则包声明的默认地图（标准 1v1 规则包为 `1021`）。 |
+| `map` | 可选字符串 | 规则包 `rules/maps/<slug>.json` 定义的物理地图 slug，禁止为空字符串；缺省时由 `MapRegistry` 按物理地图规则解析默认物理地图（标准规则包为 `training_base`），不依赖是否加载模式。 |
 | `seed` | 可选 `i32` | 战斗默认随机种子，禁止为 `0`。 |
-| `round` | 必填整数 | 回合号，须 `>= 1`，决定侧翼开放与传送判定规则。 |
-| `blue` | 必填映射 | 蓝方阵营定义。 |
-| `red` | 必填映射 | 红方阵营定义。 |
+| `round` | 必填整数 | 回合号，须 `>= 1`，用于参与战斗随机流派生与回合上下文记录。 |
+| `sides` | 必填映射 | 以物理地图席位 slug 为键的阵营映射（如 `north`、`south`）；每个席位声明所属 `team`（`blue` / `red`）及该席位独立持有的 `modifiers`、`techs`、`units`、`constructions`、`contraptions` 与 `tactics`。 |
+| `structure_levels` | 可选映射 | 根级固定建筑实例等级映射 `<instance_id> -> i32`，引用所选物理地图 `structures` 中声明的具名塔实例（如 `south_energy: 2`）；缺省条目视为 `0` 级，规范形式省略零值与空映射。 |
 
 完整规范 YAML 示例：
 
 ```yaml
 kind: layout
+map: training_base
+seed: 12345
 round: 3
-blue:
-  officers: [supply_specialist, efficient_tech_research, extended_range_marksman]
-  techs:
-    marksman: [range_enhancement, quick_reload]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [1, 2]
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650, equipments: [laser_sights]}
-  - {name: arclight, index: 1, position: {x: -310, y: 20}, travelling: true, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -105}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: 5, y: -95}}
-  - {name: shield, index: 3, position: {x: 100, y: -150}}
-  battle_skills:
-  - {name: shield_airdrop, standing: {position: {x: -285, y: -22}}}
-  - {name: mobile_beacon, positions: [{x: -100, y: -150}, {x: 0, y: -100}, {x: 100, y: -50}]}
-red:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -100}}
+sides:
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -100}}
+  south:
+    team: blue
+    modifiers: [attack_enhancement, enhanced_range, extended_range_marksman, high_mobility]
+    techs:
+      marksman: [range_enhancement, quick_reload]
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650, equipments: [laser_sights]}
+    - {name: arclight, index: 1, position: {x: -310, y: 20}, travelling: true, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -105}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: 5, y: -95}}
+    - {name: shield, index: 3, position: {x: 100, y: -150}}
+    tactics:
+    - {name: shield_airdrop, standing: {position: {x: -285, y: -22}}}
+    - {name: mobile_beacon, positions: [{x: -100, y: -150}, {x: 0, y: -100}, {x: 100, y: -50}]}
+structure_levels:
+  north_research: 1
+  south_energy: 2
 ```
 
-字段书写顺序不影响反序列化语义，但示例与工具输出应采用上述顺序；规范形式中为空或等于默认值的可选字段一律省略（如上例 `red` 侧）。
+字段书写顺序不影响反序列化语义，但示例与工具输出应采用上述顺序（`sides` 与 `structure_levels` 按键字典序输出）；规范形式中为空或等于默认值的可选字段一律省略（如上例 `north` 侧与零级塔）。
 
 ### 种子与地图
 
-- **`map_id`**：选择当前 `ModPack` 的 `rules/maps/` 中定义的地图 ID；缺省时使用规则包声明的默认地图，未知 ID 直接拒绝。所选地图决定了中立障碍及对应的 RVO 避障环境，并不蕴含模拟器支持每张地图特有障碍物的语义。
+- **`map`**：选择当前 `ModPack` 的 `rules/maps/` 中定义的物理地图 slug；缺省时使用物理默认地图，空字符串或未知 slug 直接拒绝。所选地图决定了席位区域、具名固定建筑实例与中立晶体障碍（纯物理地图无需模式即可独立编译与模拟）。`state` / `match` 中的场景 `map_id` 在投影层映射到对应物理 `map` 与场景席位 `[blue_slot, red_slot]`。
 - **`seed`**：可选有符号 32 位整数（`i32`）。**明确拒绝 `0`**——`0` 通常代表请求系统随机生成种子，若允许写入文档则同一文件将不再对应唯一确定场景；缺省 `seed` 本身即表达“由执行器生成非零种子”。
 - **`seed` 的调用点覆盖优先级**：`seed` 本质上是战斗参数而非状态属性，布局只为其提供默认值，实际执行时由调用点决定最终取值：
   - `convert --to mcfr` 按「命令行 `--seed` → `layout.seed` → 生成非零随机种子」顺序解析（`--seed 0` 同样拒绝，自动生成也不得取 `0`）；
-  - MCFR 录制文件内嵌的 `layout.json` 必须写入最终解析得到的非零 `seed`，缺失 `seed` 的内嵌布局一律拒绝；
+  - MCFR 录制文件内嵌的 `layout.json` 必须写入最终解析得到的非零 `seed` 与解析后的显式物理 `map`、`game_build`，缺失任一者一律拒绝；
   - 经可选 `convert` 特性导出为单回合[外部回放](#外部回放导入导出)时必须具有明确的 `seed`（缺省则拒绝写出）。
 
 ### 回合与侧翼规则
 
-`round`（`>= 1`）对应游戏 `Match.get_RoundCount()`，标志着本布局所属的回合节点，并决定侧翼（埋伏区）与 `travelling` 的静态合法性：
+`round`（`>= 1`）对应游戏 `Match.get_RoundCount()`，标志着本布局所属的回合节点并参与战斗随机流派生。Schema 本身对 `round` **不设上限**。
 
-- **第 1 回合**：原生侧翼尚未开启，禁止出现任何位于侧翼的单位；
-- **第 2 回合**：所有位于侧翼的单位**必须**声明 `travelling: true`（因为第 1 回合尚无单位可进入侧翼，第 2 回合出现的侧翼单位必为本回合初入）；
-- **第 3 回合及以后**：侧翼单位同时允许 `travelling: true`（本回合新进）与 `travelling: false`（前序回合遗留定居）。
+侧翼规则严格在 **Mode 层**与 **Layout 层**分离：
 
-单位仅在“从其他区域移动进入侧翼”时进入 `travelling` 状态，并在经过一场战斗后于下一回合开局解除该标记（转移规则见 [`action.md`](action.md#move_unit)）。第 3 回合起无需从上一回合推演即可描述一个定居在侧翼的 `legacy` 编队——布局服务于**单场战斗的可复现性**而非整场对局的可达性；需要核对历史可达性的工具应在调用本契约之前对照前一回合 `state` 检查。
-
-Schema 本身对 `round` **不设上限**（训练场与排位赛均可超过第 15 回合）。
+- **Layout 层（单场战斗输入）**：战斗严格按每支编队的 `travelling` 标记执行，**不读取模式历史、不限制侧翼开放回合**——仅强制空间不变式（`travelling: true` 只能出现在侧翼区域，主部署区编队禁止标记 `travelling: true`；任意回合包括第 1 回合均允许按物理地图侧翼区域与显式 `travelling` 标记独立构造战斗）。
+- **Mode 层（`state` / `match` 与投影层）**：标准 1v1 赛制的侧翼开放回合与跨区历史合法性由模式状态与投影层校验——第 1 回合禁止侧翼单位、第 2 回合侧翼单位须为 `travelling: true`、第 3 回合起允许定居与新进并存（转移规则见 [`action.md`](action.md#move_unit)）。
 
 ---
 
@@ -166,14 +168,17 @@ red:  native(x, y) = local(-x, -y)
 
 ---
 
-## 阵营定义（`blue` / `red`）
+## 席位阵营定义（`sides`）与建筑等级（`structure_levels`）
 
-双方阵营结构完全相同。`units` 为必填且至少包含 1 支有效编队；其余所有阵营级与编队级可选字段在缺省时均取下表基准值：
+`sides` 以所选物理地图 `slots` 的席位 slug 为键；每个席位独立持有 `team`（`blue` / `red`，决定敌我关系）、`modifiers`、`techs`、`units`、`constructions`、`contraptions` 与 `tactics`。当前标准 1v1 执行器要求 `sides` 恰好包含一个 `team: blue` 席位（朝向 `north`）与一个 `team: red` 席位（朝向 `south`），且键名均属于所选物理地图的已声明席位；非法席位名、缺失或重复阵营、以及多席位组合均在编译与执行绑定处 fail-closed 拒绝。
+
+每个席位的 `team` 与 `units` 为必填（可执行战斗布局每侧至少包含 1 支有效编队）；其余所有可选字段在缺省时均取下表基准值：
 
 | 层级 | 字段 | 缺省默认值 |
 | --- | --- | --- |
-| 阵营级 | `officers`、`blueprints`、`energy_tower_skills`、`tower_strengthen_levels`、`recovered`、`constructions`、`contraptions`、`battle_skills` | `[]`（其中 `tower_strengthen_levels` 全为 `0` 级） |
-| 阵营级 | `techs` | `{}`（无已研发科技） |
+| 根级 | `structure_levels` | `{}`（地图中全部固定塔均为 `0` 级） |
+| 席位级 | `modifiers`、`constructions`、`contraptions`、`tactics` | `[]` |
+| 席位级 | `techs` | `{}`（无已研发科技） |
 | 编队级 | `index` | **无默认值（必填）** |
 | 编队级 | `level` / `exp` / `rotated` / `travelling` | `1` / `0` / `false` / `false` |
 | 编队级 | `equipments` / `source` | `[]` / `legacy` |
@@ -181,67 +186,43 @@ red:  native(x, y) = local(-x, -y)
 
 ### 命名约定与封闭词表
 
-布局遵循 [`state.md#命名约定`](state.md#命名约定)，统一使用蛇形英文名替代数字 ID（写数字 ID 直接拒绝；所有名称经当前加载 [`ModPack`](../modpack/pack.md) 的 `rules/` 目录树解析并在排序时按底层数字 ID 或规范键升序排列）：
+布局遵循 [`state.md#命名约定`](state.md#命名约定)，统一使用蛇形英文名替代数字 ID（写数字 ID 直接拒绝；所有名称经当前加载 [`ModPack`](../modpack/pack.md) 的 `rules/` 目录树解析）：
 
 - **单位词表**：来自当前规则包 `rules/entities/units/` 中定义的全部可部署标准单位（标准 1v1 规则包涵盖 33 种单位）；
 - **建筑词表**：来自当前规则包 `rules/entities/structures/` 中的 `fortification` 建筑（如 `defensive_wall`、`anti_armor_turret`、`rapid_fire_turret`）；
-- **装置词表**：来自当前规则包 `rules/entities/contraptions/` 中的装置（如 `shield`、`interceptor`、`missile`）。
+- **装置词表**：来自当前规则包 `rules/entities/contraptions/` 中的装置（如 `shield`、`interceptor`、`missile`）；
+- **命名阵营修正词表（`modifiers`）**：由当前规则包 `specialists`、`structures.*.upgrades` 与 `structures.*.actions` 中所有 `effects` 非空的条目自动导出（规则校验保证跨表战斗 slug 全局唯一，暂缓 Layout 内联效果）。
 
-军官、单位科技、装备、战场技能与单位经验上限均由当前 `ModPack` 的 `rules/` 目录树定义，未录入当前包的名称一律拒绝。
+### 命名阵营修正（`modifiers`）
 
-### 军官（`officers`）
+`modifiers` 统一合并旧布局的 `officers`、`blueprints` 与 `energy_tower_skills`，仅承载对战斗有实际效果的命名修正（按规范 slug 字典序排列的多重集）：
 
-`officers` 为当前生效于该阵营的持久军官列表（多重集），统一包含开局专家、常规增援军官与单位专项改造军官（原生 `typeID != 0` 的单位改造同样属于军官实体，如 `extended_range_marksman` 即 `30201`，无需单设字段）：
-
-- **重复与唯一性约束**：仅在配置表中标记 `canRepeated` 的军官可重复出现，且重复获取会线性叠加属性；执行器按列表个数逐一添加并校验计数。其余不可重复军官至多出现一次，开局专家（`rules/entities/specialists/<slug>.json` 中带 `opening_core_hp` 的专家）整阵营至多出现一名，违规重复一并拒绝。
-- **排他边界**：由研发中心攻防强化连锁授予的四名隐形产物军官（`20300`、`20301`、`20310`、`20311`）**禁止写入 `officers`**，须统一在 `blueprints` 中声明。军官随附发放的战场技能、装备与交付小队，分别进入 `battle_skills`、编队 `equipments` 与 `units`，不在此处表示。
-- **确定性语义**：规范形式按军官 ID 升序排列，该序列即执行器按原生 ID 确定性逐一添加并核对 `OfficerManager` 计数的顺序。
+- **自动导出与纯经济过滤**：仅接受在规则树中声明了非空 `effects` 的专家（含单位专项改造）、设施研发升级（如 `attack_enhancement`、`attack_enhancement_ii`、`defense_enhancement`、`defense_enhancement_ii`）与设施战斗行动（如 `enhanced_range`、`high_mobility`）。纯经济实体（如 `supply_specialist`、`equipment_expansion`、`rapid_resupply`、或仅授予战术的蓝图）在布局中出现一律按名 fail-closed 拒绝；未知名称同样拒绝。
+- **叠加与互斥规则**：
+  - 来自 `specialists` 的战斗修正允许按需重复出现并线性叠加（卡池是否可重复发放、开局专家至多一名等赛制约束归 Mode 层校验，不限制独立布局）；
+  - 来自 `structures.*.upgrades` 的研发升级不可重复，且同一条升级链中二阶替换一阶（同时出现前驱与后继一律拒绝）；
+  - 来自 `structures.*.actions` 的设施行动不可重复。
+- **编译与装配保序**：编译器将 `modifiers` 还原回对应来源分组（专家与设施升级按解析 ID 升序、设施行动按解析 ID 升序），严格保持科技、装备、专家/升级、设施行动的装配先后、作用组（专家默认主武器组、设施行动默认所有组）与 Behavior 来源身份，不因文本排序改变战斗数值或来源 ID。
 
 ### 单位科技（`techs`）
 
 `techs` 按所属单位名称分组声明已激活的单位科技，每项名称仅在其归属单位名下唯一。布局中写出的所有科技均视为**已购买并处于激活状态**（标准 1v1 无已购未启用的中间态），不允许同单位下重复声明同一科技。编译器将其解析为原生 `TechnologyData.ID` 并对照运行时目录校验归属与版本一致性；规范序下外层按单位 ID 升序、内层按科技 ID 升序排列，该拍平序即为执行器添加与激活的确定性顺序。
 
-### 研发蓝图（`blueprints`）
+### 固定建筑等级（`structure_levels`）
 
-`blueprints` 在布局中**仅承载研发中心的攻防强化连锁蓝图**（分别对应 [`state.md`](state.md#2-资源态round-1) 中的蓝图 ID `4`、`401`、`5`、`501`）：
+根级 `structure_levels` 以物理地图 `structures` 中声明的具名建筑实例 ID 为键（如标准 1v1 地图上的 `south_energy`、`south_research`、`north_energy`、`north_research`），记录各塔当前强化等级：
 
-| 蓝图名称 | 对应产物军官 ID | 战斗效果 |
-| --- | --- | --- |
-| `attack_enhancement` | `20310` | 攻击 +12% |
-| `attack_enhancement_ii` | `20311` | 攻击 +36% |
-| `defense_enhancement` | `20300` | 生命 +15% |
-| `defense_enhancement_ii` | `20301` | 生命 +45% |
+- 每项等级须落在对应建筑类型 `levels` 表的 `0..=max_level` 范围内（标准双塔为 `0..=4`）；
+- 未列出的实例默认视为 `0` 级；规范形式省略值为 `0` 的条目，全零时省略整个 `structure_levels` 字段；
+- 引用所选物理地图上不存在的实例 ID 或超出该塔 `max_level` 一律 fail-closed 拒绝。
 
-- 同条连锁的二阶强化替换一阶，因此每条连锁在 `blueprints` 中至多出现一项。战斗内核直接将其作为对应产物军官装配，外部回放导入导出时同步核对产物军官列表。
-- 授予战场技能的蓝图（`sticky_oil_bomb`、`field_recovery`、`mobile_beacon`）**在此严格拒绝**——战斗只能看见这些技能经由 `battle_skills` 释放产生的效果。
-
-### 能量塔技能（`energy_tower_skills`）
-
-`energy_tower_skills` 列出本回合已激活且对战斗有直接影响的能量塔技能（按 ID 升序）：
-
-| 技能名称 | 原生 ID | 战斗效果 |
-| --- | --- | --- |
-| `enhanced_range` | `5` | 远程单位攻击射程 +15 米 |
-| `high_mobility` | `6` | 全体单位移速 +3 米/秒 |
-
-仅允许上述两项出现（购买补给或减免购置费用的经济技能仅影响 `state`，投影至 `layout` 时丢弃，在此出现即拒绝）。与 `tower_strengthen_levels` 不同，能量塔技能每回合部署后清空；其结构与 `state.energy_tower_skills` 同形，投影时直接筛选保留战斗可见项即可。
-
-### 塔强化等级（`tower_strengthen_levels`）
-
-记录双方两座固定基础设施的强化等级（各取值 `0..=4`，对应 `rules/world.json` 中 `tower_levels` 的定价与生命等级）：
-
-- 合法形式为**空列表 `[]`**（代表两座塔均为 `0` 级；规范形式直接省略整个字段）或**长度固定为 2 的数组 `[能量塔等级, 研究中心等级]`**。
-- **固定文档下标顺序**：无论蓝方还是红方，下标 `0` 恒为能量塔（`energy_tower`），下标 `1` 恒为研究中心（`research_center`），与 [`state.md`](state.md#2-资源态round-1) 完全一致。
-- 若外部回放或底层建筑表在红方按逆序排列两塔，编译与导入导出边界会按 `rules/world.json`、`rules/maps/` 与 `compat/native_ids.json` 自动执行红方 `0 <-> 1` 索引映射。
-
-### 编队来源与回收（`source` 与 `recovered`）
+### 编队来源（`source`）
 
 ```yaml
 units:
 - {name: marksman, index: 3, position: {x: 0, y: -50}}
 - {name: sabertooth, index: 8, position: {x: -105, y: -155}, source: delivered}
 - {name: rhino, index: 9, position: {x: 40, y: -60}, source: joined}
-recovered: [8]
 ```
 
 每支编队的 `source` 说明其在本回合的入场身份，战斗在开局一刻对三者加以区分：
@@ -249,15 +230,14 @@ recovered: [8]
 | `source` 取值 | 含义 |
 | --- | --- |
 | `legacy` | 前序回合遗留至今的旧编队（默认值，规范形式省略）。对局第 1 回合的先遣队属于 `joined`；人工布局可在任意回合建模 `legacy` 编队，合成回放会将其写入回合快照。 |
-| `delivered` | 本回合开启时由军官（如 `opening_unit` 周期机制）自动交付的小队：须符合交付军官指定的单位类型、等级不低于交付等级，且交付时自身无经验积累。 |
+| `delivered` | 本回合开启时由军官自动交付的小队。 |
 | `joined` | 本回合新入场编队：含第 1 回合开局先遣队、商店新购入编队与增援卡发入编队（须显式写出）。 |
 
 来源、索引区间与战斗规则约束：
 
-- **索引单调分段不变式**：原生分配器按创建时间顺次发号，因此全局编队索引必严格分属三个连续递进区间：**所有 `legacy` 索引 `<` 所有 `delivered` 与 `recovered` 索引 `<` 所有 `joined` 索引**。任何破坏区间顺序的声明一律拒绝。
-- **非传送侧翼约束**：单位只能在回合中跨区移动进入侧翼并处于 `travelling`；因此任何位于侧翼且 `travelling: false` 的编队，其 `source` 必为 `legacy`。
+- **索引单调分段不变式**：原生分配器按创建时间顺次发号，因此全局编队索引必严格分属三个连续递进区间：**所有 `legacy` 索引 `<` 所有 `delivered` 索引 `<` 所有 `joined` 索引**。任何破坏区间顺序的声明一律拒绝。
 - **战斗索敌差异（`IsOldUnit`）**：开战瞬间拥有武器且不阻挡的防御建筑选择初始朝向时，只从对方塔、炮台与 `IsOldUnit` 为真的目标（即 `legacy` 编队与 `delivered` 小队，**绝不含 `joined` 编队**）中按目标权重与角度距离评分择优转向，且 `delivered` 小队按位于棋盘原点 `(0, 0)` 参与评分与测角。
-- **`recovered`（战地回收索引集）**：按升序记录那些“在回合开启时由军官交付、随即在部署期被战地回收（Field Recovery）收回”的小队 `index`。这些小队在开战时已不在场上，不写入 `units`、索引与 `units[].index` 严格互斥且须落在 `delivered` 索引区间内，供[外部回放导入导出](#外部回放导入导出)在单回合还原决策中精确复现。
+- **非战斗回放上下文剥离**：已被战地回收的 `delivered` 编队索引在开战时不在棋盘上、不影响战斗演算，因此已从布局文档移除；外部回放无损导出时通过 `LayoutReplayContext`（由 `project::replay_context` 从 `State` 提取）显式提供，不在纯布局中保留 `recovered` 字段。
 - **回放开局采集**：从回放回合开局采集时，第 1 回合依 `MechTeam.IsOldUnit` 区分（真实先遣队为 `joined`，合成快照可含 `legacy`），第 2 回合起依开局分配器、军官交付事件与新购操作区分。
 
 ### 编队（`units`）
@@ -272,8 +252,8 @@ recovered: [8]
 - **`level`**：可选等级，范围 `1..=max_level`（标准 1v1 单位为 `1..=9`），缺省为 `1`。
 - **`exp`**：当前等级内经验槽位进度，写作 `"<current>/<maximum>"` 字符串（如 `12/650`）。`current` 为非负整数，`maximum` 须严格匹配当前 `ModPack` 的 `rules/entities/units/` 中该单位该等级（`1..=max_level`）对应的满槽上限（满经验条件为 `current >= maximum`，规范形式在 `current == 0` 时省略整个 `exp` 字段）。
 - **`rotated`**：可选布尔值，缺省 `false`，含义见上文[区域感知旋转](#区域感知旋转碰撞空间与网格对齐)。
-- **`equipments`**：该编队穿戴的装备蛇形英文名列表（缺省 `[]`），**严格按装配先后顺序排列（不可重排）**。每支编队基础拥有 1 个装备槽，每名阵营持有的军官叠加其在 `rules/entities/specialists/<slug>.json` 中定义的 `economy.equipment_slots`。列表长度超过可用槽位上限、为不可佩戴装备的单位（`rules/entities/units/` 中 `price.wears_equipment: false`）佩戴装备、或不满足 `rules/entities/equipments/<slug>.json` 中该装备的 `filter`（`UnitFilter`）匹配条件，一律拒绝。
-- **`travelling`**：可选布尔值，缺省 `false`。仅允许位于侧翼的单位声明 `true`（主区单位写 `true` 非法；第 2 回合侧翼单位写 `false` 或省略同样非法）。
+- **`equipments`**：该编队穿戴的装备蛇形英文名列表（缺省 `[]`），**严格按装配先后顺序排列（不可重排）**。布局层校验实体穿戴限制（不可佩戴装备的单位 `wears_equipment: false` 或不满足装备 `filter` 一律拒绝）；每支编队的装备槽位额度（基础 1 槽 + `equipment_expansion` 等经济军官扩展）归 Mode 层校验，纯布局不因过滤纯经济专家而拒绝多装备编队。
+- **`travelling`**：可选布尔值，缺省 `false`。仅允许位于侧翼的单位声明 `true`（主区单位写 `true` 非法）。
 
 ### 建筑（`constructions`）
 
@@ -287,14 +267,14 @@ recovered: [8]
 
 `index` 由 `ContraptionManager` 独立分配器按释放顺序赋予，永不复用、允许缺号、须非负且在列表中严格递增。规范采集时会校验护盾半径与最大能量是否匹配选定原生配置，并对拦截器/导弹投影的平面整数坐标严格拒绝对小数做四舍五入。
 
-### 战场技能（`battle_skills`）
+### 战场战术（`tactics`）
 
-`battle_skills` 同时描述两类与战场技能相关的棋盘状态：早先回合释放遗留至今的**滞留条目（`standing`）**，以及**本回合释放的战斗条目（`positions`）**。每条元素必居其一（同时出现或同时缺失均拒绝）。标准 1v1 仅覆盖当前规则包 `rules/entities/tactics/<slug>.json` 中以位置为目标且能影响战斗的技能；需要指定单位/建筑作为目标的辅助技能（如 `field_recovery`、`redeployment`、`intensive_training`）已即时改写对应属性，不进入布局 `battle_skills`。
+`tactics`（由旧 `battle_skills` 更名）同时描述两类与战场技能相关的棋盘状态：早先回合释放遗留至今的**滞留条目（`standing`）**，以及**本回合释放的战斗条目（`positions`）**。每条元素必居其一（同时出现或同时缺失均拒绝）。标准 1v1 仅覆盖当前规则包 `rules/entities/tactics/<slug>.json` 中以位置为目标且能影响战斗的技能；需要指定单位/建筑作为目标的辅助技能（如 `field_recovery`、`redeployment`、`intensive_training`）已即时改写对应属性，不进入布局 `tactics`。
 
 #### 滞留条目
 
 ```yaml
-battle_skills:
+tactics:
   - name: shield_airdrop
     standing: {position: {x: -285, y: -22}}
   - name: sticky_oil_bomb
@@ -325,7 +305,7 @@ battle_skills:
 
 - **位置元组长度与定长截断规则**：单点技能取 1 个目标中心；两点线式技能取 `[起点, 终点]`（第二点为实际坐标而非方向向量），且两点距离须落在当前规则包 `deployment.shape.length`（如 `incendiary_bomb` / `acid_blast` 140 米、`smoke_bomb` 160 米、`sticky_oil_bomb` 105 米、`ion_blast` 180 米）经向零整数截断（`MapVector`）后的可达像元范围内；`mobile_beacon`（含 `mobile_beacon_card`）取 3 个有序点：`[选中/起始点, 中间路径点, 终点]`。各技能所需静态与运行时 `GetEffectPositionCount()` 须严格一致（禁止截断或补齐）。
 - **Mobile Beacon 200 米截断规则**：每对相邻点之间必须能被客户端 200 米放置圆盘后的向零整数截断（`MapVector`）所覆盖——校验时检测对应整型截断像元矩形是否与 200 米圆盘相交（允许对角方向相切像元，但排除精确轴向延拓出的整米外切像元）。
-- **重复释放与语义不可交换性**：同技能可在一回合中合法释放多次（如导弹专家提供两枚导弹轰炸），故 `battle_skills` 中本回合释放段落代表严格有序的释放历史而非集合。**规范化器绝不可对本回合释放条目重排序**：同一阵营的散射类战场技能按释放顺序依次从该阵营唯一共享的 `FightTeam.random` 流中抽取散布坐标（蓝红两流相互独立，且均在每回合 `BattleSystem.OnEnterDeployment` 时重置）。相比之下，`units` 声明顺序不消耗共享随机流，因而允许按 `index` 规范重排。
+- **重复释放与语义不可交换性**：同技能可在一回合中合法释放多次（如导弹专家提供两枚导弹轰炸），故 `tactics` 中本回合释放段落代表严格有序的释放历史而非集合。**规范化器绝不可对本回合释放条目重排序**：同一阵营的散射类战场技能按释放顺序依次从该阵营唯一共享的 `FightTeam.random` 流中抽取散布坐标（蓝红两流相互独立，且均在每回合 `BattleSystem.OnEnterDeployment` 时重置）。相比之下，`units` 声明顺序不消耗共享随机流，因而允许按 `index` 规范重排。
 - **地图与敌塔几何校验**：编译器依据全图 `720 × 620` 边界（见上文[部署矩形区域](#部署矩形区域)）与敌方双塔固定局部中心 `(-140, 170)`、`(140, 170)` 在变更前做静态几何预检，并与战斗内核的技能释放边界校验保持一致。
 
 ---
@@ -341,17 +321,20 @@ battle_skills:
 - **分配器与还原顺序**：还原指令按固定顺序执行——先回收 `recovered`、再处理 `delivered` 小队、再还原带 `travelling` 或发生位姿变化的 `legacy` 编队、再按 `index` 升序创建并安置 `joined` 编队、最后激活本回合能量塔技能并按布局顺序释放战场技能。
 - **逆向无损校验**：从规范合成回放逆向还原 `layout` 时，读取器仅接纳当前加载 `ModPack` 对应兼容构建的规范单回合回放，并在还原后重新正向编码比对，拒绝任何未识别字段或非规范指令。真实整局外部回放的读取与顺序敏感告警边界见 [`match.md#1-外部回放导入为对局`](match.md#1-外部回放导入为对局)。
 
-### 2. 导出拒绝清单
+### 2. 转换上下文与导出拒绝清单
 
-即使布局静态编译合法，下列情况因单回合合成外部回放无法无损表达而报错拒绝并点名具体原因：
+纯 `layout` 剥离了与单场战斗无关的模式与回放溯源信息（具体场景变体 `map_id`、纯经济军官如赠兵专家或 `equipment_expansion`、已被回收的 `delivered` 编队索引）；通过 `LayoutReplayContext`（可由 `project::replay_context` 从 `State` 提取）可显式传入这些上下文以实现无损往返，禁止在信息缺失时猜测。
+
+即使布局静态编译合法，下列情况因单回合合成外部回放无法无损表达而明确报错拒绝并点名损失原因：
 
 1. 布局未指定非零 `seed`；
-2. 同一阵营在同一回合开启时触发了两名及以上军官交付小队；
-3. `delivered` 编队的单位类型不符交付军官定义，或其等级低于交付军官规定等级；
-4. 本回合有军官交付却缺少对应的 `delivered`/`recovered` 条目，或相反出现无交付军官对应的 `delivered`/`recovered`；
-5. 下一回合即将触发军官交付小队，但本回合 `joined` 编队存在跳号空洞（导致分配器滞后冲突）；
-6. `joined` 或 `delivered` 编队携带了既非 0、又不是 `level < 9` 满经验条的 `exp` 值；
-7. 某项单位科技在当前加载 `ModPack` 中查不到对应归属单位。
+2. 所选物理地图对应多个原生场景变体（如 `forest_eye` 对应 `1011`/`1012`、`railway_town` 对应 `1001`/`1031`/`1032`）且未在 `LayoutReplayContext` 中提供显式 `map_id`；
+3. 编队佩戴装备数超过基础槽位上限但未通过 `LayoutReplayContext` 提供相应纯经济扩展军官；
+4. 存在 `delivered` 编队，但纯布局缺失对应的纯经济交付专家且未通过 `LayoutReplayContext` 补全；
+5. 同一阵营在同一回合开启时触发了两名及以上军官交付小队，或 `delivered` 编队的单位类型/等级不符交付军官定义，或本回合有军官交付却缺少对应的 `delivered`/`recovered` 条目；
+6. 下一回合即将触发军官交付小队，但本回合 `joined` 编队存在跳号空洞（导致分配器滞后冲突）；
+7. `joined` 或 `delivered` 编队携带了既非 0、又不是 `level < max_level` 满经验条的 `exp` 值；
+8. 某项单位科技在当前加载 `ModPack` 中查不到对应归属单位。
 
 ---
 
@@ -361,24 +344,24 @@ battle_skills:
 
 | 字段 / 集合 | 规范顺序与省略条件 |
 | --- | --- |
-| 根级与阵营字段序 | 根级：`kind` → `game_build`（不同构建时）→ `map_id` → `seed` → `round` → `blue` → `red`；阵营：`officers` → `techs` → `blueprints` → `energy_tower_skills` → `tower_strengthen_levels` → `units` → `recovered` → `constructions` → `contraptions` → `battle_skills` |
-| `units`、`constructions`、`contraptions`、`recovered` | 按 `index` 升序 |
-| `officers`、`blueprints`、`energy_tower_skills` | 按各自底层数字 ID 升序（`officers` 可包含重复元素） |
+| 根级与席位字段序 | 根级：`kind` → `game_build`（不同构建时）→ `map`（非默认或显式写出时）→ `seed` → `round` → `sides`（按键字典序，标准 1v1 为 `north` 在前、`south` 在后）→ `structure_levels`（按键字典序，全零省略）；席位：`team` → `modifiers` → `techs` → `units` → `constructions` → `contraptions` → `tactics` |
+| `units`、`constructions`、`contraptions` | 按 `index` 升序 |
+| `modifiers` | 按规范 slug 字典序升序（专家类可包含重复元素） |
 | `techs` | 外层按单位 ID 升序，单位内部按科技 ID 升序 |
-| `tower_strengthen_levels` | 顺序固定为 `[energy_tower, research_center]`；若全零（`[0, 0]`）或空列表则**省略整个字段** |
-| `battle_skills` | **所有滞留条目排在最前**，先按 `name` 升序（`shield_airdrop` 先于 `sticky_oil_bomb`），同类内部护盾按 `(x, y)` 升序、油田按 `control_points` 升序；**其后接本回合释放条目且严格保持原有释放顺序（绝不重排）** |
+| `structure_levels` | 按建筑实例 ID 字典序；值为 `0` 的条目省略，全零时**省略整个字段** |
+| `tactics` | **所有滞留条目排在最前**，先按 `name` 升序（`shield_airdrop` 先于 `sticky_oil_bomb`），同类内部护盾按 `(x, y)` 升序、油田按 `control_points` 升序；**其后接本回合释放条目且严格保持原有释放顺序（绝不重排）** |
 | 默认值省略 | `game_build` 等于当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`）、空列表/空映射、单位 `level: 1`、`exp` 的 `current == 0`、`rotated: false`、`travelling: false`、`source: legacy`、`recordPosition == position`、`recordRotated == rotated`，以及全 7 点完整无裁切的油田 `grid_rows` 均省略 |
 
-> **外部回放导出的规范确定性**：启用 `convert` 特性时，在给定的 `(layout, seed, pack_version)` 三元组下，导出的单回合合成回放具备严格字节级确定性（玩家固定先蓝后红、回合升序、实体沿用布局序、还原指令按固定顺序写出）。
+> **外部回放导出的规范确定性**：启用 `convert` 特性时，在给定的 `(layout, context, seed, pack_version)` 元组下，导出的单回合合成回放具备严格字节级确定性（玩家固定先蓝后红、回合升序、实体沿用布局序、还原指令按固定顺序写出）。
 
-在文本排版层面，规范布局文档严格共用 [`match.md#规范形式`](match.md#规范形式) 所规定的**三条统一 YAML 拼写规则**（序列元素单行 flow 化、全标量键值单行 flow 化、其余保留块式），从而使每一支编队、建筑、装置、坐标对与技能条目占据单行。反序列化读取器同时兼容等价的块式写法。[MCFR 规范](../mcfr/mcfr.md) 中的 `layout.json` 使用相同的紧凑语义与集合顺序，显式写出构建和种子，按规范 JSON 编码。对同一份已规范布局再次执行规范化不会产生任何字节变动。
+在文本排版层面，规范布局文档严格共用 [`match.md#规范形式`](match.md#规范形式) 所规定的**三条统一 YAML 拼写规则**（序列元素单行 flow 化、全标量键值单行 flow 化、其余保留块式），从而使每一支编队、建筑、装置、坐标对与技能条目占据单行。反序列化读取器同时兼容等价的块式写法。[MCFR 规范](../mcfr/mcfr.md) 中的 `layout.json` 使用相同的紧凑语义与集合顺序，显式写出解析后的物理 `map`、`game_build` 和非零 `seed`，按规范 JSON 编码。对同一份已规范布局再次执行规范化不会产生任何字节变动。
 
 ### 展开形态（`mechcore format --expanded` 与 `convert --to layout --expanded`）
 
-- 与 [`state.md#4-展开态战场技能与-sub_effects-字段`](state.md#4-展开态战场技能与-sub_effects-字段) 及 [`rpc.md#rules请求`](../mechcore/rpc.md#rules请求) 的边界一致，展开形态的布局文档仅在消费 `GrRandom::team_stream(round, team)` 的两类随机圆打击技能 `battle_skills` 条目上额外展开只读衍生字段 `sub_effects`（紧凑态严格省略）：
+- 与 [`state.md#4-展开态战场技能与-sub_effects-字段`](state.md#4-展开态战场技能与-sub_effects-字段) 及 [`rpc.md#rules请求`](../mechcore/rpc.md#rules请求) 的边界一致，展开形态的布局文档仅在消费 `GrRandom::team_stream(round, team)` 的两类随机圆打击技能 `tactics` 条目上额外展开只读衍生字段 `sub_effects`（紧凑态严格省略）：
   - `orbital_bombardment`（15 项）与 `lightning_storm`（30 项）直接在条目上附带 `sub_effects: [{tick, position: {x, y}, radius}, ...]`（按释放宣言顺序消费 `GrRandom::team_stream(round, team)`）；
   - 其余 12 类静态打击/Buff/地形技能、所有 `standing` 滞留条目（含 `sticky_oil_bomb` 与 `shield_airdrop`）、5 种空投召唤、`mobile_beacon` 与 `shield_airdrop` 释放均禁止携带 `sub_effects`。
-- 读入侧对 `sub_effects` 执行与 `state` 同等严格的定点数重算校验（容差 `1e-3`）后剥离还原为内部紧凑结构；塔强化等级统一保持 `tower_strengthen_levels`，静态实体占位 `footprint`、塔固定局部坐标与其余技能的几何/时序参数（可确定性推导静态落地帧与 5 米油田圆格模板）均由 [`rules`](../mechcore/rpc.md#rules请求) 提供。
+- 读入侧对 `sub_effects` 执行与 `state` 同等严格的定点数重算校验（容差 `1e-3`）后剥离还原为内部紧凑结构；塔强化等级统一通过根级 `structure_levels` 引用地图具名实例，静态实体占位 `footprint`、地图具名建筑坐标与其余技能的几何/时序参数均由 [`rules`](../mechcore/rpc.md#rules请求) 提供。
 
 ---
 
@@ -388,11 +371,11 @@ battle_skills:
 
 | 排除字段 / 概念 | 排除原因 |
 | --- | --- |
-| `unit_modifications` | 单位专项改造在底层就是常规军官实体，统一写入 `officers`。 |
-| `research_blueprints` | 攻防强化连锁写入 `blueprints`；技能蓝图仅通过 `battle_skills` 释放影响战斗。 |
+| `officers`、`blueprints`、`energy_tower_skills`、`tower_strengthen_levels`、`recovered` | 战斗有效修正统一合并至 `sides.<slot>.modifiers`，纯经济实体与回放回收索引剥离出布局；塔等级由根级 `structure_levels` 按具名实例引用；`battle_skills` 更名为 `tactics`。 |
+| `map_id` | 布局绑定物理地图 slug（`map`）；模式场景变体 `map_id` 归属 `state`/`match` 与 `LayoutReplayContext`。 |
 | `reactor_core`、`supply` 与商店额度 | 属于经济与跨回合决胜资源（归属 `state`），与单场战斗棋盘无关；合成回放仅在内部按需填充临时 `supply`。 |
-| 独立于 `battle_skills` 的滞留物列表 | 游戏将滞留护盾与油田保存在面板技能槽的 `rangeItems` 内，归入 `battle_skills[].standing` 更忠实于真实结构。 |
-| 油田等地形材质名称 | 材质类型唯一取决于留下它的 `battle_skills[].name`。 |
+| 独立于 `tactics` 的滞留物列表 | 游戏将滞留护盾与油田保存在面板技能槽的 `rangeItems` 内，归入 `tactics[].standing` 更忠实于真实结构。 |
+| 油田等地形材质名称 | 材质类型唯一取决于留下它的 `tactics[].name`。 |
 | `standing` 中的 `active_sub_effects` 与 `remaining_rounds` | 存活油斑圆点已由 `grid_rows` 键集唯一表达；标准 1v1 油田跨回合仅可能剩 1 回合且单场战斗不依赖剩余回合数（对比 MCFR `terrains.remaining_rounds` 仅记录当时余寿）。 |
 | `opening_techs`、`reinforcement_techs` 与候选下标 | 布局表达结果状态而非获取路径，且候选卡片下标为瞬态值不具备静态稳定性。 |
 | 外部回放快照随机流状态 | 战斗仅消耗由 `seed` 和 `round` 派生的战斗随机流与单队随机流（见 [`state.md`](state.md#2-共享随机流与普通增援池)）。 |
