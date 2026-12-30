@@ -147,7 +147,7 @@ mechcore --version
 
 **`match` 转外部回放（转码，可选 `convert` 特性）。** 将对局导出为 `<out>` 处的外部回放文件；该回放可无损转回逐字节一致的同一对局文档（导出边界与拒绝条件见 [match.md](../document/match.md#2-对局导出为外部回放)）。无法编码的对局直接拒绝并说明原因。结果返回回放路径、地图、种子与回合信息。两类整局转码均拒绝 `--round`。缺少开局或完整前缀的截断对局不能编码为整局回放；若需导出其中某一可用回合，应先将其投影为布局再编码为单回合合成回放。
 
-**`layout`、`fight` 或 `mcfr` 转外部回放（转码，可选 `convert` 特性）。** 将布局导出为 `<out>` 处的单回合合成回放。输入为 `fight` 或 `mcfr` 时，先投影其内嵌起始布局；生成的回放仅携带该起始阵型，不携带原始决策、时间线或结算结果。仅 `layout` 输入接受 `--seed`（用于覆盖布局自身种子），且布局与 `--seed` 二者至少其一必须提供种子。布局须通过编译并满足[外部回放导入导出要求](../document/layout.md#外部回放导入导出)。结果返回回放路径、地图、种子与回合号。
+**`layout`、`fight` 或 `mcfr` 转外部回放（转码，可选 `convert` 特性）。** 将布局导出为 `<out>` 处的单回合合成回放。输入为 `fight` 或 `mcfr` 时，先投影其内嵌起始布局；生成的回放仅携带该起始阵型，不携带原始决策、时间线或结算结果。仅 `layout` 输入接受 `--seed`（用于覆盖布局自身种子），且布局与 `--seed` 二者至少其一必须提供种子。布局须通过编译并满足[外部回放导入导出要求](../document/layout.md#外部回放导入导出)（多场景物理地图、缺失纯经济赠兵专家或超默认装备槽的纯布局无上下文时 fail-closed 拒绝）。结果返回回放路径、物理地图 `map`、原生场景 `map_id`、种子与回合号。
 
 **`match` 转 `layout`（单回合投影）。** `--round <n>` 显式选择已记录回合；省略时选取流中最后一个状态（包括截断对局的最后一个已捕获状态）。不含部署状态的对局被拒绝。输出布局为该回合开战前的阵型，即对该回合开局态应用当回合决策后的投影结果；它只包含对局明确声明的事实，若当回合决策无法被规则结算则拒绝。省略 `<out>` 时向标准输出写出布局文档；提供 `<out>` 时写入目标路径并返回路径与回合号。
 
@@ -211,7 +211,7 @@ SQL 可包含一条或多条由分号 `;`（位于字符串与注释之外）分
 
 **事件分类型视图。** 每种事件类型都在 `events` 之上提供 `ev_<kind>` 视图（如 `ev_damage`、`ev_buff_removed`），仅筛选该类事件行并保留 `tick`、`ordinal`、对象引用以及该类型允许设置的负载列；带有 `reason` 的事件视图将其转为该事件专属枚举的标签名。
 
-**按部署位置查询编队。** `layout` 单行表提供 `game_build`、`map_id`、`seed` 与 `round`。`layout_units` 以 `side` 与稀疏部署索引 `placement` 为主键，经身份清单提供 `team_id`、`name` 与初始 `formation_id`。存活机甲的当前编队在发生阵营转换或战中衍生创建后可为 `null`。
+**按部署位置查询编队。** `layout` 单行表提供 `game_build`、`map`（物理地图 slug）、`seed` 与 `round`。`layout_units` 以 `side` 与稀疏部署索引 `placement` 为主键，经身份清单提供 `team_id`、`name` 与初始 `formation_id`。存活机甲的当前编队在发生阵营转换或战中衍生创建后可为 `null`。
 
 **身份与来源表。** `identities.json` 的七个分段映射为 `identities_buildings`、`identities_formations`、`identities_missiles`、`identities_shields`、`identities_skills`、`identities_terrains` 与 `identities_units`；`identities_buildings__members`、`identities_formations__members` 与 `identities_skills__positions` 保留各自数组内的 `ordinal`。在两帧快照之间诞生并阵亡的机甲仍保留身份记录，可通过父对象或召唤技能 ID 关联溯源。战场技能释放按阵营与布局序号标识，其实际结算子效果见 `ev_battle_skill_resolved`。仅从未进入过存活快照的召唤单位携带 `identities_units.initial_max_life`；仅从未进入过快照的部署或空投护盾携带 `identities_shields.initial_max_energy`。
 
@@ -225,7 +225,7 @@ SQL 可包含一条或多条由分号 `;`（位于字符串与注释之外）分
 
 ## `format`
 
-`format <document>` 将文档按规范形式写出，传入 `--write` 时原地覆写。支持 `layout`、`fight` 与 `match` 三种类型。文档顶部的连续注释块及其中的空行原样保留，文档内部的注释不予保留；无顶部注释块时的前导空行会被移除。对于声明了与当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`）不一致的旧构建号（`build` / `game_build`）的文档，`format` 仅做语法级规范拼写（以及战斗断言的 SQL 格式化），不改动 `build`、实体名或动作序列，且拒绝 `--expanded`（旧版本文档请使用 [`migrate`](#migrate) 迁移）。对当前版本对局文档，`--expanded` 将双方 `tech_loadout` 展开为单位到科技列表的完整映射（即使原值为 `"full"`），并将每回合的 `reinforce_pool`（开启增援时含第 0 回合）展开为完整活跃普通增援池卡牌列表（而非 `{removed, added}` 差值）；对当前版本布局或战斗文档，`--expanded` 为双方随机圆散布类 `battle_skills`（`orbital_bombardment`、`lightning_storm`）展开 `sub_effects`（存续型 `sticky_oil_bomb` 与静态几何技能保持紧凑，其几何、落地时间表与油污模板位于静态目录）；此外，`convert --to fight --expanded` 会同时输出完整的展开战果（[fight.md](../document/fight.md#展开战果expanded)），而 `format --expanded` 对战斗文档会规范化并保留已有的展开战果，不会为紧凑战果重新模拟。不传 `--expanded` 时，展开态输入（含 `sub_effects` 与展开战果）经校验后统一收口回紧凑规范形式。
+`format <document>` 将文档按规范形式写出，传入 `--write` 时原地覆写。支持 `layout`、`fight` 与 `match` 三种类型。文档顶部的连续注释块及其中的空行原样保留，文档内部的注释不予保留；无顶部注释块时的前导空行会被移除。对于声明了与当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`）不一致的旧构建号（`build` / `game_build`）的文档，`format` 仅做语法级规范拼写（以及战斗断言的 SQL 格式化），不改动 `build`、实体名或动作序列，且拒绝 `--expanded`（旧版本文档请使用 [`migrate`](#migrate) 迁移）。对当前版本对局文档，`--expanded` 将双方 `tech_loadout` 展开为单位到科技列表的完整映射（即使原值为 `"full"`），并将每回合的 `reinforce_pool`（开启增援时含第 0 回合）展开为完整活跃普通增援池卡牌列表（而非 `{removed, added}` 差值）；对当前版本布局或战斗文档，`--expanded` 为双方随机圆散布类 `tactics`（`orbital_bombardment`、`lightning_storm`）展开 `sub_effects`（存续型 `sticky_oil_bomb` 与静态几何技能保持紧凑，其几何、落地时间表与油污模板位于静态目录）；此外，`convert --to fight --expanded` 会同时输出完整的展开战果（[fight.md](../document/fight.md#展开战果expanded)），而 `format --expanded` 对战斗文档会规范化并保留已有的展开战果，不会为紧凑战果重新模拟。不传 `--expanded` 时，展开态输入（含 `sub_effects` 与展开战果）经校验后统一收口回紧凑规范形式。
 
 战斗断言中的 SQL 使用 `syntaqlite` 内置的 SQLite 方言与默认样式格式化：80 列行宽、2 空格缩进、关键字大写并以分号结尾，同时正确处理 SQL 字符串与注释。存在语法解析错误的断言会在写出文件前被拒绝。普通读取与规范序列化原样保留 SQL 文本，SQL 重写仅发生于 `format`。
 

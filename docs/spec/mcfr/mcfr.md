@@ -1,4 +1,4 @@
-# MCFR 规范（格式 0.30.0）
+# MCFR 规范（格式 0.31.0）
 
 ## 范围
 
@@ -10,9 +10,11 @@
 - 写入器原子发布保证与读取器 fail-closed 校验契约。
 
 ```text
-format = "0.30.0"
+format = "0.31.0"
 hash_profile = "30"
 ```
+
+容器格式由 `0.30.0` 升级至 `0.31.0` 仅反映内嵌 `layout.json` 切换为 Layout v2（物理 `map`、席位 `sides`、统一 `modifiers`、`tactics` 与根级 `structure_levels`）；逐帧战斗表、`identities.json`、结算结构以及 `hash_profile = "30"`（含域标签 `content-tick-0.30.0` / `content-result-0.30.0` 与 `hashed-content.txt`）保持逐比特不变。读取器严格要求 `meta.json.format == "0.31.0"`，拒绝旧版 `0.30.0` 归档。
 
 录制中的实体类型与语义字段对齐运行时加载的 [`ModPack`](../modpack/pack.md)（`rules/` 及可选 `compat/native_ids.json`）。任意遵循本格式契约与哈希剖面的生产者均可产出等价录制。
 
@@ -53,7 +55,7 @@ recording.mcfr
 | 成员路径 | 必需 | 逻辑内容 | 覆盖时间 | 物理编码 |
 | --- | --- | --- | --- | --- |
 | `meta.json` | 是 | 录制级元数据（版本、生产者、回合上下文、战斗结算与汇总哈希） | 整场录制 | Canonical JSON |
-| `layout.json` | 是 | 规范紧凑战斗起始布局（含解析后的非零 `seed`、`round` 与显式 `game_build`） | 整场录制 | Canonical JSON |
+| `layout.json` | 是 | 规范紧凑战斗起始布局（含解析后的显式物理 `map`、非零 `seed`、`round` 与显式 `game_build`） | 整场录制 | Canonical JSON |
 | `identities.json` | 是 | 不可变实体来源、编队成员槽位与跨表归属清单 | 整场录制 | Canonical JSON |
 | `ticks.parquet` | 是 | 纯 2 列逐帧摘要表（`tick`、`tick_hash`） | `T(0)..T(n)` | Parquet（ZSTD） |
 | `units.parquet` | 否 | 存活 `FightMech` 的完整逐帧状态 | `S(0)..S(n)` | Parquet（ZSTD） |
@@ -92,11 +94,12 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 `layout.json` 遵循[规范 JSON 成员通用约定](#规范-json-成员通用约定)，承载该场战斗的规范紧凑起始布局，语义与校验规则完全遵循 [`layout.md`](../document/layout.md)：
 
 - 顶层 `kind` 固定为 `"layout"`；
+- `map` 必填且为解析后的非空物理地图 slug（写入器在源布局省略 `map` 时按目录默认物理地图补齐，内存录制与文件录制保持一致）；
 - `seed` 必填且为最终解析得到的非零 `i32`（拒绝缺失或 `0`）；
 - `round` 必填且必须与 `meta.json` 中的 `durable_context.combat_round` 相等；
 - `game_build` 显式写出，标明该布局所依据的构建目录；
 - 严格采用紧凑形态，**不包含** `layout --expanded` 的只读衍生 `sub_effects` 浮点展开字段，省略与 [`layout.md#规范形式`](../document/layout.md#规范形式) 默认值等价的可选字段；
-- `blue` / `red` 各集合保持 [`layout.md#规范形式`](../document/layout.md#规范形式) 的规范顺序（本回合释放的 `battle_skills` 严格保持释放顺序）。
+- `sides` 各席位与 `structure_levels` 保持 [`layout.md#规范形式`](../document/layout.md#规范形式) 的规范顺序（本回合释放的 `tactics` 严格保持释放顺序）。
 
 `layout.json` 服务于自包含回放、`mechcore verify`、导出与元数据校验；外部 CLI 仍支持 YAML 布局文档读写。
 
@@ -314,14 +317,14 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
    - 覆盖录制中出现过的全部战场护盾，按 `source_kind` 区分来源关联：
      - `contraption`：`{ contraption_index: i32, shield_id: u64, source_kind: "contraption", team_id: u32 }`；
      - 本回合空投 `commander_skill`：`{ shield_id: u64, skill_id: u64, source_kind: "commander_skill", team_id: u32 }`（引用 `skills[].skill_id`）；
-     - 跨回合滞留 `commander_skill`：`{ layout_ordinal: u32, shield_id: u64, source_kind: "commander_skill", team_id: u32 }`（引用 `layout.json` 对应阵营 `battle_skills` 的 0-based 数组下标；与 `skill_id` 严格互斥）；
+     - 跨回合滞留 `commander_skill`：`{ layout_ordinal: u32, shield_id: u64, source_kind: "commander_skill", team_id: u32 }`（引用 `layout.json` 对应阵营席位 `sides.<slot>.tactics` 的 0-based 数组下标，计入滞留与本回合释放条目；与 `skill_id` 严格互斥）；
      - `owner_advanced`：`{ owner: ObjectRef, shield_id: u64, source_kind: "owner_advanced", team_id: u32 }`；
      - `spawned_temporary`：`{ owner: ObjectRef, shield_id: u64, source_kind: "spawned_temporary", team_id: u32 }`。
 
    - 仅当装置或战场技能护盾（`contraption` 或 `commander_skill`，含滞留盾）在整场录制中从未出现于 `shields.parquet` 时，上述记录须额外包含 `initial_max_energy: i32`，值为创建时原生 `GetMaxEnergy()` 的正整数结果。其余记录禁止该键。
 
 5. **`skills[]`**（按 `skill_id` 严格升序）：
-   - 覆盖 `layout.json` 双方 `battle_skills` 中的全部**本回合战斗释放条目**（带 `positions` 者；不含早先回合的 `standing` 滞留条目）。
+   - 覆盖 `layout.json` 双方席位 `sides.<slot>.tactics` 中的全部**本回合战斗释放条目**（带 `positions` 者；不含早先回合的 `standing` 滞留条目；`layout_ordinal` 为该条目在 `tactics` 数组含滞留条目在内的 0-based 下标）。
    - `skill_id` 按[身份编号与平局规则](#身份编号与平局规则)从 `1` 起连续分配。
    - 字段：`{ layout_ordinal: u32, name: string, positions: [QVec3, ...], skill_id: u64, skill_type_id: u32, team_id: u32, trigger_tick: u32 | null }`。
    - `positions` 为世界坐标系 Q32.32 `QVec3` 数组（单点技能长度 1，线式技能 `[起点, 终点]` 长度 2，`mobile_beacon` / `mobile_beacon_card` 长度 3），保持声明顺序。
@@ -332,7 +335,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
    - 字段：`{ origin: TerrainOrigin, team_id: u32 | null, terrain_id: u64, terrain_type: TerrainType }`（`terrain_type` 使用枚举名字符串，如 `"fire"`、`"oil"`、`"acid"`）。
    - `origin` 按 `kind` 区分四种形态：
      - `{ kind: "battle_skill", skill_id: u64, sub_index: u32 }`（本回合地形战场技能生成的地块，`sub_index` 为 `0`-based 子效果下标）；
-     - `{ kind: "standing_oil", layout_ordinal: u32, sub_index: u32 }`（跨回合滞留油田地块，`layout_ordinal` 指向 `layout.json` 对应阵营 `battle_skills` 下标，`sub_index ∈ 0..count`，标准 1v1 `sticky_oil_bomb` 为 `0..=6`）；
+     - `{ kind: "standing_oil", layout_ordinal: u32, sub_index: u32 }`（跨回合滞留油田地块，`layout_ordinal` 指向 `layout.json` 对应阵营席位 `sides.<slot>.tactics` 含滞留条目在内的 0-based 下标，`sub_index ∈ 0..count`，标准 1v1 `sticky_oil_bomb` 为 `0..=6`）；
      - `{ kind: "unit", owner: ObjectRef }`（由单位技能或死亡效果直接留下的地形，如火焰、酸液、沙雾 `fog_sand`）；
      - `{ ignited_by: ObjectRef, kind: "ignited_oil", oil_origin: OilOrigin }`（由油田被引燃转换而成的火焰地形，同时保留引燃者 `ignited_by` 与原油田来源 `oil_origin`：`ignited_by` 合法类型为 `unit`（单位火伤引燃）、`battle_skill`（战场技能引燃）或 `terrain`（相邻火焰地形连锁引燃，直接引用触发连锁引燃的相邻火焰 `terrain(terrain_id)`）；`OilOrigin` 为单位额外武器铺油的 `{ kind: "unit", owner: ObjectRef }`、本回合释放的 `{ kind: "battle_skill", skill_id: u64, sub_index: u32 }` 或 `{ kind: "standing_oil", layout_ordinal: u32, sub_index: u32, team_id: u32 }`）。嵌套的 `team_id` 为原油田的部署阵营，与 `layout_ordinal`、`sub_index` 一起定位原油田。外层 `team_id` 为火焰所属阵营，两者可不同。未引燃的滞留油田直接使用外层阵营。
 
@@ -362,7 +365,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
     "logic_step": { "denominator": 20, "numerator": 1 },
     "time_units_per_second": 2000
   },
-  "format": "0.30.0",
+  "format": "0.31.0",
   "game_build": "<pack_version>",
   "hash_profile": "30",
   "producer": "game",
@@ -397,7 +400,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 | 字段 | JSON 类型与取值 | 含义 |
 | --- | --- | --- |
 | `durable_context` | 对象（`DurableContext`） | 单回合内恒定的时间步与回合上下文 `D` |
-| `format` | 字符串，固定 `"0.30.0"` | 物理容器与逻辑契约版本（`MCFR_FORMAT`） |
+| `format` | 字符串，固定 `"0.31.0"` | 物理容器与逻辑契约版本（`MCFR_FORMAT`） |
 | `game_build` | 非空 UTF-8 字符串 | 录制所依据的规则包兼容构建标识（对齐当前加载 `ModPack` 的 `compat_build` / `pack_version`） |
 | `hash_profile` | 字符串，固定 `"30"` | 内容哈希剖面编号（`HASH_PROFILE`），独立于 `format` |
 | `producer` | 字符串，`"game"` 或 `"simulator"` | 录制生产者：原生游戏或本仓库模拟器 |
@@ -1026,7 +1029,7 @@ finish(settlement, identities)
 - **地形（`terrain_id`）**：
   - 开局已存在地形（`S(0)` 滞留油田）按 `(terrain_type, controller_item_index)` 升序编号；战斗中经 `RangeItemSystem.OnAddRangeItem` 新建的地形（含同帧生灭而无状态行的地形）按原生创建顺序连续递增追加编号。离开控制器集合的地形指针立即墓碑化，其 `terrain_id` 永不复用。
 - **战场技能（`skill_id`）**：
-  - 全部本回合战斗释放条目按 `(team_id, layout_ordinal)` 严格升序连续编号 `1..=K`（先蓝方 `team_id = 0` 按 `layout.blue.battle_skills` 数组下标序，再红方 `team_id = 1` 按 `layout.red.battle_skills` 数组下标序）。
+  - 全部本回合战斗释放条目按 `(team_id, layout_ordinal)` 严格升序连续编号 `1..=K`（先蓝方 `team_id = 0` 按蓝方席位 `tactics` 数组下标序，再红方 `team_id = 1` 按红方席位 `tactics` 数组下标序）。
 - **投射物（`projectile_id`）**：
   - 按 `projectile_released` 观测顺序从 `1` 连续递增编号。
 

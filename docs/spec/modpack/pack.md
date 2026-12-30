@@ -229,6 +229,7 @@
     - 留场油污的 5 米网格尺寸由源技能 `deployment.shape` 半径（`line.width`）经圆格模板推导，并受 **32 格上限**约束（超过 32 格的跨回合油污技能在目录编译期 fail-closed 拒绝）；有效 `sub_index` 范围为源技能的 `0..count`。
   - **护盾拦截与地形裁剪**：下落中的地形效果可被任一方的护盾拦截；拦截后不生成地形，若声明 `buff: BuffSpec`，则以拦截点为中心对范围内未受己方护盾保护的单位施加该效果，来源保留为施放技能。正常落地时按 5 米网格裁去护盾覆盖区域。
 - **塔建筑托管设施行动与升级**：`rules/tactics/facilities.json` 已废弃并由加载器显式拒绝；设施行动（`actions`）与设施升级（`upgrades`）直接定义在对应 `kind: "tower"` 建筑文件内（详见 [`unit.md`](unit.md#1-基地能量塔kind-tower)），编译期按全局唯一 `slug` 派生索引，确保单一真源。
+- **自动导出命名阵营修正（`side_modifiers`）**：引擎在规则校验与目录编译期直接从 `specialists`、`structures.*.upgrades` 与 `structures.*.actions` 中所有 `effects` 非空的条目自动导出命名阵营修正表（独立加载合并规则树可重建同一张表），并强制校验跨表战斗修正 slug 全局唯一（重名歧义一律 fail-closed 拒绝）；空 `effects[]` 的纯经济实体不进入战斗修正表，在 `layout` 中引用时按纯经济项显式拒绝。
 - **`modes/<mode>/mode.json`** 声明 `{"driver":"standard"}`。完整模式要求四个文件，叠层可按文件局部覆写。合并结果中的入口为 `modes.<mode>.mode`。
 - **`modes/<mode>/economy.json`**：对局经济常量（`technology_repeat_step`、`reinforce_decline`、`round_supply`）。
 - **`modes/<mode>/opening.json`**：开局配置（`default_scenario`、`starters`、`specialist_groups` [同一专精不得重复出现在多个分组中]、可选 `scenario_defaults` [`slots`、`structure_groups`、`centers`、`core_hp`、`max_round`]、`scenarios` [映射至已声明的 `rules/maps/<map>.json`，按需覆写场景默认值并绑定双席位 `slots: [blue_slot, red_slot]`]、`opening_structures`）；单位回合发牌池集合由 `reinforcements.json` 的 `pools` 推导。

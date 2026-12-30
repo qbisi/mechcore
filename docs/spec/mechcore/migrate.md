@@ -94,7 +94,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 
 ### 1. `layout` 迁移
 
-1. 对 `blue` / `red` 下全部实体名字段（单位、军官、装备、科技、战场技能、能量塔技能、蓝图、建筑、装置）执行 `compat/aliases.json` 规范化映射，并刷新单位 `exp` 上限；
+1. 对 `sides.<slot>` 下全部实体名字段（单位、命名修正 `modifiers`、装备、科技、战术 `tactics`、建筑、装置）执行 `compat/aliases.json` 规范化映射，并刷新单位 `exp` 上限；
 2. 将 `game_build` 更新为当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`；按规范形式省略 `game_build`）；
 3. 经当前规则包的布局解析器与静态布局编译器全量校验，通过后以规范形式（或 `--expanded`）写出。
 
