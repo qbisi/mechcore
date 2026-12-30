@@ -1,7 +1,7 @@
 """Run the PR comparison using synthetic reference fights or optional corpus fixtures.
 
     python3 scripts/benchmark/suite.py ./before ./after results.json
-    python3 scripts/benchmark/suite.py --profile packs/reference ./before ./after results.json
+    python3 scripts/benchmark/suite.py --profile packs/mechabellum ./before ./after results.json
     python3 scripts/benchmark/suite.py --profile packs/mechabellum --suite corpus ./before ./after results.json
 
 Print a Markdown table and keep the checked samples and phase timings in JSON.
@@ -242,7 +242,7 @@ def _select_suite(suite: str, pack_id: str) -> str:
 
 
 def default_profile() -> str:
-    return os.environ.get("MECHCORE_PROFILE") or "packs/reference"
+    return os.environ.get("MECHCORE_PROFILE") or "packs/mechabellum"
 
 
 def _normalize_profile_target(raw: str | Path) -> str:
@@ -346,7 +346,7 @@ if __name__ == "__main__":
         "--profile",
         type=str,
         default=None,
-        help="ModPack profile target: named profile, *.json file, pack dir, .mpack, or <id>[@<ver>] (defaults to MECHCORE_PROFILE or packs/reference)",
+        help="ModPack profile target: named profile, *.json file, pack dir, .mpack, or <id>[@<ver>] (defaults to MECHCORE_PROFILE or packs/mechabellum)",
     )
     parser.add_argument(
         "--suite",

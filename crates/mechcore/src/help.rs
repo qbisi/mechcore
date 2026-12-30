@@ -129,7 +129,7 @@ DESCRIPTION:
   nor `MECHCORE_PROFILE` is set; `use --clear` removes the default marker.
 
 EXAMPLES:
-  {program} pack profile set dev --base packs/reference
+  {program} pack profile set dev --base packs/my-pack
   {program} pack profile set hd --base my-pack@1.0.0 --overlay hd-assets
   {program} pack profile use hd
   {program} pack profile show hd --format text"
@@ -229,7 +229,7 @@ TOOLING MODES (used by external alignment harnesses):
       candidate YAML from paired game and simulator recordings.
 
 EXAMPLES:
-  {program} --profile packs/reference verify layout.yaml
+  {program} --profile packs/my-pack verify layout.yaml
   find tests -name '*.yaml' | {program} --profile dev verify"
         ),
         ["convert"] => format!(

@@ -347,21 +347,20 @@ impl Simulation {
 
 #[cfg(test)]
 mod tests {
-    use std::{path::Path, sync::atomic::AtomicBool};
+    use std::sync::atomic::AtomicBool;
 
     use mechcore_mcfr::Recording;
 
     use crate::{ObservationPlan, Record, SimulationCatalog, SimulationOptions, simulate};
 
     fn reference_catalog() -> SimulationCatalog {
-        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        SimulationCatalog::load_pack(pack_dir).expect("reference pack compiles")
+        SimulationCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+            .expect("sandbox pack compiles")
     }
 
     #[test]
     fn flank_travel_time_rate_halves_transit_duration_and_doubles_each_heal() {
-        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let mut pack = mechcore_modpack::ModPack::load(pack_dir).expect("load reference pack");
+        let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
         std::sync::Arc::make_mut(&mut pack.rules)
             .specialists
             .insert(
@@ -622,8 +621,7 @@ red:
 
     #[test]
     fn super_deployment_config_rejects_invalid_world_parameters() {
-        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let base_pack = mechcore_modpack::ModPack::load(&pack_dir).expect("load reference pack");
+        let base_pack = mechcore_modpack::testing::sandbox_pack().clone();
 
         let mut bad_time = base_pack.clone();
         std::sync::Arc::make_mut(&mut bad_time.rules)

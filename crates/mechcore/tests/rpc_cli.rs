@@ -1602,7 +1602,7 @@ fn rpc_layout_context_and_timeline_roundtrip() {
 
 #[test]
 fn rpc_assets_manifest_and_file_read() {
-    let reference_pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+    let reference_pack = support::reference_pack();
     let mut child = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env("MECHCORE_PROFILE", &reference_pack)
         .args(["rpc", "--parallel", "1"])

@@ -1066,7 +1066,6 @@ impl Simulation {
 
 #[cfg(test)]
 mod tests {
-    use std::{path::Path, sync::OnceLock};
 
     use mechcore_mcfr::EventPayload;
     use mechcore_modpack::{
@@ -1085,11 +1084,7 @@ mod tests {
     };
 
     fn base_reference_pack() -> &'static ModPack {
-        static PACK: OnceLock<ModPack> = OnceLock::new();
-        PACK.get_or_init(|| {
-            let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-            ModPack::load(pack_dir).expect("reference pack loads")
-        })
+        mechcore_modpack::testing::sandbox_pack()
     }
 
     fn build_sim(pack: &ModPack, yaml: &[u8]) -> Simulation {

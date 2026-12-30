@@ -1396,7 +1396,6 @@ impl Simulation {
 
 #[cfg(test)]
 mod tests {
-    use std::{path::Path, sync::OnceLock};
 
     use mechcore_document::random::GrRandom;
     use mechcore_mcfr::EventPayload;
@@ -1418,11 +1417,7 @@ mod tests {
     };
 
     fn base_reference_pack() -> &'static ModPack {
-        static PACK: OnceLock<ModPack> = OnceLock::new();
-        PACK.get_or_init(|| {
-            let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-            ModPack::load(pack_dir).expect("reference pack loads")
-        })
+        mechcore_modpack::testing::sandbox_pack()
     }
 
     fn build_sim(pack: &ModPack, yaml: &[u8]) -> Simulation {
@@ -1490,7 +1485,7 @@ mod tests {
     #[test]
     fn flat_armor_scales_by_level_floors_at_one_withholds_on_flank_and_disables_on_emp() {
         let pack = base_reference_pack().clone();
-        // `brawler.armor_plates` in packs/reference grants [50, 100, 150, ...].
+        // `brawler.armor_plates` in the sandbox pack grants [50, 100, 150, ...].
         let yaml = br"kind: layout
 round: 2
 seed: 42

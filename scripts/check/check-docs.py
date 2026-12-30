@@ -2,7 +2,7 @@
 """Check what a machine can check about the documents and ModPack v2 packs.
 
 Relative links resolve, section anchors exist, readmes are spelled README.md,
-no document repeats a paragraph unintentionally, packs/reference/ satisfies the
+no document repeats a paragraph unintentionally, no redundant version pins appear,
 ModPack v2 manifest and zero-ID rules/ contract, and no tracked file carries
 stray 5-part version pins. When the optional commercial alignment directory
 (`packs/mechabellum/`) is present, this script also validates Mechabellum pack
@@ -560,18 +560,6 @@ def _check_modpack_v2(
     return manifest
 
 
-def check_reference_pack(fail, root=REPO):
-    """Validate packs/reference/ ModPack v2 zero-ID contract (core check)."""
-    _check_modpack_v2(
-        root / "packs" / "reference",
-        "packs/reference",
-        "reference",
-        fail,
-        require_compat=False,
-        forbid_compat=True,
-    )
-
-
 def check_mechabellum_pack(fail, root=REPO, skipped=None):
     """Verify packs/mechabellum/ ModPack v2 structure & alignment to GAME_VERSION."""
     mech_dir = root / "packs" / "mechabellum"
@@ -615,7 +603,6 @@ def main(argv=None):
     check_links(paths, problems.append, root)
     check_readme_naming(problems.append, root)
     check_repeated_paragraphs(paths, problems.append, root)
-    check_reference_pack(problems.append, root)
     check_version_pins(problems.append, root)
     check_mechabellum_pack(problems.append, root, skipped)
 

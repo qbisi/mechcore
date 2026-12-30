@@ -12,7 +12,14 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 fn reference_pack() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference")
+    static DIR: std::sync::OnceLock<TempDir> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        mechcore_modpack::testing::write_sandbox_dir(tmp.path()).expect("write sandbox dir");
+        tmp
+    })
+    .path()
+    .to_path_buf()
 }
 
 fn mechcore_with_store(store: &Path) -> Command {

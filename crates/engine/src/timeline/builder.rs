@@ -2854,7 +2854,6 @@ mod tests {
         TransitionFrom,
     };
     use mechcore_modpack::pack_rules::{Effect, TechSpec};
-    use std::path::Path;
     use std::sync::Arc;
 
     fn test_unit_with_buffs(id: u64, tech_disabled: Vec<TickSpan>, buffs: Vec<BuffSpan>) -> Unit {
@@ -2891,8 +2890,8 @@ mod tests {
     #[test]
     #[allow(clippy::too_many_lines)]
     fn death_explosion_respects_emp_state_at_death_tick() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let base_catalog = CompiledCatalog::load_pack(dir).expect("reference pack loads");
+        let base_catalog = CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+            .expect("sandbox pack compiles");
         let mut rules = (*base_catalog.rules).clone();
         rules
             .units

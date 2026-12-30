@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use mechcore_modpack::{ModPack, pack_rules};
 
 use crate::{
@@ -10,8 +8,8 @@ use crate::{
 
 #[test]
 fn reference_specialists_upgrades_and_free_redeploy_equipment_apply_cleanly() {
-    let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-    let sim = SimulationCatalog::load_pack(pack_dir).expect("reference catalog");
+    let sim = SimulationCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+        .expect("sandbox catalog");
     let sniper = sim.config.units.get("sniper").unwrap();
     let brawler = sim.config.units.get("brawler").unwrap();
     let base_sniper = Stats::at_level(sniper, 1).unwrap();
@@ -96,8 +94,7 @@ fn reference_specialists_upgrades_and_free_redeploy_equipment_apply_cleanly() {
 
 #[test]
 fn reference_conditional_and_allied_aura_equipments_gate_and_compound() {
-    let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-    let mut pack = ModPack::load(pack_dir).expect("load reference pack");
+    let mut pack = load_reference_pack();
     let rules = std::sync::Arc::make_mut(&mut pack.rules);
     rules.equipments.insert(
         "solo_boost".to_owned(),
@@ -202,8 +199,7 @@ fn reference_conditional_and_allied_aura_equipments_gate_and_compound() {
 
 #[test]
 fn other_allies_aura_skips_wearer_even_without_exclude_equipment() {
-    let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-    let mut pack = ModPack::load(pack_dir).expect("load reference pack");
+    let mut pack = load_reference_pack();
     std::sync::Arc::make_mut(&mut pack.rules).equipments.insert(
         "allied_banner".to_owned(),
         pack_rules::EquipmentSpec {
@@ -238,8 +234,8 @@ fn other_allies_aura_skips_wearer_even_without_exclude_equipment() {
 
 #[test]
 fn reference_facility_actions_filter_stats_and_treat_economy_actions_as_noops() {
-    let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-    let sim = SimulationCatalog::load_pack(pack_dir).expect("reference catalog");
+    let sim = SimulationCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+        .expect("sandbox catalog");
     let ids = &sim.document.ids.facility_actions;
     let range_id = ids["enhanced_range"];
     let speed_id = ids["high_mobility"];
@@ -308,8 +304,7 @@ fn reference_facility_actions_filter_stats_and_treat_economy_actions_as_noops() 
 
 #[test]
 fn facility_action_with_deferred_effect_fails_closed() {
-    let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-    let mut pack = ModPack::load(pack_dir).expect("load reference pack");
+    let mut pack = load_reference_pack();
     std::sync::Arc::make_mut(&mut pack.rules)
         .facility_actions
         .insert(
@@ -341,8 +336,7 @@ fn facility_action_with_deferred_effect_fails_closed() {
 
 #[test]
 fn deferred_flag_fails_closed_for_technologies_equipments_and_specialists() {
-    let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-    let mut pack = ModPack::load(pack_dir).expect("load reference pack");
+    let mut pack = load_reference_pack();
     let rules = std::sync::Arc::make_mut(&mut pack.rules);
     rules.units.get_mut("sniper").unwrap().technologies.insert(
         "future_tech".to_owned(),
@@ -433,13 +427,7 @@ fn deferred_flag_fails_closed_for_technologies_equipments_and_specialists() {
 }
 
 fn load_reference_pack() -> ModPack {
-    static REFERENCE_PACK: std::sync::OnceLock<ModPack> = std::sync::OnceLock::new();
-    REFERENCE_PACK
-        .get_or_init(|| {
-            let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-            ModPack::load(pack_dir).expect("load reference pack")
-        })
-        .clone()
+    mechcore_modpack::testing::sandbox_pack().clone()
 }
 
 fn insert_tech(pack: &mut ModPack, unit: &str, slug: &str, effects: Vec<pack_rules::Effect>) {

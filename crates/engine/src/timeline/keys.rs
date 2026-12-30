@@ -324,15 +324,14 @@ impl BuffKeyTable {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
     use std::sync::Arc;
 
     use super::*;
     use mechcore_modpack::NativeIds;
 
     fn build_buff_key_test_catalog() -> CompiledCatalog {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let base_catalog = CompiledCatalog::load_pack(dir).expect("packs/reference loads");
+        let base_catalog = CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+            .expect("sandbox pack compiles");
         let mut rules = (*base_catalog.rules).clone();
 
         let template = rules

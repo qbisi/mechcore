@@ -864,8 +864,14 @@ fn validate_asset_ref(context: &str, asset: &AssetRef) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    fn reference_pack_dir() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference")
+    fn reference_pack_dir() -> &'static Path {
+        static DIR: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        DIR.get_or_init(|| {
+            let tmp = tempfile::tempdir().expect("tempdir");
+            crate::testing::write_sandbox_dir(tmp.path()).expect("write sandbox dir");
+            tmp
+        })
+        .path()
     }
 
     #[test]

@@ -46,9 +46,8 @@ python3 scripts/benchmark/compare.py ./before ./after simulate tests/corpus/1572
 ```
 
 The first two commands run the PR suite. By default it uses `MECHCORE_PROFILE`
-or `packs/reference`. It selects synthetic fights for the reference pack or
-when corpus fixtures are missing. The second command requires the corpus
-fixtures. The last two commands select individual cases.
+or `packs/mechabellum`. The second command selects the corpus fixtures
+explicitly. The last two commands select individual cases.
 
 Each fight supplies five rows in the report. `convert` hashes
 the fight and writes MCFR in separate runs. Warm `rpc simulate` measures a

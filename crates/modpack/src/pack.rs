@@ -583,6 +583,25 @@ impl ModPack {
                 .map_err(|error| format!("invalid aliases JSON: {error}"))?,
             None => AliasesCatalog::default(),
         };
+        Self::from_validated_parts(manifest, rules, native_ids, aliases)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn from_manifest_and_rules(
+        manifest: PackManifest,
+        rules: PackRules,
+    ) -> Result<Self, String> {
+        manifest.validate()?;
+        rules.validate()?;
+        Self::from_validated_parts(manifest, rules, None, AliasesCatalog::default())
+    }
+
+    fn from_validated_parts(
+        manifest: PackManifest,
+        rules: PackRules,
+        native_ids: Option<Arc<NativeIds>>,
+        aliases: AliasesCatalog,
+    ) -> Result<Self, String> {
         let behaviors = BehaviorSet::from_rules(&rules)?;
         let _ = behaviors.compile_for_rules(&rules)?;
         let fingerprint = compute_fingerprint(&rules, native_ids.as_deref(), &behaviors)?;
@@ -1144,14 +1163,24 @@ pub(crate) fn load_optional_compat_value(
 mod tests {
     use super::*;
 
+    fn sandbox_dir() -> &'static Path {
+        static DIR: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        DIR.get_or_init(|| {
+            let tmp = tempfile::tempdir().expect("tempdir");
+            crate::testing::write_sandbox_dir(tmp.path()).expect("write sandbox dir");
+            tmp
+        })
+        .path()
+    }
+
+    #[cfg(feature = "mechabellum-tests")]
     fn repo_packs_dir() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs")
     }
 
     #[test]
     fn loads_reference_pack() {
-        let pack = ModPack::load(repo_packs_dir().join("reference"))
-            .expect("reference pack loads cleanly");
+        let pack = ModPack::load(sandbox_dir()).expect("reference pack loads cleanly");
         assert_eq!(pack.manifest.id, "reference");
         assert_eq!(pack.manifest.version, "1.0.0");
         assert_eq!(pack.fingerprint.len(), 64);
@@ -1212,8 +1241,8 @@ mod tests {
         )
         .expect("write overlay guardian");
 
-        let base = ModPack::load(repo_packs_dir().join("reference")).expect("base");
-        let overlaid = ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&overlay])
+        let base = ModPack::load(sandbox_dir()).expect("base");
+        let overlaid = ModPack::load_with_overlays(sandbox_dir(), &[&overlay])
             .expect("overlay applies cleanly");
 
         assert_eq!(overlaid.overlays.len(), 1);
@@ -1260,8 +1289,7 @@ mod tests {
             r#"{"schema_version":2,"kind":"overlay","id":"bad","version":"1.0.0","extends":"other","rules_dir":"rules"}"#,
         )
         .expect("write");
-        let err = ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&bad_extends])
-            .unwrap_err();
+        let err = ModPack::load_with_overlays(sandbox_dir(), &[&bad_extends]).unwrap_err();
         assert!(err.contains("extends"), "{err}");
 
         // Truly empty overlay fails closed.
@@ -1272,13 +1300,10 @@ mod tests {
             r#"{"schema_version":2,"kind":"overlay","id":"empty","version":"1.0.0","extends":"reference"}"#,
         )
         .expect("write");
-        let empty_err =
-            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&empty_dir])
-                .unwrap_err();
+        let empty_err = ModPack::load_with_overlays(sandbox_dir(), &[&empty_dir]).unwrap_err();
         assert!(empty_err.contains("is empty"), "{empty_err}");
         let assets_empty_err =
-            LoadedAssets::load_with_overlays(repo_packs_dir().join("reference"), &[&empty_dir])
-                .unwrap_err();
+            LoadedAssets::load_with_overlays(sandbox_dir(), &[&empty_dir]).unwrap_err();
         assert!(assets_empty_err.contains("is empty"), "{assets_empty_err}");
 
         // Pure asset-only overlay is accepted.
@@ -1300,9 +1325,7 @@ mod tests {
             r#"{"schema_version":2,"kind":"overlay","id":"missing-rules","version":"1.0.0","extends":"reference","rules_dir":"rules"}"#,
         )
         .expect("write");
-        let err =
-            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&missing_rules])
-                .unwrap_err();
+        let err = ModPack::load_with_overlays(sandbox_dir(), &[&missing_rules]).unwrap_err();
         assert!(
             err.contains("missing overlay pack rules directory"),
             "{err}"
@@ -1351,8 +1374,7 @@ mod tests {
         )
         .expect("write");
         let beh_err =
-            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&legacy_beh_overlay])
-                .unwrap_err();
+            ModPack::load_with_overlays(sandbox_dir(), &[&legacy_beh_overlay]).unwrap_err();
         assert!(beh_err.contains("unknown field `machine`"), "{beh_err}");
 
         // Overlay injecting legacy unit behaviors[] fails closed via deny_unknown_fields.
@@ -1369,8 +1391,7 @@ mod tests {
         )
         .expect("write");
         let unit_beh_err =
-            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&legacy_unit_beh])
-                .unwrap_err();
+            ModPack::load_with_overlays(sandbox_dir(), &[&legacy_unit_beh]).unwrap_err();
         assert!(
             unit_beh_err.contains("unknown field `behaviors`"),
             "{unit_beh_err}"
@@ -1384,9 +1405,7 @@ mod tests {
             r#"{"schema_version":2,"kind":"overlay","id":"bad-sub","version":"1.0.0","extends":"reference"}"#,
         )
         .expect("write");
-        let bad_sub_err =
-            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&bad_sub])
-                .unwrap_err();
+        let bad_sub_err = ModPack::load_with_overlays(sandbox_dir(), &[&bad_sub]).unwrap_err();
         assert!(
             bad_sub_err.contains("unexpected subdirectory"),
             "{bad_sub_err}"
@@ -1480,10 +1499,9 @@ mod tests {
         .expect("write");
         fs::write(delete_move.join("rules/behaviors/leap.json"), "null").expect("write");
 
-        let base = ModPack::load(repo_packs_dir().join("reference")).expect("base");
-        let with_move =
-            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&add_move])
-                .expect("overlay adds movement template and binds brawler");
+        let base = ModPack::load(sandbox_dir()).expect("base");
+        let with_move = ModPack::load_with_overlays(sandbox_dir(), &[&add_move])
+            .expect("overlay adds movement template and binds brawler");
         assert!(
             with_move
                 .rules
@@ -1507,11 +1525,8 @@ mod tests {
         assert_eq!(resolved.active_visibility(), None);
         assert_eq!(resolved.exit_range(), Some(15.0));
 
-        let patched = ModPack::load_with_overlays(
-            repo_packs_dir().join("reference"),
-            &[&add_move, &patch_move],
-        )
-        .expect("overlay patches movement template via RFC 7396");
+        let patched = ModPack::load_with_overlays(sandbox_dir(), &[&add_move, &patch_move])
+            .expect("overlay patches movement template via RFC 7396");
         assert_ne!(with_move.fingerprint, patched.fingerprint);
         assert_eq!(
             patched
@@ -1523,11 +1538,8 @@ mod tests {
             Some(crate::pack_rules::LocomotionVisibility::Stealth)
         );
 
-        let delete_err = ModPack::load_with_overlays(
-            repo_packs_dir().join("reference"),
-            &[&add_move, &delete_move],
-        )
-        .unwrap_err();
+        let delete_err =
+            ModPack::load_with_overlays(sandbox_dir(), &[&add_move, &delete_move]).unwrap_err();
         assert!(
             delete_err.contains("unknown movement behavior template"),
             "{delete_err}"
@@ -1547,9 +1559,7 @@ mod tests {
             r#"{"kind":"movement","enter":0.5,"exit":0.5}"#,
         )
         .expect("write");
-        let nested_err =
-            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&nested_move])
-                .unwrap_err();
+        let nested_err = ModPack::load_with_overlays(sandbox_dir(), &[&nested_move]).unwrap_err();
         assert!(
             nested_err.contains("unexpected subdirectory \"movement\""),
             "{nested_err}"
@@ -1604,17 +1614,14 @@ mod tests {
         )
         .expect("write");
 
-        let base = ModPack::load(repo_packs_dir().join("reference")).expect("base");
-        let with_tpl = ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&add_tpl])
+        let base = ModPack::load(sandbox_dir()).expect("base");
+        let with_tpl = ModPack::load_with_overlays(sandbox_dir(), &[&add_tpl])
             .expect("overlay adds typed template");
         assert!(with_tpl.rules.behaviors.contains_key("custom_stance"));
         assert_ne!(base.fingerprint, with_tpl.fingerprint);
 
-        let patched = ModPack::load_with_overlays(
-            repo_packs_dir().join("reference"),
-            &[&add_tpl, &patch_tpl],
-        )
-        .expect("overlay patches template via RFC 7396");
+        let patched = ModPack::load_with_overlays(sandbox_dir(), &[&add_tpl, &patch_tpl])
+            .expect("overlay patches template via RFC 7396");
         assert_eq!(
             patched.rules.behaviors["custom_stance"]
                 .as_skill()
@@ -1624,11 +1631,8 @@ mod tests {
         );
         assert_ne!(with_tpl.fingerprint, patched.fingerprint);
 
-        let deleted = ModPack::load_with_overlays(
-            repo_packs_dir().join("reference"),
-            &[&add_tpl, &delete_tpl],
-        )
-        .expect("overlay deletes template with null tombstone");
+        let deleted = ModPack::load_with_overlays(sandbox_dir(), &[&add_tpl, &delete_tpl])
+            .expect("overlay deletes template with null tombstone");
         assert!(!deleted.rules.behaviors.contains_key("custom_stance"));
         assert_eq!(deleted.fingerprint, base.fingerprint);
 
@@ -1645,8 +1649,7 @@ mod tests {
             "null",
         )
         .expect("write");
-        let err = ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&delete_used])
-            .unwrap_err();
+        let err = ModPack::load_with_overlays(sandbox_dir(), &[&delete_used]).unwrap_err();
         assert!(err.contains("unknown behavior template"), "{err}");
     }
 
@@ -1667,9 +1670,8 @@ mod tests {
             r#"{"max_life":2200}"#,
         )
         .expect("write");
-        let patched =
-            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&implicit_rules])
-                .expect("implicit rules/ overlay loads");
+        let patched = ModPack::load_with_overlays(sandbox_dir(), &[&implicit_rules])
+            .expect("implicit rules/ overlay loads");
         assert_eq!(patched.rules.units["sniper"].max_life, 2200);
 
         // Implicit `compat/` overlay works cleanly and does not change fingerprint.
@@ -1685,10 +1687,9 @@ mod tests {
             r#"{"units":{"old_sniper":"sniper","obsolete_alias":null}}"#,
         )
         .expect("write");
-        let base = ModPack::load(repo_packs_dir().join("reference")).expect("base");
-        let compat_loaded =
-            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&implicit_compat])
-                .expect("implicit compat/ overlay loads");
+        let base = ModPack::load(sandbox_dir()).expect("base");
+        let compat_loaded = ModPack::load_with_overlays(sandbox_dir(), &[&implicit_compat])
+            .expect("implicit compat/ overlay loads");
         assert_eq!(compat_loaded.fingerprint, base.fingerprint);
         assert_eq!(
             compat_loaded

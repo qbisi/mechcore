@@ -857,7 +857,6 @@ impl Simulation {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
 
     use mechcore_modpack::{ModPack, pack_rules};
 
@@ -866,8 +865,7 @@ mod tests {
     use crate::fight::combat::skill::SkillState;
 
     fn make_interceptor_pack() -> ModPack {
-        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let mut pack = ModPack::load(pack_dir).expect("load reference pack");
+        let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
         let spec = pack_rules::InterceptSpec {
             attack: 100_000,
             range_min: 25.0,

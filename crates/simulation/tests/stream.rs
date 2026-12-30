@@ -1,6 +1,5 @@
 use std::{
     ops::ControlFlow,
-    path::Path,
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -21,9 +20,10 @@ use mechcore_simulation::{
 fn ref_catalog() -> &'static Arc<SimulationCatalog> {
     static CATALOG: OnceLock<Arc<SimulationCatalog>> = OnceLock::new();
     CATALOG.get_or_init(|| {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let pack = mechcore_modpack::ModPack::load(dir).expect("packs/reference loads");
-        Arc::new(SimulationCatalog::from_pack(&pack).expect("reference simulation catalog builds"))
+        Arc::new(
+            SimulationCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+                .expect("sandbox simulation catalog builds"),
+        )
     })
 }
 

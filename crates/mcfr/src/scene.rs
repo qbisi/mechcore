@@ -144,15 +144,14 @@ pub(crate) fn formations(ids: &Identities) -> BTreeMap<u64, (Side, i32)> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
     use std::sync::Arc;
 
     use super::*;
     use mechcore_document::BattleSkillRelease;
 
     fn reference_catalog() -> CompiledCatalog {
-        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        CompiledCatalog::load_pack(pack_dir).expect("reference pack should load")
+        CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+            .expect("sandbox pack should compile")
     }
 
     #[test]

@@ -3231,10 +3231,11 @@ mod tests {
         static CATALOG: std::sync::OnceLock<std::sync::Arc<mechcore_document::CompiledCatalog>> =
             std::sync::OnceLock::new();
         CATALOG.get_or_init(|| {
-            let dir =
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
             std::sync::Arc::new(
-                mechcore_document::CompiledCatalog::load_pack(dir).expect("packs/reference loads"),
+                mechcore_document::CompiledCatalog::from_pack(
+                    mechcore_modpack::testing::sandbox_pack(),
+                )
+                .expect("sandbox pack compiles"),
             )
         })
     }

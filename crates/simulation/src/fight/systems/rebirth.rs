@@ -890,21 +890,14 @@ fn down_heap<T: Copy>(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        path::Path,
-        sync::{Arc, OnceLock},
-    };
+    use std::sync::Arc;
 
     use mechcore_modpack::ModPack;
 
     use crate::{SimulationCatalog, fight::Simulation, layout::prepare};
 
     fn reference_pack() -> &'static ModPack {
-        static PACK: OnceLock<ModPack> = OnceLock::new();
-        PACK.get_or_init(|| {
-            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-            ModPack::load(dir).expect("load reference pack")
-        })
+        mechcore_modpack::testing::sandbox_pack()
     }
 
     fn build_sim(catalog: &SimulationCatalog, yaml: &[u8]) -> Simulation {

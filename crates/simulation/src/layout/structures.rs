@@ -300,10 +300,8 @@ mod pure_tests {
 
     #[test]
     fn reference_pack_defensive_wall_expands_five_segments_and_fails_closed_on_invalid_specs() {
-        let pack_dir =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let sim = crate::SimulationCatalog::load_pack(&pack_dir)
-            .expect("reference simulation catalog loads");
+        let sim = crate::SimulationCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+            .expect("sandbox simulation catalog compiles");
         let blue = sim
             .config
             .structures

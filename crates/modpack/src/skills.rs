@@ -2078,18 +2078,10 @@ fn validate_structure_slots(
 #[cfg(test)]
 #[allow(clippy::too_many_lines)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
-    use crate::pack::ModPack;
 
     fn reference_rules() -> PackRules {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        ModPack::load(dir)
-            .expect("reference pack loads")
-            .rules
-            .as_ref()
-            .clone()
+        crate::testing::sandbox_pack().rules.as_ref().clone()
     }
 
     fn base_instant_skill(damage: i64) -> SkillSpec {
