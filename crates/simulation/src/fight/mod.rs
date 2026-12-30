@@ -1061,7 +1061,12 @@ pub(in crate::fight) fn build_actor_extra_skills(
     let mut runtime_extras: Vec<skill::ExtraSkillRuntime> = Vec::new();
     for cfg in configs {
         match &cfg.kind {
-            crate::rules::CompiledSlotKind::JoinMainGroup { indices, overrides } => {
+            crate::rules::CompiledSlotKind::JoinMainGroup {
+                indices,
+                overrides,
+                group,
+                skill_effects,
+            } => {
                 debug_assert_eq!(
                     indices.len() % main_per_skill,
                     0,
@@ -1069,15 +1074,42 @@ pub(in crate::fight) fn build_actor_extra_skills(
                 );
                 let added_members = indices.len() / main_per_skill;
                 actor.rules.attack.weapons.indices.extend(indices);
+                if let Some(policy) = *group {
+                    actor.rules.attack.weapons.layout = WeaponLayout::Group;
+                    actor.rules.attack.weapons.group = Some(policy);
+                    match policy.firing {
+                        crate::rules::CompiledGroupFiring::Fusillade => {
+                            actor.rules.attack.weapons.fusillade = Some(true);
+                        }
+                        crate::rules::CompiledGroupFiring::Each => {
+                            actor.rules.attack.weapons.fusillade = Some(false);
+                        }
+                        crate::rules::CompiledGroupFiring::Alternating { .. } => {}
+                    }
+                    if let crate::rules::CompiledGroupTargeting::Spread { allow_same_target } =
+                        policy.targeting
+                    {
+                        actor.rules.attack.weapons.allow_same_target = Some(allow_same_target);
+                    }
+                }
+                let own_transform = group.is_some_and(|p| {
+                    matches!(
+                        p.firing,
+                        crate::rules::CompiledGroupFiring::Alternating { .. }
+                    )
+                });
                 let half_angle_mdeg = overrides
                     .attack_half_angle_mdeg
                     .unwrap_or_else(|| actor.rules.attack.attack_half_angle_mdeg());
                 let slot = skill::JoinedSlot {
                     slot_id: cfg.slot_id.clone(),
+                    order: cfg.order,
                     range: overrides.range_offset_mm,
                     half_angle_mdeg,
                     emp_immune: cfg.emp_immune,
                     tech_id: cfg.tech_id,
+                    skill_effects: *skill_effects,
+                    own_transform,
                 };
                 joined_slots.extend(std::iter::repeat_n(slot, added_members));
             }
@@ -1132,13 +1164,13 @@ pub(in crate::fight) fn build_actor_extra_skills(
                     let mut extra_skill = Skill::new(
                         vec![init_rot; per_skill],
                         group,
-                        attack.magazine,
                         SkillKind::of(&attack.path),
                     );
                     if *initial_state == mechcore_modpack::skills::SlotInitialState::Locked {
                         extra_skill.enter(skill::SkillState::Lock);
                     }
                     actor.skills.extras.push(extra_skill);
+                    actor.skills.extra_orders.push(cfg.order);
                     runtime_extras.push(skill::ExtraSkillRuntime {
                         slot_id: cfg.slot_id.clone(),
                         order: cfg.order,
@@ -1173,6 +1205,7 @@ pub(in crate::fight) fn build_actor_extra_skills(
         }
         actor.skills.main = rebuilt;
     }
+    actor.skills.rebuild_flat_slots();
     runtime_extras
 }
 
@@ -1240,7 +1273,6 @@ pub(in crate::fight) fn build_deferred_extra_skills(
             let mut extra_skill = Skill::new(
                 vec![init_rot; per_skill],
                 group,
-                attack.magazine,
                 SkillKind::of(&attack.path),
             );
             if *initial_state == mechcore_modpack::skills::SlotInitialState::Locked {

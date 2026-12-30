@@ -1251,7 +1251,7 @@ impl Simulation {
                         SkillState::Attack(_) => lock_gone(),
                         SkillState::Prepare { .. }
                         | SkillState::Cooling { .. }
-                        | SkillState::Reloading { .. }
+                        | SkillState::Reloading
                         | SkillState::Lock => false,
                     };
                 queued.push(prepared);
@@ -1502,9 +1502,6 @@ impl Simulation {
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
         use_live_candidate_positions: bool,
     ) -> Result<Option<FightActorRef>> {
-        if self.is_side_arm(skill_ref) {
-            return Ok(self.select_side_arm_target(skill_ref, target_search_order));
-        }
         let mut scratch = std::mem::take(&mut self.search_scratch);
         let outcome = {
             let source = self

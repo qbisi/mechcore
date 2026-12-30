@@ -60,23 +60,26 @@ pub(super) fn unlock(skill: &mut Skill) {
 }
 
 impl Simulation {
-    /// Checks start preconditions for a skill (FSM-gated `on_slot_start_check`,
-    /// `SkillKind::Support` production gate, `SkillKind::Around` enemy-count
-    /// gate, or any fast-path `transient_preemptive` slot); other skills pass
-    /// unconditionally.
+    /// Checks start preconditions for a skill: first evaluates generic
+    /// preemption and delivery preconditions (`SkillKind::Support` production
+    /// gate or `transient_preemptive` exclusivity/main-at-rest/range), then
+    /// composes with any FSM `on_slot_start_check` guard.
     pub(in crate::fight) fn may_start_attack(&mut self, skill_ref: SkillRef) -> Result<bool> {
+        let base_ok = match (self.skill(skill_ref).kind, skill_ref.owner) {
+            (SkillKind::Support, FightActorRef::Unit(actor_id)) => {
+                self.support_gate(actor_id, skill_ref.slot)
+            }
+            (SkillKind::Support, FightActorRef::Building(_)) => false,
+            _ if self.takes_main_place(skill_ref) => self.preemptive_may_start(skill_ref),
+            _ => true,
+        };
+        if !base_ok {
+            return Ok(false);
+        }
         if self.behaviors_slot_has_start_check(skill_ref) {
             return self.on_behaviors_slot_start_check(skill_ref);
         }
-        match (self.skill(skill_ref).kind, skill_ref.owner) {
-            (SkillKind::Support, FightActorRef::Unit(actor_id)) => {
-                Ok(self.support_gate(actor_id, skill_ref.slot))
-            }
-            (SkillKind::Support, FightActorRef::Building(_)) => Ok(false),
-            (SkillKind::Around, _) => Ok(self.around_may_start(skill_ref)),
-            _ if self.takes_main_place(skill_ref) => Ok(self.preemptive_may_start(skill_ref)),
-            _ => Ok(true),
-        }
+        Ok(true)
     }
 
     /// Returns whether `skill_ref` currently holds the unit's main-slot
@@ -119,28 +122,20 @@ impl Simulation {
                 .is_some_and(|target| self.target_in_attack_range(skill_ref, target))
     }
 
-    /// Proximity-AoE start check (`CadenceGate::AroundEnemyCount`): requires at
-    /// least `target_count` visible live enemy units within `select_radius`.
-    fn around_may_start(&self, skill_ref: SkillRef) -> bool {
+    /// Returns whether at least `min_count` visible live enemy units accepted by
+    /// `skill_ref`'s target domains lie within 3D edge distance `radius_q32` of
+    /// `skill_ref.owner`.
+    pub(in crate::fight) fn slot_enemies_in_radius(
+        &self,
+        skill_ref: SkillRef,
+        radius_q32: i64,
+        min_count: u32,
+    ) -> bool {
         let FightActorRef::Unit(actor_id) = skill_ref.owner else {
             return false;
         };
-        if !self.preemptive_may_start(skill_ref) {
-            return false;
-        }
         let actor = &self.actors[&actor_id];
         let Some(attacker) = self.skill_attacker(skill_ref) else {
-            return false;
-        };
-        let AttackPath::Around {
-            select_radius,
-            target_count,
-        } = attacker.attack.path
-        else {
-            return false;
-        };
-        let Ok(radius_q32) = mechcore_modpack::pack_rules::decimal_to_q32_trunc(select_radius)
-        else {
             return false;
         };
         let own_y = space_to_q32(unit_height(actor.domain));
@@ -166,9 +161,9 @@ impl Simulation {
                     .saturating_sub(space_to_q32(enemy.rules.collision_radius()))
                         <= radius_q32
             })
-            .take(usize::try_from(target_count).unwrap_or(usize::MAX))
+            .take(usize::try_from(min_count).unwrap_or(usize::MAX))
             .count();
-        u32::try_from(count).is_ok_and(|count| count >= target_count)
+        u32::try_from(count).is_ok_and(|count| count >= min_count)
     }
 
     /// Acquires a transient main-slot preemption lease when a fast-path
@@ -356,7 +351,7 @@ mod tests {
     use super::*;
 
     fn idle_manager() -> SkillManager {
-        SkillManager::new(Skill::new(vec![0], None, None, SkillKind::Strike))
+        SkillManager::new(Skill::new(vec![0], None, SkillKind::Strike))
     }
 
     #[test]

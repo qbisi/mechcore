@@ -862,7 +862,14 @@ impl Simulation {
             ..
         } = update;
         if let SkillSlot::Extra(index) = self.actors[&actor_id].skills.motion_attacker {
-            self.follow_extra_attacker(actor_id, index, events)?;
+            self.follow_secondary_attacker(actor_id, SkillSlot::Extra(index), 0, events)?;
+            return Ok(());
+        }
+        if self.actors[&actor_id]
+            .skills
+            .alternating_member_drives_motion()
+        {
+            self.follow_secondary_attacker(actor_id, SkillSlot::Main, 1, events)?;
             return Ok(());
         }
         // `Stopped` motion (e.g. siege mode) stays stationary while still
@@ -992,6 +999,7 @@ impl Simulation {
             .get_mut(&actor_id)
             .expect("actor identity is stable");
         if actor.rules.attack.weapons.layout == WeaponLayout::Group
+            && !actor.skills.main.is_alternating()
             && actor.motion.state == MotionState::Attacking
             && actor.skills.main.lock_target.is_none()
             && actor
@@ -1279,18 +1287,22 @@ impl Simulation {
         clippy::too_many_lines,
         reason = "move, attack, and stop states share the active extra attacker view"
     )]
-    fn follow_extra_attacker(
+    fn follow_secondary_attacker(
         &mut self,
         actor_id: u64,
-        index: usize,
+        slot: SkillSlot,
+        member: usize,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let skill_ref = SkillRef::extra(FightActorRef::Unit(actor_id), index);
-        let skill = self.skill(skill_ref);
+        let skill_ref = SkillRef {
+            owner: FightActorRef::Unit(actor_id),
+            slot,
+        };
+        let skill = self.skill(skill_ref).group_skill(member);
         let idle = skill.idle;
         let retained_lock = skill.lock_target.and_then(|lock| self.fight_actor(lock));
         let lock = retained_lock.filter(|view| view.alive);
-        let in_range = self.skill_attacker_target_in_range(skill_ref);
+        let in_range = self.member_attacker_target_in_range(skill_ref, member);
         let aimed = skill
             .attack_target()
             .and_then(|target| self.fight_actor(target))
@@ -1342,9 +1354,7 @@ impl Simulation {
             .max(0);
         let in_touch = edge_distance_q32 & !(Q32_ONE - 1) <= actor.touch_range_q32(state);
         let solve_due = self.rvo_solve_due();
-        let attack_range = self
-            .skill_attack_range(skill_ref)
-            .expect("skill owner identity is stable");
+        let attack_range = self.slot_attack_range(skill_ref, (member > 0).then_some(member));
         let attacking_shield = self.motion_attacking_energy_shield(actor_id);
         let actor = self
             .actors
@@ -1478,6 +1488,7 @@ impl Simulation {
             SkillSlot::Main => {
                 if !actor.skills.main.standalone() {
                     actor.skills.motion_attacker = SkillSlot::Main;
+                    actor.skills.reset_alternating_motion_slot();
                     let lock = actor.skills.main.lock_target;
                     actor.skills.main.set_mech_lock(lock);
                 }
@@ -1549,10 +1560,10 @@ impl Simulation {
         if !attacking
             || actor.skills.motion_attacker != SkillSlot::Main
             || skill.phase() != FightSkillPhase::Attack
-            || skill.is_grouped()
+            || skill.is_multi_target_group()
             || skill.standalone()
             || skill.mech_searches()
-            || actor.rules.attack.weapons.layout == WeaponLayout::Group
+            || (actor.rules.attack.weapons.layout == WeaponLayout::Group && !skill.is_alternating())
         {
             return Ok(update);
         }
@@ -1932,7 +1943,7 @@ impl Simulation {
                 let (lock, attack_target) = if main.mech_searches() {
                     (main.unit_lock(), None)
                 } else {
-                    let slot = if main.standalone() {
+                    let slot = if main.standalone() || main.is_alternating() {
                         main.group.as_ref().map_or(0, |group| group.motion_slot)
                     } else {
                         0
@@ -2087,7 +2098,7 @@ impl Simulation {
             {
                 // Standalone and self-searching skills start in their own skill update.
             } else if entered_attack
-                || self.actors[&actor_id].skills.main.is_grouped()
+                || self.actors[&actor_id].skills.main.is_multi_target_group()
                 || self.actors[&actor_id].skills.main.phase() != FightSkillPhase::Idle
             {
                 // Plain idle skills already tested start-attack in their own
@@ -2393,7 +2404,7 @@ impl Simulation {
             SkillSlot::Main if actor.skills.main.mech_searches() => false,
             SkillSlot::Main => {
                 let main = &actor.skills.main;
-                let slot = if main.standalone() {
+                let slot = if main.standalone() || main.is_alternating() {
                     main.group.as_ref().map_or(0, |group| group.motion_slot)
                 } else {
                     0

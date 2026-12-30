@@ -1143,21 +1143,21 @@ impl Simulation {
         &mut self,
         actor_id: u64,
         target: FightActorRef,
-        skill_slot: usize,
+        member: usize,
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let skill_ref = SkillRef::main(FightActorRef::Unit(actor_id));
-        let amount =
-            self.skill_damage_against_slot(skill_ref, skill_slot, self.domain_of(target))?;
+        let amount = self.skill_damage_against_slot(skill_ref, member, self.domain_of(target))?;
+        let skill_slot = self.flat_skill_slot(skill_ref, member);
         self.blow(
             skill_ref,
-            skill_slot,
+            member,
             skill_slot,
             target,
             amount,
             Some(SkillDamage::Skill {
                 skill_ref,
-                slot_offset: skill_slot,
+                slot_offset: member,
             }),
             events,
         )
@@ -1172,7 +1172,7 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let amount = self.skill_damage_against_slot(skill_ref, member, self.domain_of(target))?;
-        let skill_slot = self.skill_slot(skill_ref) + member;
+        let skill_slot = self.flat_skill_slot(skill_ref, member);
         self.blow(
             skill_ref,
             member,
@@ -1196,7 +1196,7 @@ impl Simulation {
         amount: i64,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let skill_slot = self.skill_slot(skill_ref) + offset;
+        let skill_slot = self.flat_skill_slot(skill_ref, offset);
         self.blow(skill_ref, offset, skill_slot, target, amount, None, events)
     }
 
@@ -1394,7 +1394,7 @@ impl Simulation {
             .unit_id()
             .ok_or_else(|| Error::new("a building laser is not supported"))?;
         let damage = self.laser_damage_against(skill_ref, member, blow, self.domain_of(target))?;
-        let skill_slot = u16::try_from(self.skill_slot(skill_ref) + member)
+        let skill_slot = u16::try_from(self.flat_skill_slot(skill_ref, member))
             .map_err(|_| Error::new("a skill slot is outside u16"))?;
         let (attacker_ref, attacker_team, attacker_pos) = {
             let attacker = &self.actors[&actor_id];

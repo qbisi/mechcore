@@ -114,6 +114,11 @@ pub enum CompiledGuard {
     SlotTargetInRange {
         slot: String,
     },
+    SlotEnemiesInRadius {
+        slot: String,
+        radius_q32: i64,
+        min_count: u32,
+    },
     Alive,
     MainSearcherActive,
     HasTarget {
@@ -142,6 +147,9 @@ pub enum CompiledBehaviorAction {
     SetCounter {
         value: i32,
     },
+    SetCounterSteps {
+        duration_q32: i64,
+    },
     AddCounter {
         by: i32,
     },
@@ -166,6 +174,7 @@ pub enum CompiledBehaviorAction {
     HealSelf {
         life_rate_q32: i64,
         flat: i64,
+        ignore_disable: bool,
     },
     HealArea {
         range_q32: i64,
@@ -239,9 +248,11 @@ pub enum CompiledBehaviorAction {
     SetBodyEnabled {
         enabled: bool,
     },
-    RestoreLife {
-        max_life_rate_q32: i64,
-        ignore_disable: bool,
+    BeginSlotReload {
+        slot: String,
+    },
+    FinishSlotReload {
+        slot: String,
     },
     SetPhysicalDomain {
         domain: BehaviorDomainRef,
@@ -1283,6 +1294,7 @@ fn validate_guard_hook_placement(
                         | BehaviorHook::OnSlotReset
                         | BehaviorHook::OnSlotLeaveIdle
                         | BehaviorHook::OnSlotEnterIdle
+                        | BehaviorHook::OnSlotPreUpdate
                 )
             ) =>
         {
@@ -1308,7 +1320,27 @@ fn validate_action_hook_placement(
     action: &BehaviorActionSpec,
 ) -> Result<(), String> {
     match action {
-        BehaviorActionSpec::HealSelf { .. } | BehaviorActionSpec::HealArea { .. } => {
+        BehaviorActionSpec::HealSelf { .. } => {
+            if !matches!(
+                trigger,
+                Some(
+                    BehaviorTrigger::Hook(
+                        BehaviorHook::OnPostDeploymentTick
+                            | BehaviorHook::OnLateHealingTick
+                            | BehaviorHook::OnLethalHit
+                            | BehaviorHook::OnHitTargetDied
+                            | BehaviorHook::OnPreemptiveCheck
+                            | BehaviorHook::OnSlotCycleCompleted
+                    ) | BehaviorTrigger::MachineEvent(_)
+                )
+            ) {
+                return Err(format!(
+                    "{who}: heal_self requires an event-emitting hook \
+                     (on_post_deployment_tick, on_late_healing_tick, on_lethal_hit, on_hit_target_died, on_preemptive_check, on_slot_cycle_completed, or a machine event)"
+                ));
+            }
+        }
+        BehaviorActionSpec::HealArea { .. } => {
             if !matches!(
                 trigger,
                 Some(
@@ -1444,20 +1476,11 @@ fn validate_action_hook_placement(
                 ));
             }
         }
-        BehaviorActionSpec::RestoreLife { .. } => {
-            if !matches!(
-                trigger,
-                Some(
-                    BehaviorTrigger::Hook(
-                        BehaviorHook::OnPreemptiveCheck
-                            | BehaviorHook::OnSlotCycleCompleted
-                            | BehaviorHook::OnPostDeploymentTick
-                            | BehaviorHook::OnLateHealingTick
-                    ) | BehaviorTrigger::MachineEvent(_)
-                )
-            ) {
+        BehaviorActionSpec::BeginSlotReload { .. }
+        | BehaviorActionSpec::FinishSlotReload { .. } => {
+            if trigger != Some(&BehaviorTrigger::Hook(BehaviorHook::OnSlotPreUpdate)) {
                 return Err(format!(
-                    "{who}: restore_life requires a hook with an event sink (on_preemptive_check, on_slot_cycle_completed, on_post_deployment_tick, on_late_healing_tick, or a machine event)"
+                    "{who}: begin_slot_reload / finish_slot_reload are only valid on on_slot_pre_update transitions"
                 ));
             }
         }
@@ -1497,6 +1520,7 @@ fn validate_action_hook_placement(
         | BehaviorActionSpec::CancelTimers {}
         | BehaviorActionSpec::SetPhysicalDomain { .. }
         | BehaviorActionSpec::SetModifierDomain { .. }
+        | BehaviorActionSpec::SetCounterSteps { .. }
         | BehaviorActionSpec::ClearCommand {} => {}
     }
     Ok(())
@@ -1770,6 +1794,46 @@ impl BehaviorGuardSpec {
                     slot: slot.clone(),
                 }))
             }
+            Self::SlotEnemiesInRadius {
+                slot,
+                radius,
+                min_count,
+            } => {
+                if !is_valid_skill_slug(slot) {
+                    return Err(format!("{who}: invalid slot slug {slot:?}"));
+                }
+                let radius = eval.f64(
+                    who,
+                    "slot_enemies_in_radius.radius",
+                    radius,
+                    BehaviorParamType::Meters,
+                )?;
+                if let Some((raw, _)) = radius
+                    && (!raw.is_finite() || raw <= 0.0)
+                {
+                    return Err(format!(
+                        "{who}: slot_enemies_in_radius.radius must be positive finite"
+                    ));
+                }
+                let min_count = eval.i32(who, "slot_enemies_in_radius.min_count", min_count)?;
+                if let Some(c) = min_count
+                    && c < 1
+                {
+                    return Err(format!(
+                        "{who}: slot_enemies_in_radius.min_count must be >= 1"
+                    ));
+                }
+                Ok(match (radius, min_count) {
+                    (Some((_, radius_q32)), Some(min_count)) => {
+                        Some(CompiledGuard::SlotEnemiesInRadius {
+                            slot: slot.clone(),
+                            radius_q32,
+                            min_count: u32::try_from(min_count).unwrap_or(1),
+                        })
+                    }
+                    _ => None,
+                })
+            }
             Self::Alive {} => Ok(Some(CompiledGuard::Alive)),
             Self::MainSearcherActive {} => Ok(Some(CompiledGuard::MainSearcherActive)),
             Self::HasTarget { target } => Ok(Some(CompiledGuard::HasTarget { target: *target })),
@@ -1833,6 +1897,17 @@ impl BehaviorActionSpec {
             Self::SetCounter { value } => Ok(eval
                 .i32(who, "value", value)?
                 .map(|value| CompiledBehaviorAction::SetCounter { value })),
+            Self::SetCounterSteps { duration } => {
+                let dur = eval.f64(who, "duration", duration, BehaviorParamType::Seconds)?;
+                if let Some((_, q)) = dur
+                    && q < 0
+                {
+                    return Err(format!("{who}.duration: must be >= 0"));
+                }
+                Ok(dur.map(
+                    |(_, duration_q32)| CompiledBehaviorAction::SetCounterSteps { duration_q32 },
+                ))
+            }
             Self::AddCounter { by } => Ok(eval
                 .i32(who, "by", by)?
                 .map(|by| CompiledBehaviorAction::AddCounter { by })),
@@ -1867,12 +1942,16 @@ impl BehaviorActionSpec {
             Self::AdvanceTimer { slot } => {
                 Ok(Some(CompiledBehaviorAction::AdvanceTimer { slot: *slot }))
             }
-            Self::HealSelf { life_rate, flat } => {
+            Self::HealSelf {
+                life_rate,
+                flat,
+                ignore_disable,
+            } => {
                 let rate = eval.f64(who, "life_rate", life_rate, BehaviorParamType::Rate)?;
-                if let Some((_, q)) = rate
-                    && q < 0
+                if let Some((raw, q)) = rate
+                    && (q < 0 || raw > 1.0)
                 {
-                    return Err(format!("{who}.life_rate: must be >= 0"));
+                    return Err(format!("{who}.life_rate: must be in [0, 1]"));
                 }
                 let flat_val = match flat {
                     Some(f) => eval.i64(who, "flat", f)?,
@@ -1883,17 +1962,21 @@ impl BehaviorActionSpec {
                 {
                     return Err(format!("{who}.flat: must be in 0..=i32::MAX"));
                 }
+                let ign = eval.bool(who, "ignore_disable", ignore_disable)?;
                 if let (Some((_, 0)), Some(0)) = (rate, flat_val) {
                     return Err(format!(
                         "{who}: heal_self requires positive life_rate or flat"
                     ));
                 }
-                Ok(rate.zip(flat_val).map(|((_, life_rate_q32), flat)| {
-                    CompiledBehaviorAction::HealSelf {
-                        life_rate_q32,
-                        flat,
-                    }
-                }))
+                Ok(rate.zip(flat_val).zip(ign).map(
+                    |(((_, life_rate_q32), flat), ignore_disable)| {
+                        CompiledBehaviorAction::HealSelf {
+                            life_rate_q32,
+                            flat,
+                            ignore_disable,
+                        }
+                    },
+                ))
             }
             Self::HealArea {
                 range,
@@ -2256,26 +2339,21 @@ impl BehaviorActionSpec {
             Self::SetBodyEnabled { enabled } => Ok(eval
                 .bool(who, "enabled", enabled)?
                 .map(|enabled| CompiledBehaviorAction::SetBodyEnabled { enabled })),
-            Self::RestoreLife {
-                max_life_rate,
-                ignore_disable,
-            } => {
-                let rate =
-                    eval.f64(who, "max_life_rate", max_life_rate, BehaviorParamType::Rate)?;
-                if let Some((_, q)) = rate
-                    && q <= 0
-                {
-                    return Err(format!("{who}.max_life_rate: must be > 0"));
+            Self::BeginSlotReload { slot } => {
+                if !is_valid_skill_slug(slot) {
+                    return Err(format!("{who}.slot: invalid slot slug {slot:?}"));
                 }
-                let ign = eval.bool(who, "ignore_disable", ignore_disable)?;
-                Ok(rate
-                    .zip(ign)
-                    .map(|((_, max_life_rate_q32), ignore_disable)| {
-                        CompiledBehaviorAction::RestoreLife {
-                            max_life_rate_q32,
-                            ignore_disable,
-                        }
-                    }))
+                Ok(Some(CompiledBehaviorAction::BeginSlotReload {
+                    slot: slot.clone(),
+                }))
+            }
+            Self::FinishSlotReload { slot } => {
+                if !is_valid_skill_slug(slot) {
+                    return Err(format!("{who}.slot: invalid slot slug {slot:?}"));
+                }
+                Ok(Some(CompiledBehaviorAction::FinishSlotReload {
+                    slot: slot.clone(),
+                }))
             }
             Self::SetPhysicalDomain { domain } => {
                 Ok(Some(CompiledBehaviorAction::SetPhysicalDomain {

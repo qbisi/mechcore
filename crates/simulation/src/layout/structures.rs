@@ -54,6 +54,8 @@ pub(crate) struct StructureBlock {
     pub(crate) rotate_speed_mdeg: i64,
     /// Inline weapon configuration when this structure fires.
     pub(crate) skill: Option<AttackConfig>,
+    /// Pre-compiled structure behavior state machines (e.g. magazine reload).
+    pub(crate) behaviors: Vec<mechcore_modpack::CompiledBehavior>,
 }
 
 #[derive(Debug, Clone)]
@@ -68,6 +70,7 @@ struct CompiledFortification {
     tower_buff: bool,
     rotate_speed_mdeg: i64,
     skill: Option<(String, AttackConfig)>,
+    behaviors: Vec<mechcore_modpack::CompiledBehavior>,
     extra_skill_slots: usize,
 }
 
@@ -99,6 +102,7 @@ impl StructureConfigs {
                 affected_by_tower_buff,
                 enable_search_target,
                 skill_slots,
+                behaviors,
                 ..
             } = spec
             else {
@@ -136,6 +140,23 @@ impl StructureConfigs {
                 None
             };
 
+            let compiled_behaviors = behaviors
+                .iter()
+                .enumerate()
+                .map(|(behavior_index, _)| {
+                    doc.behaviors
+                        .get(&mechcore_modpack::BehaviorOwnerKey::Structure {
+                            slug: slug.clone(),
+                            behavior_index,
+                        })
+                        .cloned()
+                        .ok_or_else(|| {
+                            Error::new(format!(
+                                "structure {slug:?} behavior[{behavior_index}] missing compiled machine"
+                            ))
+                        })
+                })
+                .collect::<Result<Vec<_>>>()?;
             fortifications.insert(
                 slug.clone(),
                 CompiledFortification {
@@ -149,6 +170,7 @@ impl StructureConfigs {
                     tower_buff: *affected_by_tower_buff,
                     rotate_speed_mdeg,
                     skill,
+                    behaviors: compiled_behaviors,
                     extra_skill_slots: skill_slots.len().saturating_sub(1),
                 },
             );
@@ -238,6 +260,7 @@ impl StructureConfigs {
                 tower_buff: spec.tower_buff,
                 rotate_speed_mdeg: spec.rotate_speed_mdeg,
                 skill: skill.clone(),
+                behaviors: spec.behaviors.clone(),
             })
             .collect())
     }
@@ -461,13 +484,23 @@ mod tests {
                             "topology": {"layout": "standalone", "indices": [0], "per_skill": 1},
                             "skill": {
                                 "targeting": {"targets": {"ground": true, "air": false}, "range": 115, "attack_half_angle": 20, "lock_target": true, "quick_switch_target": true},
-                                "cadence": {"timing": {"interval": 0.3, "interval_offset": 0.1}, "magazine": {"capacity": 10, "reload": 2.5}},
+                                "cadence": {"timing": {"interval": 0.3, "interval_offset": 0.1}},
                                 "delivery": {"type": "projectile", "speed": 400},
                                 "impact": {"splash_radius": 10},
                                 "effects": {"on_hit": [{"type": "damage", "amount": {"kind": "flat", "value": 82}}]}
                             }
                         }
-                    }
+                    },
+                    "behaviors": [{
+                        "initial": "ready",
+                        "states": {"ready": {"on_enter": [{"kind": "set_counter", "value": 10}]}, "reloading": {}},
+                        "transitions": [
+                            {"from": "ready", "on": "on_slot_blow_committed", "guard": {"kind": "slot_is", "slot": "main"}, "actions": [{"kind": "add_counter", "by": -1}], "to": "ready"},
+                            {"from": "ready", "on": "on_slot_pre_update", "guard": {"kind": "all", "guards": [{"kind": "slot_is", "slot": "main"}, {"kind": "counter", "op": "le", "value": 0}]}, "actions": [{"kind": "set_counter_steps", "duration": 2.5}, {"kind": "begin_slot_reload", "slot": "main"}], "to": "reloading"},
+                            {"from": "reloading", "on": "on_slot_pre_update", "guard": {"kind": "all", "guards": [{"kind": "slot_is", "slot": "main"}, {"kind": "counter", "op": "le", "value": 1}]}, "actions": [{"kind": "finish_slot_reload", "slot": "main"}], "to": "ready"},
+                            {"from": "reloading", "on": "on_slot_pre_update", "guard": {"kind": "slot_is", "slot": "main"}, "actions": [{"kind": "add_counter", "by": -1}], "to": "reloading"}
+                        ]
+                    }]
                 }"#,
             )
             .unwrap();
@@ -484,10 +517,7 @@ mod tests {
         let skill = sentry[0].skill.as_ref().expect("sentry_turret fires");
         assert_eq!(skill.base_damage, 82);
         assert_eq!(skill.range(), 115_000);
-        assert_eq!(
-            skill.magazine.map(|m| (m.capacity, m.reload)),
-            Some((10, 2.5))
-        );
+        assert_eq!(sentry[0].behaviors.len(), 1);
         assert_eq!(sentry[0].radius, 12_000);
         assert!(sentry[0].searchable);
         assert!(sentry[0].tower_buff);

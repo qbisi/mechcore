@@ -271,3 +271,187 @@ fn grouped_four_shot_burst_increments_attack_count_once_and_staggers_members() {
     assert_eq!(sim.skill(main_ref).sibling(1).attack_count, 0);
     assert_eq!(sim.skill(main_ref).sibling(1).perform_count, 1);
 }
+
+#[test]
+fn alternating_group_handoff_around_main_target_and_mcfr_slot_order() {
+    let mut draft = PackDraft::sandbox();
+    draft.rules_mut(|rules| {
+        let g = rules.units.get_mut("guardian").unwrap();
+        let main = g.skill_slots.get_mut("main").unwrap();
+        main.topology.layout = WeaponLayout::Single;
+        main.topology.indices = vec![0];
+        main.skill.as_mut().unwrap().targeting.range = 140.0;
+        g.technologies.insert(
+            "offhand".into(),
+            serde_json::from_str(r#"{"supply":200}"#).unwrap(),
+        );
+        g.technologies.insert(
+            "early_aux".into(),
+            serde_json::from_str(r#"{"supply":100}"#).unwrap(),
+        );
+        let early: SkillSlotSpec = serde_json::from_str(
+            r#"{
+                "order": 10,
+                "unlock": {"tech": "early_aux"},
+                "scheduling": {"kind": "independent"},
+                "topology": {"layout": "single", "indices": [1]},
+                "skill": {
+                    "targeting": {"targets": {"ground": true, "air": false}, "range": 50, "attack_half_angle": 360, "lock_target": true, "quick_switch_target": true},
+                    "cadence": {"timing": {"interval": 2.0}},
+                    "delivery": {"type": "instant"},
+                    "effects": {"on_hit": [{"type": "damage", "amount": {"kind": "flat", "value": 50}}]}
+                }
+            }"#,
+        )
+        .unwrap();
+        let offhand: SkillSlotSpec = serde_json::from_str(
+            r#"{
+                "order": 20,
+                "unlock": {"tech": "offhand"},
+                "scheduling": {"kind": "join_group", "target_slot": "main"},
+                "topology": {"layout": "single", "indices": [2]},
+                "group": {
+                    "firing": {"kind": "alternating", "fire_delay": 0.2},
+                    "targeting": {"kind": "around_main_target", "search_range": 40}
+                },
+                "overrides": {"range_offset": 0, "attack_half_angle": 360}
+            }"#,
+        )
+        .unwrap();
+        g.skill_slots.insert("early_aux".into(), early);
+        g.skill_slots.insert("offhand".into(), offhand);
+        rules.units.get_mut("sniper").unwrap().max_life = 50_000;
+    });
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .blue_tech("guardian", &["early_aux", "offhand"])
+        .blue("guardian", 0, -60)
+        .red("sniper", 0, -20)
+        .red("sniper", 30, -20)
+        .sim(&catalog);
+    let blue = unit_on(&sim, 0);
+    let red_ids: Vec<u64> = sim
+        .actors
+        .iter()
+        .filter(|(_, a)| a.placement.team == 1)
+        .map(|(&id, _)| id)
+        .collect();
+    let (red_a, red_b) = (red_ids[0], red_ids[1]);
+    let main_ref = SkillRef::main(FightActorRef::Unit(blue));
+
+    // MCFR flat slot ordering follows ascending declaration order: main(0), early_aux(10), offhand(20).
+    let skills = &sim.actors[&blue].skills;
+    assert_eq!(skills.flat_slot_of(SkillSlot::Main, 0), 0);
+    assert_eq!(skills.flat_slot_of(SkillSlot::Extra(0), 0), 1);
+    assert_eq!(skills.flat_slot_of(SkillSlot::Main, 1), 2);
+    assert_eq!(
+        sim.flat_slot_identity(blue, 2),
+        Some(("offhand", SkillSlot::Main, 1))
+    );
+
+    // Turn handoff: initially core's turn; after handoff, secondary waits 4 ticks (0.2s) then may fire.
+    assert!(sim.can_fire_by_take_turns(main_ref, 0));
+    assert!(!sim.can_fire_by_take_turns(main_ref, 1));
+    sim.handoff_alternating_turn(main_ref, 0);
+    assert!(!sim.can_fire_by_take_turns(main_ref, 0));
+    assert!(!sim.can_fire_by_take_turns(main_ref, 1));
+    for _ in 0..4 {
+        sim.tick_alternating_fire_delay(main_ref);
+    }
+    assert!(sim.can_fire_by_take_turns(main_ref, 1));
+
+    // AroundMainTarget selects distinct red_b within 40m of red_a; when red_a dies, core inherits red_b.
+    let order = BTreeMap::from([(
+        1,
+        vec![FightActorRef::Unit(red_a), FightActorRef::Unit(red_b)],
+    )]);
+    sim.skill_mut(main_ref)
+        .write_lock(Some(FightActorRef::Unit(red_a)));
+    assert!(sim.search_alternating_lock(main_ref, &order).unwrap());
+    assert_eq!(
+        sim.skill(main_ref).sibling(1).lock_target,
+        Some(FightActorRef::Unit(red_b))
+    );
+    sim.actors.get_mut(&red_a).unwrap().life = 0;
+    assert_eq!(
+        sim.alternating_lock_for_main(main_ref),
+        Some(FightActorRef::Unit(red_b))
+    );
+}
+
+#[test]
+fn transient_preemptive_composes_base_checks_with_fsm_and_respects_permanent_takeover() {
+    let mut draft = PackDraft::sandbox();
+    draft.rules_mut(|rules| {
+        let g = rules.units.get_mut("guardian").unwrap();
+        for (name, json) in [
+            (
+                "tp_a",
+                r#"{"order":10,"unlock":{"tech":"tp_a"},"scheduling":{"kind":"transient_preemptive","preempts":"main"},"topology":{"layout":"single","indices":[0]},"skill":{"targeting":{"targets":{"ground":true,"air":false},"range":120,"attack_half_angle":360,"lock_target":true,"quick_switch_target":true},"cadence":{"timing":{"interval":1.0,"attack_point":0.1}},"delivery":{"type":"instant"},"effects":{"on_hit":[{"type":"damage","amount":{"kind":"flat","value":50}}]}}}"#,
+            ),
+            (
+                "tp_b",
+                r#"{"order":20,"unlock":{"tech":"tp_b"},"scheduling":{"kind":"transient_preemptive","preempts":"main"},"topology":{"layout":"single","indices":[0]},"skill":{"targeting":{"targets":{"ground":true,"air":false},"range":120,"attack_half_angle":360,"lock_target":true,"quick_switch_target":true},"cadence":{"timing":{"interval":1.0,"attack_point":0.1}},"delivery":{"type":"instant"},"effects":{"on_hit":[{"type":"damage","amount":{"kind":"flat","value":50}}]}}}"#,
+            ),
+        ] {
+            g.skill_slots
+                .insert(name.into(), serde_json::from_str(json).unwrap());
+        }
+        g.technologies.insert(
+            "tp_b".into(),
+            serde_json::from_str(r#"{"supply":100}"#).unwrap(),
+        );
+    });
+    // FSM unconditionally authorizes tp_a whenever asked, so base preemption checks must still gate it.
+    draft.behavior_tech(
+        "guardian",
+        "tp_a",
+        r#"{"initial":"r","states":{"r":{}},"transitions":[{"from":"r","on":"on_slot_start_check","guard":{"kind":"slot_is","slot":"tp_a"},"actions":[{"kind":"authorize_slot_start"}],"to":"r"}]}"#,
+    );
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .blue_tech("guardian", &["tp_a", "tp_b"])
+        .blue("guardian", 0, -60)
+        .red("sniper", 0, -20)
+        .sim(&catalog);
+    let blue = unit_on(&sim, 0);
+    let red = unit_on(&sim, 1);
+    let owner = FightActorRef::Unit(blue);
+    let main_ref = SkillRef::main(owner);
+    let tp_a = SkillRef::extra(owner, 0);
+    let tp_b = SkillRef::extra(owner, 1);
+    sim.skill_mut(tp_a).lock_target = Some(FightActorRef::Unit(red));
+    sim.skill_mut(tp_b).lock_target = Some(FightActorRef::Unit(red));
+
+    // 1. Main busy in Prepare -> even though FSM approves tp_a, may_start_attack returns false.
+    sim.skill_mut(main_ref)
+        .enter(SkillState::Prepare { finish_step: 10 });
+    assert!(!sim.may_start_attack(tp_a).unwrap());
+
+    // 2. Main idle -> tp_a passes both base preemption and FSM approval.
+    sim.skill_mut(main_ref)
+        .enter(SkillState::Idle { ready_step: None });
+    assert!(sim.may_start_attack(tp_a).unwrap());
+
+    // 3. Another transient holder (tp_b) holds main -> tp_a is blocked.
+    assert!(
+        sim.actors
+            .get_mut(&blue)
+            .unwrap()
+            .skills
+            .try_preempt(PreemptionHolder::Extra(1), PreemptionKind::Transient)
+    );
+    assert!(!sim.may_start_attack(tp_a).unwrap());
+
+    // 4. Permanent takeover by tp_a supersedes tp_b; old holder releasing cannot unlock main.
+    assert!(
+        sim.actors
+            .get_mut(&blue)
+            .unwrap()
+            .skills
+            .try_preempt(PreemptionHolder::Extra(0), PreemptionKind::Permanent)
+    );
+    sim.preemptive_enters_idle(blue, 1);
+    assert_eq!(sim.skill(main_ref).state, SkillState::Lock);
+    assert!(sim.actors[&blue].skills.has_permanent_preemption());
+}

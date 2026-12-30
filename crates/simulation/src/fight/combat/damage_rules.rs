@@ -56,7 +56,7 @@ pub(in crate::fight) struct DamageRuleSystem {
     /// Units whose technologies are currently EMP-disabled.
     tech_disabled_units: BTreeSet<u64>,
     /// Units currently prevented from recovering life.
-    recover_disabled_units: BTreeSet<u64>,
+    pub(in crate::fight) recover_disabled_units: BTreeSet<u64>,
     /// Units whose end-of-tick death cleanup has already run (disabling
     /// post-death rule providers while keeping already-queued chain timers).
     dead_units: BTreeSet<u64>,
@@ -375,9 +375,13 @@ impl Simulation {
         if !self.actors.contains_key(&unit_id) {
             return SkillEffectScope::Main;
         }
-        let skill_ref = self.skill_at_slot(FightActorRef::Unit(unit_id), usize::from(slot));
-        match skill_ref.slot {
-            super::SkillSlot::Main => SkillEffectScope::Main,
+        let (held_by, member) = self.actors[&unit_id].skills.at_slot(usize::from(slot));
+        match held_by {
+            super::SkillSlot::Main => self.actors[&unit_id]
+                .skills
+                .main
+                .joined(member)
+                .map_or(SkillEffectScope::Main, |joined| joined.skill_effects),
             super::SkillSlot::Extra(index) => self
                 .extra_skills
                 .get(&unit_id)

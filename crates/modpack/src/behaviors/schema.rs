@@ -537,6 +537,8 @@ pub enum BehaviorHook {
     OnEmpEnabled,
     /// Synchronous gate evaluated inside `may_start_attack` for an `fsm_controlled` slot.
     OnSlotStartCheck,
+    /// Pre-update hook evaluated at the start of `update_skill` (e.g. magazine reload state machine).
+    OnSlotPreUpdate,
     /// Fired when a skill slot initiates a blow before `schedule_blow` (start of windup).
     OnSlotAttackStarted,
     /// Fired when a skill slot commits a blow at release/start (`perform_attack`).
@@ -664,6 +666,11 @@ pub enum BehaviorGuardSpec {
     SlotTargetInRange {
         slot: String,
     },
+    SlotEnemiesInRadius {
+        slot: String,
+        radius: ParamSlot<f64>,
+        min_count: ParamSlot<i64>,
+    },
     Alive {},
     MainSearcherActive {},
     HasTarget {
@@ -696,6 +703,9 @@ pub enum BehaviorActionSpec {
     SetCounter {
         value: ParamSlot<i64>,
     },
+    SetCounterSteps {
+        duration: ParamSlot<f64>,
+    },
     AddCounter {
         by: ParamSlot<i64>,
     },
@@ -723,6 +733,11 @@ pub enum BehaviorActionSpec {
         life_rate: ParamSlot<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         flat: Option<ParamSlot<i64>>,
+        #[serde(
+            default = "ParamSlot::default_false",
+            skip_serializing_if = "ParamSlot::is_false"
+        )]
+        ignore_disable: ParamSlot<bool>,
     },
     HealArea {
         range: ParamSlot<f64>,
@@ -811,13 +826,11 @@ pub enum BehaviorActionSpec {
     SetBodyEnabled {
         enabled: ParamSlot<bool>,
     },
-    RestoreLife {
-        max_life_rate: ParamSlot<f64>,
-        #[serde(
-            default = "ParamSlot::default_false",
-            skip_serializing_if = "ParamSlot::is_false"
-        )]
-        ignore_disable: ParamSlot<bool>,
+    BeginSlotReload {
+        slot: String,
+    },
+    FinishSlotReload {
+        slot: String,
     },
     SetPhysicalDomain {
         domain: BehaviorDomainRef,

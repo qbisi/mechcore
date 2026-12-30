@@ -280,6 +280,7 @@ impl Simulation {
                     })
                     .unwrap_or(runtimes.len());
                 actor.skills.extras.insert(insert_pos, skill);
+                actor.skills.extra_orders.insert(insert_pos, runtime.order);
                 runtimes.insert(insert_pos, runtime);
                 for prev in &mut added_indices {
                     if *prev >= insert_pos {
@@ -288,6 +289,7 @@ impl Simulation {
                 }
                 added_indices.push(insert_pos);
             }
+            actor.skills.rebuild_flat_slots();
         }
         let step = i64::try_from(self.step_now).unwrap_or(i64::MAX);
         for index in added_indices {

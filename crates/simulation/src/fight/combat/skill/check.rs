@@ -57,7 +57,8 @@ impl Simulation {
         self.skill_mut(skill_ref).kept_attack_target = None;
         if let Some((wall, _)) = in_the_way
             && self.skill_owner_mech_search_enabled(skill_ref)
-            && (!self.skill(skill_ref).is_grouped() || self.skill(skill_ref).standalone())
+            && (!self.skill(skill_ref).is_multi_target_group()
+                || self.skill(skill_ref).standalone())
         {
             self.skill_mut(skill_ref)
                 .write_lock(Some(FightActorRef::Building(wall)));
@@ -94,7 +95,11 @@ impl Simulation {
 
     fn search_slot_attack_target(&mut self, skill_ref: SkillRef, slot: Option<usize>) {
         if let Some(slot) = slot.filter(|&slot| slot > 0) {
-            self.refresh_group_walls(skill_ref, slot);
+            if self.skill(skill_ref).is_alternating() {
+                self.refresh_alternating_walls(skill_ref);
+            } else {
+                self.refresh_group_walls(skill_ref, slot);
+            }
         } else {
             self.search_attack_target(skill_ref);
         }
@@ -113,7 +118,7 @@ impl Simulation {
         skill_ref: SkillRef,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<bool> {
-        let slot = self.skill(skill_ref).is_grouped().then_some(0);
+        let slot = self.skill(skill_ref).is_multi_target_group().then_some(0);
         self.check_attackable_slot(skill_ref, slot, true, target_search_order)
     }
 
@@ -146,6 +151,7 @@ impl Simulation {
         }) {
             if let Some(slot) = slot.filter(|&slot| slot > 0 || skill_ref.slot != SkillSlot::Main)
                 && attacking_check
+                && self.skill(skill_ref).is_multi_target_group()
                 && !self.skill(skill_ref).standalone()
                 && self.sibling_yields(skill_ref, slot, target_search_order)?
             {
@@ -342,12 +348,53 @@ impl Simulation {
             .map_or(attack.attack_half_angle_mdeg(), |joined| {
                 joined.half_angle_mdeg
             });
-        let rotation = if skill.standalone() {
+        let rotation = if skill.standalone() || skill.joined(slot).is_some_and(|j| j.own_transform)
+        {
             skill.weapon_rotations_q32[attack.weapons.first_weapon_for_member(slot)]
         } else {
             actor.slot_main_rotation_q32(attack, skill, slot)
         };
-        self.slot_target_in_attack_range(skill_ref, Some(slot), target)
+        self.slot_actor_in_attack_range(skill_ref, Some(slot), target)
+            && self.fight_actor(target).is_some_and(|view| {
+                view.alive
+                    && calculate_angle_q32(
+                        rotation,
+                        view.x_q32.saturating_sub(actor.x_q32),
+                        view.z_q32.saturating_sub(actor.z_q32),
+                    )
+                    .0 <= mdeg_to_degrees_q32(half_angle)
+            })
+    }
+
+    /// Checks whether `target` is inside member `slot`'s attack range and angle
+    /// directly against the actor (ignoring any active shield target override).
+    pub(in crate::fight) fn slot_actor_in_attack_area(
+        &self,
+        skill_ref: SkillRef,
+        slot: usize,
+        target: FightActorRef,
+    ) -> bool {
+        if slot == 0 {
+            return self.actor_in_attack_area(skill_ref, target);
+        }
+        let Some(actor_id) = skill_ref.owner.unit_id() else {
+            return false;
+        };
+        let actor = &self.actors[&actor_id];
+        let skill = self.skill(skill_ref);
+        let attack = self.skill_rules(skill_ref);
+        let half_angle = skill
+            .joined(slot)
+            .map_or(attack.attack_half_angle_mdeg(), |joined| {
+                joined.half_angle_mdeg
+            });
+        let rotation = if skill.standalone() || skill.joined(slot).is_some_and(|j| j.own_transform)
+        {
+            skill.weapon_rotations_q32[attack.weapons.first_weapon_for_member(slot)]
+        } else {
+            actor.slot_main_rotation_q32(attack, skill, slot)
+        };
+        self.slot_actor_in_attack_range(skill_ref, Some(slot), target)
             && self.fight_actor(target).is_some_and(|view| {
                 view.alive
                     && calculate_angle_q32(
@@ -380,6 +427,13 @@ impl Simulation {
         let Some(slot) = slot else {
             return self.search_normal_lock_target(skill_ref, target_search_order);
         };
+        if slot > 0 && self.skill(skill_ref).is_alternating() {
+            let found = self.search_alternating_lock(skill_ref, target_search_order)?;
+            if found {
+                self.refresh_alternating_walls(skill_ref);
+            }
+            return Ok(found);
+        }
         let selected = self.select_group_lock_replacement(skill_ref, slot, target_search_order)?;
         if slot == 0 {
             self.take_from_siblings(skill_ref, selected);
@@ -582,16 +636,6 @@ impl Simulation {
         step: u64,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<()> {
-        // A side arm whose turn it is, with no blow under way, gives the turn back.
-        let skill = self.skill(skill_ref);
-        if skill.pending().is_none()
-            && skill
-                .backswing_finish_step()
-                .is_none_or(|finish| finish < step)
-            && self.can_fire_by_take_turns(skill_ref)
-        {
-            self.force_side_arm_end_fire_turn(skill_ref);
-        }
         let cooling_steps = native_time_units_to_steps(
             self.skill_attack_rules(skill_ref)
                 .expect("skill owner identity is stable")
@@ -671,7 +715,7 @@ impl Simulation {
         skill_ref: SkillRef,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<bool> {
-        let selected = match self.side_arm_lock_for_main(skill_ref) {
+        let selected = match self.alternating_lock_for_main(skill_ref) {
             Some(side_arm_lock) => Some(side_arm_lock),
             None => self.select_lock_replacement(skill_ref, target_search_order)?,
         };

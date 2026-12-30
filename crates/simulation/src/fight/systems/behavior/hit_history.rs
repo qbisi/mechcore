@@ -97,8 +97,9 @@ impl Simulation {
             return;
         }
         let is_main_skill = self.actors.get(&attacker_id).is_none_or(|attacker| {
-            hit.skill_slot
-                .is_none_or(|slot| usize::from(slot) < attacker.skills.main_slots())
+            hit.skill_slot.is_none_or(|slot| {
+                attacker.skills.at_slot(usize::from(slot)).0 == crate::fight::SkillSlot::Main
+            })
         });
         let is_secondary = hit.kind == HitKind::SecondarySplash;
         self.behaviors

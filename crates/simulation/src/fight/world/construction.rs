@@ -6,7 +6,138 @@
 //! [`Actor`]s.
 
 use super::*;
+use crate::fight::math::{
+    fpoint_equal, fpoint_greater_or_equal, fpoint_greater_than, fpoint_less_or_equal,
+    fpoint_less_than,
+};
+use crate::fight::skill::Flow;
 use crate::layout::StructureBlock;
+use mechcore_modpack::{
+    BehaviorHook, BehaviorTimerSlot, CompareOp, CompiledBehavior, CompiledBehaviorAction,
+    CompiledGuard, CompiledTrigger,
+};
+
+/// Live behavior state-machine instance owned by an armed [`Construction`].
+#[derive(Debug, Clone)]
+pub(in crate::fight) struct ConstructionBehavior {
+    machine: CompiledBehavior,
+    current_state: usize,
+    pub(in crate::fight) counter: i32,
+    timer_q32: i64,
+    delay_timer_q32: i64,
+}
+
+impl ConstructionBehavior {
+    fn new(machine: CompiledBehavior) -> Self {
+        let current_state = machine.initial_state;
+        let mut inst = Self {
+            machine,
+            current_state,
+            counter: 0,
+            timer_q32: 0,
+            delay_timer_q32: 0,
+        };
+        let on_enter = inst.machine.states[current_state].on_enter.clone();
+        inst.apply_local_actions(&on_enter);
+        inst
+    }
+
+    const fn timer(&self, slot: BehaviorTimerSlot) -> i64 {
+        match slot {
+            BehaviorTimerSlot::Primary => self.timer_q32,
+            BehaviorTimerSlot::Delay => self.delay_timer_q32,
+        }
+    }
+
+    const fn timer_mut(&mut self, slot: BehaviorTimerSlot) -> &mut i64 {
+        match slot {
+            BehaviorTimerSlot::Primary => &mut self.timer_q32,
+            BehaviorTimerSlot::Delay => &mut self.delay_timer_q32,
+        }
+    }
+
+    fn eval_guard(&self, guard: &CompiledGuard) -> bool {
+        match guard {
+            CompiledGuard::Always => true,
+            CompiledGuard::All(gs) => gs.iter().all(|g| self.eval_guard(g)),
+            CompiledGuard::Any(gs) => gs.iter().any(|g| self.eval_guard(g)),
+            CompiledGuard::Not(g) => !self.eval_guard(g),
+            CompiledGuard::SlotIs { slot } => slot == "main",
+            CompiledGuard::Counter { op, value } => compare_i32(self.counter, *op, *value),
+            CompiledGuard::Timer {
+                slot,
+                op,
+                value_q32,
+                exact,
+                after_step,
+            } => {
+                let lhs = if *after_step {
+                    self.timer(*slot).saturating_add(NATIVE_LOGIC_DELTA_Q32)
+                } else {
+                    self.timer(*slot)
+                };
+                compare_q32(lhs, *op, *value_q32, *exact)
+            }
+            _ => false,
+        }
+    }
+
+    fn apply_local_actions(&mut self, actions: &[CompiledBehaviorAction]) {
+        for action in actions {
+            match action {
+                CompiledBehaviorAction::SetCounter { value } => self.counter = *value,
+                CompiledBehaviorAction::SetCounterSteps { duration_q32 } => {
+                    self.counter =
+                        i32::try_from(crate::fight::math::seconds_q32_to_steps(*duration_q32))
+                            .unwrap_or(i32::MAX);
+                }
+                CompiledBehaviorAction::AddCounter { by } => {
+                    self.counter = self.counter.saturating_add(*by);
+                }
+                CompiledBehaviorAction::SetTimer { slot, value_q32 } => {
+                    *self.timer_mut(*slot) = *value_q32;
+                }
+                CompiledBehaviorAction::AdvanceTimer { slot } => {
+                    let t = self.timer_mut(*slot);
+                    *t = t.saturating_add(NATIVE_LOGIC_DELTA_Q32);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+const fn compare_i32(lhs: i32, op: CompareOp, rhs: i32) -> bool {
+    match op {
+        CompareOp::Lt => lhs < rhs,
+        CompareOp::Le => lhs <= rhs,
+        CompareOp::Eq => lhs == rhs,
+        CompareOp::Ne => lhs != rhs,
+        CompareOp::Ge => lhs >= rhs,
+        CompareOp::Gt => lhs > rhs,
+    }
+}
+
+fn compare_q32(lhs: i64, op: CompareOp, rhs: i64, exact: bool) -> bool {
+    if exact {
+        return match op {
+            CompareOp::Lt => lhs < rhs,
+            CompareOp::Le => lhs <= rhs,
+            CompareOp::Eq => lhs == rhs,
+            CompareOp::Ne => lhs != rhs,
+            CompareOp::Ge => lhs >= rhs,
+            CompareOp::Gt => lhs > rhs,
+        };
+    }
+    match op {
+        CompareOp::Lt => fpoint_less_than(lhs, rhs),
+        CompareOp::Le => fpoint_less_or_equal(lhs, rhs),
+        CompareOp::Eq => fpoint_equal(lhs, rhs),
+        CompareOp::Ne => !fpoint_equal(lhs, rhs),
+        CompareOp::Ge => fpoint_greater_or_equal(lhs, rhs),
+        CompareOp::Gt => fpoint_greater_than(lhs, rhs),
+    }
+}
 
 /// One armed fortification structure capable of running a weapon skill.
 #[derive(Debug, Clone)]
@@ -27,6 +158,8 @@ pub(in crate::fight) struct Construction {
     /// Whether target searching is enabled for this structure.
     pub(in crate::fight) searches: bool,
     pub(in crate::fight) skills: SkillManager,
+    /// Live behavior FSM instances declared on this fortification (e.g. magazine reload).
+    pub(in crate::fight) behaviors: Vec<ConstructionBehavior>,
 }
 
 impl Construction {
@@ -35,8 +168,8 @@ impl Construction {
         attack: AttackConfig,
         rotate_speed_mdeg: i64,
         searches: bool,
+        behaviors: Vec<CompiledBehavior>,
     ) -> Self {
-        let magazine = attack.magazine;
         let kind = SkillKind::of(&attack.path);
         Self {
             team: building.team_id,
@@ -60,9 +193,12 @@ impl Construction {
                     180_i64 << 32
                 }],
                 None,
-                magazine,
                 kind,
             )),
+            behaviors: behaviors
+                .into_iter()
+                .map(ConstructionBehavior::new)
+                .collect(),
         }
     }
 }
@@ -108,6 +244,7 @@ pub(in crate::fight) fn initialize_constructions(
                 attack.clone(),
                 block.rotate_speed_mdeg,
                 block.searchable,
+                block.behaviors.clone(),
             ),
         );
     }
@@ -230,6 +367,80 @@ impl Simulation {
             let _ = self.release(skill_ref, events)?;
         }
         Ok(())
+    }
+
+    /// Dispatches `OnSlotBlowCommitted` to all behavior FSMs on `building_id`.
+    pub(in crate::fight) fn on_construction_slot_blow_committed(&mut self, building_id: u64) {
+        let Some(construction) = self.constructions.active.get_mut(&building_id) else {
+            return;
+        };
+        for beh in &mut construction.behaviors {
+            let matched = beh.machine.transitions.iter().find_map(|tr| {
+                (tr.on == CompiledTrigger::Hook(BehaviorHook::OnSlotBlowCommitted)
+                    && tr.from.matches(beh.current_state)
+                    && beh.eval_guard(&tr.guard))
+                .then(|| (tr.to, tr.actions.clone()))
+            });
+            let Some((next_state, actions)) = matched else {
+                continue;
+            };
+            beh.apply_local_actions(&actions);
+            if next_state != beh.current_state {
+                beh.current_state = next_state;
+                let on_enter = beh.machine.states[next_state].on_enter.clone();
+                beh.apply_local_actions(&on_enter);
+            }
+        }
+    }
+
+    /// Dispatches `OnSlotPreUpdate` to all behavior FSMs on `building_id`.
+    /// Returns [`Flow::Done`] when the construction is reloading or just
+    /// completed reloading on this tick (preserving lock and skipping firing).
+    pub(in crate::fight) fn on_construction_slot_pre_update(&mut self, building_id: u64) -> Flow {
+        let Some(construction) = self.constructions.active.get_mut(&building_id) else {
+            return Flow::Next;
+        };
+        let mut consumed = false;
+        for beh in &mut construction.behaviors {
+            let matched = beh.machine.transitions.iter().find_map(|tr| {
+                (tr.on == CompiledTrigger::Hook(BehaviorHook::OnSlotPreUpdate)
+                    && tr.from.matches(beh.current_state)
+                    && beh.eval_guard(&tr.guard))
+                .then(|| (tr.to, tr.actions.clone()))
+            });
+            let Some((next_state, actions)) = matched else {
+                continue;
+            };
+            beh.apply_local_actions(&actions);
+            for action in &actions {
+                match action {
+                    CompiledBehaviorAction::BeginSlotReload { slot } if slot == "main" => {
+                        construction.skills.main.enter(skill::SkillState::Reloading);
+                        consumed = true;
+                    }
+                    CompiledBehaviorAction::FinishSlotReload { slot } if slot == "main" => {
+                        construction
+                            .skills
+                            .main
+                            .enter(skill::SkillState::Idle { ready_step: None });
+                        construction.skills.main.search_target_time =
+                            crate::fight::SEARCH_TARGET_RESET_TICKS;
+                        consumed = true;
+                    }
+                    _ => {}
+                }
+            }
+            if next_state != beh.current_state {
+                beh.current_state = next_state;
+                let on_enter = beh.machine.states[next_state].on_enter.clone();
+                beh.apply_local_actions(&on_enter);
+            }
+        }
+        if consumed || matches!(construction.skills.main.state, skill::SkillState::Reloading) {
+            Flow::Done
+        } else {
+            Flow::Next
+        }
     }
 
     /// Rotates the construction's weapon toward its locked target at its

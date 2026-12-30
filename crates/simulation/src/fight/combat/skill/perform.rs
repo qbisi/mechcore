@@ -89,7 +89,6 @@ impl Simulation {
         let backswing_steps = pending.backswing_steps;
         let skill = self.skill_mut(skill_ref).group_skill_mut(member);
         skill.set_pending(None);
-        skill.fire_round();
         skill.attack_count += 1;
         skill.total_attack_count += 1;
         skill.attacking_unfinished = backswing_steps == 0;
@@ -98,6 +97,9 @@ impl Simulation {
         );
         if member == 0 {
             skill.set_phase(FightSkillPhase::Attack);
+        }
+        if let FightActorRef::Building(building_id) = skill_ref.owner {
+            self.on_construction_slot_blow_committed(building_id);
         }
         let slot_opt = (member > 0).then_some(member);
         if self.attack_start_interrupted(skill_ref, slot_opt) {
@@ -278,7 +280,7 @@ impl Simulation {
             _ => 0,
         };
         let first_weapon = base_weapon + attack.weapons.first_weapon_for_member(member);
-        let skill_slot = self.skill_slot(skill_ref) + member;
+        let skill_slot = self.flat_skill_slot(skill_ref, member);
         let source_y = attacker.y;
         let (aimed_x_q32, aimed_y_q32, aimed_z_q32) =
             self.attack_position(skill_ref.owner, skill_slot, target, 0, true)?;
@@ -624,7 +626,7 @@ impl Simulation {
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("projectile owner is absent"))?
             .launch();
-        let member = skill_slot.saturating_sub(self.skill_slot(skill_ref));
+        let (_, member) = self.skills(skill_ref.owner).at_slot(skill_slot);
         let joined = self.skill(skill_ref).joined(member).is_some();
         if source.climb <= 0 && skill_ref.slot == SkillSlot::Main && !joined {
             return Ok(None);
@@ -834,9 +836,7 @@ impl Simulation {
                 pending.targetless = false;
             } else {
                 self.release_targetless(skill_ref, pending, events)?;
-                let member = pending
-                    .skill_slot
-                    .saturating_sub(self.skill_slot(skill_ref));
+                let (_, member) = self.skills(skill_ref.owner).at_slot(pending.skill_slot);
                 self.perform_skill_attack(skill_ref, member)?;
                 return Ok(());
             }
@@ -888,9 +888,7 @@ impl Simulation {
                 }
                 projectile.climb_to_q32 =
                     climb_q32.map(|climb_q32| projectile.y_q32.saturating_add(climb_q32));
-                let member = pending
-                    .skill_slot
-                    .saturating_sub(self.skill_slot(skill_ref));
+                let (_, member) = self.skills(skill_ref.owner).at_slot(pending.skill_slot);
                 self.perform_skill_attack(skill_ref, member)?;
                 Ok(())
             }
@@ -927,9 +925,7 @@ impl Simulation {
                 }
                 projectile.climb_to_q32 =
                     climb_q32.map(|climb_q32| projectile.y_q32.saturating_add(climb_q32));
-                let member = pending
-                    .skill_slot
-                    .saturating_sub(self.skill_slot(skill_ref));
+                let (_, member) = self.skills(skill_ref.owner).at_slot(pending.skill_slot);
                 self.perform_skill_attack(skill_ref, member)?;
                 Ok(())
             }

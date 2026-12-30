@@ -240,13 +240,6 @@ pub struct UnitExperienceSpec {
 }
 
 /// Shared weapon sub-structs referenced by [`crate::skills`].
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Magazine {
-    pub capacity: u32,
-    pub reload: f64,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AttackTargets {
@@ -421,6 +414,8 @@ pub enum StructureSpec {
         enable_search_target: bool,
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         skill_slots: BTreeMap<String, SkillSlotSpec>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        behaviors: Vec<crate::behaviors::BehaviorEffect>,
     },
 }
 

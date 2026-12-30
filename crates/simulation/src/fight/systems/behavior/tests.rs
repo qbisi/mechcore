@@ -829,7 +829,7 @@ fn transient_preemption_lease_releases_under_emp_and_around_applies_buff() {
                 ),
                 (
                     "around_chill",
-                    r#"{"order":12,"unlock":{"tech":"around_chill_tech"},"scheduling":{"kind":"transient_preemptive","preempts":"main"},"topology":{"layout":"single","indices":[]},"skill":{"targeting":{"targets":{"ground":true,"air":false},"range":60,"attack_half_angle":360,"lock_target":true,"quick_switch_target":false,"melee":true},"cadence":{"timing":{"interval":1.5,"attack_point":0.2},"gate":{"type":"around_enemy_count","select_radius":60,"target_count":1}},"delivery":{"type":"instant"},"impact":{"origin":"self","splash_radius":60},"effects":{"on_hit":[{"type":"damage","amount":{"kind":"flat","value":10}},{"type":"apply_buff","buff":{"slug":"around_slow","duration":2,"debuff":true,"move_speed_rate":-0.25}}]}}}"#,
+                    r#"{"order":12,"unlock":{"tech":"around_chill_tech"},"scheduling":{"kind":"transient_preemptive","preempts":"main"},"topology":{"layout":"single","indices":[]},"skill":{"targeting":{"targets":{"ground":true,"air":false},"range":60,"attack_half_angle":360,"lock_target":true,"quick_switch_target":false,"melee":true},"cadence":{"timing":{"interval":1.5,"attack_point":0.2}},"delivery":{"type":"instant"},"impact":{"origin":"self","splash_radius":60},"effects":{"on_hit":[{"type":"damage","amount":{"kind":"flat","value":10}},{"type":"apply_buff","buff":{"slug":"around_slow","duration":2,"debuff":true,"move_speed_rate":-0.25}}]}}}"#,
                 ),
             ] {
                 brawler
@@ -995,7 +995,7 @@ fn cloak_travel_arrival_and_domain_transition_primitives() {
         .behavior_tech(
             "brawler",
             "test_flight",
-            r#"{"initial":"idle","start_phase":"early","emp_policy":"explicit","states":{"idle":{},"stopped":{"overlays":[{"type":"motion_stop"}]},"restored":{}},"transitions":[{"from":"idle","on":"on_fight_start","actions":[{"kind":"set_physical_domain","domain":"opposite"},{"kind":"set_modifier_domain","domain":"opposite"},{"kind":"schedule_timer","delay":0.1}],"to":"stopped"},{"from":"stopped","on":"on_timer_fired","guard":{"kind":"domain_is","domain":"opposite"},"actions":[{"kind":"set_body_enabled","enabled":false},{"kind":"enter_motion_idle"}],"to":"restored"},{"from":"restored","on":"on_slot_cycle_completed","actions":[{"kind":"restore_life","max_life_rate":0.5,"ignore_disable":true}],"to":"restored"},{"from":"*","on":"on_fight_end","actions":[{"kind":"cancel_timers"},{"kind":"set_body_enabled","enabled":true},{"kind":"set_physical_domain","domain":"base"}],"to":"idle"}]}"#,
+            r#"{"initial":"idle","start_phase":"early","emp_policy":"explicit","states":{"idle":{},"stopped":{"overlays":[{"type":"motion_stop"}]},"restored":{}},"transitions":[{"from":"idle","on":"on_fight_start","actions":[{"kind":"set_physical_domain","domain":"opposite"},{"kind":"set_modifier_domain","domain":"opposite"},{"kind":"schedule_timer","delay":0.1}],"to":"stopped"},{"from":"stopped","on":"on_timer_fired","guard":{"kind":"domain_is","domain":"opposite"},"actions":[{"kind":"set_body_enabled","enabled":false},{"kind":"enter_motion_idle"}],"to":"restored"},{"from":"restored","on":"on_slot_cycle_completed","actions":[{"kind":"heal_self","life_rate":0.5,"ignore_disable":true}],"to":"restored"},{"from":"*","on":"on_fight_end","actions":[{"kind":"cancel_timers"},{"kind":"set_body_enabled","enabled":true},{"kind":"set_physical_domain","domain":"base"}],"to":"idle"}]}"#,
         );
     let catalog = draft.compile();
     let mut sim = LayoutDraft::new()
@@ -1287,4 +1287,95 @@ fn joined_group_per_skill_member_identity_mcfr_mapping_and_fsm_addressing() {
         sim.actors[&b].skills.main.group_skill(2).state,
         SkillState::Lock
     );
+}
+
+#[test]
+fn merged_heal_self_covers_normal_anti_heal_full_hp_forced_and_high_max_life() {
+    let mut draft = PackDraft::sandbox();
+    draft
+        .rules_mut(|rules| rules.units.get_mut("guardian").unwrap().max_life = 1_200_000_000)
+        .behavior_tech(
+            "guardian",
+            "normal_heal",
+            r#"{"initial":"r","states":{"r":{}},"transitions":[{"from":"r","on":"on_late_healing_tick","actions":[{"kind":"heal_self","life_rate":0.25}],"to":"r"}]}"#,
+        )
+        .behavior_tech(
+            "guardian",
+            "forced_restore",
+            r#"{"initial":"r","states":{"r":{}},"transitions":[{"from":"r","on":"on_late_healing_tick","actions":[{"kind":"heal_self","life_rate":1,"ignore_disable":true}],"to":"r"}]}"#,
+        );
+    let catalog = draft.compile();
+
+    let mut sim = LayoutDraft::new()
+        .blue_tech("guardian", &["normal_heal"])
+        .blue("guardian", 0, -40)
+        .red("sniper", 0, -200)
+        .sim(&catalog);
+    let id = unit_on(&sim, 0);
+    sim.actors.get_mut(&id).unwrap().life = 100_000_000;
+    let mut events = Vec::new();
+    sim.step_late_healing_behaviors(&mut events).unwrap();
+    assert_eq!(sim.actors[&id].life, 400_000_000);
+    assert_eq!(events.len(), 1);
+    sim.actors.get_mut(&id).unwrap().life = 1_200_000_000;
+    events.clear();
+    sim.step_late_healing_behaviors(&mut events).unwrap();
+    assert_eq!(events.len(), 0);
+    sim.actors.get_mut(&id).unwrap().life = 100_000_000;
+    sim.damage_rules.recover_disabled_units.insert(id);
+    sim.step_late_healing_behaviors(&mut events).unwrap();
+    assert_eq!(sim.actors[&id].life, 100_000_000);
+    assert_eq!(events.len(), 0);
+
+    let mut sim_forced = LayoutDraft::new()
+        .blue_tech("guardian", &["forced_restore"])
+        .blue("guardian", 0, -40)
+        .red("sniper", 0, -200)
+        .sim(&catalog);
+    let fid = unit_on(&sim_forced, 0);
+    sim_forced.actors.get_mut(&fid).unwrap().life = 100;
+    sim_forced.damage_rules.recover_disabled_units.insert(fid);
+    let mut forced_events = Vec::new();
+    sim_forced
+        .step_late_healing_behaviors(&mut forced_events)
+        .unwrap();
+    assert_eq!(sim_forced.actors[&fid].life, 1_200_000_000);
+    assert_eq!(forced_events.len(), 0);
+}
+
+#[test]
+fn dead_allow_dead_timer_cannot_reactivate_or_register_team_anchor_or_unlock_weapons() {
+    let mut draft = PackDraft::sandbox();
+    draft.behavior_tech(
+        "guardian",
+        "probe",
+        r#"{"initial":"waiting","emp_policy":"explicit","states":{"waiting":{},"armed":{"overlays":[{"type":"team_anchor"}]}},"transitions":[{"from":"waiting","on":"on_fight_start","actions":[{"kind":"schedule_timer","delay":1,"allow_dead":true}],"to":"waiting"},{"from":"waiting","on":"on_timer_fired","actions":[{"kind":"set_physical_domain","domain":"opposite"},{"kind":"unlock_slot","slot":"main"}],"to":"armed"}]}"#,
+    );
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .blue_tech("guardian", &["probe"])
+        .blue("guardian", 0, -40)
+        .red("sniper", 0, -200)
+        .sim(&catalog);
+    let id = unit_on(&sim, 0);
+    let idx = sim.behaviors.instances[&id]
+        .iter()
+        .position(|i| i.active_timer.is_some())
+        .unwrap();
+    let (timer, due, _) = sim.behaviors.instances[&id][idx].active_timer.unwrap();
+
+    sim.actors
+        .get_mut(&id)
+        .unwrap()
+        .skills
+        .lock_slot(SkillSlot::Main);
+    sim.actors.get_mut(&id).unwrap().life = 0;
+    sim.on_behaviors_unit_dead(id).unwrap();
+    assert!(!sim.behaviors.instances[&id][idx].is_active());
+
+    sim.step_behavior_timer(id, idx, timer, due).unwrap();
+    assert_eq!(sim.actors[&id].domain, UnitDomain::Air);
+    assert!(!sim.behaviors.instances[&id][idx].is_active());
+    assert!(!sim.behaviors.anchor_teams.contains_key(&(id, idx)));
+    assert_eq!(sim.actors[&id].skills.main.state, SkillState::Lock);
 }

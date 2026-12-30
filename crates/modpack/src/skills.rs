@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use crate::pack_rules::{
-    AttackTargets, AttackTiming, BuffSpec, DeadFire, ExplosionDamage, Magazine, PackRules,
-    ResolvedIds, StructureSpec, SweepHitCap, UnitSpec, WeaponArc, WeaponMount,
+    AttackTargets, AttackTiming, BuffSpec, DeadFire, ExplosionDamage, PackRules, ResolvedIds,
+    StructureSpec, SweepHitCap, UnitSpec, WeaponArc, WeaponMount,
 };
 
 #[allow(
@@ -247,25 +247,11 @@ pub struct SkillTargeting {
     pub extra_shield_range: f64,
 }
 
-/// Attack cadence, optional magazine, and optional fast-path firing gate.
+/// Attack cadence timing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SkillCadence {
     pub timing: AttackTiming,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub magazine: Option<Magazine>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gate: Option<CadenceGate>,
-}
-
-/// Fast-path idle firing gate evaluated before leaving `Idle`.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
-pub enum CadenceGate {
-    AroundEnemyCount {
-        select_radius: f64,
-        target_count: u32,
-    },
 }
 
 /// Physical delivery mechanism carrying a skill's attack to its impact point.
@@ -692,18 +678,43 @@ fn is_default_initial_state(value: &SlotInitialState) -> bool {
 pub enum SlotScheduling {
     Primary,
     Independent,
-    JoinGroup {
-        target_slot: String,
-    },
-    SideArm {
-        anchor_slot: String,
-        search_range: f64,
-        fire_delay: f64,
-    },
-    TransientPreemptive {
-        preempts: String,
-    },
+    JoinGroup { target_slot: String },
+    TransientPreemptive { preempts: String },
     FsmControlled,
+}
+
+/// Group firing coordination policy (orthogonal to targeting).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum GroupFiringPolicy {
+    /// Non-core members start once any group member is attacking, then time independently.
+    Each,
+    /// Core member paces all blows; siblings fire synchronously when a valid target exists.
+    Fusillade,
+    /// Two-member turn-taking: core yields turn to secondary after `fire_delay` seconds.
+    Alternating { fire_delay: f64 },
+}
+
+/// Group sibling target-selection policy (orthogonal to firing cadence).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum GroupTargetingPolicy {
+    /// Members prefer distinct targets, optionally falling back to a shared target.
+    Spread {
+        #[serde(default)]
+        allow_same_target: bool,
+    },
+    /// Secondary member searches within `search_range` metres of the main lock (same domain),
+    /// falling back to the main lock when no distinct candidate qualifies.
+    AroundMainTarget { search_range: f64 },
+}
+
+/// Declarative group coordination policy separating firing cadence from targeting.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroupPolicySpec {
+    pub firing: GroupFiringPolicy,
+    pub targeting: GroupTargetingPolicy,
 }
 
 /// Hardware subslot expansion mode.
@@ -1029,6 +1040,8 @@ pub struct SkillSlotSpec {
     pub scheduling: SlotScheduling,
     pub topology: SlotTopology,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<GroupPolicySpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overrides: Option<SlotOverrides>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<SlotPolicySpec>,
@@ -1052,6 +1065,25 @@ impl SkillSlotSpec {
     #[must_use]
     pub const fn joins_main_group(&self) -> bool {
         matches!(self.scheduling, SlotScheduling::JoinGroup { .. })
+    }
+
+    /// Effective group coordination policy if declared explicitly or implied by
+    /// `topology.layout == WeaponLayout::Group`.
+    #[must_use]
+    pub fn effective_group_policy(&self) -> Option<GroupPolicySpec> {
+        if let Some(group) = self.group {
+            return Some(group);
+        }
+        (self.topology.layout == WeaponLayout::Group).then(|| GroupPolicySpec {
+            firing: if self.topology.fusillade == Some(true) {
+                GroupFiringPolicy::Fusillade
+            } else {
+                GroupFiringPolicy::Each
+            },
+            targeting: GroupTargetingPolicy::Spread {
+                allow_same_target: self.topology.allow_same_target.unwrap_or(false),
+            },
+        })
     }
 
     /// Resolves `policy` with role/scheduling defaults applied.
@@ -1113,8 +1145,8 @@ struct UnlockedExtra<'a> {
 /// Resolves the deterministic runtime skill slot table for `unit_slug` under
 /// researched technology IDs `researched_techs`.
 ///
-/// Order: main slot subslots -> unlocked `join_group` slots (ascending
-/// `order`) -> remaining unlocked extra slots (ascending `order`).
+/// Order: main slot subslots -> all unlocked extra and `join_group` slots in
+/// ascending declaration `order`, matching runtime MCFR skill slot indices.
 #[must_use]
 pub fn resolve_unit_skill_slots<'a, S: std::hash::BuildHasher>(
     rules: &'a PackRules,
@@ -1176,37 +1208,29 @@ pub fn resolve_unit_skill_slots<'a, S: std::hash::BuildHasher>(
         .collect();
     unlocked_extras.sort_by_key(|extra| extra.slot_spec.order);
 
-    for extra in unlocked_extras
-        .iter()
-        .filter(|extra| extra.slot_spec.joins_main_group())
-    {
-        let inherited = match &extra.slot_spec.scheduling {
-            SlotScheduling::JoinGroup { target_slot } => unit
-                .skill_slots
-                .get(target_slot)
-                .and_then(|t| t.skill.as_ref()),
-            _ => None,
-        };
-        if let Some(skill) = inherited {
-            push_resolved_subslots(
-                &mut slots,
-                extra.slot_id,
-                extra.slot_spec,
-                skill,
-                extra.tech_slug,
-                extra.tech_id,
-                SkillSlotRole::Extra,
-                extra.emp_immune,
-                true,
-            );
-        }
-    }
-
-    for extra in unlocked_extras
-        .into_iter()
-        .filter(|extra| !extra.slot_spec.joins_main_group())
-    {
-        if let Some(skill) = extra.slot_spec.skill.as_ref() {
+    for extra in unlocked_extras {
+        if extra.slot_spec.joins_main_group() {
+            let inherited = match &extra.slot_spec.scheduling {
+                SlotScheduling::JoinGroup { target_slot } => unit
+                    .skill_slots
+                    .get(target_slot)
+                    .and_then(|t| t.skill.as_ref()),
+                _ => None,
+            };
+            if let Some(skill) = inherited {
+                push_resolved_subslots(
+                    &mut slots,
+                    extra.slot_id,
+                    extra.slot_spec,
+                    skill,
+                    extra.tech_slug,
+                    extra.tech_id,
+                    SkillSlotRole::Extra,
+                    extra.emp_immune,
+                    true,
+                );
+            }
+        } else if let Some(skill) = extra.slot_spec.skill.as_ref() {
             push_resolved_subslots(
                 &mut slots,
                 extra.slot_id,
@@ -1329,22 +1353,6 @@ fn validate_skill_spec(ctx: &str, skill: &SkillSpec, rules: &PackRules) -> Resul
     if !allows_zero_interval && tm.interval <= 0.0 {
         return Err(format!("{ctx}: `cadence.timing.interval` must be > 0"));
     }
-    if let Some(mag) = &skill.cadence.magazine {
-        if mag.capacity == 0 {
-            return Err(format!("{ctx}: `cadence.magazine.capacity` must be >= 1"));
-        }
-        check_non_neg(mag.reload, ctx, "cadence.magazine.reload")?;
-    }
-    if let Some(CadenceGate::AroundEnemyCount {
-        select_radius,
-        target_count,
-    }) = skill.cadence.gate
-    {
-        check_pos(select_radius, ctx, "cadence.gate.select_radius")?;
-        if target_count == 0 {
-            return Err(format!("{ctx}: `cadence.gate.target_count` must be >= 1"));
-        }
-    }
 
     match &skill.delivery {
         SkillDelivery::Projectile {
@@ -1455,16 +1463,6 @@ fn validate_skill_spec(ctx: &str, skill: &SkillSpec, rules: &PackRules) -> Resul
             }
         }
         SkillDelivery::GateProduction { line } => {
-            if skill.cadence.magazine.is_some() {
-                return Err(format!(
-                    "{ctx}: `gate_production` cannot declare `cadence.magazine`"
-                ));
-            }
-            if skill.cadence.gate.is_some() {
-                return Err(format!(
-                    "{ctx}: `gate_production` cannot declare `cadence.gate`"
-                ));
-            }
             if !skill.effects.on_hit.is_empty() {
                 return Err(format!(
                     "{ctx}: `gate_production` requires empty `effects.on_hit`"
@@ -1673,6 +1671,16 @@ fn validate_terrain(
     Ok(())
 }
 
+fn validate_group_policy(group: &GroupPolicySpec, ctx: &str) -> Result<(), String> {
+    if let GroupFiringPolicy::Alternating { fire_delay } = group.firing {
+        check_non_neg(fire_delay, ctx, "group.firing.fire_delay")?;
+    }
+    if let GroupTargetingPolicy::AroundMainTarget { search_range } = group.targeting {
+        check_non_neg(search_range, ctx, "group.targeting.search_range")?;
+    }
+    Ok(())
+}
+
 fn validate_topology(topo: &SlotTopology, ctx: &str) -> Result<(), String> {
     let mut seen = BTreeSet::new();
     for &idx in &topo.indices {
@@ -1802,7 +1810,7 @@ fn validate_unit_slots(unit_slug: &str, unit: &UnitSpec, rules: &PackRules) -> R
         format!("unit {unit_slug:?} slot {main_id:?}: `main` slot must declare inline `skill`")
     })?;
 
-    let mut side_arm_anchors = BTreeSet::new();
+    let mut alternating_targets = BTreeSet::new();
     let mut total_subslots = 0usize;
     for (slot_id, slot) in &unit.skill_slots {
         let ctx = format!("unit {unit_slug:?} slot {slot_id:?}");
@@ -1828,6 +1836,14 @@ fn validate_unit_slots(unit_slug: &str, unit: &UnitSpec, rules: &PackRules) -> R
         };
 
         validate_topology(&slot.topology, &ctx)?;
+        if let Some(group) = &slot.group {
+            validate_group_policy(group, &ctx)?;
+            if !slot.joins_main_group() && slot.topology.layout != WeaponLayout::Group {
+                return Err(format!(
+                    "{ctx}: `group` policy is only allowed on `group` layout or `join_group` slots"
+                ));
+            }
+        }
         total_subslots = total_subslots.saturating_add(slot.topology.subslot_count());
         if total_subslots > usize::from(u16::MAX) {
             return Err(format!(
@@ -1881,15 +1897,6 @@ fn validate_unit_slots(unit_slug: &str, unit: &UnitSpec, rules: &PackRules) -> R
         {
             return Err(format!(
                 "{ctx}: `sweep` delivery is only allowed on `main` slot"
-            ));
-        }
-        if matches!(
-            skill.cadence.gate,
-            Some(CadenceGate::AroundEnemyCount { .. })
-        ) && !matches!(slot.scheduling, SlotScheduling::TransientPreemptive { .. })
-        {
-            return Err(format!(
-                "{ctx}: `around_enemy_count` gate requires `scheduling.kind = \"transient_preemptive\"`"
             ));
         }
 
@@ -1953,48 +1960,67 @@ fn validate_unit_slots(unit_slug: &str, unit: &UnitSpec, rules: &PackRules) -> R
                     ));
                 }
                 let target = &unit.skill_slots[target_slot];
-                if target.role() != SkillSlotRole::Main
-                    || target.topology.layout != WeaponLayout::Group
-                {
+                if target.role() != SkillSlotRole::Main {
                     return Err(format!(
-                        "{ctx}: `join_group.target_slot` must reference a `main` slot with `layout = \"group\"`"
+                        "{ctx}: `join_group.target_slot` must reference a `main` slot"
                     ));
                 }
-                if slot.topology.layout != WeaponLayout::Group
-                    || slot.topology.effective_per_skill() != target.topology.effective_per_skill()
-                    || slot.topology.fusillade != target.topology.fusillade
-                    || slot.topology.allow_same_target != target.topology.allow_same_target
-                {
+                if slot.topology.indices.is_empty() {
                     return Err(format!(
-                        "{ctx}: `join_group` topology (`layout`/`per_skill`/`fusillade`/`allow_same_target`) must match target slot"
+                        "{ctx}: `join_group` slot requires non-empty `topology.indices`"
                     ));
                 }
-                if policy.modifiers.hit_callbacks != HitCallbackScope::Main {
+                if slot.topology.effective_per_skill() != target.topology.effective_per_skill() {
                     return Err(format!(
-                        "{ctx}: `join_group` slot requires `policy.modifiers.hit_callbacks = \"main\"`"
+                        "{ctx}: `join_group` topology `per_skill` must match target slot"
                     ));
                 }
-            }
-            SlotScheduling::SideArm {
-                anchor_slot,
-                search_range,
-                fire_delay,
-            } => {
-                let anchor = unit.skill_slots.get(anchor_slot).ok_or_else(|| {
-                    format!("{ctx}: `side_arm.anchor_slot` references unknown slot {anchor_slot:?}")
-                })?;
-                if anchor.role() != SkillSlotRole::Main {
+                match target.topology.layout {
+                    WeaponLayout::Group => {
+                        if slot.topology.layout != WeaponLayout::Group
+                            || slot.topology.fusillade != target.topology.fusillade
+                            || slot.topology.allow_same_target != target.topology.allow_same_target
+                        {
+                            return Err(format!(
+                                "{ctx}: `join_group` topology (`layout`/`per_skill`/`fusillade`/`allow_same_target`) must match target slot"
+                            ));
+                        }
+                    }
+                    WeaponLayout::Single => {
+                        let Some(group) = &slot.group else {
+                            return Err(format!(
+                                "{ctx}: `join_group` extending a `single` main slot requires an explicit `group` policy"
+                            ));
+                        };
+                        if matches!(group.firing, GroupFiringPolicy::Alternating { .. }) {
+                            if slot.topology.subslot_count() != 1
+                                || target.topology.subslot_count() != 1
+                            {
+                                return Err(format!(
+                                    "{ctx}: `alternating` group requires exactly 1 core member and 1 joined member"
+                                ));
+                            }
+                            if !alternating_targets.insert(target_slot.as_str()) {
+                                return Err(format!(
+                                    "{ctx}: target slot {target_slot:?} cannot bind more than one `alternating` join_group slot"
+                                ));
+                            }
+                        }
+                    }
+                    WeaponLayout::Standalone => {
+                        return Err(format!(
+                            "{ctx}: `join_group.target_slot` cannot reference a `standalone` slot"
+                        ));
+                    }
+                }
+                if !matches!(
+                    policy.modifiers.hit_callbacks,
+                    HitCallbackScope::Main | HitCallbackScope::CorrectedMain
+                ) {
                     return Err(format!(
-                        "{ctx}: `side_arm.anchor_slot` must reference a `main` slot"
+                        "{ctx}: `join_group` slot requires main hit callbacks"
                     ));
                 }
-                if !side_arm_anchors.insert(anchor_slot.as_str()) {
-                    return Err(format!(
-                        "{ctx}: anchor slot {anchor_slot:?} cannot bind more than one `side_arm`"
-                    ));
-                }
-                check_non_neg(*search_range, &ctx, "scheduling.search_range")?;
-                check_non_neg(*fire_delay, &ctx, "scheduling.fire_delay")?;
             }
             SlotScheduling::TransientPreemptive { preempts } => {
                 let target = unit.skill_slots.get(preempts).ok_or_else(|| {

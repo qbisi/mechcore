@@ -180,6 +180,7 @@ const HOOK_POST_HIT_EXPIRY: u32 = 1 << 20;
 const HOOK_TECH_BOUNDARY: u32 = 1 << 21;
 const HOOK_FIGHT_END: u32 = 1 << 22;
 const HOOK_POST_TERRAIN: u32 = 1 << 23;
+const HOOK_SLOT_PRE_UPDATE: u32 = 1 << 24;
 
 /// Transient hook-specific payload threaded through guard evaluation and action
 /// execution without storing temporary fields on `BehaviorSystem`.
@@ -266,6 +267,9 @@ pub(in crate::fight) struct BehaviorSystem {
     /// Synchronous authorization result populated by `AuthorizeSlotStart`
     /// during `OnSlotStartCheck` evaluation.
     slot_start_authorized: bool,
+    /// Set by `BeginSlotReload` / `FinishSlotReload` during `OnSlotPreUpdate`
+    /// to end the slot's tick update while preserving its lock.
+    slot_pre_update_consumed: bool,
     /// Precomputed fast-path hook subscription bitmask (zero overhead when unused).
     hook_mask: u32,
     /// Activation order for `OnPostDeploymentTick` units: `(team_at_activation, unit_id)`
@@ -409,6 +413,7 @@ impl BehaviorSystem {
             (BehaviorHook::OnAfterTechRemove, HOOK_TECH_BOUNDARY),
             (BehaviorHook::OnFightEnd, HOOK_FIGHT_END),
             (BehaviorHook::OnPostTerrainTick, HOOK_POST_TERRAIN),
+            (BehaviorHook::OnSlotPreUpdate, HOOK_SLOT_PRE_UPDATE),
         ];
         let bind_who = match bound.template.as_deref() {
             Some(tpl) => format!("unit {unit_type:?} (id {unit_id}, template {tpl:?})"),
@@ -998,7 +1003,7 @@ impl Simulation {
         }
         let is_main_skill = self.actors.get(&attacker_id).is_none_or(|attacker| {
             hit.skill_slot
-                .is_none_or(|slot| usize::from(slot) < attacker.skills.main_slots())
+                .is_none_or(|slot| attacker.skills.at_slot(usize::from(slot)).0 == SkillSlot::Main)
         });
         let is_secondary = hit.kind == HitKind::SecondarySplash;
         let targets = struck.targets.clone();
@@ -1534,6 +1539,30 @@ impl Simulation {
             None,
         )?;
         Ok(std::mem::take(&mut self.behaviors.slot_start_authorized))
+    }
+
+    /// Dispatches `OnSlotPreUpdate` at the start of `(slot, member)`'s tick
+    /// update (e.g. magazine reload FSMs). Returns `true` if an action consumed
+    /// this tick's update.
+    pub(in crate::fight) fn on_behaviors_slot_pre_update(
+        &mut self,
+        unit_id: u64,
+        slot: SkillSlot,
+        member: usize,
+    ) -> Result<bool> {
+        if !self.behaviors.has_hook(HOOK_SLOT_PRE_UPDATE) || !self.behaviors.has_unit(unit_id) {
+            return Ok(false);
+        }
+        self.behaviors.slot_pre_update_consumed = false;
+        let _ = self.dispatch_behavior_hook(
+            unit_id,
+            BehaviorHook::OnSlotPreUpdate,
+            BehaviorHookContext::Slot { slot, member },
+            None,
+            None,
+            None,
+        )?;
+        Ok(std::mem::take(&mut self.behaviors.slot_pre_update_consumed))
     }
 
     /// Dispatches `OnSlotAttackStarted` right before `(slot, member)` on `unit_id`
@@ -2333,7 +2362,17 @@ impl Simulation {
             }
             return Ok(false);
         }
-        let mut stats_changed = self.transition_behavior_overlays(unit_id, idx, next_state)?;
+        // Dead or inactive instances driven by `allow_dead` callbacks may still
+        // execute death/domain-cleanup actions and advance `current_state`, but
+        // must never re-activate or mount live overlays (e.g. `team_anchor`).
+        let mount_overlays = self.actors.get(&unit_id).is_some_and(Actor::alive)
+            && self.behaviors.instances[&unit_id][idx].is_active();
+        let mut stats_changed = if mount_overlays {
+            self.transition_behavior_overlays(unit_id, idx, next_state)?
+        } else {
+            self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].current_state = next_state;
+            false
+        };
         let pre_enter_counter = self.behaviors.instances[&unit_id][idx].counter;
         let on_enter = self.behaviors.instances[&unit_id][idx].machine.states[next_state]
             .on_enter
@@ -2548,6 +2587,26 @@ impl Simulation {
                             self.skill(skill_ref).attack_target().is_some_and(|target| {
                                 self.target_in_attack_range(skill_ref, target)
                             })
+                        }),
+                    }
+                }),
+            CompiledGuard::SlotEnemiesInRadius {
+                slot,
+                radius_q32,
+                min_count,
+            } => self
+                .resolve_behavior_slot_members(unit_id, slot)
+                .is_some_and(|resolved| {
+                    let owner = FightActorRef::Unit(unit_id);
+                    match resolved {
+                        ResolvedBehaviorSlot::Main | ResolvedBehaviorSlot::MainJoined(_) => self
+                            .slot_enemies_in_radius(SkillRef::main(owner), *radius_q32, *min_count),
+                        ResolvedBehaviorSlot::Extra(indices) => indices.into_iter().any(|idx| {
+                            self.slot_enemies_in_radius(
+                                SkillRef::extra(owner, idx),
+                                *radius_q32,
+                                *min_count,
+                            )
                         }),
                     }
                 }),

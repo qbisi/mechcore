@@ -76,6 +76,10 @@ pub enum BehaviorOwnerKey {
         slug: String,
         effect_index: usize,
     },
+    Structure {
+        slug: String,
+        behavior_index: usize,
+    },
 }
 
 impl BehaviorOwnerKey {
@@ -94,6 +98,10 @@ impl BehaviorOwnerKey {
             Self::FacilityUpgrade { slug, effect_index } => {
                 format!("facility_upgrade:{slug}#{effect_index}")
             }
+            Self::Structure {
+                slug,
+                behavior_index,
+            } => format!("structure:{slug}#{behavior_index}"),
         }
     }
 }
@@ -187,59 +195,68 @@ impl BehaviorSet {
             }
         }
         for (slug, equip) in &rules.equipments {
-            for (idx, effect) in equip.effects.iter().enumerate() {
-                if let Effect::Behavior(beh) = effect {
-                    let who = format!("equipment {slug} effect[{idx}]");
-                    let compiled = beh.compile(&who, &rules.behaviors)?;
-                    machines.insert(
-                        BehaviorOwnerKey::Equipment {
-                            slug: slug.clone(),
-                            effect_index: idx,
-                        },
-                        compiled,
-                    );
-                }
-            }
+            compile_effect_list(
+                &rules.behaviors,
+                &equip.effects,
+                |idx| format!("equipment {slug} effect[{idx}]"),
+                |idx| BehaviorOwnerKey::Equipment {
+                    slug: slug.clone(),
+                    effect_index: idx,
+                },
+                &mut machines,
+            )?;
         }
         for (slug, spec) in &rules.specialists {
-            for (idx, effect) in spec.effects.iter().enumerate() {
-                if let Effect::Behavior(beh) = effect {
-                    let who = format!("specialist {slug} effect[{idx}]");
-                    let compiled = beh.compile(&who, &rules.behaviors)?;
-                    machines.insert(
-                        BehaviorOwnerKey::Specialist {
-                            slug: slug.clone(),
-                            effect_index: idx,
-                        },
-                        compiled,
-                    );
-                }
-            }
+            compile_effect_list(
+                &rules.behaviors,
+                &spec.effects,
+                |idx| format!("specialist {slug} effect[{idx}]"),
+                |idx| BehaviorOwnerKey::Specialist {
+                    slug: slug.clone(),
+                    effect_index: idx,
+                },
+                &mut machines,
+            )?;
         }
         for (slug, action) in &rules.facility_actions {
-            for (idx, effect) in action.effects.iter().enumerate() {
-                if let Effect::Behavior(beh) = effect {
-                    let who = format!("facility_action {slug} effect[{idx}]");
-                    let compiled = beh.compile(&who, &rules.behaviors)?;
-                    machines.insert(
-                        BehaviorOwnerKey::FacilityAction {
-                            slug: slug.clone(),
-                            effect_index: idx,
-                        },
-                        compiled,
-                    );
-                }
-            }
+            compile_effect_list(
+                &rules.behaviors,
+                &action.effects,
+                |idx| format!("facility_action {slug} effect[{idx}]"),
+                |idx| BehaviorOwnerKey::FacilityAction {
+                    slug: slug.clone(),
+                    effect_index: idx,
+                },
+                &mut machines,
+            )?;
         }
         for (slug, upgrade) in &rules.facility_upgrades {
-            for (idx, effect) in upgrade.effects.iter().enumerate() {
-                if let Effect::Behavior(beh) = effect {
-                    let who = format!("facility_upgrade {slug} effect[{idx}]");
+            compile_effect_list(
+                &rules.behaviors,
+                &upgrade.effects,
+                |idx| format!("facility_upgrade {slug} effect[{idx}]"),
+                |idx| BehaviorOwnerKey::FacilityUpgrade {
+                    slug: slug.clone(),
+                    effect_index: idx,
+                },
+                &mut machines,
+            )?;
+        }
+        for (slug, spec) in &rules.structures {
+            if let crate::pack_rules::StructureSpec::Fortification {
+                skill_slots,
+                behaviors,
+                ..
+            } = spec
+            {
+                for (idx, beh) in behaviors.iter().enumerate() {
+                    let who = format!("structure {slug} behavior[{idx}]");
                     let compiled = beh.compile(&who, &rules.behaviors)?;
+                    validate_unit_slot_refs(&who, &compiled, skill_slots)?;
                     machines.insert(
-                        BehaviorOwnerKey::FacilityUpgrade {
+                        BehaviorOwnerKey::Structure {
                             slug: slug.clone(),
-                            effect_index: idx,
+                            behavior_index: idx,
                         },
                         compiled,
                     );
@@ -258,6 +275,22 @@ impl BehaviorSet {
     }
 }
 
+fn compile_effect_list(
+    templates: &BTreeMap<String, BehaviorTemplate>,
+    effects: &[Effect],
+    who_for: impl Fn(usize) -> String,
+    key_for: impl Fn(usize) -> BehaviorOwnerKey,
+    machines: &mut BTreeMap<BehaviorOwnerKey, CompiledBehavior>,
+) -> Result<(), String> {
+    for (idx, effect) in effects.iter().enumerate() {
+        if let Effect::Behavior(beh) = effect {
+            let compiled = beh.compile(&who_for(idx), templates)?;
+            machines.insert(key_for(idx), compiled);
+        }
+    }
+    Ok(())
+}
+
 fn validate_guard_slot_refs<V>(
     who: &str,
     guard: &CompiledGuard,
@@ -270,7 +303,9 @@ fn validate_guard_slot_refs<V>(
             }
         }
         CompiledGuard::Not(g) => validate_guard_slot_refs(who, g, slots)?,
-        CompiledGuard::SlotIs { slot } | CompiledGuard::SlotTargetInRange { slot }
+        CompiledGuard::SlotIs { slot }
+        | CompiledGuard::SlotTargetInRange { slot }
+        | CompiledGuard::SlotEnemiesInRadius { slot, .. }
             if !slots.contains_key(slot) =>
         {
             return Err(format!(
@@ -297,6 +332,8 @@ fn validate_unit_slot_refs<V>(
                 | CompiledBehaviorAction::SetMotionDriver { slot }
                 | CompiledBehaviorAction::LockSlot { slot }
                 | CompiledBehaviorAction::UnlockSlot { slot }
+                | CompiledBehaviorAction::BeginSlotReload { slot }
+                | CompiledBehaviorAction::FinishSlotReload { slot }
                     if !slots.contains_key(slot) =>
                 {
                     return Err(format!(

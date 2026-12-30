@@ -12,7 +12,7 @@ use crate::{
     Error, Result,
     data::Index,
     fight::{
-        MotionState, Q32_ONE, SkillRef, SkillSlot,
+        MotionState, SkillRef, SkillSlot,
         combat::skill::{PreemptionHolder, PreemptionKind},
         math::{
             native_q32_magnitude, q32_mul, q32_to_space_rounded, seconds_q32_to_steps, space_to_q32,
@@ -54,6 +54,12 @@ impl Simulation {
                 CompiledBehaviorAction::SetCounter { value } => {
                     self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].counter = *value;
                 }
+                CompiledBehaviorAction::SetCounterSteps { duration_q32 } => {
+                    let steps =
+                        i32::try_from(crate::fight::math::seconds_q32_to_steps(*duration_q32))
+                            .unwrap_or(i32::MAX);
+                    self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].counter = steps;
+                }
                 CompiledBehaviorAction::AddCounter { by } => {
                     let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
                     inst.counter = inst.counter.saturating_add(*by);
@@ -83,13 +89,18 @@ impl Simulation {
                 CompiledBehaviorAction::HealSelf {
                     life_rate_q32,
                     flat,
+                    ignore_disable,
                 } => {
-                    self.heal_unit_by_rate_and_flat(
-                        unit_id,
-                        *life_rate_q32,
-                        *flat,
-                        events.as_deref_mut(),
-                    )?;
+                    if *ignore_disable {
+                        self.restore_unit_by_rate_and_flat(unit_id, *life_rate_q32, *flat);
+                    } else {
+                        self.heal_unit_by_rate_and_flat(
+                            unit_id,
+                            *life_rate_q32,
+                            *flat,
+                            events.as_deref_mut(),
+                        )?;
+                    }
                 }
                 CompiledBehaviorAction::HealArea {
                     range_q32,
@@ -470,7 +481,8 @@ impl Simulation {
                     }
                 }
                 CompiledBehaviorAction::UnlockSlot { slot } => {
-                    if let Some(resolved) = self.resolve_behavior_slot_members(unit_id, slot)
+                    if self.actors.get(&unit_id).is_some_and(super::Actor::alive)
+                        && let Some(resolved) = self.resolve_behavior_slot_members(unit_id, slot)
                         && let Some(actor) = self.actors.get_mut(&unit_id)
                     {
                         match resolved {
@@ -506,32 +518,62 @@ impl Simulation {
                         }
                     }
                 }
-                CompiledBehaviorAction::RestoreLife {
-                    max_life_rate_q32,
-                    ignore_disable,
-                } => {
-                    let Some(max_life) = self
-                        .actors
-                        .get(&unit_id)
-                        .filter(|a| a.alive())
-                        .map(|a| a.stats.max_life())
-                    else {
-                        continue;
-                    };
-                    let amount = if *max_life_rate_q32 == Q32_ONE {
-                        max_life
-                    } else {
-                        q32_mul(max_life << 32, *max_life_rate_q32) >> 32
-                    };
-                    if *ignore_disable {
-                        if let Some(actor) = self.actors.get_mut(&unit_id) {
-                            actor.life = actor
-                                .life
-                                .saturating_add(amount)
-                                .min(actor.stats.max_life());
+                CompiledBehaviorAction::BeginSlotReload { slot } => {
+                    if let Some(resolved) = self.resolve_behavior_slot_members(unit_id, slot)
+                        && let Some(actor) = self.actors.get_mut(&unit_id)
+                    {
+                        match resolved {
+                            super::ResolvedBehaviorSlot::Main => {
+                                actor
+                                    .skills
+                                    .main
+                                    .enter(crate::fight::skill::SkillState::Reloading);
+                            }
+                            super::ResolvedBehaviorSlot::MainJoined(members) => {
+                                for member in members {
+                                    actor
+                                        .skills
+                                        .main
+                                        .sibling_mut(member)
+                                        .enter(crate::fight::skill::SkillState::Reloading);
+                                }
+                            }
+                            super::ResolvedBehaviorSlot::Extra(indices) => {
+                                for extra_idx in indices {
+                                    actor.skills.extras[extra_idx]
+                                        .enter(crate::fight::skill::SkillState::Reloading);
+                                }
+                            }
                         }
-                    } else {
-                        self.heal_unit_by_amount(unit_id, amount, events.as_deref_mut())?;
+                        self.behaviors.slot_pre_update_consumed = true;
+                    }
+                }
+                CompiledBehaviorAction::FinishSlotReload { slot } => {
+                    if let Some(resolved) = self.resolve_behavior_slot_members(unit_id, slot)
+                        && let Some(actor) = self.actors.get_mut(&unit_id)
+                    {
+                        let idle = crate::fight::skill::SkillState::Idle { ready_step: None };
+                        let reset = crate::fight::SEARCH_TARGET_RESET_TICKS;
+                        match resolved {
+                            super::ResolvedBehaviorSlot::Main => {
+                                actor.skills.main.enter(idle);
+                                actor.skills.main.search_target_time = reset;
+                            }
+                            super::ResolvedBehaviorSlot::MainJoined(members) => {
+                                for member in members {
+                                    let sibling = actor.skills.main.sibling_mut(member);
+                                    sibling.enter(idle);
+                                    sibling.search_target_time = reset;
+                                }
+                            }
+                            super::ResolvedBehaviorSlot::Extra(indices) => {
+                                for extra_idx in indices {
+                                    actor.skills.extras[extra_idx].enter(idle);
+                                    actor.skills.extras[extra_idx].search_target_time = reset;
+                                }
+                            }
+                        }
+                        self.behaviors.slot_pre_update_consumed = true;
                     }
                 }
                 CompiledBehaviorAction::SetPhysicalDomain { domain } => {
@@ -552,6 +594,28 @@ impl Simulation {
             }
         }
         Ok(())
+    }
+
+    fn restore_unit_by_rate_and_flat(&mut self, target_id: u64, life_rate_q32: i64, flat: i64) {
+        let Some(max_life) = self
+            .actors
+            .get(&target_id)
+            .filter(|a| a.alive())
+            .map(|a| a.stats.max_life())
+        else {
+            return;
+        };
+        let rate_part = (i128::from(max_life) * i128::from(life_rate_q32)) >> 32;
+        let amount = i64::try_from(rate_part.saturating_add(i128::from(flat))).unwrap_or(i64::MAX);
+        if amount <= 0 {
+            return;
+        }
+        if let Some(actor) = self.actors.get_mut(&target_id) {
+            actor.life = actor
+                .life
+                .saturating_add(amount)
+                .min(actor.stats.max_life());
+        }
     }
 
     fn heal_unit_by_rate_and_flat(
