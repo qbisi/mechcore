@@ -11,19 +11,22 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 2
-blue:
-  techs:
-    phoenix: [energy_shield]
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}}
-  - {name: phoenix, index: 1, position: {x: -330, y: 200}, equipments: [nano_repair_kit], travelling: true, source: joined}
-red:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}}
-  - {name: marksman, index: 1, position: {x: -60, y: -150}}
+sides:
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -150}}
+    - {name: marksman, index: 1, position: {x: -60, y: -150}}
+  south:
+    team: blue
+    techs:
+      phoenix: [energy_shield]
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -150}}
+    - {name: phoenix, index: 1, position: {x: -330, y: 200}, equipments: [nano_repair_kit], travelling: true, source: joined}
 outcome:
   blue:
     core_damage: 0

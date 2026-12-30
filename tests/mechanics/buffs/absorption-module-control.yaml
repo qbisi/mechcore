@@ -6,37 +6,35 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1892488772
 round: 2
-blue:
-  officers: [advanced_shield_device, advanced_targeting_system, marksman_specialist, assault_melting_point]
-  techs:
-    melting_point: [crawler_production]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [4, 1]
-  units:
-  - {name: melting_point, index: 0, position: {x: -60, y: -200}, level: 5, exp: 7295/7295, rotated: true, equipments: [barrier]}
-  - {name: marksman, index: 1, position: {x: 290, y: -80}, level: 3, source: delivered}
-  - {name: sabertooth, index: 2, position: {x: 115, y: -25}, level: 5, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 60, y: -155}}
-  battle_skills:
-  - {name: shield_airdrop, positions: [{x: -5, y: -25}]}
-red:
-  officers: [advanced_offensive_tactics, advanced_offensive_tactics, marksman_specialist, fortified_hacker]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: hacker, index: 0, position: {x: -195, y: -35}, level: 6, exp: 1623/3247, equipments: [absorption_module]}
-  - {name: marksman, index: 1, position: {x: 180, y: -190}, level: 3, source: delivered}
-  - {name: sledgehammer, index: 2, position: {x: -85, y: -260}, level: 8, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  battle_skills:
-  - {name: missile_strike, positions: [{x: 100, y: -295}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics, advanced_offensive_tactics, defense_enhancement_ii, fortified_hacker, high_mobility]
+    units:
+    - {name: hacker, index: 0, position: {x: -195, y: -35}, level: 6, exp: 1623/3247, equipments: [absorption_module]}
+    - {name: marksman, index: 1, position: {x: 180, y: -190}, level: 3, source: delivered}
+    - {name: sledgehammer, index: 2, position: {x: -85, y: -260}, level: 8, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    tactics:
+    - {name: missile_strike, positions: [{x: 100, y: -295}]}
+  south:
+    team: blue
+    modifiers: [advanced_shield_device, advanced_targeting_system, assault_melting_point, attack_enhancement_ii, enhanced_range]
+    techs:
+      melting_point: [crawler_production]
+    units:
+    - {name: melting_point, index: 0, position: {x: -60, y: -200}, level: 5, exp: 7295/7295, rotated: true, equipments: [barrier]}
+    - {name: marksman, index: 1, position: {x: 290, y: -80}, level: 3, source: delivered}
+    - {name: sabertooth, index: 2, position: {x: 115, y: -25}, level: 5, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 60, y: -155}}
+    tactics:
+    - {name: shield_airdrop, positions: [{x: -5, y: -25}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 1}
 outcome:
   blue:
     core_damage: 0

@@ -6,38 +6,36 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 2109535557
 round: 2
-blue:
-  officers: [marksman_specialist, improved_wasp]
-  techs:
-    wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [2, 4]
-  units:
-  - {name: wasp, index: 0, position: {x: -275, y: -60}, level: 2, exp: 2028/2028, equipments: [absorption_module]}
-  - {name: marksman, index: 1, position: {x: -80, y: -140}, level: 3, source: delivered}
-  - {name: fortress, index: 2, position: {x: 270, y: -140}, level: 4, source: joined}
-  contraptions:
-  - {name: missile, index: 0, position: {x: -75, y: -100}}
-  battle_skills:
-  - {name: photon_emission, positions: [{x: -30, y: 310}]}
-red:
-  officers: [advanced_targeting_system, speed_specialist, improved_void_eye]
-  techs:
-    void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [2, 4]
-  units:
-  - {name: void_eye, index: 0, position: {x: 130, y: -20}, level: 4, source: joined}
-  - {name: abyss, index: 1, position: {x: 65, y: -65}, level: 8, source: joined}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 285, y: -250}}
-  battle_skills:
-  - {name: mobile_beacon, positions: [{x: 225, y: -5}, {x: 130, y: -80}, {x: -44, y: 17}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_targeting_system, defense_enhancement, enhanced_range, improved_void_eye, speed_specialist]
+    techs:
+      void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
+    units:
+    - {name: void_eye, index: 0, position: {x: 130, y: -20}, level: 4, source: joined}
+    - {name: abyss, index: 1, position: {x: 65, y: -65}, level: 8, source: joined}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 285, y: -250}}
+    tactics:
+    - {name: mobile_beacon, positions: [{x: 225, y: -5}, {x: 130, y: -80}, {x: -44, y: 17}]}
+  south:
+    team: blue
+    modifiers: [attack_enhancement, enhanced_range, high_mobility, improved_wasp]
+    techs:
+      wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
+    units:
+    - {name: wasp, index: 0, position: {x: -275, y: -60}, level: 2, exp: 2028/2028, equipments: [absorption_module]}
+    - {name: marksman, index: 1, position: {x: -80, y: -140}, level: 3, source: delivered}
+    - {name: fortress, index: 2, position: {x: 270, y: -140}, level: 4, source: joined}
+    contraptions:
+    - {name: missile, index: 0, position: {x: -75, y: -100}}
+    tactics:
+    - {name: photon_emission, positions: [{x: -30, y: 310}]}
+structure_levels: {north_energy: 2, north_research: 4, south_energy: 2, south_research: 4}
 outcome:
   blue:
     core_damage: 0

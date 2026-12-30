@@ -10,37 +10,36 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1400778049
 round: 1
-blue:
-  officers: [advanced_missile_device, advanced_targeting_system, aerial_specialist]
-  techs:
-    marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [1, 2]
-  units:
-  - {name: marksman, index: 0, position: {x: 190, y: -290}, level: 8, rotated: true, equipments: [amplifying_core], source: joined}
-  - {name: phantom_ray, index: 1, position: {x: -255, y: -90}, level: 6, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 45, y: -250}}
-  battle_skills:
-  - {name: lightning_storm, positions: [{x: 220, y: 295}]}
-red:
-  officers: [advanced_shield_device, advanced_targeting_system, cost_control_specialist]
-  techs:
-    mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [1, 4]
-  units:
-  - {name: mountain, index: 0, position: {x: -75, y: -155}, level: 2, rotated: true, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -160, y: -160}}
-  battle_skills:
-  - {name: mobilize_battleship, positions: [{x: -145, y: -135}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_shield_device, advanced_targeting_system, attack_enhancement, cost_control_specialist, enhanced_range]
+    techs:
+      mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
+    units:
+    - {name: mountain, index: 0, position: {x: -75, y: -155}, level: 2, rotated: true, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -160, y: -160}}
+    tactics:
+    - {name: mobilize_battleship, positions: [{x: -145, y: -135}]}
+  south:
+    team: blue
+    modifiers: [advanced_missile_device, advanced_targeting_system, aerial_specialist, high_mobility]
+    techs:
+      marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
+    units:
+    - {name: marksman, index: 0, position: {x: 190, y: -290}, level: 8, rotated: true, equipments: [amplifying_core], source: joined}
+    - {name: phantom_ray, index: 1, position: {x: -255, y: -90}, level: 6, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 45, y: -250}}
+    tactics:
+    - {name: lightning_storm, positions: [{x: 220, y: 295}]}
+structure_levels: {north_energy: 1, north_research: 4, south_energy: 1, south_research: 2}
 outcome:
   blue:
     core_damage: 0

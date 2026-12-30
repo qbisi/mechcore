@@ -4,37 +4,37 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1027005302
 round: 4
-blue:
-  officers: [advanced_offensive_tactics, advanced_targeting_system, typhoon_specialist]
-  techs:
-    vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [1, 2]
-  units:
-  - {name: typhoon, index: 0, position: {x: -90, y: -100}, source: delivered}
-  - {name: vortex, index: 1, position: {x: 110, y: -210}, level: 4, equipments: [basic_heavy_armor], source: joined}
-  - {name: war_factory, index: 2, position: {x: 175, y: -255}, level: 2, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-  battle_skills:
-  - {name: wasp_swarm, positions: [{x: -125, y: -205}]}
-red:
-  officers: [advanced_shield_device, advanced_defensive_tactics, speed_specialist]
-  techs:
-    mustang: [armor_piercing_bullets]
-  blueprints: [defense_enhancement]
-  units:
-  - {name: mustang, index: 0, position: {x: -270, y: -95}, level: 3, rotated: true, equipments: [heavy_armor]}
-  - {name: vortex, index: 1, position: {x: -90, y: -240}, level: 2, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 100, y: -110}}
-  battle_skills:
-  - {name: vulcans_descent, positions: [{x: -35, y: -270}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_defensive_tactics, advanced_shield_device, defense_enhancement, speed_specialist]
+    techs:
+      mustang: [armor_piercing_bullets]
+    units:
+    - {name: mustang, index: 0, position: {x: -270, y: -95}, level: 3, rotated: true, equipments: [heavy_armor]}
+    - {name: vortex, index: 1, position: {x: -90, y: -240}, level: 2, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 100, y: -110}}
+    tactics:
+    - {name: vulcans_descent, positions: [{x: -35, y: -270}]}
+  south:
+    team: blue
+    modifiers: [advanced_offensive_tactics, advanced_targeting_system, attack_enhancement_ii, high_mobility]
+    techs:
+      vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
+    units:
+    - {name: typhoon, index: 0, position: {x: -90, y: -100}, source: delivered}
+    - {name: vortex, index: 1, position: {x: 110, y: -210}, level: 4, equipments: [basic_heavy_armor], source: joined}
+    - {name: war_factory, index: 2, position: {x: 175, y: -255}, level: 2, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+    tactics:
+    - {name: wasp_swarm, positions: [{x: -125, y: -205}]}
+structure_levels: {south_energy: 1, south_research: 2}
 outcome:
   blue:
     core_damage: 0

@@ -5,38 +5,37 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1179620003
 round: 2
-blue:
-  officers: [advanced_missile_device, advanced_defensive_tactics, improved_sandworm]
-  techs:
-    sandworm: [sandstorm]
-  blueprints: [defense_enhancement_ii]
-  tower_strengthen_levels: [3, 4]
-  units:
-  - {name: sandworm, index: 0, position: {x: 20, y: -270}, level: 2, exp: 2253/4506, equipments: [barrier]}
-  contraptions:
-  - {name: missile, index: 0, position: {x: -175, y: -115}}
-  battle_skills:
-  - {name: wasp_swarm, positions: [{x: -150, y: -270}]}
-red:
-  officers: [advanced_offensive_tactics, advanced_targeting_system, marksman_specialist, fortified_mustang]
-  techs:
-    mustang: [high_explosive_ammo, aerial_specialization, missile_interceptor, culling_rounds, range_enhancement, armor_piercing_bullets]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: mustang, index: 0, position: {x: 110, y: -35}, level: 3, exp: 2137/4274, rotated: true, equipments: [haste_module]}
-  - {name: marksman, index: 1, position: {x: -200, y: -140}, level: 3, source: delivered}
-  - {name: marksman, index: 2, position: {x: 280, y: -50}, level: 8, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 290, y: -185}}
-  battle_skills:
-  - {name: smoke_bomb, positions: [{x: 235, y: -100}, {x: 116, y: 7}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics, advanced_targeting_system, attack_enhancement_ii, fortified_mustang, high_mobility]
+    techs:
+      mustang: [high_explosive_ammo, aerial_specialization, missile_interceptor, culling_rounds, range_enhancement, armor_piercing_bullets]
+    units:
+    - {name: mustang, index: 0, position: {x: 110, y: -35}, level: 3, exp: 2137/4274, rotated: true, equipments: [haste_module]}
+    - {name: marksman, index: 1, position: {x: -200, y: -140}, level: 3, source: delivered}
+    - {name: marksman, index: 2, position: {x: 280, y: -50}, level: 8, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 290, y: -185}}
+    tactics:
+    - {name: smoke_bomb, positions: [{x: 235, y: -100}, {x: 116, y: 7}]}
+  south:
+    team: blue
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, defense_enhancement_ii, improved_sandworm]
+    techs:
+      sandworm: [sandstorm]
+    units:
+    - {name: sandworm, index: 0, position: {x: 20, y: -270}, level: 2, exp: 2253/4506, equipments: [barrier]}
+    contraptions:
+    - {name: missile, index: 0, position: {x: -175, y: -115}}
+    tactics:
+    - {name: wasp_swarm, positions: [{x: -150, y: -270}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 3, south_research: 4}
 outcome:
   blue:
     core_damage: 0

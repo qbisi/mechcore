@@ -7,17 +7,20 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: wasp, index: 0, position: {x: 5, y: -170}, source: joined}
-  battle_skills:
-  - {name: incendiary_bomb, positions: [{x: -60, y: -60}, {x: 80, y: -60}]}
-red:
-  units:
-  - {name: crawler, index: 0, position: {x: 5, y: -100}, level: 9, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: crawler, index: 0, position: {x: 5, y: -100}, level: 9, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: wasp, index: 0, position: {x: 5, y: -170}, source: joined}
+    tactics:
+    - {name: incendiary_bomb, positions: [{x: -60, y: -60}, {x: 80, y: -60}]}
 outcome:
   blue:
     core_damage: 0

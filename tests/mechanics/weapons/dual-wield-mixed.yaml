@@ -8,20 +8,23 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  techs:
-    centurion: [dual_wield]
-  units:
-  - {name: centurion, index: 0, position: {x: 5, y: -45}, source: joined}
-red:
-  units:
-  - {name: marksman, index: 0, position: {x: -30, y: -110}, source: joined}
-  - {name: wasp, index: 1, position: {x: 5, y: -110}, source: joined}
-  - {name: marksman, index: 2, position: {x: -30, y: -140}, source: joined}
-  - {name: wasp, index: 3, position: {x: 5, y: -140}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, position: {x: -30, y: -110}, source: joined}
+    - {name: wasp, index: 1, position: {x: 5, y: -110}, source: joined}
+    - {name: marksman, index: 2, position: {x: -30, y: -140}, source: joined}
+    - {name: wasp, index: 3, position: {x: 5, y: -140}, source: joined}
+  south:
+    team: blue
+    techs:
+      centurion: [dual_wield]
+    units:
+    - {name: centurion, index: 0, position: {x: 5, y: -45}, source: joined}
 outcome:
   blue:
     core_damage: 421

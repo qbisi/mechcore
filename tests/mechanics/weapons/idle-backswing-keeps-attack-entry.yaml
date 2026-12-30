@@ -3,39 +3,39 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 2025585308
 round: 3
-blue:
-  officers: [advanced_missile_device, advanced_offensive_tactics, sabertooth_specialist, mass_produced_wraith]
-  techs:
-    wraith: [degeneration_beam]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [high_mobility]
-  units:
-  - {name: wraith, index: 0, position: {x: -185, y: -275}, level: 3, exp: 4007/8014, rotated: true, equipments: [enhancement_module]}
-  - {name: sabertooth, index: 1, position: {x: -185, y: -185}, source: delivered}
-  - {name: crawler, index: 2, position: {x: 5, y: -40}, level: 9, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: -205, y: -90}}
-  battle_skills:
-  - {name: mobilize_battleship, positions: [{x: -300, y: 95}]}
-red:
-  officers: [advanced_power_system, extended_range_fortress]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [1, 3]
-  units:
-  - {name: fortress, index: 0, position: {x: 330, y: 40}, level: 6, exp: 4639/9278, rotated: true, equipments: [mustang_production_line]}
-  - {name: crawler, index: 1, position: {x: 55, y: -160}, level: 3, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: -185, y: -105}}
-  battle_skills:
-  - {name: mobile_beacon, positions: [{x: 185, y: -140}, {x: 221, y: 56}, {x: 115, y: -10}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_power_system, enhanced_range, extended_range_fortress, high_mobility]
+    units:
+    - {name: fortress, index: 0, position: {x: 330, y: 40}, level: 6, exp: 4639/9278, rotated: true, equipments: [mustang_production_line]}
+    - {name: crawler, index: 1, position: {x: 55, y: -160}, level: 3, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: -185, y: -105}}
+    tactics:
+    - {name: mobile_beacon, positions: [{x: 185, y: -140}, {x: 221, y: 56}, {x: 115, y: -10}]}
+  south:
+    team: blue
+    modifiers: [advanced_missile_device, advanced_offensive_tactics, attack_enhancement, high_mobility, mass_produced_wraith]
+    techs:
+      wraith: [degeneration_beam]
+    units:
+    - {name: wraith, index: 0, position: {x: -185, y: -275}, level: 3, exp: 4007/8014, rotated: true, equipments: [enhancement_module]}
+    - {name: sabertooth, index: 1, position: {x: -185, y: -185}, source: delivered}
+    - {name: crawler, index: 2, position: {x: 5, y: -40}, level: 9, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: -205, y: -90}}
+    tactics:
+    - {name: mobilize_battleship, positions: [{x: -300, y: 95}]}
+structure_levels: {north_energy: 1, north_research: 3}
 outcome:
   blue:
     core_damage: 0

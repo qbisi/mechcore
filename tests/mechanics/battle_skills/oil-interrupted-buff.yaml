@@ -6,19 +6,22 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: melting_point, index: 0, position: {x: 0, y: -30}, source: joined}
-  battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 0, y: 20}, {x: 67, y: 100}]}
-red:
-  units:
-  - {name: fang, index: 0, position: {x: -5, y: -20}, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 0, y: -80}}
+sides:
+  north:
+    team: red
+    units:
+    - {name: fang, index: 0, position: {x: -5, y: -20}, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 0, y: -80}}
+  south:
+    team: blue
+    units:
+    - {name: melting_point, index: 0, position: {x: 0, y: -30}, source: joined}
+    tactics:
+    - {name: sticky_oil_bomb, positions: [{x: 0, y: 20}, {x: 67, y: 100}]}
 outcome:
   blue:
     core_damage: 0

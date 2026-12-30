@@ -4,40 +4,39 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1514110761
 round: 4
-blue:
-  officers: [advanced_missile_device, advanced_power_system, fortified_specialist, improved_steel_ball]
-  techs:
-    steel_ball: [energy_absorption, damage_sharing, mechanical_division, fortified_target_lock, armor_enhancement, range_enhancement, kinetic_charge]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: steel_ball, index: 0, position: {x: 220, y: -275}, level: 4, exp: 4490/4490, rotated: true, equipments: [laser_sights]}
-  - {name: vortex, index: 1, position: {x: -150, y: -280}, level: 8, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: -90, y: -200}}
-  battle_skills:
-  - {name: shield_airdrop, positions: [{x: 245, y: -15}]}
-red:
-  officers: [advanced_shield_device, advanced_offensive_tactics, typhoon_specialist]
-  techs:
-    centurion: [homing_missile]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [high_mobility]
-  units:
-  - {name: typhoon, index: 0, position: {x: -230, y: -140}, source: delivered}
-  - {name: centurion, index: 1, position: {x: -175, y: -215}, equipments: [laser_sights], source: joined}
-  - {name: phantom_ray, index: 2, position: {x: -245, y: -110}, level: 5, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 135, y: -120}}
-  battle_skills:
-  - {name: electromagnetic_blast, positions: [{x: 200, y: 0}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement, high_mobility]
+    techs:
+      centurion: [homing_missile]
+    units:
+    - {name: typhoon, index: 0, position: {x: -230, y: -140}, source: delivered}
+    - {name: centurion, index: 1, position: {x: -175, y: -215}, equipments: [laser_sights], source: joined}
+    - {name: phantom_ray, index: 2, position: {x: -245, y: -110}, level: 5, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 135, y: -120}}
+    tactics:
+    - {name: electromagnetic_blast, positions: [{x: 200, y: 0}]}
+  south:
+    team: blue
+    modifiers: [advanced_missile_device, advanced_power_system, defense_enhancement_ii, enhanced_range, fortified_specialist, improved_steel_ball]
+    techs:
+      steel_ball: [energy_absorption, damage_sharing, mechanical_division, fortified_target_lock, armor_enhancement, range_enhancement, kinetic_charge]
+    units:
+    - {name: steel_ball, index: 0, position: {x: 220, y: -275}, level: 4, exp: 4490/4490, rotated: true, equipments: [laser_sights]}
+    - {name: vortex, index: 1, position: {x: -150, y: -280}, level: 8, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: -90, y: -200}}
+    tactics:
+    - {name: shield_airdrop, positions: [{x: 245, y: -15}]}
+structure_levels: {south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 201

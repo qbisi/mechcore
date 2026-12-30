@@ -7,36 +7,36 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 653811911
 round: 2
-blue:
-  officers: [advanced_shield_device, marksman_specialist, extended_range_arclight]
-  blueprints: [attack_enhancement_ii]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: arclight, index: 0, position: {x: -110, y: -60}, level: 7, exp: 2361/4722, equipments: [explosive_ammo]}
-  - {name: marksman, index: 1, position: {x: -270, y: -150}, level: 3, source: delivered}
-  - {name: tarantula, index: 2, position: {x: 205, y: -255}, level: 8, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 55, y: -95}}
-  battle_skills:
-  - {name: mobile_beacon, positions: [{x: 115, y: 240}, {x: -61, y: 145}, {x: -250, y: 130}]}
-red:
-  officers: [advanced_shield_device, advanced_power_system, assault_vulcan]
-  techs:
-    vulcan: [incendiary_bomb, best_partner, armor_enhancement, range_enhancement, scorching_fire, sticky_oil_bomb, ignite]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  units:
-  - {name: vulcan, index: 0, position: {x: 50, y: -50}, level: 6, exp: 7016/14033, rotated: true, equipments: [heavy_armor]}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 65, y: -190}}
-  battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 145, y: 70}, {x: 138, y: -69}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_power_system, advanced_shield_device, assault_vulcan, defense_enhancement, enhanced_range, high_mobility]
+    techs:
+      vulcan: [incendiary_bomb, best_partner, armor_enhancement, range_enhancement, scorching_fire, sticky_oil_bomb, ignite]
+    units:
+    - {name: vulcan, index: 0, position: {x: 50, y: -50}, level: 6, exp: 7016/14033, rotated: true, equipments: [heavy_armor]}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 65, y: -190}}
+    tactics:
+    - {name: incendiary_bomb, positions: [{x: 145, y: 70}, {x: 138, y: -69}]}
+  south:
+    team: blue
+    modifiers: [advanced_shield_device, attack_enhancement_ii, extended_range_arclight]
+    units:
+    - {name: arclight, index: 0, position: {x: -110, y: -60}, level: 7, exp: 2361/4722, equipments: [explosive_ammo]}
+    - {name: marksman, index: 1, position: {x: -270, y: -150}, level: 3, source: delivered}
+    - {name: tarantula, index: 2, position: {x: 205, y: -255}, level: 8, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 55, y: -95}}
+    tactics:
+    - {name: mobile_beacon, positions: [{x: 115, y: 240}, {x: -61, y: 145}, {x: -250, y: 130}]}
+structure_levels: {south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 375

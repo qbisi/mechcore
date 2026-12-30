@@ -3,92 +3,93 @@
 # A wall toward its destroyed tower must not suppress the replacement search.
 kind: fight
 source: game
-map_id: 1012
+map: forest_eye
 seed: 1396346678
 round: 10
-blue:
-  officers: [advanced_defensive_tactics, fortified_specialist]
-  techs:
-    marksman: [electromagnetic_shot, range_enhancement, elite_marksman]
-    mustang: [missile_interceptor]
-    steel_ball: [energy_absorption, armor_enhancement]
-    arclight: [electromagnetic_shot]
-    scorpion: [range_enhancement]
-    phantom_ray: [stealth_cloak]
-  blueprints: [attack_enhancement_ii, defense_enhancement_ii]
-  units:
-  - {name: arclight, index: 0, position: {x: 200, y: -100}, level: 3, exp: 1285/2671}
-  - {name: arclight, index: 1, position: {x: 120, y: -100}, level: 2, exp: 637/1690}
-  - {name: arclight, index: 2, position: {x: -120, y: -190}, level: 2, exp: 1263/1690}
-  - {name: steel_ball, index: 3, position: {x: 250, y: -285}, level: 2, exp: 47/2253, rotated: true}
-  - {name: steel_ball, index: 4, position: {x: 290, y: -285}, level: 2, exp: 2138/2253, rotated: true}
-  - {name: fang, index: 5, position: {x: 160, y: -245}, level: 2, exp: 538/1352, rotated: true}
-  - {name: fang, index: 6, position: {x: -160, y: -245}, exp: 113/600, rotated: true}
-  - {name: marksman, index: 7, position: {x: -160, y: -190}, level: 7}
-  - {name: marksman, index: 8, position: {x: 30, y: -150}, level: 6}
-  - {name: fang, index: 9, position: {x: 100, y: -95}, level: 2, rotated: true}
-  - {name: arclight, index: 10, position: {x: 80, y: -100}, level: 2, exp: 533/1690}
-  - {name: fang, index: 11, position: {x: 180, y: -95}, level: 2, exp: 693/1352, rotated: true}
-  - {name: crawler, index: 12, position: {x: 250, y: -215}, exp: 201/450, rotated: true}
-  - {name: scorpion, index: 13, position: {x: 55, y: -125}, level: 2, exp: 2497/3380}
-  - {name: scorpion, index: 14, position: {x: 5, y: -125}, level: 2}
-  - {name: phantom_ray, index: 15, position: {x: -195, y: -300}, level: 5, exp: 1007/5732}
-  - {name: phantom_ray, index: 16, position: {x: -125, y: -300}, level: 3}
-  - {name: phantom_ray, index: 17, position: {x: -55, y: -300}, level: 4}
-  - {name: crawler, index: 18, position: {x: -290, y: -285}, level: 2, exp: 206/1014, rotated: true}
-  - {name: mustang, index: 19, position: {x: 230, y: -285}, level: 2, exp: 2635/2704, rotated: true}
-  - {name: fang, index: 20, position: {x: 270, y: -285}, level: 2, exp: 510/1352, rotated: true}
-  - {name: crawler, index: 21, position: {x: 30, y: -185}, exp: 311/450, rotated: true}
-  - {name: mustang, index: 22, position: {x: -120, y: -245}, exp: 348/1200, rotated: true}
-  - {name: mustang, index: 23, position: {x: -20, y: -185}, exp: 519/1200, rotated: true}
-  - {name: crawler, index: 24, position: {x: 30, y: -255}, exp: 332/450, rotated: true}
-  - {name: phoenix, index: 25, position: {x: 210, y: -290}, level: 2, exp: 284/2929, rotated: true}
-  - {name: phoenix, index: 26, position: {x: -240, y: -300}, recordPosition: {x: -40, y: -150}, level: 3}
-  - {name: marksman, index: 27, position: {x: -80, y: -170}, level: 3}
-  - {name: marksman, index: 28, position: {x: 80, y: -150}, level: 2}
-  - {name: marksman, index: 29, position: {x: -200, y: -170}, level: 2}
-  - {name: mustang, index: 30, position: {x: 140, y: -135}, rotated: true, source: joined}
-  - {name: steel_ball, index: 31, position: {x: 290, y: -95}, rotated: true, source: joined}
-  - {name: steel_ball, index: 32, position: {x: 290, y: -165}, rotated: true, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-red:
-  officers: [typhoon_specialist]
-  techs:
-    steel_ball: [energy_absorption]
-    phoenix: [quantum_reassembly]
-    war_factory: [range_enhancement, phoenix_production, steel_ball_production]
-  blueprints: [attack_enhancement, defense_enhancement_ii]
-  units:
-  - {name: void_eye, index: 0, position: {x: 20, y: -140}, exp: 650/650}
-  - {name: void_eye, index: 1, position: {x: -30, y: -140}, exp: 650/650}
-  - {name: void_eye, index: 2, position: {x: 0, y: -160}, exp: 650/650}
-  - {name: mustang, index: 3, position: {x: 65, y: -140}, exp: 36/1200}
-  - {name: mustang, index: 4, position: {x: -75, y: -140}, exp: 1200/1200}
-  - {name: steel_ball, index: 5, position: {x: -85, y: -120}, exp: 774/1000}
-  - {name: steel_ball, index: 6, position: {x: -35, y: -120}, exp: 1000/1000}
-  - {name: steel_ball, index: 7, position: {x: -135, y: -120}, exp: 331/1000}
-  - {name: void_eye, index: 8, position: {x: 70, y: -160}, exp: 215/650}
-  - {name: typhoon, index: 9, position: {x: -280, y: -220}, exp: 821/1950}
-  - {name: stormcaller, index: 10, position: {x: 135, y: -120}, exp: 1100/1100}
-  - {name: stormcaller, index: 11, position: {x: -135, y: -140}, exp: 1100/1100}
-  - {name: war_factory, index: 12, position: {x: 5, y: -205}, level: 6, exp: 5722/18556}
-  - {name: phantom_ray, index: 13, position: {x: -350, y: 285}, level: 2, exp: 1850/2479}
-  - {name: phantom_ray, index: 14, position: {x: 265, y: -230}, level: 2, exp: 897/2479}
-  - {name: stormcaller, index: 15, position: {x: 115, y: -140}, exp: 514/1100}
-  - {name: void_eye, index: 16, position: {x: 180, y: -120}, exp: 249/650}
-  - {name: war_factory, index: 17, position: {x: 75, y: -205}, exp: 2380/3200}
-  - {name: war_factory, index: 18, position: {x: -65, y: -185}, level: 2}
-  - {name: phoenix, index: 19, position: {x: 90, y: -260}, level: 2, exp: 704/2929}
-  - {name: phoenix, index: 20, position: {x: 50, y: -260}, level: 2, exp: 2242/2929}
-  - {name: war_factory, index: 21, position: {x: 145, y: -215}, source: joined}
-  - {name: war_factory, index: 22, position: {x: -185, y: -185}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-  contraptions:
-  - {name: missile, index: 4, position: {x: 10, y: -13}}
+sides:
+  north:
+    team: red
+    modifiers: [attack_enhancement, defense_enhancement_ii]
+    techs:
+      steel_ball: [energy_absorption]
+      phoenix: [quantum_reassembly]
+      war_factory: [range_enhancement, phoenix_production, steel_ball_production]
+    units:
+    - {name: void_eye, index: 0, position: {x: 20, y: -140}, exp: 650/650}
+    - {name: void_eye, index: 1, position: {x: -30, y: -140}, exp: 650/650}
+    - {name: void_eye, index: 2, position: {x: 0, y: -160}, exp: 650/650}
+    - {name: mustang, index: 3, position: {x: 65, y: -140}, exp: 36/1200}
+    - {name: mustang, index: 4, position: {x: -75, y: -140}, exp: 1200/1200}
+    - {name: steel_ball, index: 5, position: {x: -85, y: -120}, exp: 774/1000}
+    - {name: steel_ball, index: 6, position: {x: -35, y: -120}, exp: 1000/1000}
+    - {name: steel_ball, index: 7, position: {x: -135, y: -120}, exp: 331/1000}
+    - {name: void_eye, index: 8, position: {x: 70, y: -160}, exp: 215/650}
+    - {name: typhoon, index: 9, position: {x: -280, y: -220}, exp: 821/1950}
+    - {name: stormcaller, index: 10, position: {x: 135, y: -120}, exp: 1100/1100}
+    - {name: stormcaller, index: 11, position: {x: -135, y: -140}, exp: 1100/1100}
+    - {name: war_factory, index: 12, position: {x: 5, y: -205}, level: 6, exp: 5722/18556}
+    - {name: phantom_ray, index: 13, position: {x: -350, y: 285}, level: 2, exp: 1850/2479}
+    - {name: phantom_ray, index: 14, position: {x: 265, y: -230}, level: 2, exp: 897/2479}
+    - {name: stormcaller, index: 15, position: {x: 115, y: -140}, exp: 514/1100}
+    - {name: void_eye, index: 16, position: {x: 180, y: -120}, exp: 249/650}
+    - {name: war_factory, index: 17, position: {x: 75, y: -205}, exp: 2380/3200}
+    - {name: war_factory, index: 18, position: {x: -65, y: -185}, level: 2}
+    - {name: phoenix, index: 19, position: {x: 90, y: -260}, level: 2, exp: 704/2929}
+    - {name: phoenix, index: 20, position: {x: 50, y: -260}, level: 2, exp: 2242/2929}
+    - {name: war_factory, index: 21, position: {x: 145, y: -215}, source: joined}
+    - {name: war_factory, index: 22, position: {x: -185, y: -185}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+    contraptions:
+    - {name: missile, index: 4, position: {x: 10, y: -13}}
+  south:
+    team: blue
+    modifiers: [advanced_defensive_tactics, attack_enhancement_ii, defense_enhancement_ii, fortified_specialist]
+    techs:
+      marksman: [electromagnetic_shot, range_enhancement, elite_marksman]
+      mustang: [missile_interceptor]
+      steel_ball: [energy_absorption, armor_enhancement]
+      arclight: [electromagnetic_shot]
+      scorpion: [range_enhancement]
+      phantom_ray: [stealth_cloak]
+    units:
+    - {name: arclight, index: 0, position: {x: 200, y: -100}, level: 3, exp: 1285/2671}
+    - {name: arclight, index: 1, position: {x: 120, y: -100}, level: 2, exp: 637/1690}
+    - {name: arclight, index: 2, position: {x: -120, y: -190}, level: 2, exp: 1263/1690}
+    - {name: steel_ball, index: 3, position: {x: 250, y: -285}, level: 2, exp: 47/2253, rotated: true}
+    - {name: steel_ball, index: 4, position: {x: 290, y: -285}, level: 2, exp: 2138/2253, rotated: true}
+    - {name: fang, index: 5, position: {x: 160, y: -245}, level: 2, exp: 538/1352, rotated: true}
+    - {name: fang, index: 6, position: {x: -160, y: -245}, exp: 113/600, rotated: true}
+    - {name: marksman, index: 7, position: {x: -160, y: -190}, level: 7}
+    - {name: marksman, index: 8, position: {x: 30, y: -150}, level: 6}
+    - {name: fang, index: 9, position: {x: 100, y: -95}, level: 2, rotated: true}
+    - {name: arclight, index: 10, position: {x: 80, y: -100}, level: 2, exp: 533/1690}
+    - {name: fang, index: 11, position: {x: 180, y: -95}, level: 2, exp: 693/1352, rotated: true}
+    - {name: crawler, index: 12, position: {x: 250, y: -215}, exp: 201/450, rotated: true}
+    - {name: scorpion, index: 13, position: {x: 55, y: -125}, level: 2, exp: 2497/3380}
+    - {name: scorpion, index: 14, position: {x: 5, y: -125}, level: 2}
+    - {name: phantom_ray, index: 15, position: {x: -195, y: -300}, level: 5, exp: 1007/5732}
+    - {name: phantom_ray, index: 16, position: {x: -125, y: -300}, level: 3}
+    - {name: phantom_ray, index: 17, position: {x: -55, y: -300}, level: 4}
+    - {name: crawler, index: 18, position: {x: -290, y: -285}, level: 2, exp: 206/1014, rotated: true}
+    - {name: mustang, index: 19, position: {x: 230, y: -285}, level: 2, exp: 2635/2704, rotated: true}
+    - {name: fang, index: 20, position: {x: 270, y: -285}, level: 2, exp: 510/1352, rotated: true}
+    - {name: crawler, index: 21, position: {x: 30, y: -185}, exp: 311/450, rotated: true}
+    - {name: mustang, index: 22, position: {x: -120, y: -245}, exp: 348/1200, rotated: true}
+    - {name: mustang, index: 23, position: {x: -20, y: -185}, exp: 519/1200, rotated: true}
+    - {name: crawler, index: 24, position: {x: 30, y: -255}, exp: 332/450, rotated: true}
+    - {name: phoenix, index: 25, position: {x: 210, y: -290}, level: 2, exp: 284/2929, rotated: true}
+    - {name: phoenix, index: 26, position: {x: -240, y: -300}, recordPosition: {x: -40, y: -150}, level: 3}
+    - {name: marksman, index: 27, position: {x: -80, y: -170}, level: 3}
+    - {name: marksman, index: 28, position: {x: 80, y: -150}, level: 2}
+    - {name: marksman, index: 29, position: {x: -200, y: -170}, level: 2}
+    - {name: mustang, index: 30, position: {x: 140, y: -135}, rotated: true, source: joined}
+    - {name: steel_ball, index: 31, position: {x: 290, y: -95}, rotated: true, source: joined}
+    - {name: steel_ball, index: 32, position: {x: 290, y: -165}, rotated: true, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
 outcome:
   blue:
     core_damage: 1323

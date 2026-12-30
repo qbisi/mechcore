@@ -7,22 +7,25 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 2
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: -20, y: -150}}
-  - {name: marksman, index: 1, position: {x: 20, y: -150}}
-  battle_skills:
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: -100, y: 60}, {x: -100, y: -45}], grid_rows: {0: [], 3: [], 6: []}}}
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: -40}, {x: 45, y: -40}]}}
-red:
-  units:
-  - {name: sledgehammer, index: 0, position: {x: 5, y: -60}}
-  - {name: crawler, index: 1, position: {x: 5, y: -110}}
-  battle_skills:
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: 80, y: -30}, {x: -25, y: -30}]}}
+sides:
+  north:
+    team: red
+    units:
+    - {name: sledgehammer, index: 0, position: {x: 5, y: -60}}
+    - {name: crawler, index: 1, position: {x: 5, y: -110}}
+    tactics:
+    - {name: sticky_oil_bomb, standing: {control_points: [{x: 80, y: -30}, {x: -25, y: -30}]}}
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: -20, y: -150}}
+    - {name: marksman, index: 1, position: {x: 20, y: -150}}
+    tactics:
+    - {name: sticky_oil_bomb, standing: {control_points: [{x: -100, y: 60}, {x: -100, y: -45}], grid_rows: {0: [], 3: [], 6: []}}}
+    - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: -40}, {x: 45, y: -40}]}}
 outcome:
   blue:
     core_damage: 216

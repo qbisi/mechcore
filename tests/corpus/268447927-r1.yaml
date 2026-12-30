@@ -7,35 +7,36 @@
 
 kind: fight
 source: game
-map_id: 1011
+map: forest_eye
 seed: 857911261
 round: 1
-blue:
-  officers: [basic_equipment_specialist]
-  units:
-  - {name: marksman, index: 0, position: {x: -220, y: -130}, source: joined}
-  - {name: marksman, index: 1, position: {x: -140, y: -100}, source: joined}
-  - {name: marksman, index: 2, position: {x: -70, y: -120}, source: joined}
-  - {name: tarantula, index: 3, position: {x: -105, y: -75}, source: joined}
-  - {name: tarantula, index: 4, position: {x: -185, y: -75}, rotated: true, equipments: [basic_fire_control_system], source: joined}
-  - {name: crawler, index: 5, position: {x: -90, y: -115}, rotated: true, source: joined}
-  - {name: crawler, index: 6, position: {x: -200, y: -115}, rotated: true, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-red:
-  officers: [typhoon_specialist]
-  units:
-  - {name: marksman, index: 0, position: {x: -140, y: -150}, source: joined}
-  - {name: marksman, index: 1, position: {x: 140, y: -150}, source: joined}
-  - {name: marksman, index: 2, position: {x: -100, y: -150}, source: joined}
-  - {name: sledgehammer, index: 3, position: {x: 105, y: -130}, source: joined}
-  - {name: sledgehammer, index: 4, position: {x: -105, y: -130}, source: joined}
-  - {name: marksman, index: 5, position: {x: -60, y: -150}, source: joined}
-  - {name: marksman, index: 6, position: {x: 100, y: -150}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+sides:
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, position: {x: -140, y: -150}, source: joined}
+    - {name: marksman, index: 1, position: {x: 140, y: -150}, source: joined}
+    - {name: marksman, index: 2, position: {x: -100, y: -150}, source: joined}
+    - {name: sledgehammer, index: 3, position: {x: 105, y: -130}, source: joined}
+    - {name: sledgehammer, index: 4, position: {x: -105, y: -130}, source: joined}
+    - {name: marksman, index: 5, position: {x: -60, y: -150}, source: joined}
+    - {name: marksman, index: 6, position: {x: 100, y: -150}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: -220, y: -130}, source: joined}
+    - {name: marksman, index: 1, position: {x: -140, y: -100}, source: joined}
+    - {name: marksman, index: 2, position: {x: -70, y: -120}, source: joined}
+    - {name: tarantula, index: 3, position: {x: -105, y: -75}, source: joined}
+    - {name: tarantula, index: 4, position: {x: -185, y: -75}, rotated: true, equipments: [basic_fire_control_system], source: joined}
+    - {name: crawler, index: 5, position: {x: -90, y: -115}, rotated: true, source: joined}
+    - {name: crawler, index: 6, position: {x: -200, y: -115}, rotated: true, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
 outcome:
   blue:
     core_damage: 0

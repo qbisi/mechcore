@@ -3,15 +3,18 @@
 # splits, which reads the zero position buffer. Map 1021, seed 1787748319.
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1787748319
 round: 1
-blue:
-  units:
-  - {name: rhino, index: 0, position: {x: 5, y: -105}, source: joined}
-red:
-  units:
-  - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: rhino, index: 0, position: {x: 5, y: -105}, source: joined}
 outcome:
   blue:
     core_damage: 0

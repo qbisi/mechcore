@@ -5,22 +5,24 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 2
-blue:
-  officers: [advanced_defensive_tactics, improved_war_factory]
-  techs:
-    war_factory: [photon_coating]
-  blueprints: [defense_enhancement_ii]
-  units:
-  - {name: war_factory, index: 0, position: {x: 85, y: -55}}
-red:
-  officers: [improved_sabertooth]
-  techs:
-    sabertooth: [doubleshot, field_entrenchment, field_maintenance, secondary_armament]
-  units:
-  - {name: sabertooth, index: 0, position: {x: -85, y: -55}, level: 2, equipments: [super_heavy_armor]}
+sides:
+  north:
+    team: red
+    modifiers: [improved_sabertooth]
+    techs:
+      sabertooth: [doubleshot, field_entrenchment, field_maintenance, secondary_armament]
+    units:
+    - {name: sabertooth, index: 0, position: {x: -85, y: -55}, level: 2, equipments: [super_heavy_armor]}
+  south:
+    team: blue
+    modifiers: [advanced_defensive_tactics, defense_enhancement_ii, improved_war_factory]
+    techs:
+      war_factory: [photon_coating]
+    units:
+    - {name: war_factory, index: 0, position: {x: 85, y: -55}}
 outcome:
   blue:
     core_damage: 0

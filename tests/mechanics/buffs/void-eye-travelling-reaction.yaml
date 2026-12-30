@@ -6,35 +6,34 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 787233183
 round: 3
-blue:
-  officers: [advanced_shield_device, advanced_power_system, sabertooth_specialist, mass_produced_sabertooth]
-  techs:
-    sabertooth: [doubleshot, missile_interceptor, field_entrenchment, range_enhancement, field_maintenance, secondary_armament, anti_air_missile]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [4, 2]
-  units:
-  - {name: sabertooth, index: 0, position: {x: -215, y: -95}, level: 9, exp: 4373/8746, equipments: [nano_repair_kit]}
-  - {name: sabertooth, index: 1, position: {x: -165, y: -255}, source: delivered}
-  - {name: wraith, index: 2, position: {x: 205, y: -205}, level: 7, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -195, y: -115}}
-  battle_skills:
-  - {name: incendiary_bomb, positions: [{x: -90, y: 195}, {x: -76, y: 55}]}
-red:
-  officers: [quick_teleport, advanced_defensive_tactics, speed_specialist, improved_void_eye]
-  techs:
-    void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
-  blueprints: [defense_enhancement]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: void_eye, index: 0, position: {x: 320, y: 240}, level: 2, equipments: [deployment_module], travelling: true, source: joined}
-  - {name: stormcaller, index: 1, position: {x: -225, y: -260}, level: 2, source: joined}
-  battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -150, y: 70}, {x: -52, y: 31}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_defensive_tactics, defense_enhancement, improved_void_eye, quick_teleport, speed_specialist]
+    techs:
+      void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
+    units:
+    - {name: void_eye, index: 0, position: {x: 320, y: 240}, level: 2, equipments: [deployment_module], travelling: true, source: joined}
+    - {name: stormcaller, index: 1, position: {x: -225, y: -260}, level: 2, source: joined}
+    tactics:
+    - {name: sticky_oil_bomb, positions: [{x: -150, y: 70}, {x: -52, y: 31}]}
+  south:
+    team: blue
+    modifiers: [advanced_power_system, advanced_shield_device, attack_enhancement, enhanced_range, high_mobility, mass_produced_sabertooth]
+    techs:
+      sabertooth: [doubleshot, missile_interceptor, field_entrenchment, range_enhancement, field_maintenance, secondary_armament, anti_air_missile]
+    units:
+    - {name: sabertooth, index: 0, position: {x: -215, y: -95}, level: 9, exp: 4373/8746, equipments: [nano_repair_kit]}
+    - {name: sabertooth, index: 1, position: {x: -165, y: -255}, source: delivered}
+    - {name: wraith, index: 2, position: {x: 205, y: -205}, level: 7, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -195, y: -115}}
+    tactics:
+    - {name: incendiary_bomb, positions: [{x: -90, y: 195}, {x: -76, y: 55}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 2}
 outcome:
   blue:
     core_damage: 0

@@ -3,33 +3,33 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 527001964
 round: 2
-blue:
-  officers: [quick_teleport, advanced_power_system, cost_control_specialist, smart_marksman]
-  techs:
-    marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [enhanced_range]
-  units:
-  - {name: marksman, index: 0, position: {x: 320, y: 200}, level: 6, equipments: [explosive_ammo], travelling: true, source: joined}
-  - {name: hacker, index: 1, position: {x: 135, y: -25}, level: 3, source: joined}
-  battle_skills:
-  - {name: underground_threat, positions: [{x: 225, y: -260}]}
-red:
-  officers: [advanced_shield_device, marksman_specialist, fortified_hacker]
-  energy_tower_skills: [high_mobility]
-  units:
-  - {name: hacker, index: 0, position: {x: -55, y: -295}, level: 9, exp: 1883/3767, equipments: [improved_firepower_control_system]}
-  - {name: marksman, index: 1, position: {x: 290, y: -120}, level: 3, source: delivered}
-  - {name: stormcaller, index: 2, position: {x: -85, y: -170}, level: 2, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 220, y: -135}}
-  battle_skills:
-  - {name: electromagnetic_impact, positions: [{x: -90, y: -195}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_shield_device, fortified_hacker, high_mobility]
+    units:
+    - {name: hacker, index: 0, position: {x: -55, y: -295}, level: 9, exp: 1883/3767, equipments: [improved_firepower_control_system]}
+    - {name: marksman, index: 1, position: {x: 290, y: -120}, level: 3, source: delivered}
+    - {name: stormcaller, index: 2, position: {x: -85, y: -170}, level: 2, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 220, y: -135}}
+    tactics:
+    - {name: electromagnetic_impact, positions: [{x: -90, y: -195}]}
+  south:
+    team: blue
+    modifiers: [advanced_power_system, attack_enhancement_ii, cost_control_specialist, enhanced_range, quick_teleport, smart_marksman]
+    techs:
+      marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
+    units:
+    - {name: marksman, index: 0, position: {x: 320, y: 200}, level: 6, equipments: [explosive_ammo], travelling: true, source: joined}
+    - {name: hacker, index: 1, position: {x: 135, y: -25}, level: 3, source: joined}
+    tactics:
+    - {name: underground_threat, positions: [{x: 225, y: -260}]}
 outcome:
   blue:
     core_damage: 0

@@ -7,21 +7,24 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: -250, y: -280}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-red:
-  officers: [advanced_offensive_tactics]
-  techs:
-    fire_badger: [napalm, range_enhancement, scorching_charge]
-  units:
-  - {name: fire_badger, index: 0, position: {x: 205, y: -40}, level: 2, equipments: [amplifying_core], source: joined}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics]
+    techs:
+      fire_badger: [napalm, range_enhancement, scorching_charge]
+    units:
+    - {name: fire_badger, index: 0, position: {x: 205, y: -40}, level: 2, equipments: [amplifying_core], source: joined}
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: -250, y: -280}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
 outcome:
   blue: {core_damage: 201}
   red:

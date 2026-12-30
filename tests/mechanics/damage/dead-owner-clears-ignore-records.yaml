@@ -5,40 +5,38 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 2032764500
 round: 4
-blue:
-  officers: [advanced_shield_device, quick_teleport, rhino_specialist, assault_melting_point]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: rhino, index: 0, position: {x: -255, y: -165}, level: 2, source: delivered}
-  - {name: melting_point, index: 1, position: {x: -330, y: 40}, level: 7, equipments: [mustang_production_line], travelling: true, source: joined}
-  - {name: hacker, index: 2, position: {x: -45, y: -35}, level: 2, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -155, y: -210}}
-  battle_skills:
-  - {name: shield_airdrop, positions: [{x: 55, y: -135}]}
-red:
-  officers: [advanced_shield_device, quick_teleport, typhoon_specialist]
-  techs:
-    raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: typhoon, index: 0, position: {x: -260, y: -20}, source: delivered}
-  - {name: raiden, index: 1, position: {x: 320, y: 230}, level: 8, rotated: true, equipments: [steel_ball_production_line], travelling: true, source: joined}
-  - {name: sledgehammer, index: 2, position: {x: -75, y: -270}, level: 4, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -20, y: -165}}
-  battle_skills:
-  - {name: photon_emission, positions: [{x: -210, y: -195}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_shield_device, attack_enhancement, high_mobility, quick_teleport]
+    techs:
+      raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
+    units:
+    - {name: typhoon, index: 0, position: {x: -260, y: -20}, source: delivered}
+    - {name: raiden, index: 1, position: {x: 320, y: 230}, level: 8, rotated: true, equipments: [steel_ball_production_line], travelling: true, source: joined}
+    - {name: sledgehammer, index: 2, position: {x: -75, y: -270}, level: 4, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -20, y: -165}}
+    tactics:
+    - {name: photon_emission, positions: [{x: -210, y: -195}]}
+  south:
+    team: blue
+    modifiers: [advanced_shield_device, assault_melting_point, attack_enhancement, high_mobility, quick_teleport]
+    units:
+    - {name: rhino, index: 0, position: {x: -255, y: -165}, level: 2, source: delivered}
+    - {name: melting_point, index: 1, position: {x: -330, y: 40}, level: 7, equipments: [mustang_production_line], travelling: true, source: joined}
+    - {name: hacker, index: 2, position: {x: -45, y: -35}, level: 2, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -155, y: -210}}
+    tactics:
+    - {name: shield_airdrop, positions: [{x: 55, y: -135}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 274

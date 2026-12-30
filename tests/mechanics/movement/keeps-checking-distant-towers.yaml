@@ -5,25 +5,23 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1510020048
 round: 2
-blue:
-  officers: [advanced_offensive_tactics, advanced_power_system, extended_range_fortress]
-  techs:
-    fortress: [doubleshot]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [4, 3]
-  units:
-  - {name: fortress, index: 0, position: {x: -180, y: -220}, level: 9, exp: 5382/10764, rotated: true, equipments: [absorption_module]}
-red:
-  officers: [quick_teleport, advanced_power_system, fortified_specialist, improved_overlord]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [3, 2]
-  units:
-  - {name: sandworm, index: 0, position: {x: 10, y: -60}, level: 9, source: joined}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_power_system, attack_enhancement_ii, fortified_specialist, high_mobility, improved_overlord, quick_teleport]
+    units:
+    - {name: sandworm, index: 0, position: {x: 10, y: -60}, level: 9, source: joined}
+  south:
+    team: blue
+    modifiers: [advanced_offensive_tactics, advanced_power_system, attack_enhancement, extended_range_fortress, high_mobility]
+    techs:
+      fortress: [doubleshot]
+    units:
+    - {name: fortress, index: 0, position: {x: -180, y: -220}, level: 9, exp: 5382/10764, rotated: true, equipments: [absorption_module]}
+structure_levels: {north_energy: 3, north_research: 2, south_energy: 4, south_research: 3}
 outcome:
   blue:
     core_damage: 0

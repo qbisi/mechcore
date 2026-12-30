@@ -8,23 +8,26 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: -20, y: -120}, source: joined}
-  - {name: marksman, index: 1, position: {x: 20, y: -120}, source: joined}
-  - {name: rhino, index: 2, position: {x: 5, y: -95}, source: joined}
-  battle_skills:
-  - {name: photon_emission, positions: [{x: 0, y: -110}]}
-red:
-  units:
-  - {name: arclight, index: 0, position: {x: -30, y: -100}, source: joined}
-  - {name: arclight, index: 1, position: {x: 30, y: -100}, source: joined}
-  - {name: fortress, index: 2, position: {x: 0, y: -140}, source: joined}
-  battle_skills:
-  - {name: electromagnetic_impact, positions: [{x: 0, y: 110}]}
+sides:
+  north:
+    team: red
+    units:
+    - {name: arclight, index: 0, position: {x: -30, y: -100}, source: joined}
+    - {name: arclight, index: 1, position: {x: 30, y: -100}, source: joined}
+    - {name: fortress, index: 2, position: {x: 0, y: -140}, source: joined}
+    tactics:
+    - {name: electromagnetic_impact, positions: [{x: 0, y: 110}]}
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: -20, y: -120}, source: joined}
+    - {name: marksman, index: 1, position: {x: 20, y: -120}, source: joined}
+    - {name: rhino, index: 2, position: {x: 5, y: -95}, source: joined}
+    tactics:
+    - {name: photon_emission, positions: [{x: 0, y: -110}]}
 outcome:
   blue:
     core_damage: 350

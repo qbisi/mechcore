@@ -6,19 +6,22 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 432097162
 round: 2
-blue:
-  techs:
-    marksman: [shooting_squad]
-  units:
-  - {name: marksman, index: 0, position: {x: -80, y: -40}, level: 3, source: joined}
-red:
-  techs:
-    marksman: [shooting_squad]
-  units:
-  - {name: marksman, index: 1, position: {x: -320, y: 110}, level: 7, rotated: true, travelling: true, source: joined}
+sides:
+  north:
+    team: red
+    techs:
+      marksman: [shooting_squad]
+    units:
+    - {name: marksman, index: 1, position: {x: -320, y: 110}, level: 7, rotated: true, travelling: true, source: joined}
+  south:
+    team: blue
+    techs:
+      marksman: [shooting_squad]
+    units:
+    - {name: marksman, index: 0, position: {x: -80, y: -40}, level: 3, source: joined}
 outcome:
   blue:
     core_damage: 103

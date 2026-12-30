@@ -4,37 +4,36 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 659326105
 round: 3
-blue:
-  officers: [advanced_offensive_tactics, advanced_power_system, sabertooth_specialist]
-  techs:
-    mustang: [missile_interceptor]
-  blueprints: [defense_enhancement_ii]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: mustang, index: 0, position: {x: 265, y: -270}, level: 7, exp: 7556/7556, equipments: [absorption_module]}
-  - {name: sabertooth, index: 1, position: {x: 105, y: -275}, source: delivered}
-  - {name: steel_ball, index: 2, position: {x: -255, y: -110}, level: 4, source: joined}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: -215, y: -295}}
-  battle_skills:
-  - {name: mobile_beacon_card, positions: [{x: 170, y: -150}, {x: -14, y: -72}, {x: -82, y: 116}]}
-red:
-  officers: [advanced_missile_device, speed_specialist, extended_range_stormcaller]
-  techs:
-    stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: stormcaller, index: 0, position: {x: 280, y: -155}, level: 8, rotated: true, equipments: [enhancement_module]}
-  - {name: crawler, index: 1, position: {x: 235, y: -200}, source: joined}
-  contraptions:
-  - {name: missile, index: 0, position: {x: -50, y: -270}}
-  battle_skills:
-  - {name: mobile_beacon, positions: [{x: -285, y: -105}, {x: -165, y: -180}, {x: -150, y: 19}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_missile_device, defense_enhancement_ii, enhanced_range, extended_range_stormcaller, high_mobility, speed_specialist]
+    techs:
+      stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
+    units:
+    - {name: stormcaller, index: 0, position: {x: 280, y: -155}, level: 8, rotated: true, equipments: [enhancement_module]}
+    - {name: crawler, index: 1, position: {x: 235, y: -200}, source: joined}
+    contraptions:
+    - {name: missile, index: 0, position: {x: -50, y: -270}}
+    tactics:
+    - {name: mobile_beacon, positions: [{x: -285, y: -105}, {x: -165, y: -180}, {x: -150, y: 19}]}
+  south:
+    team: blue
+    modifiers: [advanced_offensive_tactics, advanced_power_system, defense_enhancement_ii]
+    techs:
+      mustang: [missile_interceptor]
+    units:
+    - {name: mustang, index: 0, position: {x: 265, y: -270}, level: 7, exp: 7556/7556, equipments: [absorption_module]}
+    - {name: sabertooth, index: 1, position: {x: 105, y: -275}, source: delivered}
+    - {name: steel_ball, index: 2, position: {x: -255, y: -110}, level: 4, source: joined}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: -215, y: -295}}
+    tactics:
+    - {name: mobile_beacon_card, positions: [{x: 170, y: -150}, {x: -14, y: -72}, {x: -82, y: 116}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 200

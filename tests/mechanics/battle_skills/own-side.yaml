@@ -5,17 +5,20 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
-  battle_skills:
-  - {name: electromagnetic_impact, positions: [{x: 0, y: 0}]}
-red:
-  units:
-  - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
+    tactics:
+    - {name: electromagnetic_impact, positions: [{x: 0, y: 0}]}
 outcome:
   blue:
     core_damage: 0

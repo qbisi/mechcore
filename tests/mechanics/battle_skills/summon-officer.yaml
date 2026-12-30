@@ -9,18 +9,21 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  officers: [advanced_offensive_tactics]
-  units:
-  - {name: marksman, index: 0, position: {x: -100, y: -150}, source: joined}
-  battle_skills:
-  - {name: rhino_assault, positions: [{x: 0, y: -60}]}
-red:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
+  south:
+    team: blue
+    modifiers: [advanced_offensive_tactics]
+    units:
+    - {name: marksman, index: 0, position: {x: -100, y: -150}, source: joined}
+    tactics:
+    - {name: rhino_assault, positions: [{x: 0, y: -60}]}
 outcome:
   blue: {core_damage: 0}
   red: {core_damage: 150}

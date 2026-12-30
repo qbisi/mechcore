@@ -5,19 +5,22 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  techs:
-    centurion: [reactive_armor]
-  units:
-  - {name: centurion, index: 0, position: {x: 5, y: -95}, source: joined}
-red:
-  units:
-  - {name: wasp, index: 0, position: {x: 5, y: -100}, source: joined}
-  - {name: wasp, index: 1, position: {x: 5, y: -140}, source: joined}
-  - {name: wasp, index: 2, position: {x: -55, y: -100}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: wasp, index: 0, position: {x: 5, y: -100}, source: joined}
+    - {name: wasp, index: 1, position: {x: 5, y: -140}, source: joined}
+    - {name: wasp, index: 2, position: {x: -55, y: -100}, source: joined}
+  south:
+    team: blue
+    techs:
+      centurion: [reactive_armor]
+    units:
+    - {name: centurion, index: 0, position: {x: 5, y: -95}, source: joined}
 outcome:
   blue:
     core_damage: 442

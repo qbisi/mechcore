@@ -2,84 +2,84 @@
 # attack target from a shield while taking a new lock as it prepares.
 kind: fight
 source: game
-map_id: 1012
+map: forest_eye
 seed: 1328977511
 round: 6
-blue:
-  officers: [supply_enhancement, marksman_specialist]
-  techs:
-    fang: [portable_shield]
-    stormcaller: [incendiary_bomb]
-  units:
-  - {name: arclight, index: 0, position: {x: 90, y: -190}, level: 2}
-  - {name: arclight, index: 1, position: {x: -120, y: -190}, exp: 603/750}
-  - {name: arclight, index: 2, position: {x: -40, y: -190}, exp: 619/750}
-  - {name: sabertooth, index: 3, position: {x: 115, y: -155}, level: 2}
-  - {name: sabertooth, index: 4, position: {x: -115, y: -155}, exp: 1134/1300}
-  - {name: marksman, index: 5, position: {x: 80, y: -160}, level: 2, exp: 975/1465}
-  - {name: marksman, index: 6, position: {x: -80, y: -160}, level: 2, exp: 1081/1465}
-  - {name: marksman, index: 7, position: {x: -40, y: -160}, level: 4, exp: 1986/2919}
-  - {name: fang, index: 8, position: {x: -140, y: -135}, exp: 326/600, rotated: true}
-  - {name: fang, index: 9, position: {x: 140, y: -135}, exp: 370/600, rotated: true}
-  - {name: sledgehammer, index: 10, position: {x: -5, y: -130}, level: 2}
-  - {name: marksman, index: 11, position: {x: 40, y: -160}, level: 2, exp: 691/1465}
-  - {name: stormcaller, index: 12, position: {x: -65, y: -140}, exp: 764/1100}
-  - {name: stormcaller, index: 13, position: {x: 65, y: -140}, level: 2, exp: 2291/2479}
-  - {name: fang, index: 14, position: {x: -5, y: -110}, exp: 187/600}
-  - {name: mustang, index: 15, position: {x: 75, y: -280}, exp: 660/1200}
-  - {name: mustang, index: 16, position: {x: -105, y: -270}, exp: 1165/1200}
-  - {name: crawler, index: 17, position: {x: 75, y: -300}, level: 4, exp: 343/2021}
-  - {name: crawler, index: 18, position: {x: -105, y: -290}, level: 4, exp: 150/2021}
-  - {name: fang, index: 19, position: {x: 140, y: -205}, exp: 46/600, rotated: true}
-  - {name: mustang, index: 20, position: {x: -15, y: -270}, level: 2}
-  - {name: fang, index: 21, position: {x: -140, y: -205}, rotated: true, source: joined}
-  - {name: stormcaller, index: 22, position: {x: -5, y: -150}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -80, y: -134}}
-  - {name: shield, index: 1, position: {x: 62, y: -135}}
-  battle_skills:
-  - {name: incendiary_bomb, positions: [{x: -59, y: 66}, {x: 81, y: 66}]}
-red:
-  officers: [basic_equipment_specialist, supply_enhancement]
-  techs:
-    marksman: [range_enhancement, elite_marksman]
-    crawler: [mechanical_rage]
-    tarantula: [spider_mine]
-    hound: [fire_extinguisher]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [high_mobility]
-  units:
-  - {name: hound, index: 0, position: {x: -120, y: -190}, level: 2}
-  - {name: hound, index: 1, position: {x: 0, y: -190}, exp: 258/750}
-  - {name: hound, index: 2, position: {x: 120, y: -190}, level: 2}
-  - {name: sledgehammer, index: 3, position: {x: -65, y: -150}, level: 2, equipments: [basic_laser_sight]}
-  - {name: sledgehammer, index: 4, position: {x: 65, y: -150}, exp: 1139/1300, equipments: [basic_laser_sight]}
-  - {name: marksman, index: 5, position: {x: -150, y: -190}, level: 3, exp: 403/2315}
-  - {name: marksman, index: 6, position: {x: 150, y: -190}, level: 3, exp: 360/2315}
-  - {name: fang, index: 7, position: {x: -65, y: -100}, exp: 24/600}
-  - {name: fang, index: 8, position: {x: 65, y: -100}, exp: 60/600}
-  - {name: marksman, index: 9, position: {x: -90, y: -190}, level: 2, exp: 128/1465}
-  - {name: marksman, index: 10, position: {x: 90, y: -190}, level: 2}
-  - {name: marksman, index: 11, position: {x: 0, y: -210}, level: 3, equipments: [basic_laser_sight]}
-  - {name: tarantula, index: 12, position: {x: -145, y: -215}, exp: 510/1500, equipments: [basic_amplifying_core]}
-  - {name: tarantula, index: 13, position: {x: 145, y: -215}, exp: 598/1500}
-  - {name: marksman, index: 14, position: {x: 210, y: -190}, level: 2, exp: 789/1465}
-  - {name: tarantula, index: 15, position: {x: -85, y: -215}, exp: 491/1500}
-  - {name: tarantula, index: 16, position: {x: 85, y: -215}, exp: 208/1500}
-  - {name: crawler, index: 17, position: {x: 145, y: -240}, level: 4, exp: 267/2021}
-  - {name: crawler, index: 18, position: {x: -145, y: -240}, level: 4, exp: 55/2021, equipments: [basic_fire_control_system]}
-  - {name: tarantula, index: 19, position: {x: -205, y: -215}, exp: 468/1500}
-  - {name: tarantula, index: 20, position: {x: 205, y: -215}, exp: 224/1500}
-  - {name: hound, index: 21, position: {x: -60, y: -190}, source: joined}
-  - {name: hound, index: 22, position: {x: 60, y: -190}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-  battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 70, y: 124}, {x: -69, y: 122}]}
+sides:
+  north:
+    team: red
+    modifiers: [defense_enhancement, high_mobility]
+    techs:
+      marksman: [range_enhancement, elite_marksman]
+      crawler: [mechanical_rage]
+      tarantula: [spider_mine]
+      hound: [fire_extinguisher]
+    units:
+    - {name: hound, index: 0, position: {x: -120, y: -190}, level: 2}
+    - {name: hound, index: 1, position: {x: 0, y: -190}, exp: 258/750}
+    - {name: hound, index: 2, position: {x: 120, y: -190}, level: 2}
+    - {name: sledgehammer, index: 3, position: {x: -65, y: -150}, level: 2, equipments: [basic_laser_sight]}
+    - {name: sledgehammer, index: 4, position: {x: 65, y: -150}, exp: 1139/1300, equipments: [basic_laser_sight]}
+    - {name: marksman, index: 5, position: {x: -150, y: -190}, level: 3, exp: 403/2315}
+    - {name: marksman, index: 6, position: {x: 150, y: -190}, level: 3, exp: 360/2315}
+    - {name: fang, index: 7, position: {x: -65, y: -100}, exp: 24/600}
+    - {name: fang, index: 8, position: {x: 65, y: -100}, exp: 60/600}
+    - {name: marksman, index: 9, position: {x: -90, y: -190}, level: 2, exp: 128/1465}
+    - {name: marksman, index: 10, position: {x: 90, y: -190}, level: 2}
+    - {name: marksman, index: 11, position: {x: 0, y: -210}, level: 3, equipments: [basic_laser_sight]}
+    - {name: tarantula, index: 12, position: {x: -145, y: -215}, exp: 510/1500, equipments: [basic_amplifying_core]}
+    - {name: tarantula, index: 13, position: {x: 145, y: -215}, exp: 598/1500}
+    - {name: marksman, index: 14, position: {x: 210, y: -190}, level: 2, exp: 789/1465}
+    - {name: tarantula, index: 15, position: {x: -85, y: -215}, exp: 491/1500}
+    - {name: tarantula, index: 16, position: {x: 85, y: -215}, exp: 208/1500}
+    - {name: crawler, index: 17, position: {x: 145, y: -240}, level: 4, exp: 267/2021}
+    - {name: crawler, index: 18, position: {x: -145, y: -240}, level: 4, exp: 55/2021, equipments: [basic_fire_control_system]}
+    - {name: tarantula, index: 19, position: {x: -205, y: -215}, exp: 468/1500}
+    - {name: tarantula, index: 20, position: {x: 205, y: -215}, exp: 224/1500}
+    - {name: hound, index: 21, position: {x: -60, y: -190}, source: joined}
+    - {name: hound, index: 22, position: {x: 60, y: -190}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+    tactics:
+    - {name: incendiary_bomb, positions: [{x: 70, y: 124}, {x: -69, y: 122}]}
+  south:
+    team: blue
+    techs:
+      fang: [portable_shield]
+      stormcaller: [incendiary_bomb]
+    units:
+    - {name: arclight, index: 0, position: {x: 90, y: -190}, level: 2}
+    - {name: arclight, index: 1, position: {x: -120, y: -190}, exp: 603/750}
+    - {name: arclight, index: 2, position: {x: -40, y: -190}, exp: 619/750}
+    - {name: sabertooth, index: 3, position: {x: 115, y: -155}, level: 2}
+    - {name: sabertooth, index: 4, position: {x: -115, y: -155}, exp: 1134/1300}
+    - {name: marksman, index: 5, position: {x: 80, y: -160}, level: 2, exp: 975/1465}
+    - {name: marksman, index: 6, position: {x: -80, y: -160}, level: 2, exp: 1081/1465}
+    - {name: marksman, index: 7, position: {x: -40, y: -160}, level: 4, exp: 1986/2919}
+    - {name: fang, index: 8, position: {x: -140, y: -135}, exp: 326/600, rotated: true}
+    - {name: fang, index: 9, position: {x: 140, y: -135}, exp: 370/600, rotated: true}
+    - {name: sledgehammer, index: 10, position: {x: -5, y: -130}, level: 2}
+    - {name: marksman, index: 11, position: {x: 40, y: -160}, level: 2, exp: 691/1465}
+    - {name: stormcaller, index: 12, position: {x: -65, y: -140}, exp: 764/1100}
+    - {name: stormcaller, index: 13, position: {x: 65, y: -140}, level: 2, exp: 2291/2479}
+    - {name: fang, index: 14, position: {x: -5, y: -110}, exp: 187/600}
+    - {name: mustang, index: 15, position: {x: 75, y: -280}, exp: 660/1200}
+    - {name: mustang, index: 16, position: {x: -105, y: -270}, exp: 1165/1200}
+    - {name: crawler, index: 17, position: {x: 75, y: -300}, level: 4, exp: 343/2021}
+    - {name: crawler, index: 18, position: {x: -105, y: -290}, level: 4, exp: 150/2021}
+    - {name: fang, index: 19, position: {x: 140, y: -205}, exp: 46/600, rotated: true}
+    - {name: mustang, index: 20, position: {x: -15, y: -270}, level: 2}
+    - {name: fang, index: 21, position: {x: -140, y: -205}, rotated: true, source: joined}
+    - {name: stormcaller, index: 22, position: {x: -5, y: -150}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -80, y: -134}}
+    - {name: shield, index: 1, position: {x: 62, y: -135}}
+    tactics:
+    - {name: incendiary_bomb, positions: [{x: -59, y: 66}, {x: 81, y: 66}]}
 outcome:
   blue:
     core_damage: 0

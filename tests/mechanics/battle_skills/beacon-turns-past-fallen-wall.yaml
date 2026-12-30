@@ -4,35 +4,34 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1126431403
 round: 4
-blue:
-  officers: [advanced_shield_device, rhino_specialist]
-  techs:
-    fire_badger: [field_maintenance]
-  blueprints: [defense_enhancement]
-  tower_strengthen_levels: [4, 2]
-  units:
-  - {name: fire_badger, index: 0, position: {x: -250, y: -165}, level: 9, exp: 9418/9418, rotated: true, equipments: [haste_module]}
-  - {name: rhino, index: 1, position: {x: -275, y: -95}, level: 2, source: delivered}
-  - {name: phoenix, index: 2, position: {x: -220, y: -180}, level: 5, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 110, y: -115}}
-  battle_skills:
-  - {name: mobile_beacon_card, positions: [{x: -290, y: -130}, {x: -145, y: 8}, {x: 50, y: 51}]}
-red:
-  officers: [advanced_power_system, advanced_targeting_system, fortified_specialist, improved_steel_ball]
-  techs:
-    steel_ball: [fortified_target_lock]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [3, 4]
-  units:
-  - {name: steel_ball, index: 0, position: {x: -205, y: -180}, level: 7, exp: 3148/6296, equipments: [super_heavy_armor]}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_power_system, advanced_targeting_system, attack_enhancement_ii, fortified_specialist, high_mobility, improved_steel_ball]
+    techs:
+      steel_ball: [fortified_target_lock]
+    units:
+    - {name: steel_ball, index: 0, position: {x: -205, y: -180}, level: 7, exp: 3148/6296, equipments: [super_heavy_armor]}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  south:
+    team: blue
+    modifiers: [advanced_shield_device, defense_enhancement]
+    techs:
+      fire_badger: [field_maintenance]
+    units:
+    - {name: fire_badger, index: 0, position: {x: -250, y: -165}, level: 9, exp: 9418/9418, rotated: true, equipments: [haste_module]}
+    - {name: rhino, index: 1, position: {x: -275, y: -95}, level: 2, source: delivered}
+    - {name: phoenix, index: 2, position: {x: -220, y: -180}, level: 5, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 110, y: -115}}
+    tactics:
+    - {name: mobile_beacon_card, positions: [{x: -290, y: -130}, {x: -145, y: 8}, {x: 50, y: 51}]}
+structure_levels: {north_energy: 3, north_research: 4, south_energy: 4, south_research: 2}
 outcome:
   blue:
     core_damage: 0

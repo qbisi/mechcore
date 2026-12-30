@@ -5,20 +5,23 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  techs:
-    steel_ball: [kinetic_charge]
-  units:
-  - {name: steel_ball, index: 0, position: {x: 5, y: -170}, source: joined}
-  - {name: steel_ball, index: 1, position: {x: 65, y: -170}, source: joined}
-red:
-  units:
-  - {name: crawler, index: 0, position: {x: 5, y: -60}, source: joined}
-  - {name: crawler, index: 1, position: {x: 65, y: -60}, source: joined}
-  - {name: fortress, index: 2, position: {x: 40, y: -200}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: crawler, index: 0, position: {x: 5, y: -60}, source: joined}
+    - {name: crawler, index: 1, position: {x: 65, y: -60}, source: joined}
+    - {name: fortress, index: 2, position: {x: 40, y: -200}, source: joined}
+  south:
+    team: blue
+    techs:
+      steel_ball: [kinetic_charge]
+    units:
+    - {name: steel_ball, index: 0, position: {x: 5, y: -170}, source: joined}
+    - {name: steel_ball, index: 1, position: {x: 65, y: -170}, source: joined}
 outcome:
   blue:
     core_damage: 406

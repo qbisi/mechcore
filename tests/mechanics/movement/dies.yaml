@@ -5,18 +5,21 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  techs:
-    sabertooth: [field_entrenchment]
-  units:
-  - {name: sabertooth, index: 0, position: {x: 5, y: -35}, source: joined}
-red:
-  units:
-  - {name: crawler, index: 0, position: {x: 5, y: -20}, source: joined}
-  - {name: mustang, index: 1, position: {x: 275, y: -290}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: crawler, index: 0, position: {x: 5, y: -20}, source: joined}
+    - {name: mustang, index: 1, position: {x: 275, y: -290}, source: joined}
+  south:
+    team: blue
+    techs:
+      sabertooth: [field_entrenchment]
+    units:
+    - {name: sabertooth, index: 0, position: {x: 5, y: -35}, source: joined}
 outcome:
   blue:
     core_damage: 85

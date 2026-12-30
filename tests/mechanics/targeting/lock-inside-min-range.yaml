@@ -11,19 +11,22 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: 5, y: -145}}
-red:
-  units:
-  - {name: stormcaller, index: 0, position: {x: -55, y: -40}, source: joined}
-  - {name: stormcaller, index: 1, position: {x: 5, y: -40}, source: joined}
-  - {name: stormcaller, index: 2, position: {x: 65, y: -40}, source: joined}
+sides:
+  north:
+    team: red
+    units:
+    - {name: stormcaller, index: 0, position: {x: -55, y: -40}, source: joined}
+    - {name: stormcaller, index: 1, position: {x: 5, y: -40}, source: joined}
+    - {name: stormcaller, index: 2, position: {x: 65, y: -40}, source: joined}
+  south:
+    team: blue
+    units:
+    - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: 5, y: -145}}
 outcome:
   blue:
     core_damage: 0

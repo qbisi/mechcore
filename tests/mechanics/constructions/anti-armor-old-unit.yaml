@@ -9,18 +9,21 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 3
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: 60, y: -80}}
-  - {name: marksman, index: 1, position: {x: 140, y: -80}, source: joined}
-red:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -280}}
-  constructions:
-  - {name: anti_armor_turret, index: 0, position: {x: -140, y: -100}}
+sides:
+  north:
+    team: red
+    units:
+    - {name: marksman, index: 0, position: {x: 0, y: -280}}
+    constructions:
+    - {name: anti_armor_turret, index: 0, position: {x: -140, y: -100}}
+  south:
+    team: blue
+    units:
+    - {name: marksman, index: 0, position: {x: 60, y: -80}}
+    - {name: marksman, index: 1, position: {x: 140, y: -80}, source: joined}
 outcome:
   blue:
     core_damage: 0

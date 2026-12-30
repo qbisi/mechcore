@@ -7,17 +7,20 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  units:
-  - {name: fire_badger, index: 0, position: {x: 5, y: -30}}
-  battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 0, y: 28}, {x: 0, y: 133}]}
-red:
-  units:
-  - {name: fortress, index: 0, position: {x: 0, y: -80}}
+sides:
+  north:
+    team: red
+    units:
+    - {name: fortress, index: 0, position: {x: 0, y: -80}}
+  south:
+    team: blue
+    units:
+    - {name: fire_badger, index: 0, position: {x: 5, y: -30}}
+    tactics:
+    - {name: sticky_oil_bomb, positions: [{x: 0, y: 28}, {x: 0, y: 133}]}
 outcome:
   blue:
     core_damage: 350

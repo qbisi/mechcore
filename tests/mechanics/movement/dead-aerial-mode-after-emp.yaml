@@ -5,37 +5,36 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 256213536
 round: 3
-blue:
-  officers: [advanced_shield_device, advanced_offensive_tactics, improved_void_eye]
-  techs:
-    void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [high_mobility]
-  units:
-  - {name: void_eye, index: 0, position: {x: -10, y: -60}, level: 3, exp: 2315/2315, rotated: true, equipments: [basic_heavy_armor]}
-  - {name: war_factory, index: 1, position: {x: 25, y: -215}, level: 7, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 155, y: -160}}
-  battle_skills:
-  - {name: heavy_missile_strike, positions: [{x: 240, y: 145}]}
-red:
-  officers: [advanced_offensive_tactics, advanced_power_system, sabertooth_specialist, improved_wasp]
-  techs:
-    wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [1, 1]
-  units:
-  - {name: sabertooth, index: 0, position: {x: 65, y: -195}, source: delivered}
-  - {name: wasp, index: 1, position: {x: 290, y: -45}, level: 2, rotated: true, equipments: [basic_amplifying_core], source: joined}
-  - {name: phantom_ray, index: 2, position: {x: -275, y: -130}, level: 4, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 140, y: -220}}
-  battle_skills:
-  - {name: mobile_beacon_card, positions: [{x: -275, y: 285}, {x: -170, y: 285}, {x: -15, y: 157}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics, advanced_power_system, attack_enhancement, enhanced_range, improved_wasp]
+    techs:
+      wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
+    units:
+    - {name: sabertooth, index: 0, position: {x: 65, y: -195}, source: delivered}
+    - {name: wasp, index: 1, position: {x: 290, y: -45}, level: 2, rotated: true, equipments: [basic_amplifying_core], source: joined}
+    - {name: phantom_ray, index: 2, position: {x: -275, y: -130}, level: 4, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 140, y: -220}}
+    tactics:
+    - {name: mobile_beacon_card, positions: [{x: -275, y: 285}, {x: -170, y: 285}, {x: -15, y: 157}]}
+  south:
+    team: blue
+    modifiers: [advanced_offensive_tactics, advanced_shield_device, defense_enhancement_ii, high_mobility, improved_void_eye]
+    techs:
+      void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
+    units:
+    - {name: void_eye, index: 0, position: {x: -10, y: -60}, level: 3, exp: 2315/2315, rotated: true, equipments: [basic_heavy_armor]}
+    - {name: war_factory, index: 1, position: {x: 25, y: -215}, level: 7, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 155, y: -160}}
+    tactics:
+    - {name: heavy_missile_strike, positions: [{x: 240, y: 145}]}
+structure_levels: {north_energy: 1, north_research: 1}
 outcome:
   blue:
     core_damage: 405

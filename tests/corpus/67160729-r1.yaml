@@ -5,31 +5,32 @@
 
 kind: fight
 source: game
-map_id: 1011
+map: forest_eye
 seed: 2074685504
 round: 1
-blue:
-  officers: [supply_specialist]
-  units:
-  - {name: fang, index: 0, position: {x: 180, y: -115}, rotated: true, source: joined}
-  - {name: fang, index: 1, position: {x: -120, y: -185}, rotated: true, source: joined}
-  - {name: fang, index: 2, position: {x: 120, y: -185}, rotated: true, source: joined}
-  - {name: fire_badger, index: 3, position: {x: 125, y: -130}, source: joined}
-  - {name: fire_badger, index: 4, position: {x: 215, y: -130}, source: joined}
-  - {name: crawler, index: 5, position: {x: 140, y: -205}, rotated: true, source: joined}
-  - {name: crawler, index: 6, position: {x: -140, y: -205}, rotated: true, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-red:
-  officers: [giant_specialist]
-  units:
-  - {name: crawler, index: 0, position: {x: -290, y: -285}, rotated: true, source: joined}
-  - {name: crawler, index: 1, position: {x: 0, y: -285}, rotated: true, source: joined}
-  - {name: crawler, index: 2, position: {x: 290, y: -285}, rotated: true, source: joined}
-  - {name: mustang, index: 3, position: {x: 235, y: -300}, source: joined}
-  - {name: mustang, index: 4, position: {x: -235, y: -300}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+sides:
+  north:
+    team: red
+    units:
+    - {name: crawler, index: 0, position: {x: -290, y: -285}, rotated: true, source: joined}
+    - {name: crawler, index: 1, position: {x: 0, y: -285}, rotated: true, source: joined}
+    - {name: crawler, index: 2, position: {x: 290, y: -285}, rotated: true, source: joined}
+    - {name: mustang, index: 3, position: {x: 235, y: -300}, source: joined}
+    - {name: mustang, index: 4, position: {x: -235, y: -300}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  south:
+    team: blue
+    units:
+    - {name: fang, index: 0, position: {x: 180, y: -115}, rotated: true, source: joined}
+    - {name: fang, index: 1, position: {x: -120, y: -185}, rotated: true, source: joined}
+    - {name: fang, index: 2, position: {x: 120, y: -185}, rotated: true, source: joined}
+    - {name: fire_badger, index: 3, position: {x: 125, y: -130}, source: joined}
+    - {name: fire_badger, index: 4, position: {x: 215, y: -130}, source: joined}
+    - {name: crawler, index: 5, position: {x: 140, y: -205}, rotated: true, source: joined}
+    - {name: crawler, index: 6, position: {x: -140, y: -205}, rotated: true, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
 outcome:
   blue:
     core_damage: 0

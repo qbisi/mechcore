@@ -4,34 +4,33 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 77061680
 round: 3
-blue:
-  officers: [advanced_shield_device, advanced_offensive_tactics, aerial_specialist, extended_range_phantom_ray]
-  techs:
-    phantom_ray: [burst_mode]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [2, 1]
-  units:
-  - {name: phantom_ray, index: 0, position: {x: -50, y: -175}, level: 7, exp: 3148/6926, rotated: true, equipments: [deployment_module]}
-  - {name: fang, index: 1, position: {x: 65, y: -280}, level: 6, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -105, y: -185}}
-  battle_skills:
-  - {name: shield_airdrop, positions: [{x: 50, y: -210}]}
-red:
-  officers: [advanced_offensive_tactics, advanced_power_system, cost_control_specialist, improved_void_eye]
-  techs:
-    void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
-  blueprints: [defense_enhancement_ii]
-  tower_strengthen_levels: [3, 4]
-  units:
-  - {name: void_eye, index: 0, position: {x: 200, y: -100}, level: 9, rotated: true, equipments: [basic_fire_control_system], source: joined}
-  - {name: hound, index: 1, position: {x: -210, y: -200}, level: 3, source: joined}
-  battle_skills:
-  - {name: electromagnetic_blast, positions: [{x: -155, y: -235}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics, advanced_power_system, cost_control_specialist, defense_enhancement_ii, improved_void_eye]
+    techs:
+      void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
+    units:
+    - {name: void_eye, index: 0, position: {x: 200, y: -100}, level: 9, rotated: true, equipments: [basic_fire_control_system], source: joined}
+    - {name: hound, index: 1, position: {x: -210, y: -200}, level: 3, source: joined}
+    tactics:
+    - {name: electromagnetic_blast, positions: [{x: -155, y: -235}]}
+  south:
+    team: blue
+    modifiers: [advanced_offensive_tactics, advanced_shield_device, aerial_specialist, attack_enhancement, enhanced_range, extended_range_phantom_ray]
+    techs:
+      phantom_ray: [burst_mode]
+    units:
+    - {name: phantom_ray, index: 0, position: {x: -50, y: -175}, level: 7, exp: 3148/6926, rotated: true, equipments: [deployment_module]}
+    - {name: fang, index: 1, position: {x: 65, y: -280}, level: 6, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -105, y: -185}}
+    tactics:
+    - {name: shield_airdrop, positions: [{x: 50, y: -210}]}
+structure_levels: {north_energy: 3, north_research: 4, south_energy: 2, south_research: 1}
 outcome:
   blue:
     core_damage: 146

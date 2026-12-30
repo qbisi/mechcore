@@ -9,43 +9,42 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1494831084
 round: 4
-blue:
-  officers: [advanced_missile_device, advanced_offensive_tactics, typhoon_specialist]
-  techs:
-    void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [2, 3]
-  units:
-  - {name: typhoon, index: 0, position: {x: -100, y: -110}, source: delivered}
-  - {name: void_eye, index: 1, position: {x: -210, y: -220}, rotated: true, equipments: [amplifying_core], source: joined}
-  - {name: sledgehammer, index: 2, position: {x: 185, y: -60}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 75, y: -135}}
-  battle_skills:
-  - {name: orbital_bombardment, positions: [{x: -195, y: -270}]}
-red:
-  officers: [advanced_missile_device, aerial_specialist]
-  techs:
-    centurion: [summon_hounds, reactive_armor, melee_mode, range_enhancement, dual_wield, homing_missile]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  units:
-  - {name: centurion, index: 0, position: {x: 205, y: -25}, level: 7, equipments: [laser_sights], source: joined}
-  - {name: wraith, index: 1, position: {x: -25, y: -175}, level: 7, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 90, y: -95}}
-  battle_skills:
-  - {name: heavy_missile_strike, positions: [{x: -195, y: -10}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_missile_device, aerial_specialist, defense_enhancement_ii, enhanced_range, high_mobility]
+    techs:
+      centurion: [summon_hounds, reactive_armor, melee_mode, range_enhancement, dual_wield, homing_missile]
+    units:
+    - {name: centurion, index: 0, position: {x: 205, y: -25}, level: 7, equipments: [laser_sights], source: joined}
+    - {name: wraith, index: 1, position: {x: -25, y: -175}, level: 7, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 90, y: -95}}
+    tactics:
+    - {name: heavy_missile_strike, positions: [{x: -195, y: -10}]}
+  south:
+    team: blue
+    modifiers: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement, enhanced_range, high_mobility]
+    techs:
+      void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
+    units:
+    - {name: typhoon, index: 0, position: {x: -100, y: -110}, source: delivered}
+    - {name: void_eye, index: 1, position: {x: -210, y: -220}, rotated: true, equipments: [amplifying_core], source: joined}
+    - {name: sledgehammer, index: 2, position: {x: 185, y: -60}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 75, y: -135}}
+    tactics:
+    - {name: orbital_bombardment, positions: [{x: -195, y: -270}]}
+structure_levels: {south_energy: 2, south_research: 3}
 outcome:
   blue:
     core_damage: 500

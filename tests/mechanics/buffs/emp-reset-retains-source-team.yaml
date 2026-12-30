@@ -4,38 +4,36 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 346987136
 round: 4
-blue:
-  officers: [advanced_targeting_system]
-  techs:
-    stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [3, 4]
-  units:
-  - {name: stormcaller, index: 0, position: {x: 60, y: -245}, level: 6, rotated: true, equipments: [nano_repair_kit], source: joined}
-  - {name: phoenix, index: 1, position: {x: -90, y: -70}, level: 3, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: -5, y: -215}}
-  battle_skills:
-  - {name: wasp_swarm, positions: [{x: -90, y: -210}]}
-red:
-  officers: [advanced_offensive_tactics, advanced_targeting_system, speed_specialist]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [1, 2]
-  units:
-  - {name: hacker, index: 0, position: {x: -215, y: -125}, level: 8, exp: 1883/3767, rotated: true, equipments: [basic_heavy_armor]}
-  - {name: hacker, index: 1, position: {x: -155, y: -105}, level: 2, source: joined}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: -245, y: -75}}
-  battle_skills:
-  - {name: orbital_bombardment, positions: [{x: -190, y: -65}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement_ii, high_mobility, speed_specialist]
+    units:
+    - {name: hacker, index: 0, position: {x: -215, y: -125}, level: 8, exp: 1883/3767, rotated: true, equipments: [basic_heavy_armor]}
+    - {name: hacker, index: 1, position: {x: -155, y: -105}, level: 2, source: joined}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: -245, y: -75}}
+    tactics:
+    - {name: orbital_bombardment, positions: [{x: -190, y: -65}]}
+  south:
+    team: blue
+    modifiers: [advanced_targeting_system, attack_enhancement, enhanced_range, high_mobility]
+    techs:
+      stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
+    units:
+    - {name: stormcaller, index: 0, position: {x: 60, y: -245}, level: 6, rotated: true, equipments: [nano_repair_kit], source: joined}
+    - {name: phoenix, index: 1, position: {x: -90, y: -70}, level: 3, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: -5, y: -215}}
+    tactics:
+    - {name: wasp_swarm, positions: [{x: -90, y: -210}]}
+structure_levels: {north_energy: 1, north_research: 2, south_energy: 3, south_research: 4}
 outcome:
   blue:
     core_damage: 0

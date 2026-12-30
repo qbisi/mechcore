@@ -7,40 +7,41 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1939902493
 round: 2
-blue:
-  officers: [advanced_missile_device, advanced_defensive_tactics, marksman_specialist]
-  techs:
-    sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: sandworm, index: 0, position: {x: 30, y: -180}, exp: 1000/2000, equipments: [barrier]}
-  - {name: marksman, index: 1, position: {x: 240, y: -150}, level: 3, source: delivered}
-  - {name: sandworm, index: 2, position: {x: -140, y: -140}, level: 5, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 225, y: -300}}
-  battle_skills:
-  - {name: rhino_assault, positions: [{x: 100, y: -170}]}
-red:
-  officers: [advanced_shield_device, advanced_power_system, marksman_specialist]
-  techs:
-    hacker: [enhanced_control]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  units:
-  - {name: hacker, index: 0, position: {x: 45, y: -175}, level: 4, exp: 2515/2515, rotated: true, equipments: [basic_amplifying_core]}
-  - {name: marksman, index: 1, position: {x: -100, y: -270}, level: 3, source: delivered}
-  - {name: wasp, index: 2, position: {x: -85, y: -70}, level: 9, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -20, y: -200}}
-  battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 285, y: 250}, {x: 213, y: 129}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_power_system, advanced_shield_device, defense_enhancement_ii, enhanced_range, high_mobility]
+    techs:
+      hacker: [enhanced_control]
+    units:
+    - {name: hacker, index: 0, position: {x: 45, y: -175}, level: 4, exp: 2515/2515, rotated: true, equipments: [basic_amplifying_core]}
+    - {name: marksman, index: 1, position: {x: -100, y: -270}, level: 3, source: delivered}
+    - {name: wasp, index: 2, position: {x: -85, y: -70}, level: 9, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    contraptions:
+    - {name: shield, index: 0, position: {x: -20, y: -200}}
+    tactics:
+    - {name: incendiary_bomb, positions: [{x: 285, y: 250}, {x: 213, y: 129}]}
+  south:
+    team: blue
+    modifiers: [advanced_defensive_tactics, advanced_missile_device]
+    techs:
+      sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
+    units:
+    - {name: sandworm, index: 0, position: {x: 30, y: -180}, exp: 1000/2000, equipments: [barrier]}
+    - {name: marksman, index: 1, position: {x: 240, y: -150}, level: 3, source: delivered}
+    - {name: sandworm, index: 2, position: {x: -140, y: -140}, level: 5, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 225, y: -300}}
+    tactics:
+    - {name: rhino_assault, positions: [{x: 100, y: -170}]}
+structure_levels: {south_energy: 4, south_research: 4}
 outcome:
   blue:
     core_damage: 0

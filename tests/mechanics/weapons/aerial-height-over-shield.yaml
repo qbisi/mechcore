@@ -4,19 +4,22 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  techs:
-    abyss: [vertical_sweep]
-  units:
-  - {name: abyss, index: 0, position: {x: 5, y: -75}, level: 5, source: joined}
-red:
-  units:
-  - {name: overlord, index: 0, position: {x: 5, y: -75}, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 5, y: -85}}
+sides:
+  north:
+    team: red
+    units:
+    - {name: overlord, index: 0, position: {x: 5, y: -75}, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 5, y: -85}}
+  south:
+    team: blue
+    techs:
+      abyss: [vertical_sweep]
+    units:
+    - {name: abyss, index: 0, position: {x: 5, y: -75}, level: 5, source: joined}
 outcome:
   blue:
     core_damage: 0

@@ -3,35 +3,33 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 196259920
 round: 1
-blue:
-  officers: [advanced_power_system, aerial_specialist]
-  techs:
-    phoenix: [energy_shield]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [2, 2]
-  units:
-  - {name: phoenix, index: 0, position: {x: 250, y: -220}, level: 9, exp: 4373/8746, equipments: [portable_shield]}
-  - {name: typhoon, index: 1, position: {x: -240, y: -110}, level: 8}
-  battle_skills:
-  - {name: orbital_javelin, positions: [{x: 240, y: -270}]}
-red:
-  officers: [advanced_missile_device, cost_control_specialist, improved_void_eye]
-  techs:
-    void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [1, 3]
-  units:
-  - {name: void_eye, index: 0, position: {x: -200, y: -110}, level: 4, equipments: [improved_firepower_control_system]}
-  - {name: sledgehammer, index: 1, position: {x: -85, y: -140}, level: 8}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 235, y: -15}}
-  battle_skills:
-  - {name: mobile_beacon, positions: [{x: 240, y: 115}, {x: 46, y: 63}, {x: 155, y: -35}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_missile_device, attack_enhancement, cost_control_specialist, enhanced_range, improved_void_eye]
+    techs:
+      void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
+    units:
+    - {name: void_eye, index: 0, position: {x: -200, y: -110}, level: 4, equipments: [improved_firepower_control_system]}
+    - {name: sledgehammer, index: 1, position: {x: -85, y: -140}, level: 8}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 235, y: -15}}
+    tactics:
+    - {name: mobile_beacon, positions: [{x: 240, y: 115}, {x: 46, y: 63}, {x: 155, y: -35}]}
+  south:
+    team: blue
+    modifiers: [advanced_power_system, aerial_specialist, defense_enhancement_ii, enhanced_range, high_mobility]
+    techs:
+      phoenix: [energy_shield]
+    units:
+    - {name: phoenix, index: 0, position: {x: 250, y: -220}, level: 9, exp: 4373/8746, equipments: [portable_shield]}
+    - {name: typhoon, index: 1, position: {x: -240, y: -110}, level: 8}
+    tactics:
+    - {name: orbital_javelin, positions: [{x: 240, y: -270}]}
+structure_levels: {north_energy: 1, north_research: 3, south_energy: 2, south_research: 2}
 outcome:
   blue:
     core_damage: 33

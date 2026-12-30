@@ -3,35 +3,35 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1775171836
 round: 2
-blue:
-  officers: [quick_teleport, advanced_power_system, marksman_specialist]
-  blueprints: [defense_enhancement]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  units:
-  - {name: marksman, index: 0, position: {x: 100, y: -270}, level: 3, source: delivered}
-  - {name: vulcan, index: 1, position: {x: 340, y: 110}, level: 6, rotated: true, equipments: [tank_production_line], travelling: true, source: joined}
-  - {name: wasp, index: 2, position: {x: -5, y: -250}, level: 4, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 45, y: -215}}
-  battle_skills:
-  - {name: electromagnetic_impact, positions: [{x: -260, y: 300}]}
-red:
-  officers: [advanced_missile_device, advanced_power_system, marksman_specialist, mass_produced_wasp]
-  techs:
-    wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
-  energy_tower_skills: [high_mobility]
-  units:
-  - {name: wasp, index: 0, position: {x: -200, y: -55}, level: 2, exp: 1014/2028, rotated: true, equipments: [basic_laser_sight]}
-  - {name: marksman, index: 1, position: {x: -50, y: -210}, level: 3, source: delivered}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 60, y: -70}}
-  battle_skills:
-  - {name: wasp_swarm, positions: [{x: -200, y: -40}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_missile_device, advanced_power_system, high_mobility, mass_produced_wasp]
+    techs:
+      wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
+    units:
+    - {name: wasp, index: 0, position: {x: -200, y: -55}, level: 2, exp: 1014/2028, rotated: true, equipments: [basic_laser_sight]}
+    - {name: marksman, index: 1, position: {x: -50, y: -210}, level: 3, source: delivered}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 60, y: -70}}
+    tactics:
+    - {name: wasp_swarm, positions: [{x: -200, y: -40}]}
+  south:
+    team: blue
+    modifiers: [advanced_power_system, defense_enhancement, enhanced_range, high_mobility, quick_teleport]
+    units:
+    - {name: marksman, index: 0, position: {x: 100, y: -270}, level: 3, source: delivered}
+    - {name: vulcan, index: 1, position: {x: 340, y: 110}, level: 6, rotated: true, equipments: [tank_production_line], travelling: true, source: joined}
+    - {name: wasp, index: 2, position: {x: -5, y: -250}, level: 4, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 45, y: -215}}
+    tactics:
+    - {name: electromagnetic_impact, positions: [{x: -260, y: 300}]}
 outcome:
   blue:
     core_damage: 311

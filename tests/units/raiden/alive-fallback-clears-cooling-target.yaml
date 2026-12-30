@@ -4,37 +4,36 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1190446032
 round: 4
-blue:
-  officers: [advanced_missile_device, advanced_targeting_system, fortified_specialist, mass_produced_melting_point]
-  techs:
-    melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [1, 3]
-  units:
-  - {name: melting_point, index: 0, position: {x: 320, y: 100}, level: 6, exp: 4059/8118, equipments: [barrier]}
-  - {name: vortex, index: 1, position: {x: -130, y: -90}, level: 8, source: joined}
-  contraptions:
-  - {name: missile, index: 0, position: {x: 290, y: -175}}
-  battle_skills:
-  - {name: electromagnetic_impact, positions: [{x: -240, y: -240}]}
-red:
-  officers: [advanced_defensive_tactics, advanced_offensive_tactics, typhoon_specialist, improved_sledgehammer]
-  techs:
-    sledgehammer: [range_enhancement]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range]
-  units:
-  - {name: sledgehammer, index: 0, position: {x: 175, y: -20}, level: 7, exp: 4092/8185, equipments: [portable_shield]}
-  - {name: typhoon, index: 1, position: {x: -80, y: -290}, source: delivered}
-  - {name: raiden, index: 2, position: {x: 140, y: -220}, level: 7, source: joined}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: -245, y: -35}}
-  battle_skills:
-  - {name: missile_strike, positions: [{x: 275, y: 105}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, attack_enhancement, enhanced_range, improved_sledgehammer]
+    techs:
+      sledgehammer: [range_enhancement]
+    units:
+    - {name: sledgehammer, index: 0, position: {x: 175, y: -20}, level: 7, exp: 4092/8185, equipments: [portable_shield]}
+    - {name: typhoon, index: 1, position: {x: -80, y: -290}, source: delivered}
+    - {name: raiden, index: 2, position: {x: 140, y: -220}, level: 7, source: joined}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: -245, y: -35}}
+    tactics:
+    - {name: missile_strike, positions: [{x: 275, y: 105}]}
+  south:
+    team: blue
+    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement, enhanced_range, fortified_specialist, mass_produced_melting_point]
+    techs:
+      melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
+    units:
+    - {name: melting_point, index: 0, position: {x: 320, y: 100}, level: 6, exp: 4059/8118, equipments: [barrier]}
+    - {name: vortex, index: 1, position: {x: -130, y: -90}, level: 8, source: joined}
+    contraptions:
+    - {name: missile, index: 0, position: {x: 290, y: -175}}
+    tactics:
+    - {name: electromagnetic_impact, positions: [{x: -240, y: -240}]}
+structure_levels: {south_energy: 1, south_research: 3}
 outcome:
   blue:
     core_damage: 0

@@ -5,20 +5,23 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 4242
 round: 1
-blue:
-  techs:
-    hound: [fire_extinguisher]
-  units:
-  - {name: hound, index: 0, position: {x: 0, y: -60}, source: joined}
-red:
-  units:
-  - {name: fortress, index: 0, position: {x: 0, y: -150}, source: joined}
-  battle_skills:
-  - {name: acid_blast, positions: [{x: -60, y: 0}, {x: 80, y: 0}]}
-  - {name: smoke_bomb, positions: [{x: -60, y: -40}, {x: 100, y: -40}]}
+sides:
+  north:
+    team: red
+    units:
+    - {name: fortress, index: 0, position: {x: 0, y: -150}, source: joined}
+    tactics:
+    - {name: acid_blast, positions: [{x: -60, y: 0}, {x: 80, y: 0}]}
+    - {name: smoke_bomb, positions: [{x: -60, y: -40}, {x: 100, y: -40}]}
+  south:
+    team: blue
+    techs:
+      hound: [fire_extinguisher]
+    units:
+    - {name: hound, index: 0, position: {x: 0, y: -60}, source: joined}
 outcome:
   blue: {core_damage: 350}
   red:

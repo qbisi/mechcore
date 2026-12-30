@@ -4,38 +4,36 @@
 
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 551120418
 round: 4
-blue:
-  officers: [advanced_defensive_tactics, advanced_offensive_tactics, rhino_specialist]
-  techs:
-    abyss: [wreckage_recycling, vertical_sweep, range_enhancement, disintegration, dark_companion, swarm_missiles, photon_coating]
-  blueprints: [attack_enhancement]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [2, 4]
-  units:
-  - {name: abyss, index: 0, position: {x: 65, y: -45}, level: 4, exp: 21553/21553, rotated: true}
-  - {name: rhino, index: 1, position: {x: 265, y: -95}, level: 2, source: delivered}
-  - {name: stormcaller, index: 2, position: {x: -95, y: -170}, source: joined}
-  battle_skills:
-  - {name: mobilize_battleship, positions: [{x: 255, y: -155}]}
-red:
-  officers: [advanced_defensive_tactics, advanced_targeting_system, typhoon_specialist]
-  techs:
-    phoenix: [elite_marksman]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [4, 4]
-  units:
-  - {name: typhoon, index: 0, position: {x: 20, y: -170}, source: delivered}
-  - {name: phoenix, index: 1, position: {x: -320, y: 290}, level: 4, equipments: [laser_sights], travelling: true, source: joined}
-  - {name: hound, index: 2, position: {x: -10, y: -280}, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-  battle_skills:
-  - {name: mobilize_battleship, positions: [{x: 90, y: -285}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_defensive_tactics, advanced_targeting_system, defense_enhancement_ii, enhanced_range]
+    techs:
+      phoenix: [elite_marksman]
+    units:
+    - {name: typhoon, index: 0, position: {x: 20, y: -170}, source: delivered}
+    - {name: phoenix, index: 1, position: {x: -320, y: 290}, level: 4, equipments: [laser_sights], travelling: true, source: joined}
+    - {name: hound, index: 2, position: {x: -10, y: -280}, source: joined}
+    constructions:
+    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+    tactics:
+    - {name: mobilize_battleship, positions: [{x: 90, y: -285}]}
+  south:
+    team: blue
+    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, attack_enhancement, enhanced_range, high_mobility]
+    techs:
+      abyss: [wreckage_recycling, vertical_sweep, range_enhancement, disintegration, dark_companion, swarm_missiles, photon_coating]
+    units:
+    - {name: abyss, index: 0, position: {x: 65, y: -45}, level: 4, exp: 21553/21553, rotated: true}
+    - {name: rhino, index: 1, position: {x: 265, y: -95}, level: 2, source: delivered}
+    - {name: stormcaller, index: 2, position: {x: -95, y: -170}, source: joined}
+    tactics:
+    - {name: mobilize_battleship, positions: [{x: 255, y: -155}]}
+structure_levels: {north_energy: 4, north_research: 4, south_energy: 2, south_research: 4}
 outcome:
   blue:
     core_damage: 0

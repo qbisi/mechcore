@@ -4,36 +4,35 @@
 # the tower while the main gun cools with no lock.
 kind: fight
 source: game
-map_id: 1021
+map: training_base
 seed: 1926576976
 round: 4
-blue:
-  officers: [advanced_defensive_tactics, cost_control_specialist, mass_produced_fortress]
-  techs:
-    fortress: [fang_production]
-  blueprints: [attack_enhancement_ii]
-  tower_strengthen_levels: [3, 2]
-  units:
-  - {name: fortress, index: 0, position: {x: -20, y: -60}, level: 2, exp: 3605/3605, rotated: true, equipments: [deployment_module]}
-  - {name: rhino, index: 1, position: {x: 65, y: -265}, level: 7, source: joined}
-  contraptions:
-  - {name: interceptor, index: 0, position: {x: 5, y: -205}}
-  battle_skills:
-  - {name: mobile_beacon, positions: [{x: -215, y: 70}, {x: -215, y: -130}, {x: -19, y: -174}]}
-red:
-  officers: [advanced_offensive_tactics, advanced_targeting_system, speed_specialist]
-  techs:
-    centurion: [summon_hounds, reactive_armor, melee_mode, range_enhancement, dual_wield, homing_missile]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [enhanced_range]
-  tower_strengthen_levels: [4, 2]
-  units:
-  - {name: centurion, index: 0, position: {x: -165, y: -35}, level: 7, exp: 7083/14167, equipments: [nano_repair_kit]}
-  - {name: steel_ball, index: 1, position: {x: 225, y: -20}, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 55, y: -100}}
-  battle_skills:
-  - {name: orbital_bombardment, positions: [{x: 170, y: -145}]}
+sides:
+  north:
+    team: red
+    modifiers: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement_ii, enhanced_range, speed_specialist]
+    techs:
+      centurion: [summon_hounds, reactive_armor, melee_mode, range_enhancement, dual_wield, homing_missile]
+    units:
+    - {name: centurion, index: 0, position: {x: -165, y: -35}, level: 7, exp: 7083/14167, equipments: [nano_repair_kit]}
+    - {name: steel_ball, index: 1, position: {x: 225, y: -20}, source: joined}
+    contraptions:
+    - {name: shield, index: 0, position: {x: 55, y: -100}}
+    tactics:
+    - {name: orbital_bombardment, positions: [{x: 170, y: -145}]}
+  south:
+    team: blue
+    modifiers: [advanced_defensive_tactics, attack_enhancement_ii, cost_control_specialist, mass_produced_fortress]
+    techs:
+      fortress: [fang_production]
+    units:
+    - {name: fortress, index: 0, position: {x: -20, y: -60}, level: 2, exp: 3605/3605, rotated: true, equipments: [deployment_module]}
+    - {name: rhino, index: 1, position: {x: 65, y: -265}, level: 7, source: joined}
+    contraptions:
+    - {name: interceptor, index: 0, position: {x: 5, y: -205}}
+    tactics:
+    - {name: mobile_beacon, positions: [{x: -215, y: 70}, {x: -215, y: -130}, {x: -19, y: -174}]}
+structure_levels: {north_energy: 4, north_research: 2, south_energy: 3, south_research: 2}
 outcome:
   blue: {core_damage: 460}
   red:
