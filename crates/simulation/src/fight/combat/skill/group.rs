@@ -147,78 +147,104 @@ impl Simulation {
             self.skill_mut(main).align_slots_to_core(true);
         }
         for slot in 1..self.skill(main).group_size() {
-            self.skill_mut(main).sibling_mut(slot).attack_time_step =
-                i64::try_from(step).unwrap_or(i64::MAX);
-            let before = self.skill(main).sibling(slot).lock_target;
-            let state = self.skill(main).sibling(slot).state;
-            match state {
-                SkillState::Idle { .. } => {
-                    if !self.skill(main).sibling(slot).disabled
-                        && may_start_group_slot(fusillade, self.skill(main))
-                    {
-                        self.start_group_slot(
-                            main,
-                            slot,
-                            step,
-                            prepare_steps,
-                            target_search_order,
-                        )?;
-                    }
-                }
-                SkillState::Prepare { finish_step } => {
-                    if !self.check_attackable_slot(main, Some(slot), false, target_search_order)? {
-                        self.idle_group_slot(main, slot);
-                    } else if step >= finish_step {
-                        let sibling = self.skill_mut(main).sibling_mut(slot);
-                        sibling.enter(SkillState::Attack(Blow::Waiting));
-                        sibling.next_attack_step =
-                            sibling.next_attack_step.max(step.saturating_add(1));
-                    }
-                }
-                SkillState::Attack(_)
-                    if self.group_slot_burst_lost_target(main, slot, step, events)? => {}
-                SkillState::Attack(blow) => {
-                    if self.between_blows(main, Some(slot), step)
-                        && !self.attack_state_check_attackable(
-                            main,
-                            Some(slot),
-                            target_search_order,
-                        )?
-                    {
-                        self.finish_group_slot(main, slot, step, cooling_steps);
-                    } else if let Blow::Before(pending) = blow {
-                        if step >= pending.step {
-                            self.land_group_slot(main, slot, events)?;
-                        }
-                    } else if (!fusillade || core_blew)
-                        && step >= self.skill(main).sibling(slot).next_attack_step
-                        && let Some(target) = self.skill(main).group_attack_target(slot)
-                    {
-                        self.release_group_slot(main, slot, target, step, events)?;
-                    }
-                    if let SkillState::Attack(_) = self.skill(main).sibling(slot).state {
-                        self.perform_projectile_burst(main, slot, step, events)?;
-                        self.finish_group_slot_attacking(main, slot);
-                    }
-                    if let SkillState::Attack(_) = self.skill(main).sibling(slot).state {
-                        let sibling = self.skill_mut(main).sibling_mut(slot);
-                        sibling.refresh_search_target_time();
-                    }
-                }
-                SkillState::Cooling { started, .. } => {
-                    if step >= started.saturating_add(cooling_steps) {
-                        self.skill_mut(main)
-                            .sibling_mut(slot)
-                            .enter(SkillState::Idle { ready_step: None });
-                    }
-                }
-                SkillState::Reloading { .. } | SkillState::Lock => {}
-            }
-            self.settle_group_slot(main, slot, before, step, body_rotation_q32);
+            self.update_group_slot(
+                main,
+                slot,
+                step,
+                (prepare_steps, cooling_steps, fusillade, core_blew),
+                body_rotation_q32,
+                target_search_order,
+                events,
+            )?;
         }
         if fusillade && core_blew {
             self.skill_mut(main).align_slots_to_core(false);
         }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn update_group_slot(
+        &mut self,
+        main: SkillRef,
+        slot: usize,
+        step: u64,
+        (prepare_steps, cooling_steps, fusillade, core_blew): (u64, u64, bool, bool),
+        body_rotation_q32: i64,
+        target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        let performed_before = self.skill(main).sibling(slot).perform_count;
+        let backswing_just_finished = self
+            .skill(main)
+            .sibling(slot)
+            .backswing_finish_step()
+            .is_some_and(|finish_step| finish_step < step);
+        if backswing_just_finished {
+            self.skill_mut(main)
+                .sibling_mut(slot)
+                .set_backswing_finish_step(None);
+        }
+        self.skill_mut(main).sibling_mut(slot).attack_time_step =
+            i64::try_from(step).unwrap_or(i64::MAX);
+        let before = self.skill(main).sibling(slot).lock_target;
+        let state = self.skill(main).sibling(slot).state;
+        match state {
+            SkillState::Idle { .. } => {
+                if !self.skill(main).sibling(slot).disabled
+                    && may_start_group_slot(fusillade, self.skill(main))
+                {
+                    self.start_group_slot(main, slot, step, prepare_steps, target_search_order)?;
+                }
+            }
+            SkillState::Prepare { finish_step } => {
+                if !self.check_attackable_slot(main, Some(slot), false, target_search_order)? {
+                    self.idle_group_slot(main, slot);
+                } else if step >= finish_step {
+                    let sibling = self.skill_mut(main).sibling_mut(slot);
+                    sibling.enter(SkillState::Attack(Blow::Waiting));
+                    sibling.next_attack_step = sibling.next_attack_step.max(step.saturating_add(1));
+                }
+            }
+            SkillState::Attack(_)
+                if self.group_slot_burst_lost_target(main, slot, step, events)? => {}
+            SkillState::Attack(blow) => {
+                if self.between_blows(main, Some(slot), step)
+                    && !self.attack_state_check_attackable(main, Some(slot), target_search_order)?
+                {
+                    self.finish_group_slot(main, slot, step, cooling_steps);
+                } else if let Blow::Before(pending) = blow {
+                    if step >= pending.step {
+                        let _ = self.release_member(main, slot, events)?;
+                    }
+                } else if matches!(blow, Blow::Waiting)
+                    && self.skill(main).sibling(slot).performer.done()
+                    && (!fusillade || core_blew)
+                    && step >= self.skill(main).sibling(slot).next_attack_step
+                    && let Some(target) = self.skill(main).group_attack_target(slot)
+                {
+                    self.start_group_slot_blow(main, slot, target, step, events)?;
+                }
+                if let SkillState::Attack(_) = self.skill(main).sibling(slot).state {
+                    self.perform_projectile_burst(main, slot, step, events)?;
+                    self.finish_member_attacking(main, slot);
+                }
+                if let SkillState::Attack(_) = self.skill(main).sibling(slot).state {
+                    let sibling = self.skill_mut(main).sibling_mut(slot);
+                    sibling.refresh_search_target_time();
+                }
+            }
+            SkillState::Cooling { started, .. } => {
+                if step >= started.saturating_add(cooling_steps) {
+                    self.skill_mut(main)
+                        .sibling_mut(slot)
+                        .enter(SkillState::Idle { ready_step: None });
+                }
+            }
+            SkillState::Reloading { .. } | SkillState::Lock => {}
+        }
+        self.notify_slot_cycle_completed(main, slot, performed_before, events)?;
+        self.settle_group_slot(main, slot, before, step, body_rotation_q32);
         Ok(())
     }
 
@@ -247,16 +273,8 @@ impl Simulation {
             return Ok(true);
         }
         self.perform_projectile_burst(main, slot, step, events)?;
-        self.finish_group_slot_attacking(main, slot);
+        self.finish_member_attacking(main, slot);
         Ok(true)
-    }
-
-    pub(in crate::fight) fn finish_group_slot_attacking(&mut self, main: SkillRef, slot: usize) {
-        let sibling = self.skill_mut(main).sibling_mut(slot);
-        if sibling.attacking_unfinished && sibling.performer.done() {
-            sibling.attacking_unfinished = false;
-            sibling.perform_count += 1;
-        }
     }
 
     /// Propagates lock changes to the unit and syncs body-fixed weapon rotations.
@@ -427,20 +445,6 @@ impl Simulation {
         };
     }
 
-    pub(in crate::fight) fn refresh_group_skill_attack_interval(
-        &mut self,
-        skill_ref: SkillRef,
-        skill_index: usize,
-        step: u64,
-    ) -> Result<()> {
-        let sampled = self.draw_attack_interval(skill_ref)?;
-        let sibling = self.skill_mut(skill_ref).sibling_mut(skill_index);
-        sibling.current_attack_interval = sampled;
-        sibling.attack_time_anchor = i64::try_from(step).unwrap_or(i64::MAX);
-        sibling.next_attack_step = step.saturating_add(sampled);
-        Ok(())
-    }
-
     /// Executes slot 0's blow for a grouped skill once its interval elapses.
     pub(in crate::fight) fn perform_group_blows(
         &mut self,
@@ -462,193 +466,52 @@ impl Simulation {
                 .then(|| actor.skills.main.attack_target())
                 .flatten()
         };
+        let main_ref = SkillRef::main(FightActorRef::Unit(actor_id));
         if let Some(target_id) = group_core_target
-            && self.target_in_attack_area(SkillRef::main(FightActorRef::Unit(actor_id)), target_id)
+            && self.target_in_attack_area(main_ref, target_id)
         {
-            let next_attack_step =
-                self.sample_attack_interval(SkillRef::main(FightActorRef::Unit(actor_id)), step)?;
-            let actor = self
-                .actors
-                .get_mut(&actor_id)
-                .expect("actor identity is stable");
-            actor.skills.main.next_attack_step = next_attack_step;
-            if let Some(group) = &mut actor.skills.main.group {
-                group.core_blow_step = Some(step);
+            let attack = self.skill_rules(main_ref);
+            let attack_point_steps = native_time_units_to_steps(attack.attack_point_time_units());
+            let backswing_steps = native_time_units_to_steps(attack.backswing_time_units());
+            let interval = self.draw_attack_interval(main_ref)?;
+            let timing = fitted_attack_timing(attack_point_steps, backswing_steps, interval);
+            self.on_behaviors_slot_attack_started(actor_id, SkillSlot::Main, 0)?;
+            self.skill_mut(main_ref)
+                .schedule_blow(step, interval, timing, target_id);
+            if timing.0 == 0 {
+                let _attack_point_rejected = self.release_member(main_ref, 0, events)?;
             }
-            actor.skills.main.set_pending(Some(PendingRelease {
-                step,
-                target: target_id,
-                backswing_steps: native_time_units_to_steps(
-                    actor.rules.attack.backswing_time_units(),
-                )
-                .min(actor.skills.main.current_attack_interval),
-            }));
-            let _attack_point_rejected =
-                self.release(SkillRef::main(FightActorRef::Unit(actor_id)), events)?;
         }
         Ok(())
     }
 
-    /// Releases a sibling slot's blow against `target`.
-    #[allow(clippy::too_many_lines)]
-    fn release_group_slot(
+    /// Schedules and (when attack point is zero) immediately releases a sibling
+    /// slot's blow through the shared [`Simulation::release_member`] pipeline.
+    fn start_group_slot_blow(
         &mut self,
         skill_ref: SkillRef,
         skill_index: usize,
         target: FightActorRef,
         step: u64,
         events: &mut Vec<Event>,
-    ) -> Result<()> {
-        let actor_id = skill_ref
-            .owner
-            .unit_id()
-            .expect("only a unit's skill is grouped");
-        if self.skill_rules(skill_ref).attack_point_time_units() > 0 {
-            return self.wind_up_group_slot(skill_ref, skill_index, target, step);
-        }
-        if self.attack_start_interrupted(skill_ref, Some(skill_index)) {
-            self.refresh_group_skill_attack_interval(skill_ref, skill_index, step)?;
-            let sibling = self.skill_mut(skill_ref).sibling_mut(skill_index);
-            sibling.attack_count += 1;
-            sibling.perform_count += 1;
-            return Ok(());
-        }
-        if self.skill(skill_ref).kind == SkillKind::Laser {
-            if !self.fight_actor_is_alive(target) {
-                return Ok(());
-            }
-            self.refresh_group_skill_attack_interval(skill_ref, skill_index, step)?;
-            let sibling = self.skill_mut(skill_ref).sibling_mut(skill_index);
-            sibling.attack_count += 1;
-            sibling.perform_count += 1;
-            let blow = usize::try_from(sibling.attack_count).unwrap_or(0);
-            self.laser_effect(skill_ref, skill_index, blow, target, events)?;
-            return Ok(());
-        }
-        match target {
-            FightActorRef::Unit(target_id)
-                if self.actors.get(&target_id).is_some_and(Actor::alive) =>
-            {
-                self.refresh_group_skill_attack_interval(skill_ref, skill_index, step)?;
-                if self.skill(skill_ref).kind == SkillKind::Strike {
-                    self.direct_effect(actor_id, target, skill_index, events)?;
-                } else if self.skill(skill_ref).standalone() {
-                    self.release_standalone_projectile(
-                        actor_id,
-                        skill_index,
-                        target,
-                        step,
-                        events,
-                    )?;
-                } else {
-                    self.release_projectile(
-                        skill_ref,
-                        target_id,
-                        skill_index,
-                        skill_index,
-                        events,
-                    )?;
-                    self.climb_joined_slot_projectile(skill_ref, skill_index)?;
-                }
-            }
-            FightActorRef::Building(building_id) => {
-                let Some(radius) = self
-                    .buildings
-                    .iter()
-                    .find(|building| {
-                        building.building_id == building_id && building_alive(building)
-                    })
-                    .map(building_radius)
-                else {
-                    return Ok(());
-                };
-                self.refresh_group_skill_attack_interval(skill_ref, skill_index, step)?;
-                if self.skill(skill_ref).kind == SkillKind::Strike {
-                    self.direct_effect(actor_id, target, skill_index, events)?;
-                } else if self.skill(skill_ref).standalone() {
-                    self.release_standalone_projectile(
-                        actor_id,
-                        skill_index,
-                        target,
-                        step,
-                        events,
-                    )?;
-                } else {
-                    let aimed = self.attack_position(
-                        skill_ref.owner,
-                        skill_index,
-                        FightActorRef::Building(building_id),
-                        0,
-                        true,
-                    )?;
-                    self.release_projectile_to(
-                        skill_ref,
-                        ObjectKind::Building,
-                        building_id,
-                        aimed,
-                        radius,
-                        skill_index,
-                        skill_index,
-                        events,
-                    )?;
-                    self.climb_joined_slot_projectile(skill_ref, skill_index)?;
-                }
-            }
-            FightActorRef::Unit(_) => return Ok(()),
-        }
-        let sibling = self.skill_mut(skill_ref).sibling_mut(skill_index);
-        sibling.attack_count += 1;
-        sibling.attacking_unfinished = true;
-        self.finish_group_slot_attacking(skill_ref, skill_index);
-        Ok(())
-    }
-
-    fn wind_up_group_slot(
-        &mut self,
-        skill_ref: SkillRef,
-        skill_index: usize,
-        target: FightActorRef,
-        step: u64,
     ) -> Result<()> {
         if !self.fight_actor_is_alive(target) {
             return Ok(());
         }
-        self.refresh_group_skill_attack_interval(skill_ref, skill_index, step)?;
-        let attack_point_steps =
-            native_time_units_to_steps(self.skill_rules(skill_ref).attack_point_time_units());
-        self.skill_mut(skill_ref)
-            .sibling_mut(skill_index)
-            .set_pending(Some(PendingRelease {
-                step: step.saturating_add(attack_point_steps),
-                target,
-                backswing_steps: 0,
-            }));
-        Ok(())
-    }
-
-    fn land_group_slot(
-        &mut self,
-        skill_ref: SkillRef,
-        skill_index: usize,
-        events: &mut Vec<Event>,
-    ) -> Result<()> {
-        if self.skill(skill_ref).kind != SkillKind::ControlBeam
-            || self.skill_rules(skill_ref).backswing_time_units() > 0
-        {
-            return Err(Error::new(format!(
-                "a grouped {:?} skill's slot with an attack point or a backswing is not supported",
-                self.skill(skill_ref).kind
-            )));
-        }
-        let sibling = self.skill_mut(skill_ref).sibling_mut(skill_index);
-        sibling.set_pending(None);
-        sibling.attack_count += 1;
-        if !self.attack_start_interrupted(skill_ref, Some(skill_index)) {
-            self.control_effect(skill_ref, skill_index, events)?;
+        let attack = self.skill_rules(skill_ref);
+        let attack_point_steps = native_time_units_to_steps(attack.attack_point_time_units());
+        let backswing_steps = native_time_units_to_steps(attack.backswing_time_units());
+        let interval = self.draw_attack_interval(skill_ref)?;
+        let timing = fitted_attack_timing(attack_point_steps, backswing_steps, interval);
+        if let FightActorRef::Unit(actor_id) = skill_ref.owner {
+            self.on_behaviors_slot_attack_started(actor_id, skill_ref.slot, skill_index)?;
         }
         self.skill_mut(skill_ref)
             .sibling_mut(skill_index)
-            .perform_count += 1;
+            .schedule_blow(step, interval, timing, target);
+        if timing.0 == 0 {
+            let _ = self.release_member(skill_ref, skill_index, events)?;
+        }
         Ok(())
     }
 
@@ -664,8 +527,10 @@ impl Simulation {
         }
         let turn = actor.arc_weapon_turn_q32();
         let (x, z) = (actor.x_q32, actor.z_q32);
-        for (slot, arc) in arcs.iter().enumerate() {
-            let Some(target) = self.actors[&actor_id].skills.main.slot_lock(slot) else {
+        let weapons_per_member = actor.rules.attack.weapons.weapons_per_member();
+        for (weapon_idx, arc) in arcs.iter().enumerate() {
+            let member = weapon_idx / weapons_per_member;
+            let Some(target) = self.actors[&actor_id].skills.main.slot_lock(member) else {
                 continue;
             };
             let Some(view) = self.fight_actor(target) else {
@@ -679,11 +544,11 @@ impl Simulation {
                 .expect("actor identity is stable")
                 .skills
                 .main;
-            let current = skill.weapon_rotations_q32[slot];
+            let current = skill.weapon_rotations_q32[weapon_idx];
             let turned = bearing.map_or(current, |bearing| {
                 rotate_towards_q32(current, bearing, turn)
             });
-            skill.weapon_rotations_q32[slot] = held_within_arc(turned, turret, arc, false);
+            skill.weapon_rotations_q32[weapon_idx] = held_within_arc(turned, turret, arc, false);
         }
     }
 

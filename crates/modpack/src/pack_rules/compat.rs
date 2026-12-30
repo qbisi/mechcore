@@ -344,52 +344,6 @@ impl ResolvedIds {
             }
         }
 
-        // Skill-gated production line source IDs (e.g. GateProduction slots).
-        // Honors explicit `native_ids.skill_production_sources`, falling back
-        // to the unlocking technology ID or a deterministic synthesized ID.
-        {
-            let mut next_synth = out
-                .technologies_by_id
-                .keys()
-                .next_back()
-                .copied()
-                .unwrap_or(0)
-                .saturating_add(1)
-                .max(1);
-            let mut used_sources: BTreeSet<i32> = out.technologies_by_id.keys().copied().collect();
-            for (unit_slug, unit) in &rules.units {
-                let native_slots = native.and_then(|n| n.skill_production_sources.get(unit_slug));
-                for (slot_id, slot) in &unit.skill_slots {
-                    let is_gate_prod = slot.skill.as_ref().is_some_and(|s| {
-                        matches!(
-                            s.delivery,
-                            crate::skills::SkillDelivery::GateProduction { .. }
-                        )
-                    });
-                    if !is_gate_prod {
-                        continue;
-                    }
-                    let id = if let Some(&pinned) = native_slots.and_then(|m| m.get(slot_id)) {
-                        pinned
-                    } else if let crate::skills::SlotUnlock::Tech { tech } = &slot.unlock
-                        && let Some(&tid) = out.technologies.get(&(unit_slug.clone(), tech.clone()))
-                    {
-                        tid
-                    } else {
-                        while used_sources.contains(&next_synth) {
-                            next_synth = next_synth.saturating_add(1);
-                        }
-                        let assigned = next_synth;
-                        next_synth = next_synth.saturating_add(1);
-                        assigned
-                    };
-                    used_sources.insert(id);
-                    out.skill_production_sources
-                        .insert((unit_slug.clone(), slot_id.clone()), id);
-                }
-            }
-        }
-
         out.facility_actions = resolve_i32_namespace(
             "facility_actions",
             rules.facility_actions.keys(),
@@ -429,12 +383,30 @@ impl ResolvedIds {
             &mut shared_used,
             &mut shared_next,
         )?;
-        out.equipments = resolve_i32_shared(
-            "equipments",
-            rules.equipments.keys(),
+        // Track production source IDs across actual producing technologies,
+        // producing equipments, and `gate_production` skill slots so distinct
+        // production sources never collide in MCFR snapshots or conversion caches.
+        let mut used_prod_sources: BTreeSet<i32> = BTreeSet::new();
+        for (unit_slug, unit) in &rules.units {
+            for (tech_slug, tech) in &unit.technologies {
+                if tech
+                    .effects
+                    .iter()
+                    .any(|e| matches!(e, Effect::Production(_)))
+                    && let Some(&tid) = out
+                        .technologies
+                        .get(&(unit_slug.clone(), tech_slug.clone()))
+                {
+                    used_prod_sources.insert(tid);
+                }
+            }
+        }
+        out.equipments = resolve_equipments_with_production_sources(
+            rules,
             native.map(|n| &n.equipments),
             &mut shared_used,
             &mut shared_next,
+            &mut used_prod_sources,
         )?;
         out.powers = resolve_i32_shared(
             "powers",
@@ -443,6 +415,63 @@ impl ResolvedIds {
             &mut shared_used,
             &mut shared_next,
         )?;
+
+        // Skill-gated production line source IDs (e.g. GateProduction slots).
+        // Honors explicit `native_ids.skill_production_sources`, reusing the
+        // unlocking technology ID when free of production-source conflicts,
+        // and otherwise synthesizes a deterministic conflict-free ID.
+        {
+            let mut next_synth = out
+                .technologies_by_id
+                .keys()
+                .chain(used_prod_sources.iter())
+                .chain(shared_used.iter())
+                .copied()
+                .max()
+                .unwrap_or(0)
+                .saturating_add(1)
+                .max(1);
+            for (unit_slug, unit) in &rules.units {
+                let native_slots = native.and_then(|n| n.skill_production_sources.get(unit_slug));
+                for (slot_id, slot) in &unit.skill_slots {
+                    let is_gate_prod = slot.skill.as_ref().is_some_and(|s| {
+                        matches!(
+                            s.delivery,
+                            crate::skills::SkillDelivery::GateProduction { .. }
+                        )
+                    });
+                    if !is_gate_prod {
+                        continue;
+                    }
+                    let id = if let Some(&pinned) = native_slots.and_then(|m| m.get(slot_id)) {
+                        if !used_prod_sources.insert(pinned) {
+                            return Err(format!(
+                                "production source_id conflict: unit {unit_slug:?} slot {slot_id:?} pinned id {pinned} collides with another production source"
+                            ));
+                        }
+                        pinned
+                    } else if let crate::skills::SlotUnlock::Tech { tech } = &slot.unlock
+                        && let Some(&tid) = out.technologies.get(&(unit_slug.clone(), tech.clone()))
+                        && used_prod_sources.insert(tid)
+                    {
+                        tid
+                    } else {
+                        while used_prod_sources.contains(&next_synth)
+                            || out.technologies_by_id.contains_key(&next_synth)
+                            || shared_used.contains(&next_synth)
+                        {
+                            next_synth = next_synth.saturating_add(1);
+                        }
+                        let assigned = next_synth;
+                        next_synth = next_synth.saturating_add(1);
+                        used_prod_sources.insert(assigned);
+                        assigned
+                    };
+                    out.skill_production_sources
+                        .insert((unit_slug.clone(), slot_id.clone()), id);
+                }
+            }
+        }
 
         if let Some(mode) = rules.primary_mode() {
             out.starters = resolve_i32_shared(
@@ -613,6 +642,67 @@ fn resolve_i32_shared<'a>(
         used.insert(*next_id);
         out.insert(slug.clone(), *next_id);
         *next_id += 1;
+    }
+    Ok(out)
+}
+
+fn resolve_equipments_with_production_sources(
+    rules: &PackRules,
+    native: Option<&BTreeMap<String, i32>>,
+    shared_used: &mut BTreeSet<i32>,
+    shared_next: &mut i32,
+    used_prod_sources: &mut BTreeSet<i32>,
+) -> Result<BTreeMap<String, i32>, String> {
+    let sorted: BTreeSet<&String> = rules.equipments.keys().collect();
+    let mut out = BTreeMap::new();
+    if let Some(map) = native {
+        for slug in &sorted {
+            if let Some(&id) = map.get(*slug) {
+                if !shared_used.insert(id) {
+                    return Err(format!("duplicate id {id} in native_ids.equipments"));
+                }
+                let has_prod = rules.equipments[*slug]
+                    .effects
+                    .iter()
+                    .any(|e| matches!(e, Effect::Production(_)));
+                if has_prod && !used_prod_sources.insert(id) {
+                    return Err(format!(
+                        "production source_id conflict: equipment {slug:?} pinned id {id} collides with another production source"
+                    ));
+                }
+                out.insert((*slug).clone(), id);
+            }
+        }
+    }
+    for slug in sorted {
+        if out.contains_key(slug) {
+            continue;
+        }
+        let has_prod = rules.equipments[slug]
+            .effects
+            .iter()
+            .any(|e| matches!(e, Effect::Production(_)));
+        let id = if has_prod {
+            let mut candidate = *shared_next;
+            while shared_used.contains(&candidate) || used_prod_sources.contains(&candidate) {
+                candidate = candidate.saturating_add(1);
+            }
+            if candidate == *shared_next {
+                *shared_next = candidate.saturating_add(1);
+            }
+            shared_used.insert(candidate);
+            used_prod_sources.insert(candidate);
+            candidate
+        } else {
+            while shared_used.contains(shared_next) {
+                *shared_next = shared_next.saturating_add(1);
+            }
+            let assigned = *shared_next;
+            shared_used.insert(assigned);
+            *shared_next = assigned.saturating_add(1);
+            assigned
+        };
+        out.insert(slug.clone(), id);
     }
     Ok(out)
 }

@@ -5,6 +5,8 @@ mod group;
 mod perform;
 mod preemptive;
 mod side_arm;
+#[cfg(test)]
+mod tests;
 
 pub(in crate::fight) use perform::Launch;
 pub(in crate::fight) use preemptive::{MainPreemption, PreemptionHolder, PreemptionKind};
@@ -263,8 +265,10 @@ pub(in crate::fight) struct Group {
 
 /// Per-slot overrides for a technology-unlocked `join_group` slot appended to
 /// the unit's main weapon group.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::fight) struct JoinedSlot {
+    /// Logical slot identifier declared in the pack (e.g. `"floating_artillery_array"`).
+    pub(in crate::fight) slot_id: String,
     /// Additional attack range beyond the main skill's effective range, in millimetres.
     pub(in crate::fight) range: i64,
     /// Attack half-angle override in millidegrees.
@@ -412,6 +416,50 @@ impl SkillManager {
         let skill = self.get_mut(slot);
         preemptive::lock(skill);
         preemptive::unlock(skill);
+    }
+
+    /// Locks a single attack member (`member == 0` for the core/non-grouped skill,
+    /// `member > 0` for a grouped sibling).
+    pub(in crate::fight) fn lock_member(&mut self, slot: SkillSlot, member: usize) {
+        if member == 0 {
+            self.lock_slot(slot);
+        } else if let Some(sibling) = self
+            .get_mut(slot)
+            .group
+            .as_mut()
+            .and_then(|g| g.siblings.get_mut(member - 1))
+        {
+            preemptive::lock(sibling);
+        }
+    }
+
+    /// Unlocks a single attack member into idle.
+    pub(in crate::fight) fn unlock_member(&mut self, slot: SkillSlot, member: usize) {
+        if member == 0 {
+            self.unlock_slot(slot);
+        } else if let Some(sibling) = self
+            .get_mut(slot)
+            .group
+            .as_mut()
+            .and_then(|g| g.siblings.get_mut(member - 1))
+        {
+            preemptive::unlock(sibling);
+        }
+    }
+
+    /// Resets a single attack member through lock -> unlock.
+    pub(in crate::fight) fn reset_member(&mut self, slot: SkillSlot, member: usize) {
+        if member == 0 {
+            self.reset_slot(slot);
+        } else if let Some(sibling) = self
+            .get_mut(slot)
+            .group
+            .as_mut()
+            .and_then(|g| g.siblings.get_mut(member - 1))
+        {
+            preemptive::lock(sibling);
+            preemptive::unlock(sibling);
+        }
     }
 
     /// Attempts to acquire the unique main-slot preemption lock for `holder`.
@@ -759,15 +807,14 @@ impl Skill {
     }
 
     /// Returns joined extra-slot overrides for sibling `slot` (1-based), if joined.
-    pub(in crate::fight) fn joined(&self, slot: usize) -> Option<JoinedSlot> {
+    pub(in crate::fight) fn joined(&self, slot: usize) -> Option<&JoinedSlot> {
         if slot == 0 {
             return None;
         }
         self.group
             .as_ref()
             .and_then(|group| group.joined.get(slot - 1))
-            .copied()
-            .flatten()
+            .and_then(Option::as_ref)
     }
 
     /// Initializes a grouped sibling slot (weapon poses and group metadata live on slot 0).
@@ -1582,6 +1629,7 @@ impl Simulation {
         }
         self.notify_slot_cycle_completed(
             SkillRef::main(FightActorRef::Unit(actor_id)),
+            0,
             performed_before,
             events,
         )?;
@@ -1702,7 +1750,7 @@ impl Simulation {
         if self.skill(skill_ref).state == SkillState::Lock {
             return Ok(());
         }
-        self.notify_slot_cycle_completed(skill_ref, performed_before, events)?;
+        self.notify_slot_cycle_completed(skill_ref, 0, performed_before, events)?;
         if self.skill(skill_ref).state == SkillState::Lock {
             return Ok(());
         }
@@ -2078,7 +2126,7 @@ impl Simulation {
                 .expect("every skill owner's team owns one attack random stream");
             let timing = fitted_attack_timing(attack_point_steps, backswing_steps, interval);
             if let FightActorRef::Unit(actor_id) = skill_ref.owner {
-                self.on_behaviors_slot_attack_started(actor_id, skill_ref.slot)?;
+                self.on_behaviors_slot_attack_started(actor_id, skill_ref.slot, 0)?;
             }
             self.skill_mut(skill_ref)
                 .schedule_blow(step, interval, timing, target);
@@ -2154,7 +2202,7 @@ impl Simulation {
             skill.performer.stop();
             skill.total_attack_count = 0;
             if let FightActorRef::Unit(actor_id) = skill_ref.owner {
-                self.on_behaviors_slot_reset(actor_id, skill_ref.slot)?;
+                self.on_behaviors_slot_reset(actor_id, skill_ref.slot, 0)?;
                 let has_command = self.has_waypoint_command(actor_id);
                 let mut need_vis_sync = false;
                 if let Some(actor) = self.actors.get_mut(&actor_id)
@@ -2429,18 +2477,5 @@ impl Simulation {
             && attacker.attack.impact.windup_interrupt
                 != mechcore_modpack::skills::WindupInterrupt::Uninterruptible
             && !self.target_in_attack_area(skill_ref, target)
-    }
-
-    /// Samples and records the next attack interval starting at `step`.
-    pub(in crate::fight) fn sample_attack_interval(
-        &mut self,
-        skill_ref: SkillRef,
-        step: u64,
-    ) -> Result<u64> {
-        let sampled = self.draw_attack_interval(skill_ref)?;
-        let skill = self.skill_mut(skill_ref);
-        skill.current_attack_interval = sampled;
-        skill.attack_time_anchor = i64::try_from(step).unwrap_or(i64::MAX);
-        Ok(step.saturating_add(sampled))
     }
 }

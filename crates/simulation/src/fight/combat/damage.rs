@@ -1163,24 +1163,25 @@ impl Simulation {
         )
     }
 
-    /// Resolves a direct strike from an extra skill at its flat slot index.
-    pub(in crate::fight) fn extra_direct_effect(
+    /// Resolves a direct strike from an extra skill member at its flat slot index.
+    pub(in crate::fight) fn extra_direct_effect_member(
         &mut self,
         skill_ref: SkillRef,
+        member: usize,
         target: FightActorRef,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let amount = self.skill_damage_against(skill_ref, self.domain_of(target))?;
-        let skill_slot = self.skill_slot(skill_ref);
+        let amount = self.skill_damage_against_slot(skill_ref, member, self.domain_of(target))?;
+        let skill_slot = self.skill_slot(skill_ref) + member;
         self.blow(
             skill_ref,
-            0,
+            member,
             skill_slot,
             target,
             amount,
             Some(SkillDamage::Skill {
                 skill_ref,
-                slot_offset: 0,
+                slot_offset: member,
             }),
             events,
         )

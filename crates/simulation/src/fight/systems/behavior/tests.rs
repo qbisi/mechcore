@@ -943,7 +943,7 @@ fn movement_emerge_scale_and_slot_attack_strike_lifecycle() {
     assert_eq!(sim.actors[&id].motion.state, MotionState::Attacking);
 
     // 1st attack enters enhanced; 2nd retracts; slot reset retracts after another emerge.
-    sim.on_behaviors_slot_attack_started(id, SkillSlot::Main)
+    sim.on_behaviors_slot_attack_started(id, SkillSlot::Main, 0)
         .unwrap();
     assert!(
         sim.actors[&id]
@@ -953,7 +953,7 @@ fn movement_emerge_scale_and_slot_attack_strike_lifecycle() {
     );
     assert_eq!(sim.actors[&id].stats.splash_radius(), base_splash + 10_000);
 
-    sim.on_behaviors_slot_attack_started(id, SkillSlot::Main)
+    sim.on_behaviors_slot_attack_started(id, SkillSlot::Main, 0)
         .unwrap();
     assert_eq!(
         (
@@ -973,10 +973,10 @@ fn movement_emerge_scale_and_slot_attack_strike_lifecycle() {
     sim.begin_transition(id, MotionState::Moving, MotionState::Attacking, &mut evs)
         .unwrap();
     sim.exit_transition(id, &mut evs).unwrap();
-    sim.on_behaviors_slot_attack_started(id, SkillSlot::Main)
+    sim.on_behaviors_slot_attack_started(id, SkillSlot::Main, 0)
         .unwrap();
     assert!(sim.actors[&id].stats.splash_radius() > base_splash);
-    sim.on_behaviors_slot_reset(id, SkillSlot::Main).unwrap();
+    sim.on_behaviors_slot_reset(id, SkillSlot::Main, 0).unwrap();
     assert_eq!(sim.actors[&id].stats.splash_radius(), base_splash);
 }
 
@@ -1054,7 +1054,7 @@ fn cloak_travel_arrival_and_domain_transition_primitives() {
     sim.actors.get_mut(&brawler).unwrap().life = 10;
     let main_ref = SkillRef::main(FightActorRef::Unit(brawler));
     sim.skill_mut(main_ref).perform_count = 1;
-    sim.notify_slot_cycle_completed(main_ref, 0, &mut Vec::new())
+    sim.notify_slot_cycle_completed(main_ref, 0, 0, &mut Vec::new())
         .unwrap();
     assert_eq!(sim.actors[&brawler].life, 10 + max_hp / 2);
 
@@ -1062,7 +1062,7 @@ fn cloak_travel_arrival_and_domain_transition_primitives() {
     sim.step_pre_step_behaviors().unwrap();
     sim.step_pre_step_behaviors().unwrap();
     assert_eq!(sim.actors[&sniper].visibility, Visibility::Disappear);
-    sim.on_behaviors_slot_blow_committed(sniper, SkillSlot::Main)
+    sim.on_behaviors_slot_blow_committed(sniper, SkillSlot::Main, 0)
         .unwrap();
     assert_eq!(sim.actors[&sniper].visibility, Visibility::Normal);
 
@@ -1191,4 +1191,100 @@ fn airdrop_surviving_unit_triggers_on_damaged_behavior() {
         .expect("air-dropped guardian must survive landing");
     assert!(first.life.current < first.life.maximum);
     assert_eq!(first.visibility, Visibility::Stealth);
+}
+
+#[test]
+fn joined_group_per_skill_member_identity_mcfr_mapping_and_fsm_addressing() {
+    let mut draft = PackDraft::sandbox();
+    draft
+        .rules_mut(|rules| {
+            let u = rules.units.get_mut("guardian").unwrap();
+            let topo = &mut u.skill_slots.get_mut("main").unwrap().topology;
+            topo.layout = mechcore_modpack::skills::WeaponLayout::Group;
+            topo.indices = vec![0, 1, 2, 3];
+            topo.per_skill = Some(2);
+            topo.fusillade = Some(false);
+            topo.allow_same_target = Some(true);
+            u.technologies.insert("aux_pod".into(), serde_json::from_str(r#"{"supply":200}"#).unwrap());
+            u.skill_slots.insert(
+                "aux_pod".into(),
+                serde_json::from_str(r#"{"order":10,"unlock":{"tech":"aux_pod"},"scheduling":{"kind":"join_group","target_slot":"main"},"topology":{"layout":"group","indices":[4,5],"per_skill":2,"fusillade":false,"allow_same_target":true},"overrides":{"range_offset":5,"attack_half_angle":180}}"#).unwrap(),
+            );
+        })
+        .behavior_tech(
+            "guardian",
+            "pod_watcher",
+            r#"{"initial":"idle","states":{"idle":{},"pod_fired":{"overlays":[{"type":"visibility","visibility":"stealth"}]},"locked":{}},"transitions":[{"from":"idle","on":"on_slot_blow_committed","guard":{"kind":"all","guards":[{"kind":"has_slot","slot":"aux_pod"},{"kind":"slot_is","slot":"aux_pod"}]},"to":"pod_fired"},{"from":"pod_fired","on":"on_slot_cycle_completed","guard":{"kind":"slot_is","slot":"aux_pod"},"actions":[{"kind":"lock_slot","slot":"aux_pod"}],"to":"locked"}]}"#,
+        );
+    let catalog = draft.compile();
+
+    let sim_base = LayoutDraft::new()
+        .blue_tech("guardian", &["pod_watcher"])
+        .blue("guardian", 0, -200)
+        .red("guardian", 0, -200)
+        .sim(&catalog);
+    let b0 = unit_on(&sim_base, 0);
+    assert_eq!(sim_base.slot_mcfr_indices(b0, "main"), vec![0, 1]);
+    assert_eq!(sim_base.slot_mcfr_indices(b0, "aux_pod"), [0usize; 0]);
+    assert!(
+        sim_base
+            .resolve_behavior_slot_members(b0, "aux_pod")
+            .is_none()
+    );
+
+    let mut sim = LayoutDraft::new()
+        .blue_tech("guardian", &["aux_pod", "pod_watcher"])
+        .blue("guardian", 0, -200)
+        .red("guardian", 0, -200)
+        .sim(&catalog);
+    let b = unit_on(&sim, 0);
+    assert_eq!(sim.actors[&b].skills.total_slots(), 3);
+    assert_eq!(sim.slot_mcfr_indices(b, "main"), vec![0, 1]);
+    assert_eq!(sim.slot_mcfr_indices(b, "aux_pod"), vec![2]);
+    assert_eq!(
+        (
+            sim.flat_slot_identity(b, 0),
+            sim.flat_slot_identity(b, 1),
+            sim.flat_slot_identity(b, 2),
+        ),
+        (
+            Some(("main", SkillSlot::Main, 0)),
+            Some(("main", SkillSlot::Main, 1)),
+            Some(("aux_pod", SkillSlot::Main, 2)),
+        )
+    );
+    assert!(sim.actors[&b].skills.main.joined(1).is_none());
+    assert_eq!(
+        sim.actors[&b]
+            .skills
+            .main
+            .joined(2)
+            .map(|j| j.slot_id.as_str()),
+        Some("aux_pod")
+    );
+    let by_slot: Vec<(usize, i32)> = sim.actors[&b]
+        .slot_weapons(sim.extra_skills.get(&b).map(Vec::as_slice))
+        .into_iter()
+        .map(|(s, w)| (s, w.weapon_index))
+        .collect();
+    assert_eq!(
+        by_slot,
+        vec![(0, 0), (0, 1), (1, 2), (1, 3), (2, 4), (2, 5)]
+    );
+
+    sim.on_behaviors_slot_blow_committed(b, SkillSlot::Main, 0)
+        .unwrap();
+    assert_eq!(sim.actors[&b].visibility, Visibility::Normal);
+    sim.on_behaviors_slot_blow_committed(b, SkillSlot::Main, 2)
+        .unwrap();
+    assert_eq!(sim.actors[&b].visibility, Visibility::Stealth);
+    let main_ref = SkillRef::main(FightActorRef::Unit(b));
+    sim.skill_mut(main_ref).group_skill_mut(2).perform_count = 1;
+    sim.notify_slot_cycle_completed(main_ref, 2, 0, &mut Vec::new())
+        .unwrap();
+    assert_ne!(sim.actors[&b].skills.main.state, SkillState::Lock);
+    assert_eq!(
+        sim.actors[&b].skills.main.group_skill(2).state,
+        SkillState::Lock
+    );
 }

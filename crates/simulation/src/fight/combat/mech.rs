@@ -575,7 +575,11 @@ impl Actor {
             (0..self.skills.main.weapon_rotations_q32.len())
                 .map(|weapon_index| {
                     (
-                        if group_mode { weapon_index } else { 0 },
+                        if group_mode {
+                            self.rules.attack.weapons.member_for_weapon(weapon_index)
+                        } else {
+                            0
+                        },
                         WeaponState {
                             weapon_index: self.rules.attack.weapons.index(weapon_index),
                             pose: self.fixed_weapon_pose(weapon_index, position),
@@ -591,7 +595,11 @@ impl Actor {
                 let own_transform = extra_cfg.own_transform();
                 for (offset, &rotation) in extra_skill.weapon_rotations_q32.iter().enumerate() {
                     weapons.push((
-                        if grouped { first + offset } else { first },
+                        if grouped {
+                            first + extra_cfg.attack.weapons.member_for_weapon(offset)
+                        } else {
+                            first
+                        },
                         WeaponState {
                             weapon_index: extra_cfg.attack.weapons.index(extra_cfg.weapon + offset),
                             pose: own_transform.then_some(QPose { position, rotation }),

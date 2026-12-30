@@ -987,6 +987,23 @@ pub(crate) struct WeaponTopology {
     pub(crate) mount: WeaponMount,
 }
 
+impl WeaponTopology {
+    /// Returns the number of physical weapons controlled by each attack member (at least 1).
+    pub(crate) fn weapons_per_member(&self) -> usize {
+        usize::try_from(self.per_skill).unwrap_or(1).max(1)
+    }
+
+    /// Returns the first physical weapon offset owned by attack `member` (0-based).
+    pub(crate) fn first_weapon_for_member(&self, member: usize) -> usize {
+        member.saturating_mul(self.weapons_per_member())
+    }
+
+    /// Returns the 0-based attack member index that owns `weapon_offset`.
+    pub(crate) fn member_for_weapon(&self, weapon_offset: usize) -> usize {
+        weapon_offset / self.weapons_per_member()
+    }
+}
+
 /// Reference frame on which a skill's weapons are mounted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum WeaponMount {
