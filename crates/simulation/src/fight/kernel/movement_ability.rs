@@ -80,6 +80,29 @@ impl MovementAbilityState {
     }
 }
 
+/// Computes the exact logic-tick count required for `update_transition` to
+/// finish a timed movement transition of `duration_q32` under
+/// `fpoint_greater_or_equal(elapsed_q32, duration_q32)`.
+fn locomotion_duration_ticks(duration_q32: i64) -> u32 {
+    if duration_q32 <= 43 {
+        return 1;
+    }
+    let threshold = duration_q32.saturating_sub(43);
+    let mut ticks = (threshold - 1) / NATIVE_LOGIC_DELTA_Q32 + 1;
+    while ticks > 1
+        && !fpoint_less_than(
+            (ticks - 1).saturating_mul(NATIVE_LOGIC_DELTA_Q32),
+            duration_q32,
+        )
+    {
+        ticks -= 1;
+    }
+    while fpoint_less_than(ticks.saturating_mul(NATIVE_LOGIC_DELTA_Q32), duration_q32) {
+        ticks = ticks.saturating_add(1);
+    }
+    u32::try_from(ticks.max(1)).unwrap_or(u32::MAX)
+}
+
 /// Maps a requested motion change `(from, to)` from the current movement state
 /// onto the matching declarative movement transition edge, if any.
 fn plan_transition(
@@ -363,13 +386,15 @@ impl Actor {
 
     /// Final fight-exit cleanup for the movement machine: executes any declared
     /// `fight_exit` transition (e.g. `keep_agent_locked`) and returns to `initial_state`.
-    pub(in crate::fight) fn clear_movement_ability_on_fight_exit(&mut self) {
+    /// Returns `true` if an active timed transition was interrupted.
+    pub(in crate::fight) fn clear_movement_ability_on_fight_exit(&mut self) -> bool {
         let Some(def) = self.rules.movement_ability.clone() else {
-            return;
+            return false;
         };
         let Some(cur_state) = self.movement_ability.map(|s| s.state) else {
-            return;
+            return false;
         };
+        let was_timed = self.has_active_timed_movement_transition();
         let old_vis = def.states[usize::from(cur_state)].overlays.visibility;
         let keep_locked = def
             .transition(cur_state, MovementTrigger::FightExit)
@@ -387,6 +412,7 @@ impl Actor {
         if old_vis.is_some() {
             self.visibility = Visibility::Normal;
         }
+        was_timed
     }
 }
 
@@ -433,7 +459,7 @@ impl Simulation {
         current_event_id: MovementEventId,
         rate_q32: i64,
     ) {
-        let milestone_due = {
+        let (milestone_due, updated_duration_q32) = {
             let Some(actor) = self.actors.get_mut(&actor_id) else {
                 return;
             };
@@ -454,8 +480,23 @@ impl Simulation {
             if def.states[usize::from(state.state)].phase != MovementStatePhase::Transitioning {
                 return;
             }
-            state.scale_active_timer(rate_q32)
+            let milestone_due = state.scale_active_timer(rate_q32);
+            let new_dur = match state.transition {
+                Some(ActiveTransition::Timed { duration_q32, .. }) => Some(duration_q32),
+                _ => None,
+            };
+            (milestone_due, new_dur)
         };
+        if let Some(duration_q32) = updated_duration_q32
+            && let Some(ann) = self.tick_annotations.as_mut()
+        {
+            ann.locomotion.push(
+                mechcore_frame::annotations::LocomotionAnnotation::DurationUpdated {
+                    unit_id: actor_id,
+                    duration_ticks: locomotion_duration_ticks(duration_q32),
+                },
+            );
+        }
         if milestone_due {
             self.apply_movement_milestone_state(actor_id);
         }
@@ -465,7 +506,7 @@ impl Simulation {
     /// an external motion override (`MotionStop`, `EnterMotionIdle`, or fight-end /
     /// EMP drain) directly overwrites `actor.motion.state`.
     pub(in crate::fight) fn cancel_movement_ability_for_motion_override(&mut self, actor_id: u64) {
-        let visibility_changed = {
+        let (visibility_changed, interrupted_timed) = {
             let Some(actor) = self.actors.get_mut(&actor_id) else {
                 return;
             };
@@ -485,13 +526,21 @@ impl Simulation {
             {
                 return;
             }
+            let was_timed = matches!(cur.transition, Some(ActiveTransition::Timed { .. }));
             let vis_changed = actor.apply_movement_state_transition(def.initial_state);
             if let Some(st) = actor.movement_ability.as_mut() {
                 st.transition = None;
                 st.fight_exit_locked = false;
             }
-            vis_changed
+            (vis_changed, was_timed)
         };
+        if interrupted_timed && let Some(ann) = self.tick_annotations.as_mut() {
+            ann.locomotion
+                .push(mechcore_frame::annotations::LocomotionAnnotation::Ended {
+                    unit_id: actor_id,
+                    reason: mechcore_frame::annotations::LocomotionEndReason::Interrupted,
+                });
+        }
         if visibility_changed {
             self.sync_actor_visibility(actor_id);
         }
@@ -514,7 +563,110 @@ impl Simulation {
         };
         plan_transition(def, state.state, from, to).is_some()
     }
+}
 
+struct StartedTransitionPlan {
+    is_immediate: bool,
+    vis_changed: bool,
+    milestone_due: bool,
+    tr_emitted: Vec<MovementEventId>,
+    enter_emitted: Vec<MovementEventId>,
+    started_timed: Option<(mechcore_frame::annotations::LocomotionKind, i64)>,
+}
+
+impl Actor {
+    fn start_movement_transition(
+        &mut self,
+        from: MotionState,
+        to: MotionState,
+    ) -> Option<StartedTransitionPlan> {
+        let def = self
+            .rules
+            .movement_ability
+            .clone()
+            .expect("only a unit with a movement ability transits");
+        let cur_state = self
+            .movement_ability
+            .expect("movement ability state matches rules")
+            .state;
+        let cur_phase = def.states[usize::from(cur_state)].phase;
+        let tr = plan_transition(&def, cur_state, from, to)?;
+        let dest_idx = tr.to;
+        let dest_state = &def.states[usize::from(dest_idx)];
+        let tr_emitted = tr.emit_events.clone();
+
+        if tr.mode == MovementTransitionMode::PassThrough {
+            self.motion.attack_hold_fire = false;
+            self.motion.state = MotionState::Transitioning;
+            self.motion.transition_to = Some(to);
+            if let Some(st) = self.movement_ability.as_mut() {
+                st.transition = Some(ActiveTransition::PassThrough);
+            }
+            return Some(StartedTransitionPlan {
+                is_immediate: false,
+                vis_changed: false,
+                milestone_due: false,
+                tr_emitted: Vec::new(),
+                enter_emitted: Vec::new(),
+                started_timed: None,
+            });
+        }
+        if dest_state.phase == MovementStatePhase::Transitioning {
+            self.motion.attack_hold_fire = false;
+            self.motion.state = MotionState::Transitioning;
+            self.motion.transition_to = Some(to);
+            let vis_changed = self.apply_movement_state_transition(dest_idx);
+            let timer = dest_state
+                .timer
+                .expect("validated transitioning entry declares start_timer");
+            let mut milestone_q32 = timer.milestone_q32;
+            let milestone_due = if milestone_q32.is_some_and(|m| fpoint_greater_or_equal(0, m)) {
+                milestone_q32 = None;
+                true
+            } else {
+                false
+            };
+            if let Some(st) = self.movement_ability.as_mut() {
+                st.transition = Some(ActiveTransition::Timed {
+                    elapsed_q32: 0,
+                    duration_q32: timer.duration_q32,
+                    milestone_q32,
+                });
+            }
+            let kind = if cur_phase == MovementStatePhase::Resting {
+                mechcore_frame::annotations::LocomotionKind::Enter
+            } else {
+                mechcore_frame::annotations::LocomotionKind::Exit
+            };
+            return Some(StartedTransitionPlan {
+                is_immediate: false,
+                vis_changed,
+                milestone_due,
+                tr_emitted,
+                enter_emitted: dest_state.on_enter_events.clone(),
+                started_timed: Some((kind, timer.duration_q32)),
+            });
+        }
+        // Immediate state transition (e.g. asymmetric enter-only or exit-only machine).
+        // Preserve `attack_hold_fire` so an immediate `LeaveMoving -> Attacking`
+        // transition does not drop an active hold-fire flag set by motion planning.
+        let vis_changed = self.apply_movement_state_transition(dest_idx);
+        if let Some(st) = self.movement_ability.as_mut() {
+            st.transition = None;
+        }
+        self.motion.transition_to = Some(to);
+        Some(StartedTransitionPlan {
+            is_immediate: true,
+            vis_changed,
+            milestone_due: false,
+            tr_emitted,
+            enter_emitted: dest_state.on_enter_events.clone(),
+            started_timed: None,
+        })
+    }
+}
+
+impl Simulation {
     /// Executes the planned movement state-machine transition for `from -> to`
     /// (timed `Transitioning`, 1-tick `PassThrough`, or immediate state change).
     pub(in crate::fight) fn begin_transition(
@@ -524,98 +676,37 @@ impl Simulation {
         to: MotionState,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let (is_immediate, vis_changed, milestone_due, tr_emitted, enter_emitted) = {
-            let actor = self
-                .actors
-                .get_mut(&actor_id)
-                .expect("actor identity is stable");
-            let def = actor
-                .rules
-                .movement_ability
-                .clone()
-                .expect("only a unit with a movement ability transits");
-            let cur_state = actor
-                .movement_ability
-                .expect("movement ability state matches rules")
-                .state;
-            let Some(tr) = plan_transition(&def, cur_state, from, to) else {
-                return Ok(());
-            };
-            let dest_idx = tr.to;
-            let dest_state = &def.states[usize::from(dest_idx)];
-            let mode = tr.mode;
-            let tr_emitted = tr.emit_events.clone();
-
-            if mode == MovementTransitionMode::PassThrough {
-                actor.motion.attack_hold_fire = false;
-                actor.motion.state = MotionState::Transitioning;
-                actor.motion.transition_to = Some(to);
-                if let Some(st) = actor.movement_ability.as_mut() {
-                    st.transition = Some(ActiveTransition::PassThrough);
-                }
-                (false, false, false, Vec::new(), Vec::new())
-            } else if dest_state.phase == MovementStatePhase::Transitioning {
-                actor.motion.attack_hold_fire = false;
-                actor.motion.state = MotionState::Transitioning;
-                actor.motion.transition_to = Some(to);
-                let vis_changed = actor.apply_movement_state_transition(dest_idx);
-                let timer = dest_state
-                    .timer
-                    .expect("validated transitioning entry declares start_timer");
-                let mut milestone_q32 = timer.milestone_q32;
-                let milestone_due = if milestone_q32.is_some_and(|m| fpoint_greater_or_equal(0, m))
-                {
-                    milestone_q32 = None;
-                    true
-                } else {
-                    false
-                };
-                if let Some(st) = actor.movement_ability.as_mut() {
-                    st.transition = Some(ActiveTransition::Timed {
-                        elapsed_q32: 0,
-                        duration_q32: timer.duration_q32,
-                        milestone_q32,
-                    });
-                }
-                (
-                    false,
-                    vis_changed,
-                    milestone_due,
-                    tr_emitted,
-                    dest_state.on_enter_events.clone(),
-                )
-            } else {
-                // Immediate state transition (e.g. asymmetric enter-only or exit-only machine).
-                // Preserve `attack_hold_fire` so an immediate `LeaveMoving -> Attacking`
-                // transition does not drop an active hold-fire flag set by motion planning.
-                let vis_changed = actor.apply_movement_state_transition(dest_idx);
-                if let Some(st) = actor.movement_ability.as_mut() {
-                    st.transition = None;
-                }
-                actor.motion.transition_to = Some(to);
-                (
-                    true,
-                    vis_changed,
-                    false,
-                    tr_emitted,
-                    dest_state.on_enter_events.clone(),
-                )
-            }
+        let Some(plan) = self
+            .actors
+            .get_mut(&actor_id)
+            .expect("actor identity is stable")
+            .start_movement_transition(from, to)
+        else {
+            return Ok(());
         };
-
-        if vis_changed {
+        if let Some((kind, duration_q32)) = plan.started_timed
+            && let Some(ann) = self.tick_annotations.as_mut()
+        {
+            ann.locomotion
+                .push(mechcore_frame::annotations::LocomotionAnnotation::Started {
+                    unit_id: actor_id,
+                    kind,
+                    duration_ticks: locomotion_duration_ticks(duration_q32),
+                });
+        }
+        if plan.vis_changed {
             self.sync_actor_visibility(actor_id);
         }
-        if !self.emit_transition_events(actor_id, &tr_emitted, events)? {
+        if !self.emit_transition_events(actor_id, &plan.tr_emitted, events)? {
             return Ok(());
         }
-        if milestone_due {
+        if plan.milestone_due {
             self.apply_movement_milestone_state(actor_id);
         }
-        if !self.emit_transition_events(actor_id, &enter_emitted, events)? {
+        if !self.emit_transition_events(actor_id, &plan.enter_emitted, events)? {
             return Ok(());
         }
-        if is_immediate {
+        if plan.is_immediate {
             self.commit_motion_transition(actor_id, true);
         }
         Ok(())
@@ -766,11 +857,14 @@ impl Simulation {
         interrupted_by_death: bool,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let (emitted, vis_changed) = {
+        let (emitted, vis_changed, ended_timed) = {
             let actor = self
                 .actors
                 .get_mut(&actor_id)
                 .expect("actor identity is stable");
+            let was_timed = actor
+                .movement_ability
+                .is_some_and(|st| matches!(st.transition, Some(ActiveTransition::Timed { .. })));
             if interrupted_by_death {
                 let Some(def) = actor.rules.movement_ability.clone() else {
                     return Ok(());
@@ -790,11 +884,23 @@ impl Simulation {
                     None => (def.initial_state, Vec::new()),
                 };
                 let vis_changed = actor.apply_movement_state_transition(next_state);
-                (emitted, vis_changed)
+                (emitted, vis_changed, was_timed)
             } else {
-                actor.finish_movement_transition_state()
+                let (emitted, vis_changed) = actor.finish_movement_transition_state();
+                (emitted, vis_changed, was_timed)
             }
         };
+        if ended_timed && let Some(ann) = self.tick_annotations.as_mut() {
+            ann.locomotion
+                .push(mechcore_frame::annotations::LocomotionAnnotation::Ended {
+                    unit_id: actor_id,
+                    reason: if interrupted_by_death {
+                        mechcore_frame::annotations::LocomotionEndReason::Interrupted
+                    } else {
+                        mechcore_frame::annotations::LocomotionEndReason::Completed
+                    },
+                });
+        }
         if vis_changed {
             self.sync_actor_visibility(actor_id);
         }

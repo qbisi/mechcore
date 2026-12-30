@@ -561,6 +561,9 @@ pub(crate) struct Simulation {
     extra_skills: BTreeMap<u64, Vec<skill::ExtraSkillRuntime>>,
     /// Active expanding (diffusing) splash damage waves in start order.
     diffusions: Vec<combat::diffusion::Diffusion>,
+    /// Optional single-tick authoritative annotations collected only when streaming
+    /// into an [`mechcore_frame::AnnotatedFrameSink`]; `None` on hot plain-frame paths.
+    pub(in crate::fight) tick_annotations: Option<mechcore_frame::TickAnnotations>,
     /// Monotonic counter incremented whenever an actor changes side mid-fight,
     /// invalidating tick-start precomputed prepared searches.
     team_change_epoch: u64,
@@ -800,6 +803,7 @@ impl Simulation {
             rebirth,
             extra_skills,
             diffusions: Vec::new(),
+            tick_annotations: None,
             buildings,
             opponent_actors: BTreeMap::new(),
             opponent_ground_actors: BTreeMap::new(),
@@ -1295,6 +1299,124 @@ pub(in crate::fight) fn build_deferred_extra_skills(
         }
     }
     runtime_extras
+}
+
+pub(in crate::fight) fn q32_to_centimetres(raw: i64) -> i64 {
+    let value = (i128::from(raw) * 100 + (1_i128 << 31)) >> 32;
+    i64::try_from(value).unwrap_or(if value < 0 { i64::MIN } else { i64::MAX })
+}
+
+impl Simulation {
+    /// Enables single-tick authoritative annotation capture before entering `S(0)`.
+    pub(in crate::fight) fn enable_annotations(&mut self) {
+        self.tick_annotations = Some(mechcore_frame::TickAnnotations::default());
+    }
+
+    /// Drains all authoritative annotations emitted during the current tick,
+    /// leaving an empty buffer ready for the next tick.
+    pub(in crate::fight) fn take_tick_annotations(&mut self) -> mechcore_frame::TickAnnotations {
+        self.tick_annotations
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    /// Emits the authoritative runtime skill-slot binding for `unit_id` into
+    /// `self.tick_annotations` when annotation capture is enabled.
+    pub(in crate::fight) fn emit_unit_skill_binding(&mut self, unit_id: u64) {
+        if self.tick_annotations.is_none() {
+            return;
+        }
+        let Some(actor) = self.actors.get(&unit_id) else {
+            return;
+        };
+        let extras = self.extra_skills.get(&unit_id).map(Vec::as_slice);
+        let total = actor.skills.total_slots();
+        let main_per_skill = actor.rules.attack.weapons.weapons_per_member();
+        let mut subslot_counts: BTreeMap<String, u16> = BTreeMap::new();
+        let mut slots = Vec::with_capacity(total);
+        for flat in 0..total {
+            let (held_by, offset) = actor.skills.at_slot(flat);
+            let (slot_id, role, emp_immune, weapon_indices) = match held_by {
+                SkillSlot::Main => {
+                    let start = offset * main_per_skill;
+                    let end =
+                        (start + main_per_skill).min(actor.rules.attack.weapons.indices.len());
+                    let indices = actor.rules.attack.weapons.indices[start..end].to_vec();
+                    if let Some(joined) = actor.skills.main.joined(offset) {
+                        (
+                            joined.slot_id.clone(),
+                            mechcore_frame::annotations::SkillSlotRoleTag::Extra,
+                            joined.emp_immune,
+                            indices,
+                        )
+                    } else {
+                        (
+                            "main".to_owned(),
+                            mechcore_frame::annotations::SkillSlotRoleTag::Main,
+                            false,
+                            indices,
+                        )
+                    }
+                }
+                SkillSlot::Extra(idx) => {
+                    if let Some(extra) = extras.and_then(|list| list.get(idx)) {
+                        let per_skill = extra.attack.weapons.weapons_per_member();
+                        let start = extra.weapon + offset * per_skill;
+                        let end = (start + per_skill).min(extra.attack.weapons.indices.len());
+                        let indices = if start < end {
+                            extra.attack.weapons.indices[start..end].to_vec()
+                        } else {
+                            Vec::new()
+                        };
+                        (
+                            extra.slot_id.clone(),
+                            mechcore_frame::annotations::SkillSlotRoleTag::Extra,
+                            extra.emp_immune,
+                            indices,
+                        )
+                    } else {
+                        (
+                            format!("slot_{flat}"),
+                            mechcore_frame::annotations::SkillSlotRoleTag::Extra,
+                            false,
+                            Vec::new(),
+                        )
+                    }
+                }
+            };
+            let entry = subslot_counts.entry(slot_id.clone()).or_insert(0);
+            let subslot_index = *entry;
+            *entry = entry.saturating_add(1);
+            slots.push(mechcore_frame::annotations::SkillSlotBinding {
+                slot: u16::try_from(flat).unwrap_or(u16::MAX),
+                slot_id,
+                subslot_index,
+                role,
+                emp_immune,
+                weapon_indices,
+            });
+        }
+        if let Some(ann) = self.tick_annotations.as_mut() {
+            ann.unit_skills
+                .push(mechcore_frame::annotations::UnitSkillBinding { unit_id, slots });
+        }
+    }
+
+    /// Snapshots settled `S(0)` annotations (all deployed units' skill bindings
+    /// and settled initial active stateful behavior states).
+    pub(in crate::fight) fn emit_s0_annotations(&mut self) {
+        if let Some(ann) = self.tick_annotations.as_mut() {
+            ann.clear();
+        } else {
+            return;
+        }
+        let unit_ids: Vec<u64> = self.actors.keys().copied().collect();
+        for unit_id in unit_ids {
+            self.emit_unit_skill_binding(unit_id);
+        }
+        self.emit_all_active_behavior_states();
+    }
 }
 
 #[cfg(test)]

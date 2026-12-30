@@ -254,6 +254,16 @@ impl Simulation {
                             if let Some(outer_struck) = struck.as_deref_mut() {
                                 outer_struck.ends.extend(det_struck.ends);
                             }
+                            if let Some(ann) = self.tick_annotations.as_mut() {
+                                ann.death_detonations.push(
+                                    mechcore_frame::annotations::DeathDetonationAnnotation {
+                                        unit_id,
+                                        radius_cm: crate::fight::q32_to_centimetres(space_to_q32(
+                                            radius,
+                                        )),
+                                    },
+                                );
+                            }
                         }
                     }
                 }
@@ -341,6 +351,37 @@ impl Simulation {
                         .expect("actor identity is stable")
                         .skills
                         .try_preempt(PreemptionHolder::Extra(index), mapped);
+                    if acquired
+                        && *mode == BehaviorPreemptKind::Permanent
+                        && self.tick_annotations.is_some()
+                    {
+                        let flat_slot = u16::try_from(
+                            self.actors[&unit_id]
+                                .skills
+                                .flat_slot_of(SkillSlot::Extra(index), 0),
+                        )
+                        .unwrap_or(0);
+                        let duration_ticks = actions
+                            .iter()
+                            .find_map(|act| match act {
+                                CompiledBehaviorAction::ScheduleTimer { delay_q32, .. }
+                                    if *delay_q32 > 0 =>
+                                {
+                                    u32::try_from(seconds_q32_to_steps(*delay_q32)).ok()
+                                }
+                                _ => None,
+                            })
+                            .unwrap_or(0);
+                        if let Some(ann) = self.tick_annotations.as_mut() {
+                            ann.preemptions.push(
+                                mechcore_frame::annotations::PreemptionAnnotation {
+                                    unit_id,
+                                    slot: flat_slot,
+                                    duration_ticks,
+                                },
+                            );
+                        }
+                    }
                     if acquired
                         && *mode == BehaviorPreemptKind::Transient
                         && let Some(order) = target_search_order

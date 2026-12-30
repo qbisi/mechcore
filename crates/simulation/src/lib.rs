@@ -298,6 +298,86 @@ pub fn simulate_into_pipelined<S: mechcore_frame::FrameSink + Send>(
     )
 }
 
+/// Simulates a validated [`mechcore_document::Layout`] against `catalog`,
+/// streaming canonical [`mechcore_frame::TickFrame`]s paired with authoritative
+/// single-tick [`mechcore_frame::TickAnnotations`] directly into `sink` on the
+/// calling thread.
+///
+/// Annotation capture is guaranteed transparent to RNG consumption, entity
+/// numbering, canonical [`mechcore_frame::TickFrame`] output, and settlement.
+///
+/// # Errors
+///
+/// Returns an error for build mismatches, invalid static layouts, missing or
+/// sentinel (`0`) seeds, unsupported mechanics, cancellation, or sink failures.
+pub fn simulate_annotated_into<S: mechcore_frame::AnnotatedFrameSink>(
+    catalog: &SimulationCatalog,
+    layout: &mechcore_document::Layout,
+    options: &SimulationOptions<'_>,
+    sink: S,
+) -> Result<StreamSimulationResult<S::Output>> {
+    let prepared = match prepare_inputs(catalog, layout, options) {
+        Ok(prepared) => prepared,
+        Err(err) => {
+            let reason = if err.is_cancelled() {
+                mechcore_frame::AbortReason::Cancelled
+            } else {
+                mechcore_frame::AbortReason::ProducerFailed(err.to_string())
+            };
+            sink.on_abort(reason);
+            return Err(err);
+        }
+    };
+    fight::run_annotated_into_inline(
+        &prepared.compiled,
+        catalog,
+        prepared.seed,
+        prepared.seed_source,
+        options.parallelism.clone(),
+        options.cancel,
+        sink,
+    )
+}
+
+/// Simulates a validated [`mechcore_document::Layout`] against `catalog`,
+/// streaming canonical [`mechcore_frame::TickFrame`]s paired with authoritative
+/// single-tick [`mechcore_frame::TickAnnotations`] into a [`Send`] `sink`
+/// overlapped on a scoped worker thread (falling back to inline execution on
+/// `wasm32`).
+///
+/// # Errors
+///
+/// Returns an error for build mismatches, invalid static layouts, missing or
+/// sentinel (`0`) seeds, unsupported mechanics, cancellation, or sink failures.
+pub fn simulate_annotated_into_pipelined<S: mechcore_frame::AnnotatedFrameSink + Send>(
+    catalog: &SimulationCatalog,
+    layout: &mechcore_document::Layout,
+    options: &SimulationOptions<'_>,
+    sink: S,
+) -> Result<StreamSimulationResult<S::Output>> {
+    let prepared = match prepare_inputs(catalog, layout, options) {
+        Ok(prepared) => prepared,
+        Err(err) => {
+            let reason = if err.is_cancelled() {
+                mechcore_frame::AbortReason::Cancelled
+            } else {
+                mechcore_frame::AbortReason::ProducerFailed(err.to_string())
+            };
+            sink.on_abort(reason);
+            return Err(err);
+        }
+    };
+    fight::run_annotated_into_pipelined(
+        &prepared.compiled,
+        catalog,
+        prepared.seed,
+        prepared.seed_source,
+        options.parallelism.clone(),
+        options.cancel,
+        sink,
+    )
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn generate_seed() -> Result<i32> {
     static COUNTER: AtomicU64 = AtomicU64::new(1);

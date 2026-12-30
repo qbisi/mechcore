@@ -266,7 +266,9 @@ impl Actor {
     /// deactivates velocity, transitions motion to `Idle` without publishing a
     /// new stop point, clears any movement ability state (even if drain already
     /// entered `Idle`), and restores normal visibility.
-    pub(in crate::fight) fn exit_fight(&mut self) {
+    /// Returns `true` if an active timed movement transition was interrupted.
+    pub(in crate::fight) fn exit_fight(&mut self) -> bool {
+        let was_timed = self.has_active_timed_movement_transition();
         self.motion.current_velocity_x_q32 = 0;
         self.motion.current_velocity_z_q32 = 0;
         if self.motion.state != MotionState::Idle {
@@ -277,8 +279,9 @@ impl Actor {
             self.motion.transition_to = None;
             self.motion.attack_hold_fire = false;
         }
-        self.clear_movement_ability_on_fight_exit();
+        let cleared_timed = self.clear_movement_ability_on_fight_exit();
         self.visibility = Visibility::Normal;
+        was_timed || cleared_timed
     }
 
     /// Updates motion when a skill loses its target: stops in place under

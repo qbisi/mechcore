@@ -531,7 +531,8 @@ pub(crate) fn simulate_observed_with(
     if !outcome_names.is_empty()
         && let Some(evidence) = observation.evidence.take()
     {
-        let fight = outcome::observed_with(&catalog.document, layout, evidence, observation.tick)?;
+        let fight =
+            outcome::observed_expanded_with(&catalog.document, layout, evidence, observation.tick)?;
         let value = serde_json::to_value(&fight.outcome)
             .map_err(|error| Error::failed(format!("cannot serialize outcome: {error}")))?;
         for name in outcome_names {

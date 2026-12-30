@@ -291,6 +291,7 @@ impl Simulation {
             }
             actor.skills.rebuild_flat_slots();
         }
+        self.emit_unit_skill_binding(unit_id);
         let step = i64::try_from(self.step_now).unwrap_or(i64::MAX);
         for index in added_indices {
             let skill_ref = SkillRef::extra(FightActorRef::Unit(unit_id), index);

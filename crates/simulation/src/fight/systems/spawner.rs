@@ -1061,6 +1061,7 @@ impl Simulation {
 
         let team = actor.placement.team;
         self.actors.insert(unit_id, actor);
+        self.emit_unit_skill_binding(unit_id);
         self.active_actors.push(FightActorRef::Unit(unit_id));
         self.add_opponent_actor(FightActorRef::Unit(unit_id), team);
 

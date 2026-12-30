@@ -36,6 +36,7 @@ fn context() -> DurableContext {
     }
 }
 
+#[cfg(feature = "archive")]
 fn sample_layout() -> Layout {
     ref_catalog()
         .parse_layout_yaml(

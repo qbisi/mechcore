@@ -76,8 +76,8 @@ enum InstanceLifecycle {
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct BehaviorInstance {
     source_kind: RuleSourceKind,
-    #[allow(dead_code, reason = "retained for diagnostics and source correlation")]
     source_id: i32,
+    template: Option<String>,
     emp_immune: bool,
     level: i64,
     machine: CompiledBehavior,
@@ -100,6 +100,7 @@ impl BehaviorInstance {
         Self {
             source_kind: bound.source_kind,
             source_id: bound.source_id,
+            template: bound.template.clone(),
             emp_immune: bound.emp_immune,
             level: bound.level,
             current_state: bound.machine.initial_state,
@@ -818,6 +819,9 @@ impl Simulation {
                 None,
             )?;
             self.apply_behavior_overlays(unit_id, idx)?;
+        }
+        if self.has_stepped {
+            self.emit_behavior_state(unit_id, idx);
         }
         if fire_emp_disabled {
             let _ = self.dispatch_behavior_hook_for_instance(
@@ -2165,12 +2169,20 @@ impl Simulation {
                     if disabled {
                         self.cancel_behavior_timer(unit_id, idx);
                         self.retract_behavior_overlays(unit_id, idx)?;
-                        let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
-                        inst.current_state = initial_state;
-                        inst.counter = 0;
-                        inst.cycles = 0;
-                        inst.timer_q32 = 0;
-                        inst.delay_timer_q32 = 0;
+                        let changed = {
+                            let inst =
+                                &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
+                            let prev = inst.current_state;
+                            inst.current_state = initial_state;
+                            inst.counter = 0;
+                            inst.cycles = 0;
+                            inst.timer_q32 = 0;
+                            inst.delay_timer_q32 = 0;
+                            prev != initial_state
+                        };
+                        if changed {
+                            self.emit_behavior_state(unit_id, idx);
+                        }
                     } else {
                         let on_enter = self.behaviors.instances[&unit_id][idx].machine.states
                             [initial_state]
@@ -2348,19 +2360,12 @@ impl Simulation {
             target_search_order,
         )?;
         if next_state == current_state {
-            let (counter_changed, has_scaled, applied) = {
-                let inst = &self.behaviors.instances[&unit_id][idx];
-                (
-                    inst.counter != prev_counter,
-                    state_has_scaled_stats(&inst.machine.states[current_state].overlays),
-                    inst.overlays_applied(),
-                )
-            };
-            if counter_changed && has_scaled && applied {
-                self.refresh_behavior_stat_overlays(unit_id, idx)?;
-                return Ok(true);
-            }
-            return Ok(false);
+            return self.refresh_scaled_overlays_if_counter_changed(
+                unit_id,
+                idx,
+                prev_counter,
+                current_state,
+            );
         }
         // Dead or inactive instances driven by `allow_dead` callbacks may still
         // execute death/domain-cleanup actions and advance `current_state`, but
@@ -2386,19 +2391,122 @@ impl Simulation {
             struck,
             target_search_order,
         )?;
+        if self.refresh_scaled_overlays_if_counter_changed(
+            unit_id,
+            idx,
+            pre_enter_counter,
+            next_state,
+        )? {
+            stats_changed = true;
+        }
+        self.emit_behavior_state(unit_id, idx);
+        Ok(stats_changed)
+    }
+
+    fn refresh_scaled_overlays_if_counter_changed(
+        &mut self,
+        unit_id: u64,
+        idx: usize,
+        prev_counter: i32,
+        state: usize,
+    ) -> Result<bool> {
         let (counter_changed, has_scaled, applied) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
             (
-                inst.counter != pre_enter_counter,
-                state_has_scaled_stats(&inst.machine.states[next_state].overlays),
+                inst.counter != prev_counter,
+                state_has_scaled_stats(&inst.machine.states[state].overlays),
                 inst.overlays_applied(),
             )
         };
         if counter_changed && has_scaled && applied {
             self.refresh_behavior_stat_overlays(unit_id, idx)?;
-            stats_changed = true;
+            return Ok(true);
         }
-        Ok(stats_changed)
+        Ok(false)
+    }
+
+    /// Resolves a neutral machine identifier for a stateful behavior instance
+    /// (template slug when instantiated from a template, else source semantic slug).
+    fn behavior_machine_name(&self, unit_id: u64, inst: &BehaviorInstance) -> Option<String> {
+        if inst.machine.states.len() <= 1 {
+            return None;
+        }
+        if let Some(tpl) = &inst.template {
+            return Some(tpl.clone());
+        }
+        match inst.source_kind {
+            RuleSourceKind::Technology => {
+                let unit_type = self.actors.get(&unit_id)?.rules.unit_type_id;
+                let uid = i32::try_from(unit_type).ok()?;
+                self.document
+                    .technology_key(uid, inst.source_id)
+                    .map(str::to_owned)
+            }
+            RuleSourceKind::Equipment => self
+                .document
+                .equipment_key(inst.source_id)
+                .map(str::to_owned),
+            RuleSourceKind::Specialist if inst.source_id != 0 => self
+                .document
+                .specialist_key(inst.source_id)
+                .map(str::to_owned),
+            RuleSourceKind::Specialist => None,
+        }
+    }
+
+    /// Emits a `BehaviorStateAnnotation` for `(unit_id, idx)` when annotations
+    /// are enabled and the instance is a stateful machine (`states.len() > 1`).
+    pub(in crate::fight) fn emit_behavior_state(&mut self, unit_id: u64, idx: usize) {
+        if self.tick_annotations.is_none() {
+            return;
+        }
+        let Some(inst) = self
+            .behaviors
+            .instances
+            .get(&unit_id)
+            .and_then(|list| list.get(idx))
+        else {
+            return;
+        };
+        let Some(machine) = self.behavior_machine_name(unit_id, inst) else {
+            return;
+        };
+        let state = inst.machine.states[inst.current_state].name.clone();
+        let timer_ticks = inst.active_timer.and_then(|(_, due, _)| {
+            u32::try_from(due.saturating_sub(self.step_now))
+                .ok()
+                .filter(|&t| t > 0)
+        });
+        if let Some(ann) = self.tick_annotations.as_mut() {
+            ann.behavior_states
+                .push(mechcore_frame::annotations::BehaviorStateAnnotation {
+                    unit_id,
+                    machine,
+                    state,
+                    timer_ticks,
+                });
+        }
+    }
+
+    /// Emits initial settled states for all active stateful behaviors at `S(0)`.
+    pub(in crate::fight) fn emit_all_active_behavior_states(&mut self) {
+        if self.tick_annotations.is_none() {
+            return;
+        }
+        let active_pairs: Vec<(u64, usize)> = self
+            .behaviors
+            .instances
+            .iter()
+            .flat_map(|(&unit_id, list)| {
+                list.iter()
+                    .enumerate()
+                    .filter(|(_, inst)| inst.is_active())
+                    .map(move |(idx, _)| (unit_id, idx))
+            })
+            .collect();
+        for (unit_id, idx) in active_pairs {
+            self.emit_behavior_state(unit_id, idx);
+        }
     }
 
     #[allow(clippy::too_many_lines)]
