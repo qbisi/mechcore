@@ -40,5 +40,8 @@ live-game IPC, and no embedded web assets.
   dedicated test modules (`*_tests.rs` or `tests/*.rs`), rather than growing
   large inline `#[cfg(test)]` blocks inside production `mod.rs` files.
 - **Integration & pack conformance**: keep cross-crate pipeline checks
-  (`document -> simulation -> mcfr -> timeline`) and pack-parameterized
-  conformance tests in `tests/*.rs` using public `MechEngine` entry points.
+  (`document -> simulation -> mcfr -> timeline`) and runtime-parameterized
+  conformance tests (`tests/pack_conformance.rs`, configurable via
+  `MECHCORE_CONFORMANCE_PACK` and optional `MECHCORE_CONFORMANCE_OVERLAYS`,
+  defaulting to the in-memory `mechcore_modpack::testing` sandbox pack) in
+  `tests/*.rs` using public `MechEngine` entry points.

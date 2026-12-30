@@ -23,8 +23,9 @@ nearest `README.md` for each area:
 - **Integration tests (Boundary & Pack Conformance)** — verify cross-crate
   pipelines, CLI boundary contracts (`crates/<crate>/tests/`), and
   pack-agnostic conformance checks injected with a target `ModPack` at runtime
-  rather than adding new compile-time pack features or new dependencies on
-  `packs/reference/`. See [`crates/README.md`](crates/README.md#testing).
+  (e.g., `MECHCORE_CONFORMANCE_PACK` on `mechcore-engine`'s `pack_conformance`
+  suite) rather than adding new compile-time pack features or on-disk pack
+  dependencies. See [`crates/README.md`](crates/README.md#testing).
 - **End-to-End fixtures (`tests/`)** — maintain real-game pinned combat
   fixtures for the standalone `mechabellum` pack (no overlay at this stage),
   covering multi-system coupling and bit-exact trajectory parity via

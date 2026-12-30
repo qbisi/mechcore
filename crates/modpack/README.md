@@ -46,6 +46,7 @@ This crate owns
   are rejected explicitly rather than approximated.
 - **Testing**: keep schema, overlay-merge, template-expansion, movement/skill
   FSM compilation, fixed-point, and archive-security unit tests self-contained
-  on minimal in-memory JSON and `tempfile::tempdir()` fixtures (with data-driven
-  fail-closed tables); isolate full-pack load conformance from unit tests and
-  avoid adding new dependencies on `packs/reference/`.
+  on minimal in-memory JSON, `testing` builders (`test-support` feature for
+  downstream crate dev-dependencies), and `tempfile::tempdir()` fixtures (with
+  data-driven fail-closed tables); isolate full-pack conformance in
+  runtime-parameterized integration tests without on-disk pack dependencies.
