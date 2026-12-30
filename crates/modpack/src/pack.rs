@@ -430,7 +430,7 @@ impl ModPack {
     #[allow(clippy::too_many_lines)]
     fn load_from_sources(
         mut base_source: PackSource,
-        overlay_sources: Vec<PackSource>,
+        mut overlay_sources: Vec<PackSource>,
     ) -> Result<Self, String> {
         let base_path = base_source.path().to_path_buf();
         let manifest = PackManifest::from_source(&mut base_source)?;
@@ -441,37 +441,41 @@ impl ModPack {
             ));
         }
 
+        let mut overlays = Vec::with_capacity(overlay_sources.len());
+        let mut seen_ids = BTreeSet::new();
+        seen_ids.insert(manifest.id.clone());
+
+        for overlay_source in &mut overlay_sources {
+            let overlay_manifest =
+                load_overlay_manifest(overlay_source, &manifest.id, &mut seen_ids)?;
+            overlays.push(overlay_manifest);
+        }
+
         let mut merged_rules = load_base_rules_value(&mut base_source, &manifest)?;
         let mut merged_native_ids =
             load_optional_compat_value(&mut base_source, &manifest, "native_ids.json")?;
         let mut merged_aliases =
             load_optional_compat_value(&mut base_source, &manifest, "aliases.json")?;
-        let mut overlays = Vec::with_capacity(overlay_sources.len());
-        let mut seen_ids = BTreeSet::new();
-        seen_ids.insert(manifest.id.clone());
 
-        for mut overlay_source in overlay_sources {
-            let overlay_manifest =
-                load_overlay_manifest(&mut overlay_source, &manifest.id, &mut seen_ids)?;
-
+        for (mut overlay_source, overlay_manifest) in overlay_sources.into_iter().zip(&overlays) {
             if let Some(patch_rules) =
-                load_overlay_rules_value(&mut overlay_source, &overlay_manifest)?
+                load_overlay_rules_value(&mut overlay_source, overlay_manifest)?
             {
+                reject_overlay_schema_version_patch(&patch_rules, overlay_manifest, "rules patch")?;
                 merge_json_patch(&mut merged_rules, patch_rules);
             }
             merge_optional_patch(
                 &mut merged_native_ids,
                 load_optional_compat_value(
                     &mut overlay_source,
-                    &overlay_manifest,
+                    overlay_manifest,
                     "native_ids.json",
                 )?,
             );
             merge_optional_patch(
                 &mut merged_aliases,
-                load_optional_compat_value(&mut overlay_source, &overlay_manifest, "aliases.json")?,
+                load_optional_compat_value(&mut overlay_source, overlay_manifest, "aliases.json")?,
             );
-            overlays.push(overlay_manifest);
         }
 
         let rules: PackRules = serde_json::from_value(merged_rules)
@@ -534,13 +538,22 @@ impl ModPack {
         native_ids_json: Option<&str>,
         aliases_json: Option<&str>,
     ) -> Result<Self, String> {
-        let mut rules = PackRules::from_json(rules_json)?;
-        let rules_build = rules.build.take();
-        let manifest = if let Some(text) = manifest_json {
+        let (manifest, rules) = if let Some(text) = manifest_json {
             let manifest = PackManifest::from_json(text)?;
             if manifest.kind != PackKind::Pack {
                 return Err("in-memory ModPack requires `kind: \"pack\"`".to_owned());
             }
+            let mut rules_val: Value = serde_json::from_str(rules_json)
+                .map_err(|error| format!("invalid ModPack v2 rules JSON: {error}"))?;
+            reconcile_manifest_rules_schema_version(
+                &mut rules_val,
+                &manifest,
+                &format!("pack {:?}", manifest.id),
+            )?;
+            let mut rules: PackRules = serde_json::from_value(rules_val)
+                .map_err(|error| format!("invalid ModPack v2 rules JSON: {error}"))?;
+            rules.validate()?;
+            let rules_build = rules.build.take();
             if let Some(ref b) = rules_build
                 && b != manifest.effective_compat_build()
             {
@@ -550,12 +563,14 @@ impl ModPack {
                     manifest.effective_compat_build()
                 ));
             }
-            manifest
+            (manifest, rules)
         } else {
+            let mut rules = PackRules::from_json(rules_json)?;
+            let rules_build = rules.build.take();
             let ver = rules_build.unwrap_or_else(|| "1.0.0".to_owned());
             let caps = default_capabilities();
-            PackManifest {
-                schema_version: PACK_SCHEMA_VERSION,
+            let manifest = PackManifest {
+                schema_version: rules.schema_version,
                 kind: PackKind::Pack,
                 id: "inline".to_owned(),
                 version: ver.clone(),
@@ -568,7 +583,8 @@ impl ModPack {
                 compat_dir: None,
                 assets_manifest: None,
                 capabilities: caps,
-            }
+            };
+            (manifest, rules)
         };
         let native_ids: Option<Arc<NativeIds>> = match native_ids_json {
             Some(text) => {
@@ -593,6 +609,12 @@ impl ModPack {
     ) -> Result<Self, String> {
         manifest.validate()?;
         rules.validate()?;
+        if rules.schema_version != manifest.schema_version {
+            return Err(format!(
+                "pack {:?}: rules `schema_version` ({}) does not match manifest `schema_version` ({})",
+                manifest.id, rules.schema_version, manifest.schema_version
+            ));
+        }
         Self::from_validated_parts(manifest, rules, None, AliasesCatalog::default())
     }
 
@@ -831,13 +853,59 @@ fn merge_optional_patch(target: &mut Option<Value>, patch: Option<Value>) {
     }
 }
 
+fn reconcile_manifest_rules_schema_version(
+    value: &mut Value,
+    manifest: &PackManifest,
+    context: &str,
+) -> Result<(), String> {
+    let Some(obj) = value.as_object_mut() else {
+        return Err(format!("{context}: expected a JSON object"));
+    };
+    let expected = u64::from(manifest.schema_version);
+    if let Some(raw) = obj.get("schema_version") {
+        if raw.as_u64() != Some(expected) {
+            return Err(format!(
+                "{context}: rules `schema_version` ({raw}) does not match manifest `schema_version` ({})",
+                manifest.schema_version
+            ));
+        }
+    } else {
+        obj.insert(
+            "schema_version".to_owned(),
+            Value::from(manifest.schema_version),
+        );
+    }
+    Ok(())
+}
+
+fn reject_overlay_schema_version_patch(
+    patch: &Value,
+    manifest: &PackManifest,
+    source_label: &str,
+) -> Result<(), String> {
+    if let Some(raw) = patch.as_object().and_then(|obj| obj.get("schema_version")) {
+        let action = if raw.is_null() { "delete" } else { "overwrite" };
+        return Err(format!(
+            "overlay {:?} ({source_label}) must not {action} root `schema_version`",
+            manifest.id
+        ));
+    }
+    Ok(())
+}
+
 fn load_base_rules_value(
     source: &mut PackSource,
     manifest: &PackManifest,
 ) -> Result<Value, String> {
     if let Some(rules_file) = &manifest.rules_file {
         let rel = validate_relative_path("rules_file", rules_file)?;
-        return read_json_object_from_source(source, &rel);
+        let mut value = read_json_object_from_source(source, &rel)?;
+        reconcile_manifest_rules_schema_version(
+            &mut value,
+            manifest,
+            &format!("{} ({})", rel.display(), source.path().display()),
+        )?;
+        return Ok(value);
     }
 
     let rules_dir_str = manifest.rules_dir.as_deref().unwrap_or("rules");
@@ -849,7 +917,7 @@ fn load_base_rules_value(
             source.path().display()
         ));
     }
-    load_rules_tree_from_source(source, &rules_dir, true)
+    load_rules_tree_from_source(source, &rules_dir, Some(manifest.schema_version))
 }
 
 pub(crate) fn load_overlay_rules_value(
@@ -858,7 +926,9 @@ pub(crate) fn load_overlay_rules_value(
 ) -> Result<Option<Value>, String> {
     if let Some(rules_file) = &manifest.rules_file {
         let rel = validate_relative_path("rules_file", rules_file)?;
-        return read_json_object_from_source(source, &rel).map(Some);
+        let patch = read_json_object_from_source(source, &rel)?;
+        reject_overlay_schema_version_patch(&patch, manifest, &rel.display().to_string())?;
+        return Ok(Some(patch));
     }
 
     if let Some(rules_dir_str) = &manifest.rules_dir {
@@ -870,14 +940,14 @@ pub(crate) fn load_overlay_rules_value(
                 source.path().display()
             ));
         }
-        return load_rules_tree_from_source(source, &rules_dir, false).map(Some);
+        return load_rules_tree_from_source(source, &rules_dir, None).map(Some);
     }
 
     let implicit_rules_dir = Path::new("rules");
     if !source.has_dir(implicit_rules_dir) {
         return Ok(None);
     }
-    load_rules_tree_from_source(source, implicit_rules_dir, false).map(Some)
+    load_rules_tree_from_source(source, implicit_rules_dir, None).map(Some)
 }
 
 fn read_json_value_from_source(source: &mut PackSource, rel_path: &Path) -> Result<Value, String> {
@@ -960,14 +1030,12 @@ fn load_entity_dir(
 fn load_rules_tree_from_source(
     source: &mut PackSource,
     rules_dir: &Path,
-    is_base: bool,
+    base_schema_version: Option<u32>,
 ) -> Result<Value, String> {
+    let is_base = base_schema_version.is_some();
     let mut assembled = serde_json::Map::new();
-    if is_base {
-        assembled.insert(
-            "schema_version".to_owned(),
-            Value::from(PACK_RULES_SCHEMA_VERSION),
-        );
+    if let Some(schema_version) = base_schema_version {
+        assembled.insert("schema_version".to_owned(), Value::from(schema_version));
     }
 
     // Optional compile-time typed behavior templates (`rules/behaviors/*.json`,

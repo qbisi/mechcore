@@ -12,6 +12,7 @@ fn field() -> Simulation {
     static CATALOG: OnceLock<SimulationCatalog> = OnceLock::new();
     let catalog = CATALOG.get_or_init(|| {
             let pack = mechcore_modpack::ModPack::from_json(None, r#"{
+              "schema_version":2,
               "world":{
                 "tick_rate":20,"max_fight_ticks":200,"default_research_limit":1,
                 "super_deployment":{"travel_time":1,"life_rate":1},

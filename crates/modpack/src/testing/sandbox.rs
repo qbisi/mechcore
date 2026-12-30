@@ -7,8 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use crate::pack::{ModPack, PackManifest};
-use crate::pack_rules::PackRules;
+use crate::pack::{ModPack, PACK_SCHEMA_VERSION, PackManifest};
+use crate::pack_rules::{PACK_RULES_SCHEMA_VERSION, PackRules};
 
 use super::TestPackBuilder;
 
@@ -24,10 +24,28 @@ const SANDBOX_I18N_ZH_JSON: &str = r#"{"units":{"brawler":{"name":"重锤机甲"
 /// `standard_1v1` mode), with zero disk I/O.
 #[must_use]
 pub fn sandbox_builder() -> TestPackBuilder {
+    let mut manifest_val: serde_json::Value =
+        serde_json::from_str(SANDBOX_MANIFEST_JSON).expect("valid sandbox manifest JSON");
+    manifest_val
+        .as_object_mut()
+        .expect("sandbox manifest object")
+        .insert(
+            "schema_version".to_owned(),
+            serde_json::Value::from(PACK_SCHEMA_VERSION),
+        );
     let mut manifest: PackManifest =
-        serde_json::from_str(SANDBOX_MANIFEST_JSON).expect("valid sandbox manifest");
+        serde_json::from_value(manifest_val).expect("valid sandbox manifest");
     manifest.assets_manifest = None;
-    let rules: PackRules = serde_json::from_str(SANDBOX_RULES_JSON).expect("valid sandbox rules");
+    let mut rules_val: serde_json::Value =
+        serde_json::from_str(SANDBOX_RULES_JSON).expect("valid sandbox rules JSON");
+    rules_val
+        .as_object_mut()
+        .expect("sandbox rules object")
+        .insert(
+            "schema_version".to_owned(),
+            serde_json::Value::from(PACK_RULES_SCHEMA_VERSION),
+        );
+    let rules: PackRules = serde_json::from_value(rules_val).expect("valid sandbox rules");
     TestPackBuilder { manifest, rules }
 }
 

@@ -26,7 +26,13 @@ fn write_overlay(root: &Path, name: &str, manifest: &str, files: &[(&str, &str)]
 
 fn ref_overlay_manifest(id: &str) -> String {
     format!(
-        r#"{{"schema_version":2,"kind":"overlay","id":"{id}","version":"1.0.0","extends":"reference"}}"#
+        r#"{{"schema_version":{PACK_SCHEMA_VERSION},"kind":"overlay","id":"{id}","version":"1.0.0","extends":"reference"}}"#
+    )
+}
+
+fn ref_overlay_manifest_with(id: &str, extra: &str) -> String {
+    format!(
+        r#"{{"schema_version":{PACK_SCHEMA_VERSION},"kind":"overlay","id":"{id}","version":"1.0.0","extends":"reference",{extra}}}"#
     )
 }
 
@@ -64,7 +70,7 @@ fn overlay_patches_unit_fields_and_deletes_with_null() {
     let overlay = write_overlay(
         tmp.path(),
         "balance_overlay",
-        r#"{"schema_version":2,"kind":"overlay","id":"fast-sniper","version":"1.0.0","extends":"reference","rules_dir":"rules"}"#,
+        &ref_overlay_manifest_with("fast-sniper", r#""rules_dir":"rules""#),
         &[
             (
                 "rules/entities/units/sniper.json",
@@ -116,7 +122,9 @@ fn rejects_overlay_with_mismatched_extends_or_unsupported_capability() {
     let bad_ext = write_overlay(
         tmp.path(),
         "wrong_extends",
-        r#"{"schema_version":2,"kind":"overlay","id":"bad","version":"1.0.0","extends":"other","rules_dir":"rules"}"#,
+        &format!(
+            r#"{{"schema_version":{PACK_SCHEMA_VERSION},"kind":"overlay","id":"bad","version":"1.0.0","extends":"other","rules_dir":"rules"}}"#
+        ),
         &[],
     );
     assert!(
@@ -142,9 +150,10 @@ fn rejects_overlay_with_mismatched_extends_or_unsupported_capability() {
             .contains("is empty")
     );
 
-    let asset_only = PackManifest::from_json(
-        r#"{"schema_version":2,"kind":"overlay","id":"hd-skin","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
-    )
+    let asset_only = PackManifest::from_json(&ref_overlay_manifest_with(
+        "hd-skin",
+        r#""assets_manifest":"assets/manifest.json""#,
+    ))
     .unwrap();
     assert_eq!(
         (asset_only.kind, asset_only.assets_manifest.as_deref()),
@@ -154,7 +163,7 @@ fn rejects_overlay_with_mismatched_extends_or_unsupported_capability() {
     let missing_rules = write_overlay(
         tmp.path(),
         "missing_rules",
-        r#"{"schema_version":2,"kind":"overlay","id":"missing-rules","version":"1.0.0","extends":"reference","rules_dir":"rules"}"#,
+        &ref_overlay_manifest_with("missing-rules", r#""rules_dir":"rules""#),
         &[],
     );
     assert!(
@@ -163,9 +172,9 @@ fn rejects_overlay_with_mismatched_extends_or_unsupported_capability() {
             .contains("missing overlay pack rules directory")
     );
     assert!(
-        PackManifest::from_json(
-            r#"{"schema_version":2,"id":"f","version":"1.0.0","capabilities":["fsm_v9"]}"#
-        )
+        PackManifest::from_json(&format!(
+            r#"{{"schema_version":{PACK_SCHEMA_VERSION},"id":"f","version":"1.0.0","capabilities":["fsm_v9"]}}"#
+        ))
         .unwrap_err()
         .contains("unsupported pack capability")
     );
@@ -180,9 +189,9 @@ fn rejects_overlay_with_mismatched_extends_or_unsupported_capability() {
 fn rejects_legacy_behaviors_capability_fields_and_subdirectories() {
     let tmp = tempfile::tempdir().unwrap();
     assert!(
-        PackManifest::from_json(
-            r#"{"schema_version":2,"id":"l","version":"1.0.0","capabilities":["builtin_v2","behaviors_v2"]}"#,
-        )
+        PackManifest::from_json(&format!(
+            r#"{{"schema_version":{PACK_SCHEMA_VERSION},"id":"l","version":"1.0.0","capabilities":["builtin_v2","behaviors_v2"]}}"#
+        ))
         .unwrap_err()
         .contains("unsupported pack capability")
     );
@@ -190,7 +199,7 @@ fn rejects_legacy_behaviors_capability_fields_and_subdirectories() {
     let legacy_beh = write_overlay(
         tmp.path(),
         "legacy_beh",
-        r#"{"schema_version":2,"kind":"overlay","id":"legacy-beh","version":"1.0.0","extends":"reference","rules_dir":"rules"}"#,
+        &ref_overlay_manifest_with("legacy-beh", r#""rules_dir":"rules""#),
         &[("rules/behaviors/cloak.json", r#"{"machine":{}}"#)],
     );
     assert!(
@@ -202,7 +211,7 @@ fn rejects_legacy_behaviors_capability_fields_and_subdirectories() {
     let legacy_unit = write_overlay(
         tmp.path(),
         "legacy_unit",
-        r#"{"schema_version":2,"kind":"overlay","id":"legacy-unit","version":"1.0.0","extends":"reference","rules_dir":"rules"}"#,
+        &ref_overlay_manifest_with("legacy-unit", r#""rules_dir":"rules""#),
         &[("rules/entities/units/sniper.json", r#"{"behaviors":[]}"#)],
     );
     assert!(
@@ -409,4 +418,183 @@ fn implicit_rules_and_compat_overlays_respect_rfc7396() {
         Some("sniper")
     );
     assert!(!compat_loaded.aliases.units.contains_key("obsolete_alias"));
+}
+
+#[test]
+fn standalone_rules_json_requires_explicit_schema_version() {
+    let base = crate::testing::sandbox_pack();
+    let mut rules_val = serde_json::to_value(base.rules.as_ref()).unwrap();
+    let rules_json = serde_json::to_string(&rules_val).unwrap();
+    assert_eq!(
+        PackRules::from_json(&rules_json).unwrap().schema_version,
+        PACK_RULES_SCHEMA_VERSION
+    );
+    assert_eq!(
+        ModPack::from_json(None, &rules_json, None)
+            .unwrap()
+            .rules
+            .schema_version,
+        PACK_RULES_SCHEMA_VERSION
+    );
+
+    // Removing `schema_version` must fail closed when no manifest is present.
+    rules_val.as_object_mut().unwrap().remove("schema_version");
+    let without_version = serde_json::to_string(&rules_val).unwrap();
+    assert!(
+        PackRules::from_json(&without_version)
+            .unwrap_err()
+            .contains("missing field `schema_version`")
+    );
+    assert!(
+        ModPack::from_json(None, &without_version, None)
+            .unwrap_err()
+            .contains("missing field `schema_version`")
+    );
+
+    // Wrong explicit version (legacy 1 or future 99) must be rejected.
+    for bad_ver in [1_u32, 99] {
+        let mut wrong = rules_val.clone();
+        wrong["schema_version"] = Value::from(bad_ver);
+        let text = serde_json::to_string(&wrong).unwrap();
+        assert!(
+            PackRules::from_json(&text)
+                .unwrap_err()
+                .contains("unsupported pack rules schema_version")
+        );
+    }
+}
+
+#[test]
+fn manifest_derives_rules_schema_version_and_rejects_mismatch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = crate::testing::sandbox_pack();
+    let mut rules_val = serde_json::to_value(base.rules.as_ref()).unwrap();
+    let with_matching = serde_json::to_string(&rules_val).unwrap();
+    rules_val.as_object_mut().unwrap().remove("schema_version");
+    let without_version = serde_json::to_string(&rules_val).unwrap();
+
+    let manifest_inline = format!(
+        r#"{{"schema_version":{PACK_SCHEMA_VERSION},"id":"inline-manifest","version":"1.0.0"}}"#
+    );
+    // In-memory with manifest: omitting `schema_version` in rules derives from manifest.
+    let derived = ModPack::from_json(Some(&manifest_inline), &without_version, None).unwrap();
+    assert_eq!(derived.rules.schema_version, PACK_SCHEMA_VERSION);
+    let repeated = ModPack::from_json(Some(&manifest_inline), &with_matching, None).unwrap();
+    assert_eq!(repeated.fingerprint, derived.fingerprint);
+
+    // Base directory with `rules_file`: omitting or repeating matching version both succeed.
+    let file_manifest = format!(
+        r#"{{"schema_version":{PACK_SCHEMA_VERSION},"id":"single-file","version":"1.0.0","rules_file":"rules.json"}}"#
+    );
+    let dir_derived = write_overlay(
+        tmp.path(),
+        "base_derived",
+        &file_manifest,
+        &[("rules.json", &without_version)],
+    );
+    assert_eq!(
+        ModPack::load(&dir_derived).unwrap().rules.schema_version,
+        PACK_SCHEMA_VERSION
+    );
+    let dir_matching = write_overlay(
+        tmp.path(),
+        "base_matching",
+        &file_manifest,
+        &[("rules.json", &with_matching)],
+    );
+    assert_eq!(
+        ModPack::load(&dir_matching).unwrap().fingerprint,
+        derived.fingerprint
+    );
+
+    // Mismatched repeated `schema_version` (wrong integer, null, or wrong type) must fail closed.
+    for (tag, bad) in [
+        ("v1", Value::from(1)),
+        ("v99", Value::from(99)),
+        ("null", Value::Null),
+        ("str", Value::from("2")),
+    ] {
+        let mut bad_rules = rules_val.clone();
+        bad_rules["schema_version"] = bad;
+        let bad_json = serde_json::to_string(&bad_rules).unwrap();
+        assert!(
+            ModPack::from_json(Some(&manifest_inline), &bad_json, None)
+                .unwrap_err()
+                .contains("does not match manifest `schema_version`"),
+            "in-memory mismatch case {tag} should fail"
+        );
+        let dir_bad = write_overlay(
+            tmp.path(),
+            &format!("base_bad_{tag}"),
+            &file_manifest,
+            &[("rules.json", &bad_json)],
+        );
+        assert!(
+            ModPack::load(&dir_bad)
+                .unwrap_err()
+                .contains("does not match manifest `schema_version`"),
+            "rules_file mismatch case {tag} should fail"
+        );
+    }
+}
+
+#[test]
+fn overlay_validates_manifest_first_and_protects_root_schema_version() {
+    let tmp = tempfile::tempdir().unwrap();
+
+    // Overlay manifest is validated before any overlay rules payload is parsed or merged.
+    let bad_rules_ov = write_overlay(
+        tmp.path(),
+        "broken_rules_ov",
+        &ref_overlay_manifest_with("broken-rules", r#""rules_file":"patch.json""#),
+        &[("patch.json", "{not valid json")],
+    );
+    let legacy_manifest_ov = write_overlay(
+        tmp.path(),
+        "legacy_manifest_ov",
+        r#"{"schema_version":1,"kind":"overlay","id":"legacy-ov","version":"1.0.0","extends":"reference","rules_file":"patch.json"}"#,
+        &[("patch.json", "{also not json")],
+    );
+    let err = ModPack::load_with_overlays(sandbox_dir(), &[&bad_rules_ov, &legacy_manifest_ov])
+        .unwrap_err();
+    assert!(
+        err.contains("unsupported pack schema_version 1"),
+        "expected overlay manifest error before rules parsing, got: {err}"
+    );
+
+    // Valid overlay `rules_file` without `schema_version` merges cleanly.
+    let valid_file_ov = write_overlay(
+        tmp.path(),
+        "valid_file_ov",
+        &ref_overlay_manifest_with("valid-file-ov", r#""rules_file":"patch.json""#),
+        &[("patch.json", r#"{"units":{"sniper":{"max_life":2400}}}"#)],
+    );
+    let loaded = ModPack::load_with_overlays(sandbox_dir(), &[&valid_file_ov]).unwrap();
+    assert_eq!(loaded.rules.units["sniper"].max_life, 2400);
+    assert_eq!(loaded.rules.schema_version, PACK_RULES_SCHEMA_VERSION);
+
+    // Overlay patches attempting to delete or overwrite root `schema_version` must be rejected.
+    let forbidden_cases = [
+        ("delete", r#"{"schema_version":null}"#, "delete"),
+        ("downgrade", r#"{"schema_version":1}"#, "overwrite"),
+        ("upgrade", r#"{"schema_version":99}"#, "overwrite"),
+        (
+            "same",
+            &format!(r#"{{"schema_version":{PACK_RULES_SCHEMA_VERSION}}}"#),
+            "overwrite",
+        ),
+    ];
+    for (tag, patch_json, expected_action) in forbidden_cases {
+        let ov = write_overlay(
+            tmp.path(),
+            &format!("patch_ver_{tag}"),
+            &ref_overlay_manifest_with(&format!("patch-ver-{tag}"), r#""rules_file":"patch.json""#),
+            &[("patch.json", patch_json)],
+        );
+        let err = ModPack::load_with_overlays(sandbox_dir(), &[&ov]).unwrap_err();
+        assert!(
+            err.contains(expected_action) && err.contains("root `schema_version`"),
+            "case {tag} expected {expected_action} error, got: {err}"
+        );
+    }
 }
