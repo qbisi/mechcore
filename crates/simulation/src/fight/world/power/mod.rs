@@ -47,6 +47,7 @@ struct SubEffect {
 struct ActivePower {
     skill_id: u64,
     manifest_index: usize,
+    name: String,
     team: u32,
     sub_radius_q32: i64,
     sub_radius_space: i64,
@@ -230,6 +231,7 @@ impl Simulation {
             self.powers.powers.push(ActivePower {
                 skill_id,
                 manifest_index,
+                name: compiled.name.clone(),
                 team: compiled.team,
                 sub_radius_q32: compiled.shape.sub_radius_q32(),
                 sub_radius_space: compiled.shape.sub_radius_space(),
@@ -405,11 +407,12 @@ impl Simulation {
         interrupted_by: Option<ObjectRef>,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let (skill_id, manifest_index, team, sub_radius_q32, sub_radius_space, effect) = {
+        let (skill_id, manifest_index, name, team, sub_radius_q32, sub_radius_space, effect) = {
             let power = &self.powers.powers[power_idx];
             (
                 power.skill_id,
                 power.manifest_index,
+                power.name.clone(),
                 power.team,
                 power.sub_radius_q32,
                 power.sub_radius_space,
@@ -699,6 +702,7 @@ impl Simulation {
                             skill_id,
                             sub_index,
                         },
+                        provider: super::terrain::TerrainProvider::BattleSkill { team, name },
                         team_id: team,
                         terrain_type: super::terrain::map_terrain_type(kind),
                         position_q32: (position.x, position.y, position.z),
@@ -711,7 +715,6 @@ impl Simulation {
                         elapsed_rounds: 0,
                         cut_by_shields: true,
                         converted: false,
-                        distinct_fire_provider: false,
                         initial_grid: None,
                     })?;
                 }

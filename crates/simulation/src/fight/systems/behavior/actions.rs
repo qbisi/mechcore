@@ -313,7 +313,25 @@ impl Simulation {
                         cut_by_shields: *kind
                             != mechcore_modpack::pack_rules::TerrainKind::Sandstorm,
                         converted: false,
-                        distinct_fire_provider: true,
+                        provider: if *kind == mechcore_modpack::pack_rules::TerrainKind::Fire
+                            && matches!(ctx, BehaviorHookContext::DeferredDeath { .. })
+                        {
+                            let inst = &self.behaviors.instances[&unit_id][idx];
+                            let intrinsic_unit = (inst.source_kind
+                                == crate::modifier::RuleSourceKind::Specialist
+                                && inst.source_id == 0)
+                                .then_some(self.actors[&unit_id].rules.unit_type_id);
+                            terrain::TerrainProvider::DeathExplosion {
+                                source_kind: inst.source_kind,
+                                source_id: inst.source_id,
+                                intrinsic_unit,
+                            }
+                        } else {
+                            terrain::TerrainProvider::Unit {
+                                team: team_id,
+                                owner: owner_ref,
+                            }
+                        },
                         initial_grid: None,
                     })?;
                 }

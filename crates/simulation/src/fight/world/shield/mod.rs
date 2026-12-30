@@ -149,6 +149,27 @@ impl BattleShield {
         dist >= 0 && fpoint_less_than(dist, self.radius_q32)
     }
 
+    /// Strict 3D spherical enclosure check for a circle of `radius_q32`
+    /// centered at `(x_q32, y_q32, z_q32)`: returns `true` when this shield is
+    /// active, non-destroyed, has positive energy, and 3D center distance is
+    /// strictly less than `self.radius_q32 - radius_q32`.
+    #[inline]
+    pub(in crate::fight) fn holds_circle(
+        &self,
+        (x_q32, y_q32, z_q32): (i64, i64, i64),
+        radius_q32: i64,
+    ) -> bool {
+        if !self.active || self.destroyed || self.energy <= 0 {
+            return false;
+        }
+        let dist = native_q32_magnitude_3d(
+            x_q32.saturating_sub(self.x_q32),
+            y_q32,
+            z_q32.saturating_sub(self.z_q32),
+        );
+        dist >= 0 && fpoint_less_than(dist, self.radius_q32.saturating_sub(radius_q32))
+    }
+
     /// Computes the ray-sphere surface point `0.5` m outside this shield along
     /// the ray from `inside` (a point inside the sphere) toward `outside`.
     pub(in crate::fight) fn surface_point(&self, inside: Vector, outside: Vector) -> Vector {
@@ -682,6 +703,21 @@ impl ShieldSystem {
             }
         }
         out
+    }
+
+    /// Returns whether any active standing shield (of either team) with
+    /// remaining energy strictly encloses in 3D the circle of `radius_q32`
+    /// centered at `pos`.
+    pub(in crate::fight) fn any_active_shield_holds_circle(
+        &self,
+        pos: Vector,
+        radius_q32: i64,
+    ) -> bool {
+        self.active_by_group.values().any(|indices| {
+            indices
+                .iter()
+                .any(|&idx| self.shields[idx].holds_circle(pos, radius_q32))
+        })
     }
 
     /// Returns whether any active standing shield owned by `team` contains 3D `pos`.

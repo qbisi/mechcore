@@ -28,7 +28,7 @@ use mechcore_modpack::pack_rules::TerrainKind;
 use crate::{
     Error, Result,
     layout::CompiledLayout,
-    modifier::CompiledBuff,
+    modifier::{CompiledBuff, RuleSourceKind},
     rules::{GroundFireConfig, UnitDomain},
 };
 
@@ -216,11 +216,35 @@ struct ActiveTerrainApplication {
     duration: u32,
 }
 
+/// Provider identity used for same-position fire refresh/deduplication
+/// (kept distinct from MCFR [`TerrainOrigin`] and damage-team attribution).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fight) enum TerrainProvider {
+    /// Unit weapon, buff-trigger, or non-explosion behavior terrain: keyed by
+    /// `(team, owner)`.
+    Unit { team: u32, owner: ObjectRef },
+    /// Released battlefield power terrain: keyed by `(team, power_name)`.
+    BattleSkill { team: u32, name: String },
+    /// Restored prior-round standing oil region: each region has its own
+    /// provider identity, never merging with other regions or fresh releases.
+    StandingOil { team: u32, area: usize },
+    /// Death-explosion fire: shared across all units and teams sharing the
+    /// same explosion source.
+    DeathExplosion {
+        source_kind: RuleSourceKind,
+        source_id: i32,
+        intrinsic_unit: Option<u32>,
+    },
+}
+
 #[derive(Debug, Clone)]
 struct ActiveTerrain {
     id: u64,
     team_id: u32,
     origin: TerrainOrigin,
+    /// Original fire-refresh provider identity; inherited on oil-to-fire
+    /// conversion regardless of which side ignited the oil.
+    provider: TerrainProvider,
     terrain_type: TerrainType,
     x_q32: i64,
     y_q32: i64,
@@ -243,9 +267,6 @@ struct ActiveTerrain {
     elapsed_rounds: u32,
     /// True when this fire was converted from an ignited oil patch.
     converted: bool,
-    /// Distinguishes behavior/explosion fire from unit-skill fire so the two
-    /// never deduplicate against each other at identical coordinates.
-    distinct_fire_provider: bool,
 }
 
 impl ActiveTerrain {
@@ -466,6 +487,7 @@ pub(in crate::fight) const fn map_terrain_type(kind: TerrainKind) -> TerrainType
 pub(in crate::fight) struct TerrainSpawn {
     pub(in crate::fight) source: ObjectRef,
     pub(in crate::fight) origin: TerrainOrigin,
+    pub(in crate::fight) provider: TerrainProvider,
     pub(in crate::fight) team_id: u32,
     pub(in crate::fight) terrain_type: TerrainType,
     pub(in crate::fight) position_q32: (i64, i64, i64),
@@ -478,7 +500,6 @@ pub(in crate::fight) struct TerrainSpawn {
     pub(in crate::fight) elapsed_rounds: u32,
     pub(in crate::fight) cut_by_shields: bool,
     pub(in crate::fight) converted: bool,
-    pub(in crate::fight) distinct_fire_provider: bool,
     pub(in crate::fight) initial_grid: Option<TerrainGridState>,
 }
 
@@ -489,7 +510,7 @@ impl Simulation {
         if layout.standing_oil.is_empty() {
             return Ok(());
         }
-        for oil in &layout.standing_oil {
+        for (area, oil) in layout.standing_oil.iter().enumerate() {
             let p0 = oil.control_points[0];
             let p1 = oil.control_points[1];
             let count_i64 = i64::from(oil.count);
@@ -523,6 +544,10 @@ impl Simulation {
                         layout_ordinal: oil.layout_ordinal,
                         sub_index,
                     },
+                    provider: TerrainProvider::StandingOil {
+                        team: oil.team,
+                        area,
+                    },
                     team_id: oil.team,
                     terrain_type: TerrainType::Oil,
                     position_q32: (x_q32, 0, z_q32),
@@ -535,7 +560,6 @@ impl Simulation {
                     elapsed_rounds: 1,
                     cut_by_shields: false,
                     converted: false,
-                    distinct_fire_provider: false,
                     initial_grid,
                 })?;
             }
@@ -584,6 +608,10 @@ impl Simulation {
         self.spawn_terrain(TerrainSpawn {
             source: owner,
             origin: TerrainOrigin::Unit { owner },
+            provider: TerrainProvider::Unit {
+                team: team_id,
+                owner,
+            },
             team_id,
             terrain_type: map_terrain_type(kind),
             position_q32: (x_q32, 0, z_q32),
@@ -596,7 +624,6 @@ impl Simulation {
             elapsed_rounds: 0,
             cut_by_shields: true,
             converted: false,
-            distinct_fire_provider: false,
             initial_grid: None,
         })
     }
@@ -604,8 +631,10 @@ impl Simulation {
     /// Spawns any circular terrain (optionally shield-cut into a 5m grid on
     /// landing), registers its MCFR identity and end-of-tick creation event,
     /// and triggers immediate + recursive oil ignition whenever fire and oil
-    /// overlap. Refreshes the existing fire's lifetime if an identical-provider
-    /// fire already stands at the same `(x_q32, z_q32)`.
+    /// overlap. If an identical-provider fire already stands at the same 3D
+    /// `(x_q32, y_q32, z_q32)` within `fpoint_equal` tolerance, resets only
+    /// `elapsed` in place without altering identity/grid/radius/limit or
+    /// re-running chain ignition.
     pub(in crate::fight) fn spawn_terrain(
         &mut self,
         mut spawn: TerrainSpawn,
@@ -616,18 +645,13 @@ impl Simulation {
                 .terrains
                 .iter_mut()
                 .find(|t| {
-                    t.team_id == spawn.team_id
-                        && t.distinct_fire_provider == spawn.distinct_fire_provider
-                        && same_fire_provider(&t.origin, &spawn.origin)
+                    t.provider == spawn.provider
                         && fpoint_equal(t.x_q32, spawn.position_q32.0)
+                        && fpoint_equal(t.y_q32, spawn.position_q32.1)
                         && fpoint_equal(t.z_q32, spawn.position_q32.2)
                 })
         {
-            if let Some(lt) = spawn.life_time_q32 {
-                let limit_ticks = u32::try_from(seconds_q32_to_steps(lt).max(1))
-                    .map_err(|_| Error::new("terrain lifetime exceeds u32"))?;
-                existing.logic_lifetime = Some((0_u32, limit_ticks));
-            } else if let Some((elapsed, _)) = &mut existing.logic_lifetime {
+            if let Some((elapsed, _)) = &mut existing.logic_lifetime {
                 *elapsed = 0;
             }
             return Ok(None);
@@ -649,7 +673,7 @@ impl Simulation {
         match terrain_type {
             TerrainType::Fire => {
                 let fire_ref = ObjectRef::new(ObjectKind::Terrain, terrain_id);
-                self.ignite_oils_overlapping_footprint(fire_ref, spawn_team, &footprint)?;
+                self.ignite_oils_overlapping_footprint(fire_ref, spawn_team, &footprint, false)?;
             }
             TerrainType::Oil => {
                 if let Some(fire_ref) = self.first_overlapping_fire(&footprint) {
@@ -720,6 +744,7 @@ impl Simulation {
             id: terrain_id,
             team_id: spawn.team_id,
             origin: spawn.origin,
+            provider: spawn.provider,
             terrain_type: spawn.terrain_type,
             x_q32,
             y_q32,
@@ -733,7 +758,6 @@ impl Simulation {
             spec_rounds: spawn.spec_rounds.max(1),
             elapsed_rounds: spawn.elapsed_rounds,
             converted: spawn.converted,
-            distinct_fire_provider: spawn.distinct_fire_provider,
         };
         let position = terrain.position_qvec3();
         let ctrl_idx = self.terrains.controller_index_or_create(spawn.terrain_type);
@@ -781,7 +805,9 @@ impl Simulation {
     }
 
     /// Ignites all live `Oil` terrains overlapping `(center_xz, radius_q32)`
-    /// and recursively chain-ignites adjacent oils via DFS.
+    /// from a direct fire-damage splash, sparing oils strictly enclosed in 3D
+    /// by any active energized standing shield, and recursively chain-ignites
+    /// adjacent oils via DFS (without shield exemption on recursive chains).
     pub(in crate::fight) fn ignite_oils_in_circle(
         &mut self,
         igniter: ObjectRef,
@@ -795,7 +821,7 @@ impl Simulation {
             radius_q32,
             grid: None,
         };
-        self.ignite_oils_overlapping_footprint(igniter, igniter_team, &fp)
+        self.ignite_oils_overlapping_footprint(igniter, igniter_team, &fp, true)
     }
 
     fn ignite_oils_overlapping_footprint(
@@ -803,6 +829,7 @@ impl Simulation {
         igniter: ObjectRef,
         igniter_team: u32,
         igniter_fp: &TerrainFootprint,
+        shields_spare: bool,
     ) -> Result<()> {
         let Some(oil_ctrl_idx) = self.terrains.controller_index(TerrainType::Oil) else {
             return Ok(());
@@ -817,13 +844,21 @@ impl Simulation {
             let ctrl = &self.terrains.controllers[oil_ctrl_idx];
             if let Some(index) = ctrl.find_index(oil_id)
                 && ctrl.terrains[index].footprint().overlaps(igniter_fp)
+                && !(shields_spare
+                    && self.shields.any_active_shield_holds_circle(
+                        (
+                            ctrl.terrains[index].x_q32,
+                            ctrl.terrains[index].y_q32,
+                            ctrl.terrains[index].z_q32,
+                        ),
+                        ctrl.terrains[index].radius_q32,
+                    ))
             {
                 claimed.push(self.terrains.take_oil_for_ignition(oil_ctrl_idx, index));
             }
         }
         for oil in claimed {
-            let (new_fire_ref, new_fp) = self.ignite_removed_oil(oil, igniter, igniter_team)?;
-            self.ignite_oils_overlapping_footprint(new_fire_ref, igniter_team, &new_fp)?;
+            self.ignite_removed_oil(oil, igniter, igniter_team)?;
         }
         Ok(())
     }
@@ -841,17 +876,19 @@ impl Simulation {
             return Ok(());
         };
         let oil = self.terrains.take_oil_for_ignition(oil_ctrl_idx, index);
-        let (new_fire_ref, new_fp) = self.ignite_removed_oil(oil, ignited_by, igniter_team)?;
-        self.ignite_oils_overlapping_footprint(new_fire_ref, igniter_team, &new_fp)
+        self.ignite_removed_oil(oil, ignited_by, igniter_team)
     }
 
-    /// Convert a claimed oil patch, preserving its grid and configured rounds.
+    /// Convert a claimed oil patch into fire, inheriting the oil's provider
+    /// identity, grid, and configured rounds, and routing through
+    /// [`Self::spawn_terrain`] so same-provider refreshes reset `elapsed`
+    /// without duplicating the fire or re-running recursive chain ignition.
     fn ignite_removed_oil(
         &mut self,
         oil: ActiveTerrain,
         ignited_by: ObjectRef,
         igniter_team: u32,
-    ) -> Result<(ObjectRef, TerrainFootprint)> {
+    ) -> Result<()> {
         let oil_origin = match oil.origin {
             TerrainOrigin::Unit { owner } => OilOrigin::Unit { owner },
             TerrainOrigin::BattleSkill {
@@ -874,12 +911,13 @@ impl Simulation {
         let fire_life_time_q32 = oil
             .fire_life_time_q32
             .ok_or_else(|| Error::new("oil terrain is missing fire_life_time_q32 for ignition"))?;
-        let mut spawn = TerrainSpawn {
+        let spawn = TerrainSpawn {
             source: ignited_by,
             origin: TerrainOrigin::IgnitedOil {
                 oil_origin,
                 ignited_by,
             },
+            provider: oil.provider,
             team_id: igniter_team,
             terrain_type: TerrainType::Fire,
             position_q32: (oil.x_q32, oil.y_q32, oil.z_q32),
@@ -892,20 +930,10 @@ impl Simulation {
             elapsed_rounds: 0,
             cut_by_shields: true,
             converted: true,
-            distinct_fire_provider: false,
             initial_grid: oil.grid,
         };
-        if spawn.initial_grid.is_none() {
-            spawn.initial_grid = self.lay_out_terrain_grid(&spawn)?;
-        }
-        let next_fp = TerrainFootprint {
-            x_q32: oil.x_q32,
-            z_q32: oil.z_q32,
-            radius_q32: oil.radius_q32,
-            grid: spawn.initial_grid.clone(),
-        };
-        let new_fire_id = self.insert_terrain_raw(spawn)?;
-        Ok((ObjectRef::new(ObjectKind::Terrain, new_fire_id), next_fp))
+        let _ = self.spawn_terrain(spawn)?;
+        Ok(())
     }
 
     /// Cuts all standing terrains of `kinds` intersecting `(center_xz, radius_q32)`
@@ -1362,17 +1390,6 @@ impl Simulation {
                 },
             ));
         }
-    }
-}
-
-fn same_fire_provider(a: &TerrainOrigin, b: &TerrainOrigin) -> bool {
-    match (a, b) {
-        (TerrainOrigin::Unit { owner: oa }, TerrainOrigin::Unit { owner: ob }) => oa == ob,
-        (
-            TerrainOrigin::BattleSkill { skill_id: sa, .. },
-            TerrainOrigin::BattleSkill { skill_id: sb, .. },
-        ) => sa == sb,
-        _ => false,
     }
 }
 
