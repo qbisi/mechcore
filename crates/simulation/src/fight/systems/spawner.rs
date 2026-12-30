@@ -122,7 +122,7 @@ impl Creator {
         }
     }
 
-    /// Creates a temporary battlefield-skill (`PowerEffectSpec::Support`) creator.
+    /// Creates a temporary battlefield-skill (`TacticEffectSpec::Support`) creator.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::fight) fn battle_skill(
         team: u32,
@@ -286,7 +286,7 @@ pub(in crate::fight) struct SpawnerSystem {
     event_productions: BTreeMap<u64, Vec<MovementEventProductionEntry>>,
     /// Per-unit technology-driven on-death split/summon descriptors.
     dead_summons_on_death: BTreeMap<u64, BoundDeathSummon>,
-    /// Precompiled level-1 loadouts for support powers keyed by `(team, unit_type_id)`.
+    /// Precompiled level-1 loadouts for support tactics keyed by `(team, unit_type_id)`.
     pub(in crate::fight) support_power_loadouts: BTreeMap<(u32, u32), CompiledUnitLoadout>,
     /// Precompiled death-summon loadouts keyed by `(team, unit_type_id, level)`.
     death_summon_templates: BTreeMap<(u32, u32, i64), CompiledUnitLoadout>,

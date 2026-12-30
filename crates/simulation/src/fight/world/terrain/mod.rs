@@ -261,7 +261,7 @@ struct ActiveTerrain {
     buff: Option<CompiledBuff>,
     /// Optional shield-cut or extinguisher-cut 5m grid mask (`None` = uncut circle).
     grid: Option<TerrainGridState>,
-    /// Total round persistence configured for this terrain (`2` for oil powers, `1` otherwise).
+    /// Total round persistence configured for this terrain (`2` for oil tactics, `1` otherwise).
     spec_rounds: u32,
     /// Rounds already elapsed (`1` for opening standing oil, `0` for newly spawned terrains).
     elapsed_rounds: u32,

@@ -248,7 +248,7 @@ pub struct PackRules {
     #[serde(default)]
     pub specialists: BTreeMap<String, SpecialistSpec>,
     #[serde(default)]
-    pub powers: BTreeMap<String, PowerSpec>,
+    pub tactics: BTreeMap<String, TacticSpec>,
     #[serde(default)]
     pub facility_actions: BTreeMap<String, FacilityActionSpec>,
     #[serde(default)]
@@ -298,15 +298,34 @@ impl PackRules {
             .map(Some)
     }
 
-    /// Returns the active match mode rules (`standard_1v1` if present, else the
-    /// sole configured mode).
+    /// Returns the sole configured game mode, or `Ok(None)` when no mode is
+    /// defined. Fails closed when multiple modes are present rather than
+    /// implicitly picking one by iteration order or hardcoded slug.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if more than one mode is configured.
+    pub fn single_mode(&self) -> Result<Option<(&str, &ModeRulesSpec)>, String> {
+        match self.modes.len() {
+            0 => Ok(None),
+            1 => Ok(self.modes.iter().next().map(|(k, v)| (k.as_str(), v))),
+            _ => {
+                let names: Vec<&str> = self.modes.keys().map(String::as_str).collect();
+                Err(format!(
+                    "pack rules define multiple modes ({}); explicit mode selection is required",
+                    names.join(", ")
+                ))
+            }
+        }
+    }
+
+    /// Returns the sole configured match mode rules, or `None` when zero or
+    /// multiple modes are configured.
     #[must_use]
     pub fn primary_mode(&self) -> Option<&ModeRulesSpec> {
-        self.modes.get("standard_1v1").or_else(|| {
-            (self.modes.len() == 1)
-                .then(|| self.modes.values().next())
-                .flatten()
-        })
+        (self.modes.len() == 1)
+            .then(|| self.modes.values().next())
+            .flatten()
     }
 
     /// Returns the effective player territories for `map` (per-map override if
@@ -572,6 +591,37 @@ impl PackRules {
             if !is_valid_skill_slug(slug) {
                 return Err(format!("invalid specialist slug {slug:?}"));
             }
+            if let Some(economy) = &spec.economy {
+                for unit in &economy.units {
+                    if !self.units.contains_key(unit) {
+                        return Err(format!(
+                            "specialist {slug:?} economy.units references unknown unit {unit:?}"
+                        ));
+                    }
+                }
+                for equip in &economy.equipments {
+                    if !self.equipments.contains_key(equip) {
+                        return Err(format!(
+                            "specialist {slug:?} economy.equipments references unknown equipment {equip:?}"
+                        ));
+                    }
+                }
+                for tactic in &economy.tactics {
+                    if !self.tactics.contains_key(tactic) {
+                        return Err(format!(
+                            "specialist {slug:?} economy.tactics references unknown tactic {tactic:?}"
+                        ));
+                    }
+                }
+                if let Some(opening_unit) = &economy.opening_unit
+                    && !self.units.contains_key(&opening_unit.unit)
+                {
+                    return Err(format!(
+                        "specialist {slug:?} economy.opening_unit references unknown unit {:?}",
+                        opening_unit.unit
+                    ));
+                }
+            }
             if let Some(filter) = &spec.filter {
                 filter.validate(self, &format!("specialist {slug}"))?;
             }
@@ -581,11 +631,11 @@ impl PackRules {
             }
         }
 
-        for (slug, power) in &self.powers {
+        for (slug, tactic) in &self.tactics {
             if !is_valid_skill_slug(slug) {
-                return Err(format!("invalid power slug {slug:?}"));
+                return Err(format!("invalid tactic slug {slug:?}"));
             }
-            power.validate(&self.units, &format!("power {slug}"))?;
+            tactic.validate(&self.units, &format!("tactic {slug}"))?;
         }
 
         for (slug, action) in &self.facility_actions {
@@ -613,11 +663,11 @@ impl PackRules {
                     "facility upgrade {slug:?} successor {succ:?} does not exist"
                 ));
             }
-            if let Some(power) = &upgrade.grants_power
-                && !self.powers.contains_key(power)
+            if let Some(power) = &upgrade.grants_tactic
+                && !self.tactics.contains_key(power)
             {
                 return Err(format!(
-                    "facility upgrade {slug:?} grants_power {power:?} does not exist"
+                    "facility upgrade {slug:?} grants_tactic {power:?} does not exist"
                 ));
             }
             for effect in &upgrade.effects {
@@ -671,9 +721,36 @@ impl PackRules {
         }
 
         for (mode_slug, mode) in &self.modes {
+            if !is_valid_skill_slug(mode_slug) {
+                return Err(format!("invalid mode slug {mode_slug:?}"));
+            }
+            if !mode
+                .opening
+                .scenarios
+                .contains_key(&mode.opening.default_scenario)
+            {
+                return Err(format!(
+                    "mode {mode_slug:?}: default_scenario {:?} does not exist in scenarios",
+                    mode.opening.default_scenario
+                ));
+            }
+            for (starter_slug, starter) in &mode.opening.starters {
+                for unit in &starter.units {
+                    if !self.units.contains_key(unit) {
+                        return Err(format!(
+                            "mode {mode_slug:?} starter {starter_slug:?} references unknown unit {unit:?}"
+                        ));
+                    }
+                }
+            }
             let mut seen_grouped = BTreeSet::new();
             for (group_slug, members) in &mode.opening.specialist_groups {
                 for member in members {
+                    if !self.specialists.contains_key(member) {
+                        return Err(format!(
+                            "mode {mode_slug:?} specialist_groups.{group_slug} references unknown specialist {member:?}"
+                        ));
+                    }
                     if !seen_grouped.insert(member.as_str()) {
                         return Err(format!(
                             "mode {mode_slug:?}: specialist {member:?} appears in multiple specialist_groups (including {group_slug:?})"
@@ -686,6 +763,76 @@ impl PackRules {
                     return Err(format!(
                         "mode {mode_slug:?} scenario {sc_slug:?} references unknown map {:?}",
                         sc.map
+                    ));
+                }
+            }
+            for (group_slug, entries) in &mode.opening.opening_structures {
+                for entry in entries {
+                    if !self.structures.contains_key(&entry.structure) {
+                        return Err(format!(
+                            "mode {mode_slug:?} opening_structures.{group_slug} references unknown structure {:?}",
+                            entry.structure
+                        ));
+                    }
+                }
+            }
+            for (card_slug, card) in &mode.reinforcements.cards {
+                let table_hits = usize::from(self.equipments.contains_key(card_slug))
+                    + usize::from(self.specialists.contains_key(card_slug))
+                    + usize::from(self.tactics.contains_key(card_slug));
+                if table_hits == 0 {
+                    return Err(format!(
+                        "mode {mode_slug:?} reinforcement card {card_slug:?} does not exist in equipments, specialists, or tactics"
+                    ));
+                }
+                if table_hits > 1 {
+                    return Err(format!(
+                        "mode {mode_slug:?} reinforcement card {card_slug:?} is ambiguous across multiple entity tables"
+                    ));
+                }
+                for unit in &card.absent_units {
+                    if !self.units.contains_key(unit) {
+                        return Err(format!(
+                            "mode {mode_slug:?} reinforcement card {card_slug:?} absent_units references unknown unit {unit:?}"
+                        ));
+                    }
+                }
+                if let Some(share) = &card.supply_share {
+                    for unit in &share.units {
+                        if !self.units.contains_key(unit) {
+                            return Err(format!(
+                                "mode {mode_slug:?} reinforcement card {card_slug:?} supply_share references unknown unit {unit:?}"
+                            ));
+                        }
+                    }
+                }
+            }
+            for unit_card in &mode.reinforcements.unit_cards {
+                if !self.units.contains_key(&unit_card.unit) {
+                    return Err(format!(
+                        "mode {mode_slug:?} unit_card {:?} references unknown unit {:?}",
+                        unit_card.slug, unit_card.unit
+                    ));
+                }
+            }
+            for (spec_slug, unit_slugs) in &mode.reinforcements.prevented {
+                if !self.specialists.contains_key(spec_slug) {
+                    return Err(format!(
+                        "mode {mode_slug:?} reinforcements.prevented references unknown specialist {spec_slug:?}"
+                    ));
+                }
+                for unit in unit_slugs {
+                    if !self.units.contains_key(unit) {
+                        return Err(format!(
+                            "mode {mode_slug:?} reinforcements.prevented[{spec_slug:?}] references unknown unit {unit:?}"
+                        ));
+                    }
+                }
+            }
+            for unit_slug in mode.reinforcements.unit_cost_overrides.keys() {
+                if !self.units.contains_key(unit_slug) {
+                    return Err(format!(
+                        "mode {mode_slug:?} reinforcements.unit_cost_overrides references unknown unit {unit_slug:?}"
                     ));
                 }
             }
@@ -822,7 +969,7 @@ impl PackRules {
 
     /// Collects every distinct buff slug declared anywhere in these rules
     /// (world tower levels, inline unit/fortification skills, contraption
-    /// missiles, powers, and unified `effects[]` buff triggers / immunities).
+    /// missiles, tactics, and unified `effects[]` buff triggers / immunities).
     #[must_use]
     pub fn collect_all_buff_slugs(&self) -> BTreeSet<String> {
         let mut slugs = BTreeSet::new();
@@ -882,11 +1029,11 @@ impl PackRules {
                 slugs.insert(b.slug.clone());
             });
         }
-        for power in self.powers.values() {
+        for power in self.tactics.values() {
             match &power.effect {
-                PowerEffectSpec::Damage { buff: Some(b), .. }
-                | PowerEffectSpec::Terrain { buff: Some(b), .. }
-                | PowerEffectSpec::Buff { buff: b, .. } => {
+                TacticEffectSpec::Damage { buff: Some(b), .. }
+                | TacticEffectSpec::Terrain { buff: Some(b), .. }
+                | TacticEffectSpec::Buff { buff: b, .. } => {
                     slugs.insert(b.slug.clone());
                 }
                 _ => {}
@@ -944,11 +1091,11 @@ impl PackRules {
         for tpl in self.behaviors.values() {
             tpl.visit_buffs(|b| record_emp_buff(b, &mut slugs));
         }
-        for power in self.powers.values() {
+        for power in self.tactics.values() {
             match &power.effect {
-                PowerEffectSpec::Damage { buff: Some(b), .. }
-                | PowerEffectSpec::Terrain { buff: Some(b), .. }
-                | PowerEffectSpec::Buff { buff: b, .. } => record_emp_buff(b, &mut slugs),
+                TacticEffectSpec::Damage { buff: Some(b), .. }
+                | TacticEffectSpec::Terrain { buff: Some(b), .. }
+                | TacticEffectSpec::Buff { buff: b, .. } => record_emp_buff(b, &mut slugs),
                 _ => {}
             }
         }

@@ -1,0 +1,35 @@
+{
+  "cooldown": {
+    "initial": 0,
+    "spent": 3
+  },
+  "card": {
+    "supply": 100
+  },
+  "deployment": {
+    "positions": 2,
+    "shape": {
+      "type": "line",
+      "width": 50,
+      "length": 160
+    },
+    "map_rule": "overlap"
+  },
+  "effect": {
+    "category": "terrain",
+    "kind": "fog",
+    "count": 7,
+    "rounds": 1,
+    "start_time": 3,
+    "move_speed": 650,
+    "move_time": 4.5,
+    "interval": 0.2,
+    "buff": {
+      "slug": "smoke_range_debuff",
+      "duration": 1,
+      "step_time": 0.5,
+      "attack_range_rate": -0.35,
+      "extra_attack_range_rate": -0.35
+    }
+  }
+}

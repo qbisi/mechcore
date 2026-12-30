@@ -494,7 +494,7 @@
     "training_specialist": {"name": "Training Specialist"},
     "typhoon_specialist": {"name": "Typhoon Specialist"}
   },
-  "powers": {
+  "tactics": {
     "acid_blast": {"name": "Acid Blast"},
     "electromagnetic_blast": {"name": "Electromagnetic Blast"},
     "electromagnetic_impact": {"name": "Electromagnetic Impact"},

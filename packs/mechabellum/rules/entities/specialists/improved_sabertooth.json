@@ -1,0 +1,23 @@
+{
+  "card": {
+    "supply": 0
+  },
+  "economy": {
+    "unit_supply": 50,
+    "units": [
+      "sabertooth"
+    ]
+  },
+  "filter": {
+    "units": [
+      "sabertooth"
+    ]
+  },
+  "effects": [
+    {
+      "type": "stat_modifiers",
+      "max_life_rate": 0.2,
+      "attack_interval_add": -0.9
+    }
+  ]
+}

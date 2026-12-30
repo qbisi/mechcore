@@ -187,7 +187,7 @@ impl<'de> Deserialize<'de> for BuffDuration {
     }
 }
 
-/// Unified decimal buff/debuff specification shared across skills, powers, and
+/// Unified decimal buff/debuff specification shared across skills, tactics, and
 /// contraptions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1390,7 +1390,7 @@ pub struct BuffTerrainSpec {
 
 /// Shared internal compiled terrain payload used to unify semantic validation
 /// and oil-to-fire (`burning`) construction across weapon skills, battlefield
-/// powers, buff triggers, and behavior actions.
+/// tactics, buff triggers, and behavior actions.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TerrainSpec {
     pub kind: TerrainKind,

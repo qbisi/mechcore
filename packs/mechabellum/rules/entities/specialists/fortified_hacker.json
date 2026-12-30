@@ -1,0 +1,19 @@
+{
+  "card": {
+    "supply": 0
+  },
+  "filter": {
+    "units": [
+      "hacker"
+    ]
+  },
+  "effects": [
+    {
+      "type": "stat_modifiers",
+      "max_life_rate": 5,
+      "damage_rate": 0.2,
+      "move_speed_add": 5,
+      "attack_range_add": -35
+    }
+  ]
+}

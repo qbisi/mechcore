@@ -1,0 +1,19 @@
+{
+  "card": {
+    "supply": 0
+  },
+  "filter": {
+    "units": [
+      "rhino"
+    ]
+  },
+  "effects": [
+    {
+      "type": "behavior",
+      "template": "kill_count_damage_scaling",
+      "params": {
+        "damage_rate_per_kill": 0.1
+      }
+    }
+  ]
+}

@@ -331,8 +331,8 @@ impl Setup {
         reason = "resolves all opening tables from pack rules in one constructor"
     )]
     pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
-        let mode = rules
-            .primary_mode()
+        let (_, mode) = rules
+            .single_mode()?
             .ok_or_else(|| "pack rules define no game mode".to_owned())?;
         let opening = &mode.opening;
 

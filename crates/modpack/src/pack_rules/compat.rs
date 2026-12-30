@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    DeploymentActionKind, DeploymentTraitKind, Effect, PackRules, PowerEffectSpec, StructureSpec,
+    DeploymentActionKind, DeploymentTraitKind, Effect, PackRules, StructureSpec, TacticEffectSpec,
 };
 
 // ============================================================================
@@ -59,7 +59,7 @@ pub struct NativeIds {
     #[serde(default)]
     pub specialists: BTreeMap<String, i32>,
     #[serde(default)]
-    pub powers: BTreeMap<String, i32>,
+    pub tactics: BTreeMap<String, i32>,
     #[serde(default)]
     pub facility_actions: BTreeMap<String, i32>,
     #[serde(default)]
@@ -95,7 +95,7 @@ pub struct AliasesCatalog {
     #[serde(default)]
     pub specialists: BTreeMap<String, String>,
     #[serde(default)]
-    pub powers: BTreeMap<String, String>,
+    pub tactics: BTreeMap<String, String>,
     #[serde(default)]
     pub structures: BTreeMap<String, String>,
     #[serde(default)]
@@ -140,7 +140,7 @@ impl AliasesCatalog {
 
     #[must_use]
     pub fn power<'a>(&'a self, name: &'a str) -> &'a str {
-        self.powers.get(name).map_or(name, String::as_str)
+        self.tactics.get(name).map_or(name, String::as_str)
     }
 
     /// Alias for [`Self::power`] used by document migration code.
@@ -241,7 +241,7 @@ pub struct ResolvedIds {
     pub equipments: BTreeMap<String, i32>,
     pub specialists: BTreeMap<String, i32>,
     pub facility_upgrade_officers: BTreeMap<String, i32>,
-    pub powers: BTreeMap<String, i32>,
+    pub tactics: BTreeMap<String, i32>,
     pub facility_actions: BTreeMap<String, i32>,
     pub facility_upgrades: BTreeMap<String, i32>,
     pub starters: BTreeMap<String, i32>,
@@ -358,7 +358,7 @@ impl ResolvedIds {
 
         // Shared card/officer/opening ID space: keep synthesized IDs mutually
         // disjoint across specialists, facility_upgrade_officers,
-        // starters, equipments, and powers so Economy.cards, Economy.officers,
+        // starters, equipments, and tactics so Economy.cards, Economy.officers,
         // Economy.advance_teams, and ReinforcementConfig.cards never collide.
         let mut shared_used = BTreeSet::new();
         let mut shared_next: i32 = 1;
@@ -407,10 +407,10 @@ impl ResolvedIds {
             &mut shared_next,
             &mut used_prod_sources,
         )?;
-        out.powers = resolve_i32_shared(
-            "powers",
-            rules.powers.keys(),
-            native.map(|n| &n.powers),
+        out.tactics = resolve_i32_shared(
+            "tactics",
+            rules.tactics.keys(),
+            native.map(|n| &n.tactics),
             &mut shared_used,
             &mut shared_next,
         )?;
@@ -472,7 +472,7 @@ impl ResolvedIds {
             }
         }
 
-        if let Some(mode) = rules.primary_mode() {
+        if let Some((_, mode)) = rules.single_mode()? {
             out.starters = resolve_i32_shared(
                 "starters",
                 mode.opening.starters.keys(),
@@ -766,18 +766,18 @@ pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> Semanti
     let mut training_skills = Vec::new();
     let mut standing_shield_skills = Vec::new();
     let mut standing_oil_skills = Vec::new();
-    for (slug, power) in &rules.powers {
-        let Some(&pid) = ids.powers.get(slug) else {
+    for (slug, power) in &rules.tactics {
+        let Some(&pid) = ids.tactics.get(slug) else {
             continue;
         };
         match power.effect {
-            PowerEffectSpec::DeploymentAction { action } => match action {
+            TacticEffectSpec::DeploymentAction { action } => match action {
                 DeploymentActionKind::Redeploy => redeploy_skills.push(pid),
                 DeploymentActionKind::Recovery => recovery_skills.push(pid),
                 DeploymentActionKind::Training => training_skills.push(pid),
             },
-            PowerEffectSpec::Shield { .. } => standing_shield_skills.push(pid),
-            PowerEffectSpec::Terrain { .. } if power.is_recoverable_standing_oil() => {
+            TacticEffectSpec::Shield { .. } => standing_shield_skills.push(pid),
+            TacticEffectSpec::Terrain { .. } if power.is_recoverable_standing_oil() => {
                 standing_oil_skills.push(pid);
             }
             _ => {}

@@ -367,7 +367,8 @@ fn read_territory_for_map(
 }
 
 fn read_maps(rules: &PackRules, ids: &ResolvedIds) -> Result<MapDefaults, String> {
-    let map_entries: Vec<(i32, &str)> = if let Some(mode) = rules.primary_mode() {
+    let single_mode = rules.single_mode()?;
+    let map_entries: Vec<(i32, &str)> = if let Some((_, mode)) = single_mode {
         mode.opening
             .scenarios
             .iter()
@@ -393,7 +394,7 @@ fn read_maps(rules: &PackRules, ids: &ResolvedIds) -> Result<MapDefaults, String
             .collect::<Result<Vec<_>, String>>()?
     };
 
-    let default_map_id = if let Some(mode) = rules.primary_mode() {
+    let default_map_id = if let Some((_, mode)) = single_mode {
         *ids.scenarios
             .get(&mode.opening.default_scenario)
             .ok_or_else(|| {

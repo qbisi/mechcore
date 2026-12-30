@@ -1,0 +1,8 @@
+{
+  "card": {
+    "supply": 100
+  },
+  "economy": {
+    "technology_supply": -50
+  }
+}

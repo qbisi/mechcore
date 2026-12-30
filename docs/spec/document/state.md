@@ -278,7 +278,7 @@ reinforce_pool: [supply_specialist, laser_sights, extended_range_fortress]
 - **`tech_loadout`（仅独立状态）**：声明本阵营可研科技白名单（`"full"` 或按单位分组的 `{unit: [tech, ...]}` 映射）；在段内状态中由 `match` 头文件统一承载。
 - **`unlocked_units`**：商店中已解锁可购买的单位类型列表，使用蛇形英文名，按单位 ID 升序排列。互补的“未解锁列表”及无标准变动的 `MaxUnlockCount` 均不写入。
 - **`shop`（仅独立部署态可选）**：包含 `buys_remaining`、`unlocks_remaining`、`contraptions_remaining` 三个非负整数字段，记录本回合当前剩余限额。
-  - 回合开启时，所有限额完全由 `officers` 与当前 `ModPack`（`rules/tactics/specialists.json` 与模式经济规则）确定性决定：**2 次购买 + 每名 Additional Deployment Slot（`10004`）加 1 次、1 次解锁、8 次装置释放**。因此**段内开局状态不保存 `shop`**（写即拒绝）；独立状态处于部署过程中时写出 `shop`，使下游可在不重放前置决策的情况下继续校验下一动作的次数限制。
+  - 回合开启时，所有限额完全由 `officers` 与当前 `ModPack`（`rules/entities/specialists/<slug>.json` 与模式经济规则）确定性决定：**2 次购买 + 每名 Additional Deployment Slot（`10004`）加 1 次、1 次解锁、8 次装置释放**。因此**段内开局状态不保存 `shop`**（写即拒绝）；独立状态处于部署过程中时写出 `shop`，使下游可在不重放前置决策的情况下继续校验下一动作的次数限制。
 - **`next_index`**：单调递增索引分配器 `{unit: <i32>, contraption: <i32>}`，无论列表是否为空始终显式写出。
   - 每购买、发牌或军官交付一队单位即推进 `next_index.unit`，每放置一件装置即推进 `next_index.contraption`。已阵亡、消耗或回收的索引永不复用。
   - 分配器不仅给出下一个可用编号，也承载了对象列表无法体现的**状态差异**（例如在历史回放比较或状态 diff 时，识别曾经购买或消耗过哪些槽位）。
@@ -364,13 +364,13 @@ battle_skills:
 
 - **`index`**：技能加入面板时分配的终身槽位号，`release_commander_skill` 通过该索引寻址。面板只追加不缩减、不重排，支持同一技能 ID 在面板中拥有多个独立槽位。
 - **`name`** / **`cooldown`**：技能蛇形名称与当前剩余冷却回合数。
-  - 新技能加入面板时取当前 `ModPack` `rules/tactics/powers.json` 中该技能的 `cooldown.initial`（部分高阶技能为 `1`）；
+  - 新技能加入面板时取当前 `ModPack` `rules/entities/tactics/<slug>.json` 中该技能的 `cooldown.initial`（部分高阶技能为 `1`）；
   - 每个新回合开启时，上一回合曾释放（含部署期释放）的槽位重置为该技能的 `cooldown.spent`，其余未释放槽位递减 `1`（下限 `0`）。
 - **`standing`**：先前回合遗留在场上的技能造物列表（无滞留物时省略）。仅护盾类（`effect.category == "shield"`）与跨回合线式油污类（`deployment.shape.type == "line"`、`effect.category == "terrain"`、`effect.kind == "oil"` 且 `effect.rounds == 2`）战场技能允许携带 `standing`（标准 1v1 中对应 `shield_airdrop` 与 `sticky_oil_bomb`），其余技能若带该字段按名字拒绝；同一槽位在先后回合可留下多个滞留物。
 - **`release`（仅部署态）**：记录本回合对该槽位执行 `release_commander_skill` 后的释放信息；开局态下必须省略。
   - 战斗释放（投放战场技能）：包含 0-based 释放顺序号 `order` 与 `target`；
   - 部署期释放（`field_recovery`、`redeployment`、`intensive_training`）：已即时改写状态，只保留 `target` 而省略 `order`。
-  - **`target` 三态互斥**：采用 `{area: [...]}`、`{unit: <index>}`、`{construction: <index>}` 三种纯 YAML 单键映射之一（见 [action.md](action.md)）。指向单位/建筑时状态只保存已解析的对象 `index`，不保留外部回放里的指针点击坐标；`area` 点列长度须匹配当前 `ModPack` `rules/tactics/powers.json` 中该技能的 `deployment.positions` 定义。
+  - **`target` 三态互斥**：采用 `{area: [...]}`、`{unit: <index>}`、`{construction: <index>}` 三种纯 YAML 单键映射之一（见 [action.md](action.md)）。指向单位/建筑时状态只保存已解析的对象 `index`，不保留外部回放里的指针点击坐标；`area` 点列长度须匹配当前 `ModPack` `rules/entities/tactics/<slug>.json` 中该技能的 `deployment.positions` 定义。
 
 #### 4. 展开态战场技能与 `sub_effects` 字段
 

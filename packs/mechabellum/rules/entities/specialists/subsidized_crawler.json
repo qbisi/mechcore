@@ -1,0 +1,11 @@
+{
+  "card": {
+    "supply": 100
+  },
+  "economy": {
+    "upgrade_supply": -50,
+    "units": [
+      "crawler"
+    ]
+  }
+}

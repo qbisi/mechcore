@@ -143,7 +143,7 @@ layout = project(fight)
 
 当通过 `convert --to fight --expanded` 或 `rpc simulate`（`"outcome"` 预设）输出展开战果时，双方 `outcome.{blue, red}` 须完整且一致地展开（不得两侧混用紧凑/展开或在同一条列表内夹杂局部展开字段）：
 
-- **不冗余复制静态规则字段**：成员数（`rules.units.<name>.formation.members` / `rules.powers.<name>.effect.max_count`）与建筑节数（`rules.structures.<name>.segment_offsets.len()`）属静态配置，由消费者经 [`rules`](../mechcore/rpc.md#rules请求) 获取，不写入 `outcome`。
+- **不冗余复制静态规则字段**：成员数（`rules.units.<name>.formation.members` / `rules.tactics.<name>.effect.max_count`）与建筑节数（`rules.structures.<name>.segment_offsets.len()`）属静态配置，由消费者经 [`rules`](../mechcore/rpc.md#rules请求) 获取，不写入 `outcome`。
 - **阵营总分与归因对齐**：
   - `score`：本方最终核心得分总计（非负整数），恒等于对方 `core_damage`（`blue.score == red.core_damage`、`red.score == blue.core_damage`）；
   - `dynamic_score`：本方自有动态生成单位（非 `battle_skills` 空投，如产卵、分裂、复活召唤等）存活贡献的得分；

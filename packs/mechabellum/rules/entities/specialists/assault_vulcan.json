@@ -1,0 +1,18 @@
+{
+  "card": {
+    "supply": 0
+  },
+  "filter": {
+    "units": [
+      "vulcan"
+    ]
+  },
+  "effects": [
+    {
+      "type": "stat_modifiers",
+      "max_life_rate": 0.4,
+      "move_speed_add": 3,
+      "attack_range_add": -10
+    }
+  ]
+}

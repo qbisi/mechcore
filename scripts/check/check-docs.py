@@ -23,14 +23,8 @@ REPO = Path(__file__).resolve().parents[2]
 
 SLUG_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
-TACTICS_FILES = (
-    "equipments.json",
-    "specialists.json",
-    "powers.json",
-    "facilities.json",
-)
-
 MODE_FILES = (
+    "mode.json",
     "economy.json",
     "opening.json",
     "reinforcements.json",
@@ -373,11 +367,19 @@ def _check_modpack_v2(
         if "behaviors" in u_obj:
             fail(f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: legacy unit behaviors[] must not exist")
 
+    if (rules_dir / "modes").exists():
+        fail(f"{pack_rel}/{rules_rel}/modes: modes/ belongs at the pack root")
+    for retired in ("equipments.json", "specialists.json", "powers.json"):
+        if (rules_dir / "tactics" / retired).exists():
+            fail(f"{pack_rel}/{rules_rel}/tactics/{retired}: obsolete; use entities/<group>/<slug>.json")
+
     # 3. rules/entities/structures/*.json
     structures_dir = rules_dir / "entities" / "structures"
     struct_files = sorted(structures_dir.glob("*.json")) if structures_dir.is_dir() else []
     struct_by_slug = {}
     for sf in struct_files:
+        if not SLUG_RE.fullmatch(sf.stem):
+            fail(f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}: invalid structure slug")
         s_obj = _load_json_object(sf, f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}", fail)
         if s_obj is not None:
             _check_rules_purity(s_obj, f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}", fail)
@@ -394,16 +396,25 @@ def _check_modpack_v2(
     contraptions_dir = rules_dir / "entities" / "contraptions"
     if contraptions_dir.is_dir():
         for cf in sorted(contraptions_dir.glob("*.json")):
+            if not SLUG_RE.fullmatch(cf.stem):
+                fail(f"{pack_rel}/{rules_rel}/entities/contraptions/{cf.name}: invalid contraption slug")
             c_obj = _load_json_object(cf, f"{pack_rel}/{rules_rel}/entities/contraptions/{cf.name}", fail)
             if c_obj is not None:
                 _check_rules_purity(c_obj, f"{pack_rel}/{rules_rel}/entities/contraptions/{cf.name}", fail)
 
-    # 5. rules/tactics/*.json
-    tactics_dir = rules_dir / "tactics"
-    for name in TACTICS_FILES:
-        t_obj = _load_json_object(tactics_dir / name, f"{pack_rel}/{rules_rel}/tactics/{name}", fail)
-        if t_obj is not None:
-            _check_rules_purity(t_obj, f"{pack_rel}/{rules_rel}/tactics/{name}", fail)
+    for group in ("equipments", "specialists", "tactics"):
+        for path in sorted((rules_dir / "entities" / group).glob("*.json")):
+            rel = f"{pack_rel}/{rules_rel}/entities/{group}/{path.name}"
+            if not SLUG_RE.fullmatch(path.stem):
+                fail(f"{rel}: invalid entity slug")
+            item = _load_json_object(path, rel, fail)
+            if item is not None:
+                _check_rules_purity(item, rel, fail)
+
+    rel = f"{pack_rel}/{rules_rel}/tactics/facilities.json"
+    facilities = _load_json_object(rules_dir / "tactics/facilities.json", rel, fail)
+    if facilities is not None:
+        _check_rules_purity(facilities, rel, fail)
 
     # 6. rules/maps/*.json
     maps_dir = rules_dir / "maps"
@@ -411,6 +422,8 @@ def _check_modpack_v2(
     if not map_files:
         fail(f"{pack_rel}/{rules_rel}/maps/: missing map files")
     for mf in map_files:
+        if not SLUG_RE.fullmatch(mf.stem):
+            fail(f"{pack_rel}/{rules_rel}/maps/{mf.name}: invalid map slug")
         m_obj = _load_json_object(mf, f"{pack_rel}/{rules_rel}/maps/{mf.name}", fail)
         if m_obj is None:
             continue
@@ -423,22 +436,29 @@ def _check_modpack_v2(
             if not isinstance(crystal.get("x"), int) or not isinstance(crystal.get("z"), int):
                 fail(f"{pack_rel}/{rules_rel}/maps/{mf.name}: crystals[{idx}] x/z must be integer meters")
 
-    # 7. rules/modes/<mode>/{economy,opening,reinforcements}.json
-    modes_dir = rules_dir / "modes"
+    # 7. modes/<mode>/{mode,economy,opening,reinforcements}.json
+    modes_dir = pack_dir / "modes"
     if modes_dir.is_dir():
         for mode_sub in sorted(p for p in modes_dir.iterdir() if p.is_dir()):
+            if not SLUG_RE.fullmatch(mode_sub.name):
+                fail(f"{pack_rel}/modes/{mode_sub.name}: invalid mode slug")
             for name in MODE_FILES:
                 m_obj = _load_json_object(
                     mode_sub / name,
-                    f"{pack_rel}/{rules_rel}/modes/{mode_sub.name}/{name}",
+                    f"{pack_rel}/modes/{mode_sub.name}/{name}",
                     fail,
                 )
                 if m_obj is not None:
                     _check_rules_purity(
                         m_obj,
-                        f"{pack_rel}/{rules_rel}/modes/{mode_sub.name}/{name}",
+                        f"{pack_rel}/modes/{mode_sub.name}/{name}",
                         fail,
                     )
+                    if name == "mode.json" and m_obj.get("driver") != "standard":
+                        fail(
+                            f"{pack_rel}/modes/{mode_sub.name}/mode.json: "
+                            f"unsupported driver {m_obj.get('driver')!r}; expected 'standard'"
+                        )
 
     # 8. Optional compile-time typed behavior templates (`rules/behaviors/*.json`),
     #    discriminated by `kind: "skill"` (default) vs `kind: "movement"`.

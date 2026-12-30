@@ -1,5 +1,5 @@
 use mechcore_modpack::{
-    pack_rules::{PowerSpec, SpecialistSpec},
+    pack_rules::{SpecialistSpec, TacticSpec},
     skills::WeaponLayout,
 };
 
@@ -219,7 +219,7 @@ fn rotated_formation_swaps_config_footprint_without_rotating_unit_facing() {
 fn non_combat_and_invalid_waypoint_powers_fail_closed() {
     let mut draft = PackDraft::sandbox();
     draft.rules_mut(|rules| {
-        let beacon: PowerSpec = serde_json::from_str(
+        let beacon: TacticSpec = serde_json::from_str(
             r#"{
                 "cooldown": {"initial": 0, "spent": 0},
                 "card": {"supply": 0},
@@ -232,7 +232,7 @@ fn non_combat_and_invalid_waypoint_powers_fail_closed() {
             }"#,
         )
         .unwrap();
-        rules.powers.insert("mobile_beacon".to_owned(), beacon);
+        rules.tactics.insert("mobile_beacon".to_owned(), beacon);
     });
     let catalog = draft.compile();
 

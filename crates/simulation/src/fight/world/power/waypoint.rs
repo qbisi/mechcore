@@ -1,4 +1,4 @@
-//! Waypoint movement commands issued by path-based battlefield powers.
+//! Waypoint movement commands issued by path-based battlefield tactics.
 //!
 //! Stored in a sparse side-table (`WaypointSystem`) on [`PowerSystem`] so
 //! [`Actor`] carries zero waypoint bloat when no path power is active. At
@@ -139,13 +139,13 @@ impl Simulation {
     /// Returns whether `unit_id` currently follows an active waypoint command.
     #[inline]
     pub(in crate::fight) fn has_waypoint_command(&self, unit_id: u64) -> bool {
-        self.powers.waypoints.has_command(unit_id)
+        self.tactics.waypoints.has_command(unit_id)
     }
 
     /// Cancels any active waypoint command on `unit_id`, restoring automatic movement.
     #[inline]
     pub(in crate::fight) fn clear_waypoint_command(&mut self, unit_id: u64) {
-        self.powers.waypoints.clear(unit_id);
+        self.tactics.waypoints.clear(unit_id);
     }
 
     /// Assigns a waypoint path release to all allied units overlapping its
@@ -172,7 +172,7 @@ impl Simulation {
             // A unit already walking a path of its own side keeps it.
             if actor.placement.team != team
                 || !actor.alive()
-                || self.powers.waypoints.has_command(unit_id)
+                || self.tactics.waypoints.has_command(unit_id)
             {
                 continue;
             }
@@ -191,14 +191,14 @@ impl Simulation {
             actor.aim_rotation = actor.body_rotation;
             actor.set_weapon_rotation(facing);
             actor.target_query_source_rotation_q32 = facing;
-            self.powers.waypoints.commands.insert(unit_id, command);
+            self.tactics.waypoints.commands.insert(unit_id, command);
         }
     }
 
     /// Computes the movement destination for a unit following a waypoint command,
     /// stopping `REACH_Q32` short of the projected target point.
     pub(in crate::fight) fn command_move_point(&self, actor_id: u64) -> Option<(i64, i64)> {
-        let command = self.powers.waypoints.commands.get(&actor_id)?;
+        let command = self.tactics.waypoints.commands.get(&actor_id)?;
         let actor = &self.actors[&actor_id];
         let delta_x = command.point.0.saturating_sub(actor.x_q32);
         let delta_z = command.point.1.saturating_sub(actor.z_q32);
@@ -218,7 +218,7 @@ impl Simulation {
     /// while attacking. Melee units stop; ranged units stop only when an enemy
     /// lies near the remaining segment within their reach.
     pub(in crate::fight) fn command_attack_moves(&self, actor_id: u64) -> bool {
-        let Some(command) = self.powers.waypoints.commands.get(&actor_id) else {
+        let Some(command) = self.tactics.waypoints.commands.get(&actor_id) else {
             return false;
         };
         let actor = &self.actors[&actor_id];
@@ -277,7 +277,7 @@ impl Simulation {
     /// `REACH_Q32` of its current target point. Returns `true` when the command
     /// completed on this call.
     pub(in crate::fight) fn perform_command(&mut self, actor_id: u64) -> bool {
-        if self.powers.waypoints.commands.is_empty() {
+        if self.tactics.waypoints.commands.is_empty() {
             return false;
         }
         let Some(actor) = self.actors.get(&actor_id) else {
@@ -291,7 +291,7 @@ impl Simulation {
             actor.z_q32,
             space_to_q32(actor.rules.collision_radius()),
         );
-        let Some(command) = self.powers.waypoints.commands.get_mut(&actor_id) else {
+        let Some(command) = self.tactics.waypoints.commands.get_mut(&actor_id) else {
             return false;
         };
         let distance = native_q32_magnitude(
@@ -307,7 +307,7 @@ impl Simulation {
             command.refresh_point();
             false
         } else {
-            self.powers.waypoints.commands.remove(&actor_id);
+            self.tactics.waypoints.commands.remove(&actor_id);
             true
         }
     }

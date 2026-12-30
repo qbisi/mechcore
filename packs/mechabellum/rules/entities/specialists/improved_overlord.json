@@ -1,0 +1,24 @@
+{
+  "card": {
+    "supply": 50
+  },
+  "economy": {
+    "unit_supply": 100,
+    "units": [
+      "overlord"
+    ]
+  },
+  "filter": {
+    "units": [
+      "overlord"
+    ]
+  },
+  "effects": [
+    {
+      "type": "stat_modifiers",
+      "max_life_rate": 0.2,
+      "damage_rate": 0.2,
+      "splash_range_add": 5
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "card": {
+    "supply": 200
+  },
+  "filter": {
+    "size": "huge"
+  },
+  "effects": [
+    {
+      "type": "production",
+      "trigger": "periodic",
+      "spec": {
+        "unit": "sledgehammer",
+        "level": 1,
+        "max_batch": 7,
+        "max_alive": 20,
+        "per_time": 2,
+        "appear": "transition",
+        "interval": 13,
+        "offsets": [
+          {
+            "x": 24,
+            "z": 15
+          },
+          {
+            "x": -24,
+            "z": 15
+          }
+        ]
+      }
+    }
+  ]
+}

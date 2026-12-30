@@ -1,0 +1,12 @@
+{
+  "card": {
+    "supply": 100
+  },
+  "economy": {
+    "equipments": [
+      "basic_fire_control_system",
+      "basic_fire_control_system",
+      "basic_fire_control_system"
+    ]
+  }
+}

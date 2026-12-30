@@ -494,7 +494,7 @@
     "training_specialist": {"name": "训练专家"},
     "typhoon_specialist": {"name": "台风专家"}
   },
-  "powers": {
+  "tactics": {
     "acid_blast": {"name": "酸液弹"},
     "electromagnetic_blast": {"name": "巨型电磁冲击"},
     "electromagnetic_impact": {"name": "电磁冲击"},

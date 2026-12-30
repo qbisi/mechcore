@@ -1388,7 +1388,7 @@ pub(crate) struct SimulationConfig {
     pub(crate) units: UnitConfigs,
     pub(crate) structures: crate::layout::StructureConfigs,
     pub(crate) contraptions: crate::layout::ContraptionConfigs,
-    pub(crate) powers: crate::layout::PowerConfigs,
+    pub(crate) tactics: crate::layout::PowerConfigs,
     pub(crate) towers: TowersConfig,
     pub(crate) maps: MapsConfig,
     pub(crate) super_deployment: SuperDeploymentConfig,
@@ -1487,7 +1487,7 @@ impl SimulationConfig {
         let units = UnitConfigs::from_document(doc)?;
         let structures = crate::layout::StructureConfigs::from_document(doc)?;
         let contraptions = crate::layout::ContraptionConfigs::from_document(doc)?;
-        let powers = crate::layout::PowerConfigs::from_document(doc)?;
+        let tactics = crate::layout::PowerConfigs::from_document(doc)?;
         let super_deployment = SuperDeploymentConfig::from_document(doc)?;
         let ground_fire = GroundFireConfig::from_document(doc)?;
         Ok(Self {
@@ -1495,7 +1495,7 @@ impl SimulationConfig {
             units,
             structures,
             contraptions,
-            powers,
+            tactics,
             towers,
             maps,
             super_deployment,
@@ -1527,8 +1527,9 @@ impl TowersConfig {
         }
 
         let default_map_slug = rules
-            .primary_mode()
-            .and_then(|mode| mode.opening.scenarios.get(&mode.opening.default_scenario))
+            .single_mode()
+            .map_err(Error::new)?
+            .and_then(|(_, mode)| mode.opening.scenarios.get(&mode.opening.default_scenario))
             .map(|scenario| scenario.map.as_str())
             .or_else(|| rules.maps.keys().next().map(String::as_str))
             .ok_or_else(|| Error::new("pack defines no map for tower placement"))?;
@@ -1659,7 +1660,7 @@ impl MapsConfig {
         let rules = &doc.rules;
         let ids = &doc.ids;
         let mut maps = BTreeMap::new();
-        if let Some(mode) = rules.primary_mode() {
+        if let Some((_, mode)) = rules.single_mode().map_err(Error::new)? {
             for (scenario_slug, scenario) in &mode.opening.scenarios {
                 let &map_id = ids.scenarios.get(scenario_slug).ok_or_else(|| {
                     Error::new(format!("scenario {scenario_slug:?} has no resolved map id"))

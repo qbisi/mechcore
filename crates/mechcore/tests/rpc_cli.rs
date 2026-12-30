@@ -1268,7 +1268,7 @@ fn rpc_rules_export_and_param_validation() {
     assert_eq!(cat1["facility_upgrades"].as_object().unwrap().len(), 7);
     assert_eq!(cat1["equipments"].as_object().unwrap().len(), 28);
     assert_eq!(cat1["facility_actions"].as_object().unwrap().len(), 5);
-    assert_eq!(cat1["powers"].as_object().unwrap().len(), 25);
+    assert_eq!(cat1["tactics"].as_object().unwrap().len(), 25);
     let mode = &cat1["modes"]["standard_1v1"];
     assert_eq!(mode["opening"]["starters"].as_object().unwrap().len(), 29);
     let unit_cards = mode["reinforcements"]["unit_cards"].as_array().unwrap();
@@ -1281,17 +1281,20 @@ fn rpc_rules_export_and_param_validation() {
         491
     );
     assert_eq!(
-        cat1["powers"]["orbital_bombardment"]["deployment"]["shape"]["type"],
+        cat1["tactics"]["orbital_bombardment"]["deployment"]["shape"]["type"],
         "random_circle"
     );
-    assert_eq!(cat1["powers"]["orbital_bombardment"]["effect"]["count"], 15);
     assert_eq!(
-        cat1["powers"]["ion_blast"]["deployment"]["shape"]["type"],
+        cat1["tactics"]["orbital_bombardment"]["effect"]["count"],
+        15
+    );
+    assert_eq!(
+        cat1["tactics"]["ion_blast"]["deployment"]["shape"]["type"],
         "line"
     );
-    assert_eq!(cat1["powers"]["ion_blast"]["effect"]["count"], 60);
+    assert_eq!(cat1["tactics"]["ion_blast"]["effect"]["count"], 60);
     assert_eq!(
-        cat1["powers"]["sticky_oil_bomb"]["effect"]["category"],
+        cat1["tactics"]["sticky_oil_bomb"]["effect"]["category"],
         "terrain"
     );
     let parsed: mechcore_modpack::PackRules =

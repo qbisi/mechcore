@@ -303,7 +303,7 @@ pub struct ContraptionPlacement {
 /// The two are told apart by which field the entry carries, `positions` or
 /// `standing`, and an entry carrying both or neither is refused. A standing
 /// entry preserves the actual skill `type_name` that created it so multiple
-/// shield or oil powers can coexist unambiguously.
+/// shield or oil tactics can coexist unambiguously.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(try_from = "BattleSkillFields", into = "BattleSkillFields")]
 pub enum BattleSkillEntry {

@@ -1,0 +1,13 @@
+{
+  "opening_core_hp": -300,
+  "economy": {
+    "active_round": [
+      4
+    ],
+    "opening_unit": {
+      "unit": "typhoon",
+      "level": 1,
+      "unlock_round": 1
+    }
+  }
+}

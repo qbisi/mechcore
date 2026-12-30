@@ -22,17 +22,17 @@ use crate::{
 };
 
 mod contraptions;
-mod powers;
 mod structures;
+mod tactics;
 pub(crate) use contraptions::{
     CompiledContraption, CompiledContraptionBuff, CompiledInterceptorContraption,
     CompiledMissileContraption, CompiledShieldContraption, ContraptionConfigs,
 };
-pub(crate) use powers::{
+pub(crate) use structures::{StructureBlock, StructureConfigs};
+pub(crate) use tactics::{
     CompiledBattleSkill, CompiledPowerEffect, CompiledPowerShape, CompiledStandingOil,
     CompiledStandingShield, PowerConfigs,
 };
-pub(crate) use structures::{StructureBlock, StructureConfigs};
 
 #[derive(Debug, Clone)]
 pub(crate) struct Placement {
@@ -131,7 +131,7 @@ pub(crate) struct CompiledLayout {
     pub(crate) standing_shields: Vec<CompiledStandingShield>,
     /// Prior-round standing battlefield oil fields across both sides.
     pub(crate) standing_oil: Vec<CompiledStandingOil>,
-    /// Released battlefield powers (`battle_skills`) across both sides, blue then red.
+    /// Released battlefield tactics (`battle_skills`) across both sides, blue then red.
     pub(crate) battle_skills: Vec<CompiledBattleSkill>,
     /// `(team, formation_index)` pairs of formations persisting from earlier rounds.
     pub(crate) legacy: BTreeSet<(u32, i32)>,
@@ -185,7 +185,7 @@ pub(crate) struct CompiledLayout {
     pub(crate) death_summons_on_death: BTreeMap<(u32, i32), BoundDeathSummon>,
     /// Per-formation delayed rebirth descriptor.
     pub(crate) rebirths: BTreeMap<(u32, i32), BoundRebirth>,
-    /// Precompiled level-1 loadouts for support battlefield powers keyed by `(team, unit_type_id)`.
+    /// Precompiled level-1 loadouts for support battlefield tactics keyed by `(team, unit_type_id)`.
     pub(crate) support_power_loadouts: BTreeMap<(u32, u32), CompiledUnitLoadout>,
     /// Precompiled death-summon loadouts keyed by `(team, unit_type_id, level)`
     /// across own and control-reachable opposing parents.
@@ -533,7 +533,7 @@ fn compile_plan_with_units(
             if let Some(compiled) = refused.hold(
                 catalog
                     .config
-                    .powers
+                    .tactics
                     .compile_standing_shield(team, shield)
                     .map_err(|error| error.context(format!("side {name}"))),
             ) {
@@ -544,7 +544,7 @@ fn compile_plan_with_units(
             if let Some(compiled) = refused.hold(
                 catalog
                     .config
-                    .powers
+                    .tactics
                     .compile_standing_oil(team, oil)
                     .map_err(|error| error.context(format!("side {name}"))),
             ) {
@@ -556,7 +556,7 @@ fn compile_plan_with_units(
             if let Some(compiled) = refused.hold(
                 catalog
                     .config
-                    .powers
+                    .tactics
                     .compile_battle_skill(team, release_ordinal_offset + ordinal, skill)
                     .map_err(|error| error.context(format!("side {name}"))),
             ) {

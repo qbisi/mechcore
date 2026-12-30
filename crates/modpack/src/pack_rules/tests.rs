@@ -288,8 +288,8 @@ fn validate_terrain_power_json(
     dep: BattleSkillDeploymentSpec,
     json: serde_json::Value,
 ) -> Result<(), String> {
-    let power = PowerSpec {
-        cooldown: PowerCooldownSpec {
+    let power = TacticSpec {
+        cooldown: TacticCooldownSpec {
             initial: 0,
             spent: 1,
         },
@@ -437,12 +437,12 @@ fn terrain_power_enforces_cross_round_scope_and_burning_derivation() {
 #[test]
 fn semantic_bindings_collect_multiple_standing_powers_without_overwrite() {
     let mut rules = (*reference_pack().rules).clone();
-    let shield_base = rules.powers["shield_drop"].clone();
-    let oil_base = rules.powers["oil_drop"].clone();
-    rules.powers.insert("zz_shield".to_owned(), shield_base);
-    rules.powers.insert("zz_oil".to_owned(), oil_base);
+    let shield_base = rules.tactics["shield_drop"].clone();
+    let oil_base = rules.tactics["oil_drop"].clone();
+    rules.tactics.insert("zz_shield".to_owned(), shield_base);
+    rules.tactics.insert("zz_oil".to_owned(), oil_base);
     // Single-round circle oil is NOT a recoverable standing oil power.
-    rules.powers.insert(
+    rules.tactics.insert(
         "zz_single_oil".to_owned(),
         serde_json::from_str(
             r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":20},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":1,"rounds":1,"start_time":0,"fire_life_time":5}}"#,
@@ -455,30 +455,32 @@ fn semantic_bindings_collect_multiple_standing_powers_without_overwrite() {
     assert!(
         bindings
             .standing_shield_skills
-            .contains(&ids.powers["shield_drop"])
+            .contains(&ids.tactics["shield_drop"])
             && bindings
                 .standing_shield_skills
-                .contains(&ids.powers["zz_shield"])
+                .contains(&ids.tactics["zz_shield"])
     );
     assert!(
         bindings
             .standing_oil_skills
-            .contains(&ids.powers["oil_drop"])
-            && bindings.standing_oil_skills.contains(&ids.powers["zz_oil"])
+            .contains(&ids.tactics["oil_drop"])
+            && bindings
+                .standing_oil_skills
+                .contains(&ids.tactics["zz_oil"])
     );
     assert!(
         !bindings
             .standing_oil_skills
-            .contains(&ids.powers["zz_single_oil"])
+            .contains(&ids.tactics["zz_single_oil"])
     );
 }
 
 #[test]
 fn power_spec_validation_enforces_bounds_fail_closed() {
-    let parse_power = |json: &str| -> PowerSpec {
+    let parse_power = |json: &str| -> TacticSpec {
         serde_json::from_str(json).unwrap_or_else(|e| panic!("failed to parse {json}: {e}"))
     };
-    let validate_power = |spec: &PowerSpec| -> std::result::Result<(), String> {
+    let validate_power = |spec: &TacticSpec| -> std::result::Result<(), String> {
         spec.validate(&BTreeMap::new(), "test_power")
     };
     let valid = [
@@ -942,7 +944,7 @@ fn production_rebirth_schema_cleanup_and_unit_max_level_bounds() {
         assert!(serde_json::from_str::<ProductionEffect>(bad).is_err());
     }
     // Battlefield support power retains `start_time`.
-    let support: PowerSpec = serde_json::from_str(
+    let support: TacticSpec = serde_json::from_str(
         r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":20},"map_rule":"overlap"},"effect":{"category":"support","unit":"trooper","max_count":4,"per_time":1,"appear":"immediate","start_time":3,"create_interval":0.5}}"#,
     )
     .unwrap();

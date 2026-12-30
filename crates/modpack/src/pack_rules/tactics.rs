@@ -1,4 +1,4 @@
-//! Tactical cards, equipments, specialists, battlefield powers, and facility rules (`rules/tactics/*.json`).
+//! Tactical cards, equipments, specialists, battlefield tactics, and facility rules (`rules/entities/*/*.json and rules/tactics/facilities.json`).
 
 use std::collections::BTreeMap;
 
@@ -10,7 +10,7 @@ use super::{
 };
 
 // ============================================================================
-// Tactics (rules/tactics/*.json)
+// Tactics (rules/entities/*/*.json and rules/tactics/facilities.json)
 // ============================================================================
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,7 +74,7 @@ pub struct SpecialistEconomySpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub equipments: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub powers: Vec<String>,
+    pub tactics: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opening_unit: Option<SpecialistOpeningUnitSpec>,
 }
@@ -98,7 +98,7 @@ pub struct SpecialistSpec {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PowerCooldownSpec {
+pub struct TacticCooldownSpec {
     pub initial: i32,
     pub spent: i32,
 }
@@ -168,7 +168,7 @@ pub enum BattleSkillMapRuleSpec {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "category", rename_all = "snake_case", deny_unknown_fields)]
-pub enum PowerEffectSpec {
+pub enum TacticEffectSpec {
     Damage {
         damage: i64,
         count: u32,
@@ -389,7 +389,7 @@ fn validate_terrain_power(
     )
 }
 
-impl PowerEffectSpec {
+impl TacticEffectSpec {
     pub(super) fn validate(
         &self,
         units: &BTreeMap<String, UnitSpec>,
@@ -491,21 +491,21 @@ impl PowerEffectSpec {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PowerSpec {
-    pub cooldown: PowerCooldownSpec,
+pub struct TacticSpec {
+    pub cooldown: TacticCooldownSpec,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<CardEconomy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deployment: Option<BattleSkillDeploymentSpec>,
-    pub effect: PowerEffectSpec,
+    pub effect: TacticEffectSpec,
 }
 
-impl PowerSpec {
+impl TacticSpec {
     /// Whether this power creates a standing battlefield shield that can
     /// persist across rounds.
     #[must_use]
     pub const fn is_standing_shield(&self) -> bool {
-        matches!(self.effect, PowerEffectSpec::Shield { .. })
+        matches!(self.effect, TacticEffectSpec::Shield { .. })
     }
 
     /// Whether this power creates oil terrain (single-round or cross-round).
@@ -513,7 +513,7 @@ impl PowerSpec {
     pub const fn is_oil_terrain(&self) -> bool {
         matches!(
             self.effect,
-            PowerEffectSpec::Terrain {
+            TacticEffectSpec::Terrain {
                 kind: TerrainKind::Oil,
                 ..
             }
@@ -531,7 +531,7 @@ impl PowerSpec {
                     shape: BattleSkillShapeSpec::Line { .. },
                     ..
                 }),
-                PowerEffectSpec::Terrain {
+                TacticEffectSpec::Terrain {
                     kind: TerrainKind::Oil,
                     rounds: 2,
                     ..
@@ -541,14 +541,14 @@ impl PowerSpec {
     }
 
     /// Compiles and validates this power's terrain payload as a shared
-    /// [`TerrainSpec`] when `self.effect` is [`PowerEffectSpec::Terrain`].
+    /// [`TerrainSpec`] when `self.effect` is [`TacticEffectSpec::Terrain`].
     ///
     /// # Errors
     ///
     /// Returns an error if the power's deployment or terrain parameters fail
     /// validation.
     pub fn terrain_spec(&self, who: &str) -> Result<Option<TerrainSpec>, String> {
-        let PowerEffectSpec::Terrain {
+        let TacticEffectSpec::Terrain {
             kind,
             count,
             rounds,
@@ -591,7 +591,7 @@ impl PowerSpec {
     ///
     /// Returns an error naming the first violated invariant.
     pub fn validate(&self, units: &BTreeMap<String, UnitSpec>, who: &str) -> Result<(), String> {
-        if !matches!(self.effect, PowerEffectSpec::DeploymentAction { .. })
+        if !matches!(self.effect, TacticEffectSpec::DeploymentAction { .. })
             && self.deployment.is_none()
         {
             return Err(format!(
@@ -632,7 +632,7 @@ pub struct FacilityUpgradeSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub successor: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub grants_power: Option<String>,
+    pub grants_tactic: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
 }
@@ -641,6 +641,6 @@ impl FacilityUpgradeSpec {
     /// Whether this upgrade is a chain upgrade granting an implicit officer.
     #[must_use]
     pub fn grants_chain_officer(&self) -> bool {
-        self.grants_power.is_none() && !self.effects.is_empty()
+        self.grants_tactic.is_none() && !self.effects.is_empty()
     }
 }

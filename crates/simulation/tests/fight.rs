@@ -9,7 +9,7 @@ use mechcore_frame::{
     validate_settlement_formations, validate_tick_frame,
 };
 use mechcore_modpack::{
-    pack_rules::{PowerSpec, StructureSpec, TechSpec},
+    pack_rules::{StructureSpec, TacticSpec, TechSpec},
     skills::SkillDelivery,
     testing::sandbox_builder,
 };
@@ -19,7 +19,7 @@ use mechcore_simulation::{
 
 /// In-memory neutral sandbox catalog augmented with one sentry turret, one
 /// immediate-production tech, one control-beam unit, and standing oil/fire/drop
-/// powers so every boundary integration test runs Zero-Pack.
+/// tactics so every boundary integration test runs Zero-Pack.
 fn catalog() -> &'static SimulationCatalog {
     static CATALOG: OnceLock<SimulationCatalog> = OnceLock::new();
     CATALOG.get_or_init(|| {
@@ -111,8 +111,8 @@ fn catalog() -> &'static SimulationCatalog {
                         r#"{"cooldown":{"initial":0,"spent":3},"card":{"supply":100},"deployment":{"positions":2,"shape":{"type":"line","width":40,"length":140},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"fire","count":7,"start_time":3,"move_speed":650,"move_time":4.5,"interval":0.2,"life_time":35}}"#,
                     ),
                 ] {
-                    let power: PowerSpec = serde_json::from_str(json).unwrap();
-                    rules.powers.insert(slug.to_owned(), power);
+                    let power: TacticSpec = serde_json::from_str(json).unwrap();
+                    rules.tactics.insert(slug.to_owned(), power);
                 }
             })
             .build();

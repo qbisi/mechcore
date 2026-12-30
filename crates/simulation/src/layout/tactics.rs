@@ -1,7 +1,7 @@
-//! Compilation and fail-closed validation of L1 battlefield powers
+//! Compilation and fail-closed validation of L1 battlefield tactics
 //! (`battle_skills`), standing airdrop shields, and standing oil fields.
 //!
-//! Reads [`mechcore_modpack::pack_rules::PowerSpec`] declarations from
+//! Reads [`mechcore_modpack::pack_rules::TacticSpec`] declarations from
 //! `ModPack` v2 `CompiledCatalog` by canonical slug without hardcoding any
 //! commercial power names or IDs. Non-combat power categories
 //! (`deployment_action`) fail closed when referenced in a layout.
@@ -13,7 +13,7 @@ use mechcore_frame::QVec3;
 use mechcore_modpack::{
     fixed::Q32_ONE,
     pack_rules::{
-        self as pr, BattleSkillShapeSpec, PowerEffectSpec, TerrainKind, decimal_to_q32_trunc,
+        self as pr, BattleSkillShapeSpec, TacticEffectSpec, TerrainKind, decimal_to_q32_trunc,
     },
 };
 
@@ -185,14 +185,14 @@ pub(crate) struct CompiledStandingOil {
     pub(crate) buff: Option<CompiledBuff>,
 }
 
-/// Compiled catalog of battlefield powers keyed by canonical slug.
+/// Compiled catalog of battlefield tactics keyed by canonical slug.
 #[derive(Debug, Clone)]
 pub(crate) struct PowerConfigs {
     specs: BTreeMap<String, CatalogPowerEntry>,
 }
 
 impl PowerConfigs {
-    /// Compiles every [`pr::PowerSpec`] declared in `doc.rules.powers`.
+    /// Compiles every [`pr::TacticSpec`] declared in `doc.rules.tactics`.
     ///
     /// Supported categories (`damage`, `buff`, `shield`, `terrain`) are
     /// quantized and validated eagerly; unsupported categories
@@ -207,9 +207,9 @@ impl PowerConfigs {
     pub(crate) fn from_document(doc: &CompiledCatalog) -> Result<Self> {
         let mut specs = BTreeMap::new();
 
-        for (slug, spec) in &doc.rules.powers {
+        for (slug, spec) in &doc.rules.tactics {
             let entry = match &spec.effect {
-                PowerEffectSpec::Damage {
+                TacticEffectSpec::Damage {
                     damage,
                     count,
                     start_time,
@@ -258,7 +258,7 @@ impl PowerConfigs {
                         }),
                     }
                 }
-                PowerEffectSpec::Buff {
+                TacticEffectSpec::Buff {
                     shield_damage,
                     start_time,
                     move_speed,
@@ -287,7 +287,7 @@ impl PowerConfigs {
                         }),
                     }
                 }
-                PowerEffectSpec::Shield {
+                TacticEffectSpec::Shield {
                     energy,
                     start_time,
                     move_speed,
@@ -312,7 +312,7 @@ impl PowerConfigs {
                         }),
                     }
                 }
-                PowerEffectSpec::Terrain {
+                TacticEffectSpec::Terrain {
                     count,
                     start_time,
                     move_speed,
@@ -361,7 +361,7 @@ impl PowerConfigs {
                         }),
                     }
                 }
-                PowerEffectSpec::Support {
+                TacticEffectSpec::Support {
                     unit,
                     max_count,
                     per_time,
@@ -414,14 +414,14 @@ impl PowerConfigs {
                         }),
                     }
                 }
-                PowerEffectSpec::Waypoint => {
+                TacticEffectSpec::Waypoint => {
                     let shape = compile_path_shape(slug, spec.deployment)?;
                     CatalogPowerEntry::Supported {
                         shape,
                         effect: Box::new(CompiledPowerEffect::Waypoint),
                     }
                 }
-                PowerEffectSpec::DeploymentAction { .. } => CatalogPowerEntry::Unsupported {
+                TacticEffectSpec::DeploymentAction { .. } => CatalogPowerEntry::Unsupported {
                     category: "deployment_action",
                 },
             };
@@ -446,7 +446,7 @@ impl PowerConfigs {
     ) -> Result<CompiledBattleSkill> {
         let entry = self.specs.get(&skill.type_name).ok_or_else(|| {
             Error::new(format!(
-                "battle skill {:?} is not in rules.powers",
+                "battle skill {:?} is not in rules.tactics",
                 skill.type_name
             ))
         })?;
@@ -706,7 +706,7 @@ fn compile_shape(
             })
         }
         BattleSkillShapeSpec::Path { .. } => Err(Error::new(format!(
-            "power {slug:?} path shape is only valid for waypoint powers"
+            "power {slug:?} path shape is only valid for waypoint tactics"
         ))),
     }
 }
@@ -753,14 +753,14 @@ mod tests {
     fn multi_source_standing_powers_preserve_specs_ordinals_and_sized_red_rotation() {
         let base = mechcore_modpack::testing::sandbox_pack();
         let mut rules = (*base.rules).clone();
-        rules.powers.insert(
+        rules.tactics.insert(
             "aa_oil".to_owned(),
             serde_json::from_str(
                 r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":20,"length":60},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":4,"rounds":2,"start_time":0,"fire_life_time":8}}"#,
             )
             .unwrap(),
         );
-        rules.powers.insert(
+        rules.tactics.insert(
             "zz_shield".to_owned(),
             serde_json::from_str(
                 r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":40},"map_rule":"overlap"},"effect":{"category":"shield","energy":15000,"start_time":0}}"#,

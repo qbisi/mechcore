@@ -1,6 +1,6 @@
 //! Shared lightweight Zero-Pack test harness for `crates/simulation` unit tests.
 //!
-//! Replaces copy-pasted `sandbox_pack().clone()`, verbose `TechSpec`/`PowerSpec`/
+//! Replaces copy-pasted `sandbox_pack().clone()`, verbose `TechSpec`/`TacticSpec`/
 //! `BuffSpec` struct literals, raw YAML layout blocks, and actor lookup loops.
 
 #![allow(dead_code)]
@@ -22,8 +22,8 @@ use mechcore_modpack::{
     behaviors::BehaviorEffect,
     pack_rules::{
         BattleSkillDeploymentSpec, BuffDuration, BuffSpec, BuffTargetScope, BuffTriggerEffect,
-        BuffTriggerKind, Effect, EquipmentSpec, PackRules, PowerCooldownSpec, PowerEffectSpec,
-        PowerSpec, TechSpec,
+        BuffTriggerKind, Effect, EquipmentSpec, PackRules, TacticCooldownSpec, TacticEffectSpec,
+        TacticSpec, TechSpec,
     },
 };
 
@@ -282,13 +282,13 @@ impl PackDraft {
         &mut self,
         slug: &str,
         deployment: Option<BattleSkillDeploymentSpec>,
-        effect: PowerEffectSpec,
+        effect: TacticEffectSpec,
     ) -> &mut Self {
         self.rules_mut(|rules| {
-            rules.powers.insert(
+            rules.tactics.insert(
                 slug.to_owned(),
-                PowerSpec {
-                    cooldown: PowerCooldownSpec {
+                TacticSpec {
+                    cooldown: TacticCooldownSpec {
                         initial: 0,
                         spent: 2,
                     },

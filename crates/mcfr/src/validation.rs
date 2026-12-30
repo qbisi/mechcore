@@ -1081,21 +1081,21 @@ mod tests {
     fn multi_oil_catalog() -> Arc<CompiledCatalog> {
         let base = mechcore_modpack::testing::sandbox_pack();
         let mut rules = (*base.rules).clone();
-        rules.powers.insert(
+        rules.tactics.insert(
             "aa_oil".to_owned(),
             serde_json::from_str(
                 r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":20,"length":60},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":4,"rounds":2,"start_time":0,"fire_life_time":8}}"#,
             )
             .unwrap(),
         );
-        rules.powers.insert(
+        rules.tactics.insert(
             "wide_oil".to_owned(),
             serde_json::from_str(
                 r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":20,"length":100},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":10,"rounds":2,"start_time":0,"fire_life_time":8}}"#,
             )
             .unwrap(),
         );
-        rules.powers.insert(
+        rules.tactics.insert(
             "single_oil".to_owned(),
             serde_json::from_str(
                 r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":20},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":2,"rounds":1,"start_time":0,"fire_life_time":5}}"#,

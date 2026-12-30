@@ -34,8 +34,8 @@
       "supply": 300,
       "effects": [{"type": "stat_modifiers", "max_life_rate": 0.45}]
     },
-    "field_recovery": {"supply": 100, "grants_power": "field_recovery"},
-    "mobile_beacon": {"supply": 100, "grants_power": "mobile_beacon"},
-    "sticky_oil_bomb": {"supply": 150, "grants_power": "sticky_oil_bomb"}
+    "field_recovery": {"supply": 100, "grants_tactic": "field_recovery"},
+    "mobile_beacon": {"supply": 100, "grants_tactic": "mobile_beacon"},
+    "sticky_oil_bomb": {"supply": 150, "grants_tactic": "sticky_oil_bomb"}
   }
 }

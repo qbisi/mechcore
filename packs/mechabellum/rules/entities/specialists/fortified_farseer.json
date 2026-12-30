@@ -1,0 +1,17 @@
+{
+  "card": {
+    "supply": 0
+  },
+  "filter": {
+    "units": [
+      "farseer"
+    ]
+  },
+  "effects": [
+    {
+      "type": "stat_modifiers",
+      "max_life_rate": 0.8,
+      "damage_rate": -0.3
+    }
+  ]
+}
