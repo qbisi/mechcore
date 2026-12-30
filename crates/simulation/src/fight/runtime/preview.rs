@@ -501,42 +501,53 @@ fn attack_relation(
     }
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
-    use super::*;
+    use mechcore_modpack::pack_rules::{self, EquipmentSpec, SpecialistSpec, StructureSpec};
 
-    fn preview_document(document: &[u8]) -> Result<DeploymentPreview> {
-        let catalog = crate::SimulationCatalog::test_mechabellum();
-        let original = mechcore_document::parse_embedded_yaml(document).map_err(Error::new)?;
+    use super::*;
+    use crate::test_support::{LayoutDraft, PackDraft, sandbox_catalog};
+
+    fn preview_on(catalog: &crate::SimulationCatalog, yaml: &str) -> Result<DeploymentPreview> {
+        let original = catalog
+            .document
+            .parse_layout_yaml(yaml.as_bytes())
+            .map_err(Error::new)?;
         let (layout_seed, layout) =
             crate::layout::compile_deployment(original.clone(), catalog, true)?;
         let seed = layout_seed.unwrap_or(1);
         super::preview(&layout, &original, catalog, seed, "layout")
     }
 
-    const MULTI: &str = "kind: layout\nround: 1\nseed: 42\nblue:\n  units:\n  - {name: crawler, index: 0, position: {x: 5, y: -50}}\n  - {name: stormcaller, index: 1, position: {x: 105, y: -50}}\nred:\n  units:\n  - {name: rhino, index: 0, position: {x: -45, y: -55}}\n  - {name: rhino, index: 1, position: {x: 45, y: -55}}\n";
+    fn multi_layout() -> LayoutDraft {
+        LayoutDraft::new()
+            .seed(42)
+            .blue("trooper", 5, -50)
+            .blue("sniper", 100, -50)
+            .red("brawler", -45, -55)
+            .red("brawler", 45, -55)
+    }
 
     #[test]
     fn formation_graph_keeps_multiple_targets_ranges_and_reverse_edges() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        let result = preview_document(MULTI.as_bytes()).unwrap();
+        let catalog = sandbox_catalog();
+        let yaml = multi_layout().to_yaml();
+        let result = preview_on(catalog, &yaml).unwrap();
         assert_eq!(result.tick, 0);
-        let crawlers = result
+        let troopers = result
             .objects
             .iter()
             .find(|o| o.id == "blue/unit/0")
             .unwrap();
-        assert_eq!(crawlers.members.len(), 24);
-        assert!(crawlers.locks.len() >= 2, "{:?}", crawlers.locks);
-        assert!(crawlers.locks.iter().any(|r| r.out_of_range > 0));
-        let stormcallers = result
+        assert_eq!(troopers.members.len(), 12);
+        assert!(troopers.locks.len() >= 2, "{:?}", troopers.locks);
+        assert!(troopers.locks.iter().any(|r| r.out_of_range > 0));
+        let sniper = result
             .objects
             .iter()
             .find(|o| o.id == "blue/unit/1")
             .unwrap();
-        assert!(stormcallers.locks.iter().any(|r| r.in_range > 0));
+        assert!(sniper.locks.iter().any(|r| r.in_range > 0));
         for source in &result.objects {
             for edge in &source.locks {
                 let target = result.objects.iter().find(|o| o.id == edge.object).unwrap();
@@ -553,21 +564,23 @@ mod tests {
         }
         assert_eq!(
             result.into_value(),
-            serde_json::to_value(preview_document(MULTI.as_bytes()).unwrap()).unwrap()
+            serde_json::to_value(preview_on(catalog, &yaml).unwrap()).unwrap()
         );
     }
 
     #[test]
     fn effective_properties_include_equipment_effects_without_moving_members() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        let base = preview_document(MULTI.as_bytes()).unwrap();
-        let buffed = MULTI.replace(
-            "{name: stormcaller, index: 1, position: {x: 105, y: -50}}",
-            "{name: stormcaller, index: 1, position: {x: 105, y: -50}, equipments: [improved_firepower_control_system]}",
-        );
-        let buffed = preview_document(buffed.as_bytes()).unwrap();
+        let catalog = sandbox_catalog();
+        let base_yaml = multi_layout().to_yaml();
+        let base = preview_on(catalog, &base_yaml).unwrap();
+        let buffed_yaml = LayoutDraft::new()
+            .seed(42)
+            .blue("trooper", 5, -50)
+            .blue_opts("sniper", 100, -50, "equipments: [range_optic]")
+            .red("brawler", -45, -55)
+            .red("brawler", 45, -55)
+            .to_yaml();
+        let buffed = preview_on(catalog, &buffed_yaml).unwrap();
         let a = &base
             .objects
             .iter()
@@ -582,16 +595,14 @@ mod tests {
             .members[0];
         assert_eq!(a["position"], b["position"]);
         assert!(
-            b["attack_damage_ground"].as_i64().unwrap()
-                > a["attack_damage_ground"].as_i64().unwrap()
+            b["attack_range_ground"].as_f64().unwrap() > a["attack_range_ground"].as_f64().unwrap()
         );
-        let catalog = crate::SimulationCatalog::test_mechabellum();
-        let (_, layout) = crate::layout::compile_deployment(
-            mechcore_document::parse_embedded_yaml(MULTI.as_bytes()).unwrap(),
-            catalog,
-            true,
-        )
-        .unwrap();
+
+        let parsed = catalog
+            .document
+            .parse_layout_yaml(base_yaml.as_bytes())
+            .unwrap();
+        let (_, layout) = crate::layout::compile_deployment(parsed, catalog, true).unwrap();
         let mut simulation = Simulation::new_unprepared_with_catalog(&layout, catalog, 42).unwrap();
         simulation.prepare_and_enter_fight().unwrap();
         for member in &base
@@ -613,38 +624,64 @@ mod tests {
 
     #[test]
     fn deployment_preview_reports_wall_redirection_and_turret_initial_search() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        let doc = br"kind: layout
-round: 1
-seed: 42
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: -140, y: -30}}
-  - {name: fortress, index: 1, position: {x: 140, y: -30}}
-red:
-  units:
-  - {name: fortress, index: 0, position: {x: 140, y: -100}}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -60}}
-";
-        let result = preview_document(doc).unwrap();
-        let marksman = result
+        let mut draft = PackDraft::sandbox();
+        draft.rules_mut(|rules| {
+            let turret: StructureSpec = serde_json::from_str(
+                r#"{
+                    "kind": "fortification",
+                    "footprint": {"width": 20, "depth": 20},
+                    "segment_offsets": [0],
+                    "recovers": 100,
+                    "max_life": 3650,
+                    "rotate_speed": 120,
+                    "exp": 60,
+                    "collider_priority": 9,
+                    "radius": 12,
+                    "affected_by_tower_buff": true,
+                    "enable_search_target": true,
+                    "skill_slots": {
+                        "main": {
+                            "order": 0,
+                            "scheduling": {"kind": "primary"},
+                            "topology": {"layout": "standalone", "indices": [0], "per_skill": 1},
+                            "skill": {
+                                "targeting": {"targets": {"ground": true, "air": false}, "range": 115, "attack_half_angle": 20, "lock_target": true, "quick_switch_target": true},
+                                "cadence": {"timing": {"interval": 0.3, "interval_offset": 0.1}, "magazine": {"capacity": 10, "reload": 2.5}},
+                                "delivery": {"type": "projectile", "speed": 400},
+                                "impact": {"splash_radius": 10},
+                                "effects": {"on_hit": [{"type": "damage", "amount": {"kind": "flat", "value": 82}}]}
+                            }
+                        }
+                    }
+                }"#,
+            )
+            .unwrap();
+            rules.structures.insert("sentry_turret".to_owned(), turret);
+        });
+        let catalog = draft.compile();
+        let yaml = LayoutDraft::new()
+            .seed(42)
+            .blue("sniper", -140, -30)
+            .blue("guardian", 140, -30)
+            .red("guardian", 140, -100)
+            .red_construction("{name: defensive_wall, index: 0, position: {x: 140, y: -55}}")
+            .red_construction("{name: sentry_turret, index: 1, position: {x: -140, y: -60}}")
+            .to_yaml();
+        let result = preview_on(&catalog, &yaml).unwrap();
+        let sniper = result
             .objects
             .iter()
             .find(|o| o.id == "blue/unit/0")
             .unwrap();
         assert!(
-            marksman.attacks.iter().any(|edge| {
+            sniper.attacks.iter().any(|edge| {
                 edge.object == "red/construction/0"
                     && edge.via_lock == "red/unit/0"
                     && edge.redirected_by == Some("wall")
                     && edge.in_range == 1
             }),
             "expected wall redirection in {:?}",
-            marksman.attacks
+            sniper.attacks
         );
         let wall = result
             .objects
@@ -678,24 +715,29 @@ red:
 
     #[test]
     fn deployment_preview_reports_shields_and_shield_redirection() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        let doc = br"kind: layout
-round: 1
-seed: 42
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -30}}
-  - {name: fortress, index: 1, position: {x: -140, y: -50}, equipments: [barrier]}
-red:
-  officers: [advanced_shield_device]
-  contraptions:
-  - {name: shield, index: 2, position: {x: 0, y: -100}}
-  units:
-  - {name: arclight, index: 0, position: {x: 0, y: -100}}
-";
-        let result = preview_document(doc).unwrap();
+        let mut draft = PackDraft::sandbox();
+        draft.rules_mut(|rules| {
+            let boost: SpecialistSpec = serde_json::from_str(
+                r#"{"effects":[{"type":"stat_modifiers","shield_energy_rate":0.4}]}"#,
+            )
+            .unwrap();
+            rules.specialists.insert("shield_boost".to_owned(), boost);
+            let barrier: EquipmentSpec = serde_json::from_str(
+                r#"{"effects":[{"type":"shield","kind":"carried_dome","radius":65,"energy":60000,"priority":1}]}"#,
+            )
+            .unwrap();
+            rules.equipments.insert("barrier".to_owned(), barrier);
+        });
+        let catalog = draft.compile();
+        let yaml = LayoutDraft::new()
+            .seed(42)
+            .blue("sniper", 0, -30)
+            .blue_opts("guardian", -140, -50, "equipments: [barrier]")
+            .red_raw("officers: [shield_boost]")
+            .red_contraption("{name: shield, index: 2, position: {x: 0, y: -100}}")
+            .red("sniper", 0, -100)
+            .to_yaml();
+        let result = preview_on(&catalog, &yaml).unwrap();
         let contraption = result
             .objects
             .iter()
@@ -706,8 +748,8 @@ red:
         assert_eq!(contraption.index, Some(2));
         assert_eq!(contraption.name, "shield");
         assert_eq!(contraption.lock_basis, "none");
-        assert!(contraption.locks.is_empty());
-        assert!(contraption.attacks.is_empty());
+        assert_eq!(contraption.locks.len(), 0);
+        assert_eq!(contraption.attacks.len(), 0);
         assert_eq!(contraption.members.len(), 1);
         assert_eq!(contraption.members[0]["energy"]["maximum"], 55_999);
         assert_eq!(contraption.members[0]["radius"], 70.0);
@@ -727,20 +769,20 @@ red:
         assert_eq!(carried.members[0]["radius"], 65.0);
         assert_eq!(carried.members[0]["source_kind"], "owner_advanced");
 
-        let marksman = result
+        let sniper = result
             .objects
             .iter()
             .find(|o| o.id == "blue/unit/0")
             .unwrap();
         assert!(
-            marksman.attacks.iter().any(|edge| {
+            sniper.attacks.iter().any(|edge| {
                 edge.object == "red/contraption/2"
                     && edge.via_lock == "red/unit/0"
                     && edge.redirected_by == Some("shield")
                     && edge.in_range == 1
             }),
             "expected shield redirection in {:?}",
-            marksman.attacks
+            sniper.attacks
         );
         assert!(contraption.attacked_by.iter().any(|edge| {
             edge.object == "blue/unit/0"
@@ -749,20 +791,12 @@ red:
                 && edge.in_range == 1
         }));
     }
-}
-
-#[cfg(test)]
-mod contraption_preview_tests {
-    use mechcore_modpack::pack_rules;
-
-    use super::*;
 
     #[test]
     fn preview_includes_missiles_with_trigger_forecast_and_interceptor_ranges() {
-        let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
-        std::sync::Arc::make_mut(&mut pack.rules)
-            .specialists
-            .insert(
+        let mut draft = PackDraft::sandbox();
+        draft.rules_mut(|rules| {
+            rules.specialists.insert(
                 "boosted_mines".to_owned(),
                 pack_rules::SpecialistSpec {
                     opening_core_hp: None,
@@ -778,25 +812,18 @@ mod contraption_preview_tests {
                     )],
                 },
             );
-        let catalog = crate::SimulationCatalog::from_pack(&pack).expect("reference catalog");
-        let doc = br"kind: layout
-round: 1
-seed: 42
-blue:
-  officers: [boosted_mines]
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-  contraptions:
-  - {name: missile, index: 0, position: {x: 0, y: -10}}
-  - {name: missile, index: 1, position: {x: -150, y: -180}}
-  - {name: interceptor, index: 2, position: {x: 5, y: -75}}
-red:
-  units: [{name: guardian, index: 0, position: {x: 0, y: -30}}]
-";
-        let original = catalog.document.parse_layout_yaml(doc).unwrap();
-        let (seed, compiled) =
-            crate::layout::compile_deployment(original.clone(), &catalog, true).unwrap();
-        let result =
-            super::preview(&compiled, &original, &catalog, seed.unwrap_or(1), "layout").unwrap();
+        });
+        let catalog = draft.compile();
+        let yaml = LayoutDraft::new()
+            .seed(42)
+            .blue_raw("officers: [boosted_mines]")
+            .blue("sniper", 0, -150)
+            .blue_contraption("{name: missile, index: 0, position: {x: 0, y: -10}}")
+            .blue_contraption("{name: missile, index: 1, position: {x: -150, y: -180}}")
+            .blue_contraption("{name: interceptor, index: 2, position: {x: 5, y: -75}}")
+            .red("guardian", 0, -30)
+            .to_yaml();
+        let result = preview_on(&catalog, &yaml).unwrap();
         let by_id = |id: &str| result.objects.iter().find(|o| o.id == id).unwrap();
 
         let near_missile = by_id("blue/contraption/0");

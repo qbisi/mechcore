@@ -466,7 +466,7 @@ impl FromIterator<(u64, Actor)> for ActorMap {
     }
 }
 
-struct Simulation {
+pub(crate) struct Simulation {
     manifest: mechcore_mcfr::Identities,
     fallen_sources: BTreeMap<u64, (Option<ObjectRef>, u32)>,
     actors: ActorMap,
@@ -1259,4 +1259,65 @@ pub(in crate::fight) fn build_deferred_extra_skills(
         }
     }
     runtime_extras
+}
+
+#[cfg(test)]
+impl Simulation {
+    pub(crate) fn test_build(catalog: &crate::SimulationCatalog, yaml: &[u8]) -> Self {
+        let parsed = catalog
+            .document
+            .parse_layout_yaml(yaml)
+            .expect("parse layout");
+        let (seed, compiled, _) = crate::layout::prepare(parsed, catalog).expect("compile layout");
+        let mut sim = Self::new_unprepared_with_catalog(&compiled, catalog, seed.unwrap_or(42))
+            .expect("init sim");
+        sim.prepare_and_enter_fight().expect("enter fight");
+        sim
+    }
+
+    pub(crate) fn test_unit_on(&self, team: u32) -> u64 {
+        self.actors
+            .values()
+            .find(|a| a.placement.team == team)
+            .unwrap_or_else(|| panic!("no actor found on team {team}"))
+            .placement
+            .unit_id
+    }
+
+    pub(crate) fn test_unit_of(&self, team: u32, type_name: &str) -> u64 {
+        self.actors
+            .values()
+            .find(|a| a.placement.team == team && a.placement.type_name == type_name)
+            .unwrap_or_else(|| panic!("no `{type_name}` found on team {team}"))
+            .placement
+            .unit_id
+    }
+
+    pub(crate) fn test_unit_by_index(&self, team: u32, formation_index: i32) -> u64 {
+        self.actors
+            .values()
+            .find(|a| a.placement.team == team && a.placement.formation_index == formation_index)
+            .unwrap_or_else(|| {
+                panic!("no actor found on team {team} formation_index {formation_index}")
+            })
+            .placement
+            .unit_id
+    }
+
+    pub(crate) fn test_units_on(&self, team: u32) -> Vec<u64> {
+        let mut ids: Vec<u64> = self
+            .actors
+            .values()
+            .filter(|a| a.placement.team == team)
+            .map(|a| a.placement.unit_id)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    pub(crate) fn test_step_ticks(&mut self, from: u32, to: u32) {
+        for tick in from..=to {
+            let _ = self.step(u64::from(tick)).expect("sim step");
+        }
+    }
 }

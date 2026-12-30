@@ -1,0 +1,438 @@
+use mechcore_mcfr::Recording;
+use mechcore_modpack::{
+    pack_rules::{PowerSpec, SpecialistSpec},
+    skills::WeaponLayout,
+};
+
+use super::*;
+use crate::{
+    rules::UnitDomain,
+    test_support::{LayoutDraft, PackDraft, sandbox_catalog},
+};
+
+fn compile_yaml(catalog: &crate::SimulationCatalog, yaml: &str) -> Result<CompiledLayout> {
+    let parsed = catalog
+        .document
+        .parse_layout_yaml(yaml.as_bytes())
+        .map_err(Error::new)?;
+    compile_deployment(parsed, catalog, false).map(|(_, layout)| layout)
+}
+
+#[test]
+fn compiles_side_local_positions_into_one_world() {
+    let layout = compile_yaml(
+        sandbox_catalog(),
+        &LayoutDraft::new()
+            .blue("sniper", 0, -50)
+            .red("sniper", 0, -50)
+            .to_yaml(),
+    )
+    .unwrap();
+    assert_eq!(layout.placements[0].world_z, -50);
+    assert_eq!(layout.placements[1].world_z, 50);
+    assert_eq!(layout.placements[1].rotation, 180_000);
+    assert_eq!(layout.placements[0].unit_id, 0);
+    assert_eq!(layout.placements[1].unit_id, 0);
+    assert_eq!(layout.placements[0].formation_index, 0);
+}
+
+#[test]
+fn formation_index_is_the_stated_unit_index_across_a_gap() {
+    let yaml = "\
+kind: layout
+round: 1
+blue:
+  units:
+    - {name: sniper, index: 0, position: {x: 20, y: -100}}
+    - {name: brawler, index: 5, position: {x: -15, y: -105}}
+red:
+  units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]
+";
+    let layout = compile_yaml(sandbox_catalog(), yaml).unwrap();
+    assert_eq!(layout.placements[1].type_name, "brawler");
+    assert_eq!(layout.placements[1].formation_index, 5);
+}
+
+#[test]
+fn formation_index_preserves_declaration_order_before_seeded_generation() {
+    let layout = compile_yaml(
+        sandbox_catalog(),
+        &LayoutDraft::new()
+            .blue("sniper", 20, -100)
+            .blue("brawler", -15, -105)
+            .red("sniper", 0, -50)
+            .to_yaml(),
+    )
+    .unwrap();
+    assert_eq!(layout.placements.len(), 3);
+    assert_eq!(layout.placements[0].type_name, "sniper");
+    assert_eq!(layout.placements[0].formation_index, 0);
+    assert_eq!(layout.placements[1].type_name, "brawler");
+    assert_eq!(layout.placements[1].formation_index, 1);
+    assert_eq!(layout.placements[2].formation_index, 0);
+    assert!(
+        layout
+            .placements
+            .iter()
+            .all(|placement| placement.unit_id == 0 && placement.formation_id == 0)
+    );
+}
+
+/// Economy-only specialists write no overlays, combat specialists and facility
+/// upgrades apply stat modifiers, contraption specialists scale contraptions,
+/// and behavior specialists bind onto matching units only.
+#[test]
+fn specialists_and_facility_upgrades_compile_across_effect_kinds() {
+    let mut draft = PackDraft::sandbox();
+    draft.rules_mut(|rules| {
+        for (slug, json) in [
+            (
+                "missile_boost",
+                r#"{"effects":[{"type":"stat_modifiers","mine_damage_rate":2.0}]}"#,
+            ),
+            (
+                "shield_boost",
+                r#"{"effects":[{"type":"stat_modifiers","shield_energy_rate":0.4}]}"#,
+            ),
+            (
+                "berserk_brawler",
+                r#"{"filter":{"units":["brawler"]},"effects":[{"type":"behavior","template":"proximity_stance","params":{"threshold":25,"damage_rate":0.5,"move_speed_add":4}}]}"#,
+            ),
+        ] {
+            let spec: SpecialistSpec = serde_json::from_str(json).expect("valid specialist JSON");
+            rules.specialists.insert(slug.to_owned(), spec);
+        }
+    });
+    let catalog = draft.compile();
+
+    for noop in ["supply_officer", "command_officer"] {
+        let layout = compile_yaml(
+            &catalog,
+            &LayoutDraft::new()
+                .blue_raw(&format!("officers: [{noop}]"))
+                .blue("sniper", 0, -50)
+                .red("sniper", 0, -50)
+                .to_yaml(),
+        )
+        .unwrap();
+        assert_eq!(layout.placements[0].corrections.as_slice(), []);
+    }
+
+    let combat = compile_yaml(
+        &catalog,
+        &LayoutDraft::new()
+            .blue_raw("officers: [tactical_officer]")
+            .blue_raw("blueprints: [attack_boost]")
+            .blue("sniper", 0, -50)
+            .red("sniper", 0, -50)
+            .to_yaml(),
+    )
+    .unwrap();
+    assert_eq!(combat.placements[0].corrections.len(), 2);
+
+    let boosted = compile_yaml(
+        &catalog,
+        &LayoutDraft::new()
+            .blue_raw("officers: [missile_boost]")
+            .blue_contraption("{name: missile, index: 0, position: {x: 0, y: -100}}")
+            .blue("sniper", 0, -50)
+            .red("sniper", 0, -50)
+            .to_yaml(),
+    )
+    .unwrap();
+    assert_eq!(boosted.missiles.len(), 1);
+    assert_eq!(boosted.missiles[0].damage, 15_000);
+
+    let shielded = compile_yaml(
+        &catalog,
+        &LayoutDraft::new()
+            .blue_raw("officers: [shield_boost]")
+            .blue_contraption("{name: shield, index: 1, position: {x: 0, y: -80}}")
+            .blue("sniper", 0, -50)
+            .red("sniper", 0, -50)
+            .to_yaml(),
+    )
+    .unwrap();
+    assert_eq!(shielded.shield_contraptions.len(), 1);
+    assert_eq!(shielded.shield_contraptions[0].energy, 55_999);
+
+    let berserk = compile_yaml(
+        &catalog,
+        &LayoutDraft::new()
+            .blue_raw("officers: [berserk_brawler]")
+            .blue("brawler", 5, -55)
+            .red("sniper", 0, -50)
+            .to_yaml(),
+    )
+    .unwrap();
+    assert_eq!(berserk.behaviors[&(0, 0)].len(), 1);
+}
+
+#[test]
+fn a_technology_writes_onto_the_unit_that_researched_it() {
+    let layout = compile_yaml(
+        sandbox_catalog(),
+        &LayoutDraft::new()
+            .blue_tech("sniper", &["long_barrel"])
+            .blue("sniper", 0, -50)
+            .red("sniper", 0, -50)
+            .to_yaml(),
+    )
+    .unwrap();
+    let blue = &layout.placements[0];
+    assert_eq!(blue.type_name, "sniper");
+    assert_eq!(blue.corrections.len(), 1);
+    assert_eq!(blue.corrections[0].0, Channel::Skill);
+    assert_eq!(layout.placements[1].corrections.as_slice(), []);
+}
+
+#[test]
+fn compiles_multi_member_formations_as_one_deployment_placement() {
+    let layout = compile_yaml(
+        sandbox_catalog(),
+        &LayoutDraft::new()
+            .blue("trooper", 5, -50)
+            .red("sniper", 0, -50)
+            .to_yaml(),
+    )
+    .unwrap();
+    assert_eq!(layout.placements.len(), 2);
+    assert_eq!(layout.placements[0].type_name, "trooper");
+}
+
+#[test]
+fn rotated_formation_swaps_config_footprint_without_rotating_unit_facing() {
+    let layout = compile_yaml(
+        sandbox_catalog(),
+        &LayoutDraft::new()
+            .blue("sniper", 0, -50)
+            .red_opts("trooper", 0, -105, "rotated: true")
+            .to_yaml(),
+    )
+    .unwrap();
+    let red = &layout.placements[1];
+    assert!(red.rotated);
+    assert_eq!((red.world_x, red.world_z), (0, 105));
+    assert_eq!(red.rotation, 180_000);
+}
+
+#[test]
+fn non_combat_and_invalid_waypoint_powers_fail_closed() {
+    let mut draft = PackDraft::sandbox();
+    draft.rules_mut(|rules| {
+        let beacon: PowerSpec = serde_json::from_str(
+            r#"{
+                "cooldown": {"initial": 0, "spent": 0},
+                "card": {"supply": 0},
+                "deployment": {
+                    "positions": 3,
+                    "shape": {"type": "path", "width": 40, "max_segment": 200},
+                    "map_rule": "contained"
+                },
+                "effect": {"category": "waypoint"}
+            }"#,
+        )
+        .unwrap();
+        rules.powers.insert("mobile_beacon".to_owned(), beacon);
+    });
+    let catalog = draft.compile();
+
+    let valid = LayoutDraft::new()
+        .blue_power(
+            "{name: mobile_beacon, positions: [{x: 0, y: -100}, {x: 0, y: 0}, {x: 0, y: 100}]}",
+        )
+        .blue("sniper", 0, -50)
+        .red("sniper", 0, -50)
+        .to_yaml();
+    let compiled = compile_yaml(&catalog, &valid).expect("valid mobile_beacon compiles");
+    assert_eq!(compiled.battle_skills.len(), 1);
+
+    let cases = [
+        (
+            "waypoint_too_few_positions",
+            LayoutDraft::new()
+                .blue_power("{name: mobile_beacon, positions: [{x: 0, y: -100}]}")
+                .blue("sniper", 0, -50)
+                .red("sniper", 0, -50)
+                .to_yaml(),
+        ),
+        (
+            "deployment_action_power",
+            LayoutDraft::new()
+                .blue_power("{name: redeploy, positions: [{x: 0, y: -100}]}")
+                .blue("sniper", 0, -50)
+                .red("sniper", 0, -50)
+                .to_yaml(),
+        ),
+    ];
+    for (label, yaml) in cases {
+        assert!(
+            compile_yaml(&catalog, &yaml).is_err(),
+            "expected invalid/non-combat power case {label} to fail closed"
+        );
+    }
+}
+
+/// Facility actions filter by attack kind (`enhanced_range` reaches ranged
+/// units including every grouped weapon slot while leaving melee `brawler`
+/// untouched; `high_mobility` reaches every unit).
+#[test]
+fn facility_actions_compile_filter_and_apply_across_all_grouped_slots() {
+    let mut draft = PackDraft::sandbox();
+    draft.rules_mut(|rules| {
+        let main = rules
+            .units
+            .get_mut("guardian")
+            .unwrap()
+            .skill_slots
+            .get_mut("main")
+            .unwrap();
+        main.topology.layout = WeaponLayout::Group;
+        main.topology.indices = vec![0, 1, 2, 3];
+        main.topology.per_skill = Some(1);
+        main.topology.fusillade = Some(false);
+        main.topology.allow_same_target = Some(true);
+        main.topology.rotation_speed = Some(90.0);
+    });
+    let catalog = draft.compile();
+
+    let supported = catalog.modifiers.supported_facility_actions();
+    assert_eq!(supported.len(), 3);
+    assert_eq!(supported.iter().filter(|&&(_, _, vis)| vis).count(), 2);
+
+    let both = [
+        catalog.document.ids.facility_actions["enhanced_range"],
+        catalog.document.ids.facility_actions["high_mobility"],
+    ];
+    let sniper = catalog.config.units.get("sniper").unwrap();
+    let mut entries = Vec::new();
+    let mut exp = ExperienceRate::default();
+    catalog
+        .modifiers
+        .apply_facility_actions(&both, sniper, 1, &mut entries, &mut exp)
+        .unwrap();
+    let buffed_sniper = Stats::corrected(sniper, 1, &entries).unwrap();
+    assert_eq!(
+        buffed_sniper.attack_range_against(UnitDomain::Ground),
+        sniper.attack.range() + 15_000
+    );
+    assert_eq!(
+        buffed_sniper.move_speed_q32(),
+        crate::fight::space_to_q32(sniper.move_speed()) + (3_i64 << 32)
+    );
+
+    let brawler = catalog.config.units.get("brawler").unwrap();
+    let plain_brawler = Stats::of(brawler).unwrap();
+    entries.clear();
+    catalog
+        .modifiers
+        .apply_facility_actions(&both, brawler, 1, &mut entries, &mut exp)
+        .unwrap();
+    let buffed_brawler = Stats::corrected(brawler, 1, &entries).unwrap();
+    assert_eq!(
+        buffed_brawler.attack_range_against(UnitDomain::Ground),
+        plain_brawler.attack_range_against(UnitDomain::Ground)
+    );
+    assert_eq!(
+        buffed_brawler.move_speed_q32(),
+        plain_brawler.move_speed_q32() + (3_i64 << 32)
+    );
+
+    let base_rec = LayoutDraft::new()
+        .seed(4242)
+        .blue("guardian", 0, -60)
+        .red("sniper", 0, -60)
+        .record(&catalog);
+    let buffed_rec = LayoutDraft::new()
+        .seed(4242)
+        .blue_raw("energy_tower_skills: [enhanced_range, high_mobility]")
+        .blue("guardian", 0, -60)
+        .red("sniper", 0, -60)
+        .record(&catalog);
+
+    let base_u = base_rec
+        .state(0)
+        .unwrap()
+        .live_units
+        .iter()
+        .find(|u| u.team_id == 0)
+        .unwrap()
+        .clone();
+    let buffed_u = buffed_rec
+        .state(0)
+        .unwrap()
+        .live_units
+        .iter()
+        .find(|u| u.team_id == 0)
+        .unwrap()
+        .clone();
+    assert_eq!(buffed_u.skills.len(), 4);
+    assert_eq!(buffed_u.move_speed, base_u.move_speed + (3_i64 << 32));
+    for (base_slot, buffed_slot) in base_u.skills.iter().zip(&buffed_u.skills) {
+        let base_range = base_slot.enabled.as_ref().unwrap().attack_range;
+        let buffed_range = buffed_slot.enabled.as_ref().unwrap().attack_range;
+        assert_eq!(buffed_range, base_range + (15_i64 << 32));
+    }
+}
+
+#[test]
+fn travelling_formation_compiles_and_combines_with_facility_actions() {
+    let catalog = sandbox_catalog();
+    let draft = LayoutDraft::new()
+        .round(2)
+        .seed(4242)
+        .blue_raw("energy_tower_skills: [enhanced_range, high_mobility]")
+        .blue_opts("sniper", -330, 150, "travelling: true")
+        .red("sniper", 0, -50);
+    let layout = compile_yaml(catalog, &draft.to_yaml()).unwrap();
+    assert!(layout.placements[0].travelling);
+    assert!(!layout.placements[1].travelling);
+
+    let parsed = catalog
+        .document
+        .parse_layout_yaml(draft.to_yaml().as_bytes())
+        .unwrap();
+    let result = crate::simulate(
+        catalog,
+        &parsed,
+        crate::Record::Hash,
+        &crate::SimulationOptions::default(),
+    )
+    .unwrap();
+    assert!(result.steps > 161);
+}
+
+#[test]
+fn historical_pose_defaults_each_component_independently() {
+    let catalog = sandbox_catalog();
+    let layout = compile_yaml(
+        catalog,
+        &LayoutDraft::new()
+            .blue("sniper", 0, -50)
+            .red_opts("sniper", 0, -100, "rotated: true, recordRotated: false")
+            .to_yaml(),
+    )
+    .unwrap();
+    assert_eq!(
+        layout.placements[1].record_origin,
+        Some((0, 100, 180_000, false))
+    );
+
+    let layout = compile_yaml(
+        catalog,
+        &LayoutDraft::new()
+            .blue("sniper", 0, -50)
+            .red_opts(
+                "sniper",
+                0,
+                -100,
+                "rotated: true, recordPosition: {x: 40, y: -100}",
+            )
+            .to_yaml(),
+    )
+    .unwrap();
+    assert_eq!(
+        layout.placements[1].record_origin,
+        Some((-40, 100, 180_000, true))
+    );
+}

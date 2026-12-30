@@ -368,10 +368,13 @@ mod pure_tests {
     }
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
-    use super::*;
     use mechcore_document::Position;
+    use mechcore_modpack::pack_rules::StructureSpec;
+
+    use super::*;
+    use crate::test_support::{PackDraft, sandbox_catalog};
 
     fn placement(name: &str, id: i32, x: i32, y: i32) -> Placement {
         Placement {
@@ -393,7 +396,7 @@ mod tests {
 
     #[test]
     fn wall_blocks_expand_on_blue_and_red_from_segment_offsets() {
-        let catalog = crate::SimulationCatalog::test_mechabellum();
+        let catalog = sandbox_catalog();
         let blue = catalog
             .config
             .structures
@@ -412,7 +415,7 @@ mod tests {
             ]
         );
         for block in &blue {
-            assert_eq!(block.life, 1_112);
+            assert_eq!(block.life, 1_200);
             assert!(!block.searchable);
             assert!(block.enable_block);
             assert!(!block.tower_buff);
@@ -436,50 +439,65 @@ mod tests {
 
     #[test]
     fn turrets_compile_inline_skills_and_magazines_and_reject_unsupported_timings() {
-        let catalog = crate::SimulationCatalog::test_mechabellum();
-        let anti_armor = catalog
-            .config
-            .structures
-            .blocks(0, 0, &placement("anti_armor_turret", 2, -140, -100))
+        let mut draft = PackDraft::sandbox();
+        draft.rules_mut(|rules| {
+            let turret: StructureSpec = serde_json::from_str(
+                r#"{
+                    "kind": "fortification",
+                    "footprint": {"width": 20, "depth": 20},
+                    "segment_offsets": [0],
+                    "recovers": 100,
+                    "max_life": 3650,
+                    "rotate_speed": 120,
+                    "exp": 60,
+                    "collider_priority": 9,
+                    "radius": 12,
+                    "affected_by_tower_buff": true,
+                    "enable_search_target": true,
+                    "skill_slots": {
+                        "main": {
+                            "order": 0,
+                            "scheduling": {"kind": "primary"},
+                            "topology": {"layout": "standalone", "indices": [0], "per_skill": 1},
+                            "skill": {
+                                "targeting": {"targets": {"ground": true, "air": false}, "range": 115, "attack_half_angle": 20, "lock_target": true, "quick_switch_target": true},
+                                "cadence": {"timing": {"interval": 0.3, "interval_offset": 0.1}, "magazine": {"capacity": 10, "reload": 2.5}},
+                                "delivery": {"type": "projectile", "speed": 400},
+                                "impact": {"splash_radius": 10},
+                                "effects": {"on_hit": [{"type": "damage", "amount": {"kind": "flat", "value": 82}}]}
+                            }
+                        }
+                    }
+                }"#,
+            )
             .unwrap();
-        assert_eq!(anti_armor.len(), 1);
-        let aa_skill = anti_armor[0]
-            .skill
-            .as_ref()
-            .expect("anti_armor_turret fires");
-        assert_eq!(aa_skill.base_damage, 2_748);
-        assert_eq!(aa_skill.range(), 125_000);
-        assert_eq!(
-            aa_skill.magazine.map(|m| (m.capacity, m.reload)),
-            Some((6, 10.0))
-        );
-        assert_eq!(anti_armor[0].radius, 12_000);
-        assert!(anti_armor[0].searchable);
-        assert!(anti_armor[0].tower_buff);
-        assert!(!anti_armor[0].enable_block);
+            rules.structures.insert("sentry_turret".to_owned(), turret);
+        });
+        let catalog = draft.compile();
 
-        let rapid_fire = catalog
+        let sentry = catalog
             .config
             .structures
-            .blocks(0, 1, &placement("rapid_fire_turret", 3, 140, -100))
+            .blocks(0, 0, &placement("sentry_turret", 2, -140, -100))
             .unwrap();
-        assert_eq!(rapid_fire.len(), 1);
-        let rf_skill = rapid_fire[0]
-            .skill
-            .as_ref()
-            .expect("rapid_fire_turret fires");
-        assert_eq!(rf_skill.base_damage, 82);
-        assert_eq!(rf_skill.range(), 115_000);
+        assert_eq!(sentry.len(), 1);
+        let skill = sentry[0].skill.as_ref().expect("sentry_turret fires");
+        assert_eq!(skill.base_damage, 82);
+        assert_eq!(skill.range(), 115_000);
         assert_eq!(
-            rf_skill.magazine.map(|m| (m.capacity, m.reload)),
+            skill.magazine.map(|m| (m.capacity, m.reload)),
             Some((10, 2.5))
         );
+        assert_eq!(sentry[0].radius, 12_000);
+        assert!(sentry[0].searchable);
+        assert!(sentry[0].tower_buff);
+        assert!(!sentry[0].enable_block);
 
         // Non-zero windup timing on a turret fails closed.
         let mut bad_timing = catalog.config.structures.clone();
         bad_timing
             .fortifications
-            .get_mut("anti_armor_turret")
+            .get_mut("sentry_turret")
             .unwrap()
             .skill
             .as_mut()
@@ -489,7 +507,7 @@ mod tests {
             .prepare = 0.5;
         assert!(
             bad_timing
-                .blocks(0, 0, &placement("anti_armor_turret", 2, -140, -100))
+                .blocks(0, 0, &placement("sentry_turret", 2, -140, -100))
                 .is_err()
         );
     }

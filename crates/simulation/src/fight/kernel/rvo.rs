@@ -1487,9 +1487,11 @@ mod tests {
         );
     }
 
-    #[test]
-    fn same_group_pair_deflects_symmetrically() {
-        let arclight = AgentInput {
+    fn sampled_pair(
+        a: (FixedVec2, FixedVec2, FixedVec2, FixedVec2),
+        b: (FixedVec2, FixedVec2, FixedVec2, FixedVec2),
+    ) -> (AgentInput, AgentInput) {
+        let first = AgentInput {
             key: AgentKey::Unit(2),
             main_layer: 1,
             layer: 1_024,
@@ -1499,26 +1501,11 @@ mod tests {
             team_radius: 0,
             passable_by_own_group: false,
             locked: false,
-            tree_position: FixedVec2 {
-                x: 670_862_199_496,
-                y: 1_877_415_695_252,
-            },
-            position: FixedVec2 {
-                x: 670_862_199_496,
-                y: 1_877_415_695_252,
-            },
-            current_velocity: FixedVec2 {
-                x: -7_307_757_926,
-                y: -29_164_898_147,
-            },
-            desired_velocity: FixedVec2 {
-                x: -7_307_989_276,
-                y: -29_165_821_440,
-            },
-            desired_target_delta: FixedVec2 {
-                x: -141_818_089_969,
-                y: -565_988_938_214,
-            },
+            tree_position: a.0,
+            position: a.0,
+            current_velocity: a.1,
+            desired_velocity: a.2,
+            desired_target_delta: a.3,
             desired_speed: 30_064_771_072,
             max_speed: 30_064_771_072,
             published_calculated_speed: 30_064_771_072,
@@ -1527,47 +1514,69 @@ mod tests {
             size: AgentSizeType::L,
             priority: 2_147_483_648,
         };
-        let rhino = AgentInput {
+        let second = AgentInput {
             key: AgentKey::Unit(3),
-            main_layer: 1,
             layer: 16_384,
             collides_with: 2_147_467_264,
-            group: 1,
-            team: 0,
-            team_radius: 0,
-            passable_by_own_group: false,
-            locked: false,
-            tree_position: FixedVec2 {
-                x: 913_100_625_018,
-                y: 2_174_047_205_703,
-            },
-            position: FixedVec2 {
-                x: 913_100_625_018,
-                y: 2_174_047_205_703,
-            },
-            current_velocity: FixedVec2 {
-                x: -27_792_516_144,
-                y: -62_842_303_808,
-            },
-            desired_velocity: FixedVec2 {
-                x: -27_947_699_456,
-                y: -62_772_680_752,
-            },
-            desired_target_delta: FixedVec2 {
-                x: -384_056_515_491,
-                y: -862_620_448_665,
-            },
+            tree_position: b.0,
+            position: b.0,
+            current_velocity: b.1,
+            desired_velocity: b.2,
+            desired_target_delta: b.3,
             desired_speed: 68_719_476_736,
             max_speed: 68_719_476_736,
             published_calculated_speed: 68_719_476_736,
             radius_outer: 42_949_672_960,
             radius_inner: 25_769_803_776,
-            size: AgentSizeType::L,
             priority: Q32_ONE,
+            ..first
         };
+        (first, second)
+    }
+
+    #[test]
+    fn same_group_pair_deflects_symmetrically() {
+        let (first, second) = sampled_pair(
+            (
+                FixedVec2 {
+                    x: 670_862_199_496,
+                    y: 1_877_415_695_252,
+                },
+                FixedVec2 {
+                    x: -7_307_757_926,
+                    y: -29_164_898_147,
+                },
+                FixedVec2 {
+                    x: -7_307_989_276,
+                    y: -29_165_821_440,
+                },
+                FixedVec2 {
+                    x: -141_818_089_969,
+                    y: -565_988_938_214,
+                },
+            ),
+            (
+                FixedVec2 {
+                    x: 913_100_625_018,
+                    y: 2_174_047_205_703,
+                },
+                FixedVec2 {
+                    x: -27_792_516_144,
+                    y: -62_842_303_808,
+                },
+                FixedVec2 {
+                    x: -27_947_699_456,
+                    y: -62_772_680_752,
+                },
+                FixedVec2 {
+                    x: -384_056_515_491,
+                    y: -862_620_448_665,
+                },
+            ),
+        );
 
         let solutions = solve_agents(
-            &[arclight, rhino],
+            &[first, second],
             Q32_ONE * 5,
             &mut QuadtreeCapacity::default(),
         );
@@ -1584,86 +1593,47 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::too_many_lines)]
     fn same_group_vo_preserves_sampled_cone_boundaries() {
-        let arclight = AgentInput {
-            key: AgentKey::Unit(2),
-            main_layer: 1,
-            layer: 1_024,
-            collides_with: 2_147_482_624,
-            group: 1,
-            team: 0,
-            team_radius: 0,
-            passable_by_own_group: false,
-            locked: false,
-            tree_position: FixedVec2 {
-                x: 673_358_686_856,
-                y: 1_880_735_461_297,
-            },
-            position: FixedVec2 {
-                x: 673_358_686_856,
-                y: 1_880_735_461_297,
-            },
-            current_velocity: FixedVec2 {
-                x: -7_448_199_731,
-                y: -29_127_781_088,
-            },
-            desired_velocity: FixedVec2 {
-                x: -7_448_538_909,
-                y: -29_129_107_504,
-            },
-            desired_target_delta: FixedVec2 {
-                x: -148_364_322_183,
-                y: -580_210_474_218,
-            },
-            desired_speed: 30_064_771_072,
-            max_speed: 30_064_771_072,
-            published_calculated_speed: 30_064_771_072,
-            radius_outer: 34_359_738_368,
-            radius_inner: 17_179_869_184,
-            size: AgentSizeType::L,
-            priority: 2_147_483_648,
-        };
-        let rhino = AgentInput {
-            key: AgentKey::Unit(3),
-            main_layer: 1,
-            layer: 16_384,
-            collides_with: 2_147_467_264,
-            group: 1,
-            team: 0,
-            team_radius: 0,
-            passable_by_own_group: false,
-            locked: false,
-            tree_position: FixedVec2 {
-                x: 917_439_655_179,
-                y: 2_181_187_784_687,
-            },
-            position: FixedVec2 {
-                x: 917_439_655_179,
-                y: 2_181_187_784_687,
-            },
-            current_velocity: FixedVec2 {
-                x: -27_821_608_160,
-                y: -62_831_627_408,
-            },
-            desired_velocity: FixedVec2 {
-                x: -27_969_365_408,
-                y: -62_764_365_344,
-            },
-            desired_target_delta: FixedVec2 {
-                x: -392_445_290_506,
-                y: -880_662_797_608,
-            },
-            desired_speed: 68_719_476_736,
-            max_speed: 68_719_476_736,
-            published_calculated_speed: 68_719_476_736,
-            radius_outer: 42_949_672_960,
-            radius_inner: 25_769_803_776,
-            size: AgentSizeType::L,
-            priority: Q32_ONE,
-        };
+        let (first, second) = sampled_pair(
+            (
+                FixedVec2 {
+                    x: 673_358_686_856,
+                    y: 1_880_735_461_297,
+                },
+                FixedVec2 {
+                    x: -7_448_199_731,
+                    y: -29_127_781_088,
+                },
+                FixedVec2 {
+                    x: -7_448_538_909,
+                    y: -29_129_107_504,
+                },
+                FixedVec2 {
+                    x: -148_364_322_183,
+                    y: -580_210_474_218,
+                },
+            ),
+            (
+                FixedVec2 {
+                    x: 917_439_655_179,
+                    y: 2_181_187_784_687,
+                },
+                FixedVec2 {
+                    x: -27_821_608_160,
+                    y: -62_831_627_408,
+                },
+                FixedVec2 {
+                    x: -27_969_365_408,
+                    y: -62_764_365_344,
+                },
+                FixedVec2 {
+                    x: -392_445_290_506,
+                    y: -880_662_797_608,
+                },
+            ),
+        );
 
-        let obstacle = neighbour_obstacle(&arclight, &rhino, Q32_ONE * 5);
+        let obstacle = neighbour_obstacle(&first, &second, Q32_ONE * 5);
         assert_eq!(
             (
                 obstacle.line1,
@@ -1680,31 +1650,31 @@ mod tests {
             (
                 FixedVec2 {
                     x: 3_365_848_657,
-                    y: -31_524_083_401,
+                    y: -31_524_083_401
                 },
                 FixedVec2 {
                     x: -6_433_823_876,
-                    y: -23_561_220_050,
+                    y: -23_561_220_050
                 },
                 FixedVec2 {
                     x: -3_319_808_100,
-                    y: -2_726_049_968,
+                    y: -2_726_049_968
                 },
                 FixedVec2 {
                     x: 1_988_767_472,
-                    y: 3_807_065_060,
+                    y: 3_807_065_060
                 },
                 FixedVec2 {
                     x: -4_782_976_738,
-                    y: -31_541_735_291,
+                    y: -31_541_735_291
                 },
                 FixedVec2 {
                     x: -3_333_876_454,
-                    y: 2_708_369_114,
+                    y: 2_708_369_114
                 },
                 FixedVec2 {
                     x: -723_226_291,
-                    y: -26_544_371_255,
+                    y: -26_544_371_255
                 },
                 false,
                 6_442_450_938,
@@ -1712,9 +1682,9 @@ mod tests {
             )
         );
 
-        assert_eq!(obstacle.gradient(arclight.desired_velocity).1, -763_110_658);
+        assert_eq!(obstacle.gradient(first.desired_velocity).1, -763_110_658);
         assert_eq!(
-            solve_agent(&arclight, &[obstacle]),
+            solve_agent(&first, &[obstacle]),
             AgentSolution {
                 target_delta: FixedVec2 {
                     x: -148_364_322_183,

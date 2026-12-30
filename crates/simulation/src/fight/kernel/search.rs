@@ -2374,40 +2374,74 @@ impl Simulation {
     }
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod cache_tests {
     use super::*;
 
     #[cfg(feature = "parallel")]
+    fn unit_placement(
+        team: u32,
+        type_name: &str,
+        formation_index: i32,
+    ) -> crate::layout::Placement {
+        crate::layout::Placement {
+            team,
+            unit_id: 0,
+            formation_id: 0,
+            formation_index,
+            type_name: type_name.to_owned(),
+            world_x: 0,
+            world_z: 0,
+            record_origin: None,
+            rotation: if team == 0 { 0 } else { 180_000 },
+            rotated: false,
+            travelling: false,
+            level: 1,
+            exp: 0,
+            experience_rate: crate::data::ExperienceRate::default(),
+            unit_experience_rate: crate::data::ExperienceRate::default(),
+            corrections: Vec::new(),
+        }
+    }
+
+    #[cfg(feature = "parallel")]
+    fn set_pos(actor: &mut Actor, x: i64, z: i64) {
+        let (x_q32, z_q32) = (space_to_q32(x), space_to_q32(z));
+        actor.x_q32 = x_q32;
+        actor.z_q32 = z_q32;
+        actor.target_query_x_q32 = x_q32;
+        actor.target_query_z_q32 = z_q32;
+        actor.x = q32_to_space_rounded(x_q32);
+        actor.z = q32_to_space_rounded(z_q32);
+    }
+
+    #[cfg(feature = "parallel")]
     #[test]
     fn standalone_searches_use_their_own_rotation_and_window() {
-        use crate::fight::tests::{
-            raw_test_simulation, set_actor_position, test_placement, unit_target,
-        };
-
-        let config = SimulationConfig::load().unwrap();
-        let layout = CompiledLayout::of_units(
+        let catalog = crate::test_support::sandbox_catalog();
+        let layout = CompiledLayout::of_units_on(
             1,
+            catalog.document.default_map_id(),
             vec![
-                test_placement(0, 0, 0, 0),
-                test_placement(1, 0, 0, 50),
-                test_placement(1, 1, 40, 40),
+                unit_placement(0, "sniper", 0),
+                unit_placement(1, "sniper", 0),
+                unit_placement(1, "sniper", 1),
             ],
         );
-        let mut sim = raw_test_simulation(&layout, &config, 7);
+        let mut sim = Simulation::new_unprepared_with_catalog(&layout, catalog, 7).unwrap();
         for (id, x, z) in [(1, 0, 0), (2, 0, 50_000), (3, 40_000, 40_000)] {
-            set_actor_position(sim.actors.get_mut(&id).unwrap(), x, z);
+            set_pos(sim.actors.get_mut(&id).unwrap(), x, z);
         }
         sim.refresh_target_query_snapshot();
         sim.prepared_target_quadtrees
             .clone_from(&sim.target_quadtrees);
         let order = sim.target_search_order();
         let mut scratch = SearchScratch::default();
-        let mut source = sim.attacker(unit_target(1)).unwrap();
+        let mut source = sim.attacker(FightActorRef::Unit(1)).unwrap();
         source.query_rotation_q32 = 30 * Q32_ONE;
         let (nearest_actor, scoring) =
             sim.score_prepared_main_with_scratch(&source, &order, &mut scratch);
-        assert_eq!(scoring.best.unwrap().0, unit_target(2));
+        assert_eq!(scoring.best.unwrap().0, FightActorRef::Unit(2));
         let entry = PreparedSearchResult {
             nearest_actor,
             scoring,
@@ -2415,33 +2449,44 @@ mod cache_tests {
         };
         sim.prepared_search_cache.insert(1, entry);
         for (rotation, window) in [(45, None), (30, Some((20 * Q32_ONE, 20 * Q32_ONE)))] {
-            let mut slot = sim.attacker(unit_target(1)).unwrap();
+            let mut slot = sim.attacker(FightActorRef::Unit(1)).unwrap();
             slot.query_rotation_q32 = rotation * Q32_ONE;
             slot.rotation_window_q32 = window;
             let (chosen, _) = sim.perform_normal_skill_search(&slot, &order, true, &mut scratch);
-            assert_eq!(chosen, Some(unit_target(3)), "rotation {rotation}");
+            assert_eq!(chosen, Some(FightActorRef::Unit(3)), "rotation {rotation}");
         }
     }
 
     #[cfg(feature = "parallel")]
     #[test]
     fn prepared_search_cache_checks_standalone_child_range() {
-        use crate::fight::tests::{
-            placement, raw_test_simulation, set_actor_position, test_placement, unit_target,
-        };
-
-        let config = SimulationConfig::load().unwrap();
-        let layout = CompiledLayout::of_units(
+        let mut draft = crate::test_support::PackDraft::sandbox();
+        draft.rules_mut(|rules| {
+            let main = rules
+                .units
+                .get_mut("guardian")
+                .unwrap()
+                .skill_slots
+                .get_mut("main")
+                .unwrap();
+            main.topology.layout = mechcore_modpack::skills::WeaponLayout::Standalone;
+            main.topology.indices = vec![0, 1];
+            main.topology.per_skill = Some(1);
+            main.topology.rotation_speed = Some(90.0);
+        });
+        let catalog = draft.compile();
+        let layout = CompiledLayout::of_units_on(
             1,
+            catalog.document.default_map_id(),
             vec![
-                placement(0, "war_factory", 0, 0, 0),
-                test_placement(1, 0, 0, 50),
-                test_placement(1, 1, 0, 60),
+                unit_placement(0, "guardian", 0),
+                unit_placement(1, "sniper", 0),
+                unit_placement(1, "sniper", 1),
             ],
         );
-        let mut sim = raw_test_simulation(&layout, &config, 7);
+        let mut sim = Simulation::new_unprepared_with_catalog(&layout, &catalog, 7).unwrap();
         for (id, x, z) in [(1, 0, 0), (2, 0, 50_000), (3, 0, 60_000)] {
-            set_actor_position(sim.actors.get_mut(&id).unwrap(), x, z);
+            set_pos(sim.actors.get_mut(&id).unwrap(), x, z);
         }
         sim.refresh_target_query_snapshot();
         sim.prepared_target_quadtrees
@@ -2450,10 +2495,10 @@ mod cache_tests {
         let mut scratch = SearchScratch::default();
 
         let cached = {
-            let source = sim.attacker(unit_target(1)).unwrap();
+            let source = sim.attacker(FightActorRef::Unit(1)).unwrap();
             let (nearest_actor, scoring) =
                 sim.score_prepared_main_with_scratch(&source, &order, &mut scratch);
-            assert_eq!(scoring.best.unwrap().0, unit_target(2));
+            assert_eq!(scoring.best.unwrap().0, FightActorRef::Unit(2));
             PreparedSearchResult {
                 nearest_actor,
                 scoring,
@@ -2465,7 +2510,7 @@ mod cache_tests {
         let mut child_entry = cached;
         child_entry.source.child_range = 10_000;
         sim.prepared_search_cache.insert(1, child_entry);
-        let source = sim.attacker(unit_target(1)).unwrap();
+        let source = sim.attacker(FightActorRef::Unit(1)).unwrap();
         assert_ne!(
             sim.prepared_search_source(1, &source),
             child_entry.source,

@@ -144,11 +144,11 @@ impl Simulation {
     }
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     #[test]
     fn a_level_chooses_the_loss_and_adds_the_life() {
-        let towers = crate::rules::SimulationConfig::load().unwrap().towers;
+        let towers = &crate::test_support::sandbox_catalog().config.towers;
         let ticks = (0..=4)
             .map(|level| towers.loss_ticks(level).unwrap())
             .collect::<Vec<_>>();

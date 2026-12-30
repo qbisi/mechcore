@@ -427,12 +427,12 @@ pub(crate) fn q32_cos(value: i64) -> i64 {
     q32_sin(value.saturating_add(0x1_921F_B544))
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 pub(in crate::fight) fn direction_mdeg(dx: i64, dz: i64) -> i64 {
     direction_mdeg_q32_raw(space_to_q32(dx), space_to_q32(dz))
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 pub(in crate::fight) fn direction_mdeg_q32_raw(dx: i64, dz: i64) -> i64 {
     degrees_q32_to_mdeg(direction_degrees_q32_raw(dx, dz))
 }
@@ -586,7 +586,161 @@ pub(in crate::fight) fn turn_about_vertical(
 
 #[cfg(test)]
 mod tests {
-    use super::{q32_exp, q32_exp2, q32_pow};
+    use super::{
+        C0_01_RAW, NATIVE_LOGIC_DELTA_Q32, Q32_ONE, clamp_magnitude_q32_raw, degrees_q32_to_mdeg,
+        direction_mdeg, direction_mdeg_q32_raw, mdeg_to_degrees_q32, native_q32_magnitude,
+        native_time_units_to_steps, normalized_velocity_q32_raw, q32_div, q32_exp, q32_exp2,
+        q32_mul, q32_pow, q32_to_space_rounded, rotate_towards_q32_unwrapped, space_to_q32,
+    };
+
+    #[test]
+    fn native_delta_distinguishes_1799_from_1800_time_units() {
+        assert_eq!(native_time_units_to_steps(1_799), 17);
+        assert_eq!(native_time_units_to_steps(1_800), 18);
+    }
+
+    #[test]
+    fn exact_half_turn_uses_the_native_positive_direction() {
+        let maximum = 6_i64 << 32;
+        assert_eq!(
+            rotate_towards_q32_unwrapped(0, 180_i64 << 32, maximum),
+            maximum
+        );
+        assert_eq!(
+            rotate_towards_q32_unwrapped(0, (180_i64 << 32) + 43, maximum),
+            maximum
+        );
+        assert_eq!(
+            rotate_towards_q32_unwrapped(0, (180_i64 << 32) + 44, maximum),
+            -maximum
+        );
+        assert_eq!(
+            rotate_towards_q32_unwrapped(180_i64 << 32, 0, maximum),
+            186_i64 << 32
+        );
+    }
+
+    #[test]
+    fn positive_body_rotation_exposes_the_exact_full_turn_for_one_tick() {
+        let catalog = crate::test_support::sandbox_catalog();
+        // `brawler` rotates at 120 deg/s (6 deg/tick), so 354° -> 360° -> 6°.
+        let rules = catalog.config.units.get("brawler").unwrap().clone();
+        let placement = crate::layout::Placement {
+            team: 0,
+            unit_id: 0,
+            formation_id: 0,
+            formation_index: 0,
+            type_name: "brawler".to_owned(),
+            world_x: 0,
+            world_z: 0,
+            record_origin: None,
+            rotation: 0,
+            rotated: false,
+            travelling: false,
+            level: 1,
+            exp: 0,
+            experience_rate: crate::data::ExperienceRate::default(),
+            unit_experience_rate: crate::data::ExperienceRate::default(),
+            corrections: Vec::new(),
+        };
+        let mut actor = crate::fight::Actor::at_generated_position(placement, rules, 0, 0);
+        actor.set_body_rotation(mdeg_to_degrees_q32(354_000));
+
+        actor.rotate_body_towards(mdeg_to_degrees_q32(30_000));
+        assert_eq!(degrees_q32_to_mdeg(actor.body_rotation_q32), 0);
+        assert_eq!(actor.body_rotation, 360_000);
+
+        actor.rotate_body_towards(mdeg_to_degrees_q32(30_000));
+        assert_eq!(actor.body_rotation, 6_000);
+    }
+
+    #[test]
+    fn native_hundredth_constant_is_not_rationally_rounded() {
+        assert_eq!(C0_01_RAW, 42_949_672);
+        assert_eq!(q32_mul(30_i64 << 32, C0_01_RAW), 1_288_490_160);
+        assert_ne!(C0_01_RAW, q32_div(Q32_ONE, 100_i64 << 32));
+    }
+
+    #[test]
+    fn native_fastest_angle_quantizes_small_jitter_to_forward() {
+        assert_eq!(direction_mdeg(-600, 99_200), 0);
+        assert_eq!(direction_mdeg(600, -99_200), 180_000);
+        assert_eq!(direction_mdeg(1_000, 151_400), 853);
+    }
+
+    #[test]
+    fn raw_q32_velocity_preserves_target_angle_precision() {
+        assert_eq!(
+            direction_mdeg_q32_raw(-198_556_428, -30_061_443_202),
+            180_812
+        );
+        assert_eq!(direction_mdeg(-46, -6_999), 180_811);
+    }
+
+    #[test]
+    fn q32_normalized_velocity_matches_native_fixed_point_delta() {
+        let speed = space_to_q32(7_000);
+        let reconstructed =
+            normalized_velocity_q32_raw(space_to_q32(-1_000), space_to_q32(-151_400), speed);
+        assert_eq!(reconstructed, (-198_556_428, -30_061_443_202));
+        assert_eq!(
+            (
+                q32_to_space_rounded(reconstructed.0),
+                q32_to_space_rounded(reconstructed.1),
+            ),
+            (-46, -6_999)
+        );
+
+        let c0_1 = 0x1999_9999;
+        let native_raw = normalized_velocity_q32_raw(-10 * c0_1, -150 * Q32_ONE - 14 * c0_1, speed);
+        assert_eq!(native_raw, reconstructed);
+    }
+
+    #[test]
+    fn q32_clamp_magnitude_stops_at_a_near_target_point() {
+        let dx = space_to_q32(100);
+        let dz = space_to_q32(-50);
+        let speed = space_to_q32(7_123);
+        let maximum = q32_mul(speed, NATIVE_LOGIC_DELTA_Q32);
+
+        assert!(native_q32_magnitude(dx, dz) < maximum);
+        assert_eq!(clamp_magnitude_q32_raw(dx, dz, maximum), (dx, dz));
+
+        let far_dx = space_to_q32(1_000);
+        let far_dz = space_to_q32(-10_000);
+        let magnitude = native_q32_magnitude(far_dx, far_dz);
+        let reciprocal = q32_div(Q32_ONE, magnitude);
+        let native_order = (
+            q32_mul(q32_mul(far_dx, reciprocal), maximum),
+            q32_mul(q32_mul(far_dz, reciprocal), maximum),
+        );
+        let old_grouping = (
+            q32_mul(
+                q32_mul(q32_mul(far_dx, reciprocal), speed),
+                NATIVE_LOGIC_DELTA_Q32,
+            ),
+            q32_mul(
+                q32_mul(q32_mul(far_dz, reciprocal), speed),
+                NATIVE_LOGIC_DELTA_Q32,
+            ),
+        );
+        assert_ne!(native_order, old_grouping);
+        assert_eq!(
+            clamp_magnitude_q32_raw(far_dx, far_dz, maximum),
+            native_order
+        );
+    }
+
+    #[test]
+    fn q32_clamp_magnitude_preserves_a_tolerance_equal_zero_speed_delta() {
+        // Tolerant Q32.32 comparison treats this squared magnitude (28 raw) as
+        // equal to zero, so magnitude clamping returns the input delta unchanged.
+        assert_eq!(
+            clamp_magnitude_q32_raw(43_007, -347_649, 0),
+            (43_007, -347_649)
+        );
+        assert_eq!(clamp_magnitude_q32_raw(0, Q32_ONE, 0), (0, 0));
+    }
 
     #[test]
     fn space_conversion_truncates_towards_zero_on_both_sides_of_the_fast_path() {
