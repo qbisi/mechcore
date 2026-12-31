@@ -10,8 +10,6 @@ default = []
 # Pure in-memory `.mpack` ZIP reader (no tempfile/sha2 dependency).
 archive-memory = ["dep:zip"]
 archive = ["archive-memory", "dep:sha2", "dep:tempfile"]
-# Opt-in tests that load the external `packs/mechabellum/` ModPack.
-mechabellum-tests = []
 # In-memory zero-pack test builders for workspace dev-dependencies (never active in release builds).
 test-support = []
 

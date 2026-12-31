@@ -33,13 +33,12 @@ impl fmt::Debug for SimulationCatalog {
 }
 
 impl SimulationCatalog {
-    /// Loads and caches the external `packs/mechabellum` `ModPack` for opt-in
-    /// compatibility and regression tests (`--features mechabellum-tests`).
+    /// Loads and caches the default `packs/mechabellum` `ModPack` for workspace tests.
     ///
     /// # Panics
     ///
     /// Panics if `packs/mechabellum` is unavailable or invalid.
-    #[cfg(feature = "mechabellum-tests")]
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn test_mechabellum() -> &'static Arc<Self> {
         static MECHABELLUM: std::sync::OnceLock<Arc<SimulationCatalog>> =
@@ -114,7 +113,6 @@ impl SimulationCatalog {
 mod tests {
     use super::*;
 
-    #[cfg(feature = "mechabellum-tests")]
     #[test]
     fn mechabellum_catalog_compiles_for_simulation_and_refuses_foreign_build() {
         let sim = SimulationCatalog::test_mechabellum();

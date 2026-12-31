@@ -1501,7 +1501,7 @@ mod unit_tests {
     }
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::wears;
 

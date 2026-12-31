@@ -42,21 +42,19 @@ mod tests {
             self.assertEqual(len(found["retired_reference_pack"]), 1)
             self.assertEqual(len(found["unscoped_disk_pack"]), 0)
 
-    def test_unscoped_disk_pack_hard_fails_while_mechabellum_gate_is_ratcheted(self) -> None:
+    def test_unscoped_disk_pack_hard_fails_in_prod_but_allowed_in_test_support(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             src = write(
                 root,
-                "crates/demo/tests/pack.rs",
+                "crates/demo/src/lib.rs",
                 """
-#[test]
-fn unscoped_pack_reader() {
+pub fn prod_pack_reader() {
     let _ = "../../packs/custom";
 }
 
-#[cfg(feature = "mechabellum-tests")]
-#[test]
-fn legacy_gated() {
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_helper() {
     let _ = "../../packs/mechabellum";
 }
 """,
@@ -64,7 +62,6 @@ fn legacy_gated() {
             found = hygiene.scan_file(src, src.read_text(encoding="utf-8"), repo=root)
             self.assertEqual(len(found["unscoped_disk_pack"]), 1)
             self.assertIn("packs/custom", found["unscoped_disk_pack"][0])
-            self.assertEqual(len(found["mechabellum_tests_gates"]), 1)
 
     def test_too_many_lines_tracks_cfg_test_across_multiline_raw_strings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -117,24 +114,21 @@ fn movement_fsm_handles_cancel() {}
             found = hygiene.scan_file(src, src.read_text(encoding="utf-8"), repo=root)
             self.assertEqual(len(found["review_regression_tests"]), 2)
 
-    def test_file_level_cfg_mechabellum_tests_covers_whole_file(self) -> None:
+    def test_dedicated_integration_test_file_allows_disk_pack_literal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             src = write(
                 root,
-                "crates/demo/tests/legacy.rs",
+                "crates/demo/tests/cli.rs",
                 """
-#![cfg(feature = "mechabellum-tests")]
-
 #[test]
-fn legacy() {
+fn loads_default_pack() {
     let _ = "../../packs/mechabellum";
 }
 """,
             )
             found = hygiene.scan_file(src, src.read_text(encoding="utf-8"), repo=root)
             self.assertEqual(len(found["unscoped_disk_pack"]), 0)
-            self.assertEqual(len(found["mechabellum_tests_gates"]), 1)
 
 
 if __name__ == "__main__":

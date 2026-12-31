@@ -1115,7 +1115,7 @@ pub mod loadout {
         deserializer.deserialize_any(Visitor)
     }
 
-    #[cfg(all(test, feature = "mechabellum-tests"))]
+    #[cfg(test)]
     mod tests {
         use super::*;
         use serde::Deserialize;

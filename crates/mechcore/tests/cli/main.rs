@@ -10,7 +10,13 @@ mod pack_cli;
 mod query_cli;
 mod support;
 
-#[cfg(feature = "mechabellum-tests")]
+#[cfg(all(
+    feature = "query",
+    feature = "sql-format",
+    feature = "rpc",
+    feature = "timeline",
+    feature = "parallel"
+))]
 mod mechabellum {
     mod arena_cli;
     mod conversion_cli;

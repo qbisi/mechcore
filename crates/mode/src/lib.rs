@@ -30,7 +30,7 @@ mod structures_tests;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
-#[cfg(any(test, feature = "mechabellum-tests"))]
+#[cfg(any(test, feature = "test-support"))]
 use std::sync::OnceLock;
 
 use mechcore_document::r#match::{
@@ -604,22 +604,17 @@ impl StandardMode {
         })
     }
 
-    /// External `packs/mechabellum` [`StandardMode`] for opt-in regression tests.
+    /// Default `packs/mechabellum` [`StandardMode`] for workspace tests.
     ///
     /// # Panics
     ///
     /// Panics if `packs/mechabellum` is unavailable or invalid.
-    #[cfg(feature = "mechabellum-tests")]
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn test_mechabellum() -> &'static Arc<Self> {
         static MECHABELLUM: OnceLock<Arc<StandardMode>> = OnceLock::new();
         MECHABELLUM.get_or_init(|| {
-            let dir =
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum");
-            let pack = mechcore_modpack::ModPack::load(dir).expect("packs/mechabellum loads");
-            let rules = pack
-                .try_compiled_rules()
-                .expect("packs/mechabellum rules compile");
+            let rules = Arc::clone(mechcore_document::test_mechabellum_rules());
             Arc::new(
                 Self::from_compiled_rules(rules).expect("packs/mechabellum standard mode compiles"),
             )

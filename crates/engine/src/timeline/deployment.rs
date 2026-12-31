@@ -112,7 +112,6 @@ pub(crate) fn deployments_with(
 }
 
 #[cfg(test)]
-#[cfg(feature = "mechabellum-tests")]
 mod tests {
     use super::{DeploymentGeometry, deployments_with};
 

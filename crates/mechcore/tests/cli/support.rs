@@ -105,7 +105,6 @@ pub fn deployment_for(
     (state, ids)
 }
 
-#[cfg(feature = "mechabellum-tests")]
 #[allow(dead_code)]
 pub fn deployment() -> (WorldSnapshot, Identities) {
     deployment_for(mechcore_document::test_mechabellum_rules(), "marksman", 2)
@@ -130,13 +129,11 @@ pub fn mechcore_ref_cmd() -> std::process::Command {
     cmd
 }
 
-#[cfg(feature = "mechabellum-tests")]
 #[allow(dead_code)]
 pub fn mechabellum_pack() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum")
 }
 
-#[cfg(feature = "mechabellum-tests")]
 #[allow(dead_code)]
 pub fn mechcore_cmd() -> std::process::Command {
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_mechcore"));
@@ -144,7 +141,6 @@ pub fn mechcore_cmd() -> std::process::Command {
     cmd
 }
 
-#[cfg(feature = "mechabellum-tests")]
 #[allow(dead_code)]
 fn first_opening_action(
     offers: &[mechcore_document::r#match::OpeningOffer],
@@ -157,7 +153,6 @@ fn first_opening_action(
     }]
 }
 
-#[cfg(feature = "mechabellum-tests")]
 #[allow(dead_code)]
 fn refund_reinforce_action(
     state: &mechcore_document::standalone::StandaloneRound,
@@ -175,7 +170,6 @@ fn refund_reinforce_action(
         .unwrap_or_default()
 }
 
-#[cfg(feature = "mechabellum-tests")]
 #[allow(dead_code)]
 fn play_match_yaml(
     seed: i32,
@@ -219,7 +213,6 @@ fn play_match_yaml(
 /// first opening offer on round 0 and declining/refunding any later
 /// reinforcement offers) so CLI contract tests do not repeatedly spawn
 /// `mechcore arena new` + Python bots just to synthesize a fixture.
-#[cfg(feature = "mechabellum-tests")]
 #[allow(dead_code)]
 pub fn simple_match_yaml(
     seed: i32,
@@ -250,7 +243,6 @@ pub fn simple_match_yaml(
 /// Cached 2-round match fixture (seed 7, map 1011: opening chosen on round 0,
 /// one unit unlocked per side on round 1, reinforcement declined and red
 /// concedes on round 2) shared across `rpc_cli` and `solve_cli`.
-#[cfg(feature = "mechabellum-tests")]
 #[allow(dead_code)]
 pub fn sample_rpc_match_yaml() -> &'static str {
     static YAML: std::sync::OnceLock<String> = std::sync::OnceLock::new();

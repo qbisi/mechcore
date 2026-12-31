@@ -1295,7 +1295,7 @@ pub fn canonical_embedded_yaml(layout: Layout) -> Result<String, String> {
     crate::spelling::document(&value)
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod recording_json {
     use super::*;
 

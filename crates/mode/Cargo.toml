@@ -6,10 +6,8 @@ rust-version.workspace = true
 
 [features]
 default = []
-mechabellum-tests = [
-    "mechcore-document/mechabellum-tests",
-    "mechcore-modpack/mechabellum-tests",
-]
+# Test helpers for workspace dev-dependencies (never active in release builds).
+test-support = ["mechcore-document/test-support"]
 
 [dependencies]
 anyhow.workspace = true
@@ -21,6 +19,7 @@ starlark.workspace = true
 yaml_serde.workspace = true
 
 [dev-dependencies]
+mechcore-document = { workspace = true, features = ["test-support"] }
 mechcore-modpack = { workspace = true, features = ["test-support"] }
 
 [lints]

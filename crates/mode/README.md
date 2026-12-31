@@ -38,6 +38,6 @@ The policy can run without a simulator or recording backend.
 ## Testing
 
 Follow the [workspace testing rules](../README.md#testing). Use small in-memory
-packs for `cargo test -p mechcore-mode --lib`. Existing external pack regressions
-run with `--features mechabellum-tests`. Exercise the engine facade in engine
-integration tests. Never read root combat fixtures in unit tests.
+packs for new unit tests in `cargo test -p mechcore-mode --lib`. Exercise the
+engine facade in engine integration tests. Never read root combat fixtures in
+unit tests.

@@ -2066,7 +2066,7 @@ fn rewrite_string_seq(
     }
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

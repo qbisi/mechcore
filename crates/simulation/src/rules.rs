@@ -1518,7 +1518,7 @@ impl SimulationConfig {
         })
     }
 
-    #[cfg(all(test, feature = "mechabellum-tests"))]
+    #[cfg(test)]
     pub(crate) fn load() -> Result<Self> {
         Self::from_rules(mechcore_document::test_mechabellum_rules())
     }

@@ -30,7 +30,7 @@ pub fn side_score(survivors: impl IntoIterator<Item = Survivor>) -> Result<i64, 
     survivors.into_iter().map(score).sum()
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::{Survivor, Table, damage, score, side_score};
 

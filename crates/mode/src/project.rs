@@ -856,7 +856,7 @@ fn project_releases(
         .collect()
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use mechcore_document::layout::{Position, UnitPlacement};

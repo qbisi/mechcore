@@ -25,7 +25,7 @@ fn catalog() -> &'static SimulationCatalog {
     CATALOG.get_or_init(|| {
         let pack = sandbox_builder()
             .with_rules_mut(|rules| {
-                let turret: StructureSpec = serde_json::from_str(
+                let turret: StructureSpec = mechcore_modpack::testing::decode_rule(
                     r#"{
                         "kind": "fortification",
                         "footprint": {"width": 20, "depth": 20},
@@ -63,7 +63,7 @@ fn catalog() -> &'static SimulationCatalog {
                 .unwrap();
                 rules.structures.insert("sentry_turret".to_owned(), turret);
 
-                let escort: TechSpec = serde_json::from_str(
+                let escort: TechSpec = mechcore_modpack::testing::decode_rule(
                     r#"{"supply":200,"effects":[{"type":"production","trigger":"periodic","spec":{"unit":"brawler","level":"parent","max_batch":1,"max_alive":100,"per_time":1,"appear":"immediate","interval":1000000,"produce_time":0.3,"frame":"parent","offsets":[{"x":0,"z":15}]}}]}"#,
                 )
                 .unwrap();
@@ -111,7 +111,7 @@ fn catalog() -> &'static SimulationCatalog {
                         r#"{"cooldown":{"initial":0,"spent":3},"card":{"supply":100},"deployment":{"positions":2,"shape":{"type":"line","width":40,"length":140},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"fire","count":7,"start_time":3,"move_speed":650,"move_time":4.5,"interval":0.2,"life_time":35}}"#,
                     ),
                 ] {
-                    let power: TacticSpec = serde_json::from_str(json).unwrap();
+                    let power: TacticSpec = mechcore_modpack::testing::decode_rule(json).unwrap();
                     rules.tactics.insert(slug.to_owned(), power);
                 }
             })

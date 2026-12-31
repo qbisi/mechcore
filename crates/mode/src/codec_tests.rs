@@ -1,4 +1,4 @@
-#![cfg(all(test, feature = "mechabellum-tests"))]
+#![cfg(test)]
 //! Opt-in regression tests for standard-mode match/standalone codecs,
 //! flank rules, and `solve` problem JSON serialization.
 

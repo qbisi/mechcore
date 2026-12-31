@@ -6,8 +6,8 @@ rust-version.workspace = true
 
 [features]
 default = []
-# Opt-in tests that load the external `packs/mechabellum/` ModPack.
-mechabellum-tests = ["mechcore-modpack/mechabellum-tests"]
+# Test helpers for workspace dev-dependencies (never active in release builds).
+test-support = []
 
 [dependencies]
 mechcore-modpack.workspace = true

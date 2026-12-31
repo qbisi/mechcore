@@ -53,8 +53,8 @@ CATALOG_EMBEDDED_CALL_RE = re.compile(
     r"\s*::\s*(?:embedded|current)\s*\("
 )
 COMMERCIAL_PACK_LITERAL_RE = re.compile(r"""["'][^"']*packs/mechabellum(?:/[^"']*)?["']""")
-OPT_IN_MECHABELLUM_CFG_RE = re.compile(
-    r"""#!?\[\s*cfg\s*\([^)]*feature\s*=\s*"mechabellum-tests"[^)]*\)\s*\]"""
+OPT_IN_TEST_SUPPORT_CFG_RE = re.compile(
+    r"""#!?\[\s*cfg\s*\([^)]*feature\s*=\s*"test-support"[^)]*\)\s*\]"""
 )
 OPT_IN_MECHABELLUM_IGNORE_RE = re.compile(
     r"""#\[\s*ignore(?:\s*=\s*"[^"]*packs/mechabellum[^"]*")?\s*\]"""
@@ -63,7 +63,7 @@ CFG_TEST_RE = re.compile(
     r"""#\[\s*cfg\s*\(\s*(?:"""
     r"""test"""
     r"""|all\s*\([^)]*\btest\b[^)]*\)"""
-    r"""|any\s*\(\s*(?:test\s*,\s*feature\s*=\s*"mechabellum-tests"|feature\s*=\s*"mechabellum-tests"\s*,\s*test)\s*\)"""
+    r"""|any\s*\(\s*(?:test\s*,\s*feature\s*=\s*"test-support"|feature\s*=\s*"test-support"\s*,\s*test)\s*\)"""
     r""")\s*\)\s*\]"""
 )
 FILE_CFG_TEST_RE = re.compile(
@@ -288,10 +288,10 @@ def strip_rust_line_comment(line: str) -> str:
 
 
 def iter_rust_lines_with_scope(text: str) -> Iterable[tuple[int, str, str, bool, bool]]:
-    """Yield `(line_no, raw_line, code_line, in_cfg_test, in_mechabellum_opt_in)`.
+    """Yield `(line_no, raw_line, code_line, in_cfg_test, in_test_support)`.
 
-    Tracks `#[cfg(test)]`, `#[cfg(all(test, ...))]`, `#[cfg(any(test, feature = "mechabellum-tests"))]`,
-    and `#[cfg(feature = "mechabellum-tests")]` items (including their immediately
+    Tracks `#[cfg(test)]`, `#[cfg(all(test, ...))]`, `#[cfg(any(test, feature = "test-support"))]`,
+    and `#[cfg(feature = "test-support")]` items (including their immediately
     preceding `///` doc comments and sibling outer attributes) using brace-depth
     and item-terminator awareness so non-test production code following inline
     tests is never hidden. Also tracks file-level `#![cfg(...)]` and
@@ -300,12 +300,12 @@ def iter_rust_lines_with_scope(text: str) -> Iterable[tuple[int, str, str, bool,
     lexed = lex_rust_lines(text)
     file_test = any(FILE_CFG_TEST_RE.search(entry[1]) for entry in lexed[:40])
     file_opt_in = any(
-        re.search(r'#!\[\s*cfg\s*\([^)]*feature\s*=\s*"mechabellum-tests"', entry[1])
+        re.search(r'#!\[\s*cfg\s*\([^)]*feature\s*=\s*"test-support"', entry[1])
         for entry in lexed[:40]
     )
 
     # Mark outer doc comments (`///`) and sibling outer attributes (`#[...]`)
-    # immediately preceding a test or mechabellum-tests `#[cfg(...)]` attribute.
+    # immediately preceding a test or test-support `#[cfg(...)]` attribute.
     n_lines = len(lexed)
     preamble_test = [False] * n_lines
     preamble_opt_in = [False] * n_lines
@@ -313,7 +313,7 @@ def iter_rust_lines_with_scope(text: str) -> Iterable[tuple[int, str, str, bool,
         stripped = entry[1].strip()
         is_test_attr = bool(CFG_TEST_RE.search(stripped))
         is_opt_in_attr = bool(
-            OPT_IN_MECHABELLUM_CFG_RE.search(stripped)
+            OPT_IN_TEST_SUPPORT_CFG_RE.search(stripped)
             or OPT_IN_MECHABELLUM_IGNORE_RE.search(stripped)
         )
         if not (is_test_attr or is_opt_in_attr):
@@ -347,7 +347,7 @@ def iter_rust_lines_with_scope(text: str) -> Iterable[tuple[int, str, str, bool,
         if CFG_TEST_RE.search(stripped):
             pending_cfg_test = True
             pending_test_parens = 0
-        if OPT_IN_MECHABELLUM_CFG_RE.search(stripped) or OPT_IN_MECHABELLUM_IGNORE_RE.search(stripped):
+        if OPT_IN_TEST_SUPPORT_CFG_RE.search(stripped) or OPT_IN_MECHABELLUM_IGNORE_RE.search(stripped):
             pending_opt_in = True
             pending_opt_parens = 0
 
@@ -438,7 +438,9 @@ def scan_repo(root: Path) -> dict[str, list[str]]:
                 findings["game_version_ref"].append(f"{loc}: {raw.strip()}")
             if CATALOG_EMBEDDED_CALL_RE.search(code):
                 findings["catalog_embedded_call"].append(f"{loc}: {raw.strip()}")
-            if COMMERCIAL_PACK_LITERAL_RE.search(code) and not in_opt_in:
+            if COMMERCIAL_PACK_LITERAL_RE.search(code) and not (
+                in_test or in_opt_in or is_test_source_path(rel)
+            ):
                 findings["commercial_pack_literal"].append(f"{loc}: {raw.strip()}")
 
             # Ratchet checks on non-test, non-opt-in production crates/*/src/

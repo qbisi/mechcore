@@ -73,7 +73,7 @@ impl std::fmt::Display for Unsettled {
     }
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 pub(crate) const EXTRA_DEPLOYMENT_CARD: i32 = 10_004;
 
 /// Applies one decision to the position it was taken from.
@@ -1686,7 +1686,7 @@ fn apply_battle_skill_outcomes(
     Ok(())
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::super::{StandardMode, landing, mobility, project, reinforcement};
     use super::{EXTRA_DEPLOYMENT_CARD, Stream, Unsettled, step_placing};

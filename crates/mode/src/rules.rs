@@ -763,7 +763,7 @@ pub fn evaluate_match_result(
     (result, at_limit && core_winner.is_none())
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

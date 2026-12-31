@@ -150,7 +150,7 @@ pub(in crate::fight) fn generate_formation_positions(
     Ok(positions)
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 pub(in crate::fight) fn initialize_actors(
     layout: &CompiledLayout,
     configs: &UnitConfigs,

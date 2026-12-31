@@ -22,7 +22,7 @@ use mechcore_frame::{
 
 use serde::Serialize;
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 use crate::rules::SimulationConfig;
 use crate::{
     Error, Result,
@@ -43,7 +43,7 @@ mod step;
 #[cfg(test)]
 mod structures_tests;
 mod systems;
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests;
 mod world;
 
@@ -57,7 +57,7 @@ use runtime::{experience, statistics};
 use systems::{behavior, buff, rebirth, spawner, squad_link};
 use world::{arrival, construction, interceptor, missile, power, shield, terrain, tower};
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 use attacker::Facing;
 use buff::RunningBuff;
 use damage::*;
@@ -72,11 +72,11 @@ pub(crate) use runtime::run::*;
 pub use runtime::run::{
     Phases, SimulationProfile, SlowestStep, StreamSimulationResult, TeamResult,
 };
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 use runtime::snapshot::recorded_machine_state;
 use rvo::{AgentInput as RvoAgentInput, AgentKey as RvoAgentKey, AgentSizeType, FixedVec2};
 use search::*;
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 use skill::{ATTACK_COUNT_RESET, Performer};
 use skill::{
     FightSkillPhase, GroupBehaviour, Launch, Skill, SkillKind, SkillManager, SkillRef, SkillSlot,
@@ -582,7 +582,7 @@ const _: fn() = || {
 };
 
 impl Simulation {
-    #[cfg(all(test, feature = "mechabellum-tests"))]
+    #[cfg(test)]
     fn new(
         layout: &CompiledLayout,
         configs: &UnitConfigs,
@@ -610,7 +610,7 @@ impl Simulation {
         )
     }
 
-    #[cfg(all(test, feature = "mechabellum-tests"))]
+    #[cfg(test)]
     fn new_unprepared(
         layout: &CompiledLayout,
         configs: &UnitConfigs,

@@ -1272,7 +1272,7 @@ fn walk(
     })
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
