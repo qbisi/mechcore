@@ -4,6 +4,7 @@
 //! pinned explicitly through `NativeIds`.
 
 use std::collections::BTreeMap;
+use std::fmt::Write;
 use std::sync::Arc;
 
 use mechcore_document::layout::{Position, UnitSource};
@@ -14,8 +15,7 @@ use mechcore_document::r#match::{
 use mechcore_modpack::CompiledRules;
 use mechcore_modpack::pack_rules::{
     CardEconomy, EquipmentSpec, GrantSpec, NativeIds, OpeningSpecialistSpec, PackRules, PerkSpec,
-    ReinforcementCardSpec, StarterSpec, SupplyShareSpec, UnitCardSpec, UnitCostSpec, UnitPoolSpec,
-    VariantSpec, format_variant_ref,
+    StarterSpec, UnitCardSpec, UnitCostSpec, UnitPoolSpec, VariantSpec, format_variant_ref,
 };
 
 use super::super::StandardMode;
@@ -125,7 +125,7 @@ impl BaselinePack {
                 idx += 1;
             }
         }
-        mode.reinforcements.cards.clear();
+        mode.scripts.insert("mode.star".into(), TEST_POLICY.into());
         mode.reinforcements.prevented.clear();
         mode.reinforcements.unit_cost_overrides.clear();
     }
@@ -213,7 +213,7 @@ impl BaselinePack {
         slug: &str,
         id: i32,
         supply: i32,
-        card: ReinforcementCardSpec,
+        card: TestPolicy,
     ) -> Self {
         self.rules.perks.insert(
             slug.to_owned(),
@@ -228,15 +228,7 @@ impl BaselinePack {
             },
         );
         self.native.perks.insert(slug.to_owned(), id);
-        if !card.is_empty() {
-            self.rules
-                .modes
-                .get_mut("standard_1v1")
-                .unwrap()
-                .reinforcements
-                .cards
-                .insert(slug.to_owned(), card);
-        }
+        self.policy(slug, card);
         self
     }
 
@@ -247,7 +239,7 @@ impl BaselinePack {
         id: i32,
         group_id: i32,
         supply: i32,
-        mut card: ReinforcementCardSpec,
+        card: TestPolicy,
     ) -> Self {
         self.rules
             .units
@@ -270,19 +262,7 @@ impl BaselinePack {
             .opening_groups
             .variant_groups
             .insert(unit.to_owned(), group_id);
-        // Variants inherit `repeatable = false` by default; drop redundant explicit false.
-        if card.repeated == Some(false) {
-            card.repeated = None;
-        }
-        if !card.is_empty() {
-            self.rules
-                .modes
-                .get_mut("standard_1v1")
-                .unwrap()
-                .reinforcements
-                .cards
-                .insert(format_variant_ref(unit, variant_slug), card);
-        }
+        self.policy(&format_variant_ref(unit, variant_slug), card);
         self
     }
 
@@ -291,7 +271,7 @@ impl BaselinePack {
         slug: &str,
         id: i32,
         supply: i32,
-        card: ReinforcementCardSpec,
+        card: TestPolicy,
     ) -> Self {
         self.rules.equipments.insert(
             slug.to_owned(),
@@ -304,15 +284,7 @@ impl BaselinePack {
             },
         );
         self.native.equipments.insert(slug.to_owned(), id);
-        if !card.is_empty() {
-            self.rules
-                .modes
-                .get_mut("standard_1v1")
-                .unwrap()
-                .reinforcements
-                .cards
-                .insert(slug.to_owned(), card);
-        }
+        self.policy(slug, card);
         self
     }
 
@@ -321,21 +293,13 @@ impl BaselinePack {
         slug: &str,
         id: i32,
         supply: i32,
-        card: ReinforcementCardSpec,
+        card: TestPolicy,
     ) -> Self {
         let mut tactic = self.rules.tactics["orbital_strike"].clone();
         tactic.card = Some(CardEconomy { supply });
         self.rules.tactics.insert(slug.to_owned(), tactic);
         self.native.tactics.insert(slug.to_owned(), id);
-        if !card.is_empty() {
-            self.rules
-                .modes
-                .get_mut("standard_1v1")
-                .unwrap()
-                .reinforcements
-                .cards
-                .insert(slug.to_owned(), card);
-        }
+        self.policy(slug, card);
         self
     }
 
@@ -370,6 +334,29 @@ impl BaselinePack {
         self
     }
 
+    fn policy(&mut self, name: &str, policy: TestPolicy) {
+        let script = self
+            .rules
+            .modes
+            .get_mut("standard_1v1")
+            .unwrap()
+            .scripts
+            .get_mut("mode.star")
+            .unwrap();
+        let TestPolicy {
+            single,
+            start,
+            end,
+            condition,
+        } = policy;
+        let single = u8::from(single);
+        writeln!(
+            script,
+            "\n_policy[{name:?}] = ({single}, {start}, {end}, {condition})"
+        )
+        .unwrap();
+    }
+
     pub(crate) fn build(self) -> Arc<StandardMode> {
         self.rules.validate().expect("baseline pack validates");
         let compiled = CompiledRules::from_rules(Arc::new(self.rules), Some(&self.native))
@@ -378,47 +365,94 @@ impl BaselinePack {
     }
 }
 
-pub(crate) fn card_spec(repeated: bool) -> ReinforcementCardSpec {
-    ReinforcementCardSpec {
-        earliest: 0,
-        latest: 0,
-        repeated: (!repeated).then_some(false),
-        absent_units: Vec::new(),
-        supply_share: None,
+// Synthetic policy exercises mixed conditions, positive lower bounds and
+// windows on arbitrary categories, independently of the shipped pack.
+const TEST_POLICY: &str = r#"
+_policy = {}
+
+def initialize(catalog):
+    for card, (single, start, end, condition) in _policy.items():
+        if single and catalog.category(card) != "variant":
+            catalog.override_repeatable(card, False)
+
+def _ok(card, players):
+    cond = _policy.get(card, (0, 0, 0, None))[3]
+    if not cond:
+        return True
+    units, low, high = cond
+    for p in players:
+        if low == None:
+            if any([p.has_unit(u) for u in units]):
+                return False
+        else:
+            if low > high:
+                fail("above its floor")
+            total = p.total_investment()
+            held = 0
+            for u in units:
+                held += p.investment(u) * 100
+            if (not total and low > 0) or held < low * total or held > high * total:
+                return False
+    return True
+
+def refresh(catalog, pool, players, rng, round):
+    for card in pool.cards():
+        if not _ok(card, players):
+            pool.remove(card)
+            choices = [x for x in catalog.group(card) if _ok(x, players)]
+            if choices:
+                pool.add(choices[rng.index(len(choices))])
+
+def eligible_cards(catalog, cards, round, previous):
+    out = []
+    for card in cards:
+        single, first, last, cond = _policy.get(card, (0, 0, 0, None))
+        if first > round or (last and last < round):
+            continue
+        if ("tactic", 4) in previous and (catalog.category(card), catalog.level(card)) == ("tactic", 4):
+            continue
+        out.append(card)
+    return out
+
+def on_choose(catalog, pool, card):
+    if not catalog.repeatable(card):
+        pool.remove(card)
+"#;
+
+pub(crate) struct TestPolicy {
+    single: bool,
+    start: i32,
+    end: i32,
+    condition: String,
+}
+
+impl Default for TestPolicy {
+    fn default() -> Self {
+        card_spec(true)
     }
 }
 
-pub(crate) fn card_window(earliest: i32, latest: i32, repeated: bool) -> ReinforcementCardSpec {
-    ReinforcementCardSpec {
-        earliest,
-        latest,
-        repeated: (!repeated).then_some(false),
-        absent_units: Vec::new(),
-        supply_share: None,
+pub(crate) fn card_spec(repeated: bool) -> TestPolicy {
+    card_window(0, 0, repeated)
+}
+pub(crate) fn card_window(start: i32, end: i32, repeated: bool) -> TestPolicy {
+    TestPolicy {
+        single: !repeated,
+        start,
+        end,
+        condition: "None".into(),
     }
 }
-
-pub(crate) fn card_absent(units: &[&str]) -> ReinforcementCardSpec {
-    ReinforcementCardSpec {
-        earliest: 0,
-        latest: 0,
-        repeated: Some(false),
-        absent_units: units.iter().map(|u| (*u).to_owned()).collect(),
-        supply_share: None,
+pub(crate) fn card_absent(units: &[&str]) -> TestPolicy {
+    TestPolicy {
+        condition: format!("({units:?}, None, None)"),
+        ..card_spec(false)
     }
 }
-
-pub(crate) fn card_share(low: i32, high: i32, units: &[&str]) -> ReinforcementCardSpec {
-    ReinforcementCardSpec {
-        earliest: 0,
-        latest: 0,
-        repeated: Some(false),
-        absent_units: Vec::new(),
-        supply_share: Some(SupplyShareSpec {
-            low,
-            high,
-            units: units.iter().map(|u| (*u).to_owned()).collect(),
-        }),
+pub(crate) fn card_share(low: i32, high: i32, units: &[&str]) -> TestPolicy {
+    TestPolicy {
+        condition: format!("({units:?}, {low}, {high})"),
+        ..card_spec(false)
     }
 }
 

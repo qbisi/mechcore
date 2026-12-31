@@ -57,7 +57,7 @@ pub struct StandardMode {
     pub mode_slug: String,
     pub mode_ids: ModeResolvedIds,
     pub ordinary_catalog: Arc<OrdinaryCatalog>,
-    _script: script::Script,
+    script: script::Script,
     pub economy: Economy,
     pub opening: OpeningSetup,
     pub reinforcement: ReinforcementConfig,
@@ -139,26 +139,12 @@ impl StandardMode {
         configure_catalog(&mut catalog_builder)?;
         let script = script::Script::compile(mode_slug, &mode.scripts)
             .map_err(|e| format!("mode {mode_slug:?}: {e:#}"))?;
-        let mut catalog_builder = script
+        script
+            .validate_hooks()
+            .map_err(|e| format!("mode {mode_slug:?}: {e:#}"))?;
+        let catalog_builder = script
             .initialize(catalog_builder)
             .map_err(|e| format!("mode {mode_slug:?} initialize: {e:#}"))?;
-        // Temporary bridge until Starlark pool policy owns non-default
-        // repeatability exceptions: apply explicit `repeated` values declared
-        // in `mode.reinforcements.cards` unless the caller already excluded or
-        // explicitly overrode that card.
-        for (card_ref, spec) in &mode.reinforcements.cards {
-            if !catalog_builder.contains(card_ref) && !catalog_builder.is_excluded(card_ref) {
-                return Err(format!(
-                    "mode {mode_slug:?} reinforcements.cards entry {card_ref:?} does not name an ordinary reinforcement card"
-                ));
-            }
-            if let Some(repeated) = spec.repeated
-                && !catalog_builder.is_excluded(card_ref)
-                && !catalog_builder.has_repeatable_override(card_ref)
-            {
-                catalog_builder.override_repeatable(card_ref, repeated)?;
-            }
-        }
         let ordinary_catalog = Arc::new(catalog_builder.freeze()?);
         for spec_slug in mode.opening.specialists.keys() {
             if ordinary_catalog.contains(spec_slug)
@@ -200,7 +186,7 @@ impl StandardMode {
         Ok(Self {
             rules,
             mode_slug: mode_slug.to_owned(),
-            _script: script,
+            script,
             mode_ids,
             ordinary_catalog,
             economy,

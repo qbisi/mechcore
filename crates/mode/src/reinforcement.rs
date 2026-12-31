@@ -1,6 +1,7 @@
 //! Stateful reinforcement dealing and round-offer prediction.
 
 pub mod catalog;
+mod policy;
 
 pub use self::catalog::{
     OrdinaryCardCategory, OrdinaryCardEntry, OrdinaryCatalog, OrdinaryCatalogBuilder, VariantGroup,
@@ -35,63 +36,13 @@ pub struct Config {
 pub(crate) struct Card {
     pub(crate) level: i32,
     pub(crate) group: i32,
-    pub(crate) earliest: i32,
-    pub(crate) latest: i32,
-    pub(crate) repeated: bool,
-    pub(crate) absent_units: Vec<i32>,
-    /// Supply-percent appear condition: the card is offered only while its
-    /// units hold a share of every player's investment inside these bounds.
-    pub(crate) supply_share: Option<SupplyShare>,
-}
-
-impl Card {
-    fn condition(&self, context: &Context) -> bool {
-        !self
-            .absent_units
-            .iter()
-            .any(|unit| context.units.contains(unit))
-            && self.supply_share.as_ref().is_none_or(|share| {
-                context
-                    .investments
-                    .iter()
-                    .all(|investment| share.admits(investment))
-            })
-    }
-}
-
-/// `appearConditionParameter` in percent, and the officer's `unitID`.
-#[derive(Clone, Debug)]
-pub(crate) struct SupplyShare {
-    pub(crate) low: i64,
-    pub(crate) high: i64,
-    pub(crate) units: Vec<i32>,
-}
-
-impl SupplyShare {
-    /// Checks the supply-share condition against one player's economy.
-    ///
-    /// A player who has invested nothing passes only a share that may be
-    /// zero. The build reads a `low` above `high` as a band the share must
-    /// stay outside; no card of this build has one, and [`Dealer::new`]
-    /// refuses it.
-    fn admits(&self, investment: &Investment) -> bool {
-        if investment.total <= 0 {
-            return self.low <= 0;
-        }
-        let held: i64 = self
-            .units
-            .iter()
-            .filter_map(|unit| investment.values.get(unit))
-            .sum();
-        let share = 100 * held;
-        investment.total * self.low <= share && share <= investment.total * self.high
-    }
 }
 
 /// `PlayerUnitEconomy`: what one player has put into each unit type it
 /// fields, and the sum.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Investment {
+    deployed: BTreeSet<i32>,
     values: BTreeMap<i32, i64>,
     total: i64,
 }
@@ -183,40 +134,11 @@ impl Config {
         let level_four_skills = ordinary_catalog.level_four_excluded_ids().to_vec();
         let mut cards = BTreeMap::new();
         for entry in ordinary_catalog.cards() {
-            let policy = src.cards.get(&entry.id);
-            let absent_units = policy
-                .map(|c| {
-                    c.absent_units
-                        .iter()
-                        .map(|u| unit_i32(u))
-                        .collect::<Result<Vec<_>, _>>()
-                })
-                .transpose()?
-                .unwrap_or_default();
-            let supply_share = policy
-                .and_then(|c| c.supply_share.as_ref())
-                .map(|share| -> Result<SupplyShare, String> {
-                    Ok(SupplyShare {
-                        low: i64::from(share.low),
-                        high: i64::from(share.high),
-                        units: share
-                            .units
-                            .iter()
-                            .map(|u| unit_i32(u))
-                            .collect::<Result<Vec<_>, _>>()?,
-                    })
-                })
-                .transpose()?;
             cards.insert(
                 entry.native_id,
                 Card {
                     level: entry.level,
                     group: entry.group_id.unwrap_or(0),
-                    earliest: policy.map_or(0, |c| c.earliest),
-                    latest: policy.map_or(0, |c| c.latest),
-                    repeated: entry.repeatable,
-                    absent_units,
-                    supply_share,
                 },
             );
         }
@@ -660,12 +582,13 @@ impl Config {
 }
 
 struct Dealer<'a> {
+    mode: &'a StandardMode,
     config: &'a Config,
     stream: Stream,
     offset: u32,
     pool_id: i32,
     pools: BTreeMap<i32, Vec<i32>>,
-    groups: BTreeMap<i32, Vec<i32>>,
+    previous: Vec<i32>,
     excluded_rounds: BTreeSet<i32>,
     /// `Pool::log` so far.
     log: Vec<(i32, i32)>,
@@ -674,23 +597,10 @@ struct Dealer<'a> {
 }
 
 impl<'a> Dealer<'a> {
-    fn new(config: &'a Config, opening: &Prediction) -> Result<Self, String> {
+    fn new(mode: &'a StandardMode, opening: &Prediction) -> Result<Self, String> {
         let mut pools: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
-        let mut groups: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
+        let config = &mode.reinforcement;
         for (&id, card) in &config.cards {
-            if card.group > 0 {
-                groups.entry(card.group).or_default().push(id);
-            }
-            if card
-                .supply_share
-                .as_ref()
-                .is_some_and(|share| share.low > share.high)
-            {
-                return Err(format!(
-                    "card {id} bounds a share of supply from above its floor, which the \
-                     reinforcement prediction does not model"
-                ));
-            }
             if card.group == 0 || opening.initialization.officers.get(&card.group) == Some(&id) {
                 pools.entry(card.level).or_default().push(id);
             }
@@ -701,7 +611,8 @@ impl<'a> Dealer<'a> {
             offset: opening.after_opening_offset,
             pool_id: opening.initialization.unit_round_pool,
             pools,
-            groups,
+            mode,
+            previous: Vec::new(),
             excluded_rounds: BTreeSet::new(),
             log: Vec::new(),
             choices: Vec::new(),
@@ -728,11 +639,6 @@ impl<'a> Dealer<'a> {
         let members = self
             .config
             .apply_delta(&self.members(), &state.reinforce_pool)?;
-        for variants in self.groups.values_mut() {
-            if !variants.iter().any(|id| members.contains(id)) {
-                variants.clear();
-            }
-        }
         self.pools.clear();
         for id in members {
             self.pools
@@ -776,16 +682,7 @@ impl<'a> Dealer<'a> {
             .reinforce_offers
             .as_ref()
             .map_or(&[][..], |offers| offers.dealt.as_slice());
-        if offers
-            .iter()
-            .any(|id| self.config.level_four_skills.contains(id))
-        {
-            self.excluded_rounds.insert(
-                turn.round
-                    .checked_add(1)
-                    .ok_or("reinforcement round overflow")?,
-            );
-        }
+        self.remember(turn.round, offers)?;
         self.apply_choices(turn, offers, last)
     }
 
@@ -804,6 +701,7 @@ impl<'a> Dealer<'a> {
             .rounds
             .contains(&turn.round)
         {
+            self.previous.clear();
             self.unit_offers(
                 turn.round,
                 &context.units,
@@ -821,48 +719,38 @@ impl<'a> Dealer<'a> {
         }))
     }
 
-    fn refresh(&mut self, context: &Context) {
-        let mut additions: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
-        // Native OnNewRound visits levels, then sorted IDs. Replacements are
-        // appended only after the original pools have all been visited.
-        let log = &mut self.log;
-        for pool in self.pools.values_mut() {
-            pool.retain(|id| {
-                let card = &self.config.cards[id];
-                if card.condition(context) {
-                    return true;
-                }
-                log.push((0, *id));
-                let eligible: Vec<i32> = self
-                    .groups
-                    .get(&card.group)
-                    .into_iter()
-                    .flatten()
-                    .copied()
-                    .filter(|id| self.config.cards[id].condition(context))
-                    .collect();
-                if !eligible.is_empty() {
-                    let replacement = eligible[self.stream.pick(0, eligible.len())];
-                    // The addition is logged beside the removal it replaces.
-                    log.push((1, replacement));
-                    additions
-                        .entry(self.config.cards[&replacement].level)
-                        .or_default()
-                        .push(replacement);
-                }
-                false
-            });
+    // Only the immediately preceding offers are policy input. The historical
+    // exclusion list remains a replay diagnostic, never a draw constraint.
+    fn remember(&mut self, round: i32, offers: &[i32]) -> Result<(), String> {
+        self.previous.clear();
+        if !self.config.pools[&self.pool_id].rounds.contains(&round) {
+            self.previous.extend_from_slice(offers);
+            if offers
+                .iter()
+                .any(|id| self.config.level_four_skills.contains(id))
+            {
+                self.excluded_rounds
+                    .insert(round.checked_add(1).ok_or("reinforcement round overflow")?);
+            }
         }
-        for (level, ids) in additions {
-            self.pools.entry(level).or_default().extend(ids);
-        }
-        for pool in self.pools.values_mut() {
-            pool.sort_unstable();
-        }
+        Ok(())
     }
 
     fn ordinary(&mut self, round: i32, context: &Context) -> Result<Vec<i32>, String> {
-        self.refresh(context);
+        let before = (self.pools.clone(), self.log.len(), self.stream);
+        let eligible = self
+            .refresh(round, context)
+            .map_err(|e| format!("ordinary pool: {e:#}"))?;
+        let result = self.draw(round, &eligible);
+        if result.is_err() {
+            self.pools = before.0;
+            self.log.truncate(before.1);
+            self.stream = before.2;
+        }
+        result
+    }
+
+    fn draw(&mut self, round: i32, eligible: &BTreeSet<i32>) -> Result<Vec<i32>, String> {
         let weights = self
             .config
             .weights
@@ -870,13 +758,7 @@ impl<'a> Dealer<'a> {
             .next_back()
             .ok_or_else(|| format!("round {round} has no reinforcement probabilities"))?
             .1;
-        let allowed = |id: &i32| {
-            let card = &self.config.cards[id];
-            card.earliest <= round
-                && (card.latest <= 0 || round <= card.latest)
-                && !(self.excluded_rounds.contains(&round)
-                    && self.config.level_four_skills.contains(id))
-        };
+        let allowed = |id: &i32| eligible.contains(id);
         let mut weights: Vec<usize> = weights
             .iter()
             .enumerate()
@@ -946,12 +828,7 @@ impl<'a> Dealer<'a> {
         for pool in self.pools.values_mut() {
             pool.sort_unstable();
         }
-        if offers
-            .iter()
-            .any(|id| self.config.level_four_skills.contains(id))
-        {
-            self.excluded_rounds.insert(round + 1);
-        }
+        self.remember(round, &offers)?;
         Ok(offers)
     }
 
@@ -1013,29 +890,6 @@ impl<'a> Dealer<'a> {
         Ok(offers)
     }
 
-    fn choose(&mut self, id: i32) {
-        let Some(card) = self.config.cards.get(&id) else {
-            return;
-        };
-        if card.repeated {
-            return;
-        }
-        // `SelectReinforce` takes the card and then every other variant of its
-        // group, logging each one the pool held.
-        let variants = self.groups.get(&card.group).cloned().unwrap_or_default();
-        for taken in std::iter::once(id).chain(variants.into_iter().filter(|other| *other != id)) {
-            for pool in self.pools.values_mut() {
-                if let Some(at) = pool.iter().position(|candidate| *candidate == taken) {
-                    pool.remove(at);
-                    self.log.push((0, taken));
-                }
-            }
-        }
-        if let Some(group) = self.groups.get_mut(&card.group) {
-            group.clear();
-        }
-    }
-
     fn apply_choices(&mut self, turn: &Turn, offers: &[i32], terminal: bool) -> Result<(), String> {
         let from = self.log.len();
         for (name, actions) in [("blue", &turn.actions.blue), ("red", &turn.actions.red)] {
@@ -1091,7 +945,8 @@ impl<'a> Dealer<'a> {
                         turn.round
                     ));
                 }
-                self.choose(predicted.ok_or("reinforcement choice is missing")?);
+                self.choose(predicted.ok_or("reinforcement choice is missing")?)
+                    .map_err(|e| format!("on_choose: {e:#}"))?;
             }
         }
         if self.log.len() > from {
@@ -1132,6 +987,7 @@ impl<'a> Dealer<'a> {
                     return Err("formation is not a unit".into());
                 };
                 context.units.insert(unit);
+                investment.deployed.insert(unit);
                 let cost = self.unit_cost(unit)?;
                 *context.scores.entry(unit).or_default() += cost.supply;
                 // Formation investment: the card's base price plus every level
@@ -1244,7 +1100,7 @@ pub fn verify(
 pub fn deal_checkpoint(mode: &StandardMode, stated: &Stated) -> Result<Dealt, String> {
     let next = stated.turns.last().ok_or("no deployment opening to deal")?;
     let opening = opening::predict(mode, stated.seed, stated.map_id)?;
-    let mut dealer = Dealer::new(&mode.reinforcement, &opening)?;
+    let mut dealer = Dealer::new(mode, &opening)?;
     let initial = dealer.members();
     if !stated.reinforce {
         return Ok(Dealt {
@@ -1272,12 +1128,12 @@ pub fn deal_checkpoint(mode: &StandardMode, stated: &Stated) -> Result<Dealt, St
 }
 
 fn without_reinforcements(
-    config: &Config,
+    mode: &StandardMode,
     stated: &Stated,
     opening: &Prediction,
     check_state: bool,
 ) -> Result<Verified, String> {
-    let dealer = Dealer::new(config, opening)?;
+    let dealer = Dealer::new(mode, opening)?;
     let initial = dealer.members();
     let checkpoint = dealer.checkpoint(&initial);
     for turn in &stated.turns {
@@ -1327,9 +1183,9 @@ fn walk(
         });
     }
     if !stated.reinforce {
-        return without_reinforcements(&mode.reinforcement, stated, opening, check_state);
+        return without_reinforcements(mode, stated, opening, check_state);
     }
-    let mut dealer = Dealer::new(&mode.reinforcement, opening)?;
+    let mut dealer = Dealer::new(mode, opening)?;
     let initial = dealer.members();
     let mut checkpoints = Vec::new();
     let mut rounds = Vec::new();
@@ -1426,25 +1282,25 @@ mod tests {
         let mut replacements = 0;
         let mut removals = 0;
         let mut exclusions = 0;
-        let config = &mode.reinforcement;
         for seed in 1..=32 {
             let opening = opening::predict(mode, seed, 1011).unwrap();
-            let mut dealer = Dealer::new(config, &opening).unwrap();
+            let mut dealer = Dealer::new(mode, &opening).unwrap();
             let initial = dealer.members();
             let mut context = Context::default();
             let mut offers = dealer.ordinary(2, &context).unwrap();
             for round in 2..=12 {
                 // Exercise disappearance and replacement as investment changes.
-                context.investments = vec![Investment {
-                    values: BTreeMap::from([(1, 400), (2, 600)]),
-                    total: 1000,
-                }];
                 if round >= 5 {
                     context.units.insert(1);
                 }
                 if round >= 8 {
                     context.units.insert(2);
                 }
+                context.investments = vec![Investment {
+                    deployed: context.units.clone(),
+                    values: BTreeMap::from([(1, 400), (2, 600)]),
+                    total: 1000,
+                }];
                 let checkpoint = dealer.checkpoint(&initial);
                 replacements += checkpoint.reinforce_pool.added.len();
                 removals += checkpoint.reinforce_pool.removed.len();
@@ -1453,21 +1309,21 @@ mod tests {
                     reinforce_pool: checkpoint.reinforce_pool,
                     ..Default::default()
                 };
-                let mut resumed = Dealer::new(config, &opening).unwrap();
+                let mut resumed = Dealer::new(mode, &opening).unwrap();
                 resumed.restore(&state).unwrap();
                 if offers
                     .iter()
                     .any(|id| dealer.config.level_four_skills.contains(id))
                 {
-                    resumed.excluded_rounds.insert(round + 1);
                     exclusions += 1;
                 }
+                resumed.remember(round, &offers).unwrap();
                 // Both players may select the same card; removal is idempotent.
                 for id in offers.iter().take(2) {
-                    dealer.choose(*id);
-                    dealer.choose(*id);
-                    resumed.choose(*id);
-                    resumed.choose(*id);
+                    dealer.choose(*id).unwrap();
+                    dealer.choose(*id).unwrap();
+                    resumed.choose(*id).unwrap();
+                    resumed.choose(*id).unwrap();
                 }
                 assert_eq!(dealer.members(), resumed.members());
                 offers = dealer.ordinary(round + 1, &context).unwrap();
@@ -1485,9 +1341,8 @@ mod tests {
     #[test]
     fn a_pool_checkpoint_refuses_noncanonical_or_impossible_membership() {
         let mode = StandardMode::test_mechabellum();
-        let config = &mode.reinforcement;
         let opening = opening::predict(mode, 1, 1011).unwrap();
-        let initial = Dealer::new(config, &opening).unwrap();
+        let initial = Dealer::new(mode, &opening).unwrap();
         let id = *initial.members().first().unwrap();
         for delta in [
             PoolDelta {
@@ -1507,7 +1362,7 @@ mod tests {
                 ..Default::default()
             },
         ] {
-            let mut restored = Dealer::new(config, &opening).unwrap();
+            let mut restored = Dealer::new(mode, &opening).unwrap();
             assert!(
                 restored
                     .restore(&State {
@@ -1539,38 +1394,13 @@ mod tests {
 }
 
 #[cfg(test)]
-mod pure_tests {
-    use super::{BTreeMap, Investment, SupplyShare};
-
-    /// A unit-modification officer is dealt while its unit holds at most its
-    /// ceiling of every player's investment, and a player who has invested
-    /// nothing never stops it.
-    #[test]
-    fn a_share_of_investment_bounds_every_player() {
-        let share = SupplyShare {
-            low: 0,
-            high: 15,
-            units: vec![1],
-        };
-        let investment = |unit_a: i64, unit_b: i64| Investment {
-            values: BTreeMap::from([(1, unit_a), (2, unit_b)]),
-            total: unit_a + unit_b,
-        };
-        assert!(share.admits(&investment(150, 850)));
-        assert!(!share.admits(&investment(151, 849)));
-        assert!(share.admits(&investment(0, 400)));
-        assert!(share.admits(&Investment::default()));
-        let floored = SupplyShare { low: 1, ..share };
-        assert!(!floored.admits(&Investment::default()));
-    }
-}
-
-#[cfg(test)]
 mod catalog_tests;
 #[cfg(test)]
 mod choices_and_resume_tests;
 #[cfg(test)]
 mod conditions_tests;
+#[cfg(test)]
+mod policy_tests;
 #[cfg(test)]
 mod refresh_and_schedule_tests;
 #[cfg(test)]

@@ -93,11 +93,27 @@ fn standard_mode_binds_script_prices_before_building_economy() {
         .get_mut("standard_1v1")
         .unwrap()
         .scripts;
-    *scripts =
-        sources("def initialize(catalog):\n    catalog.override_supply('range_optic', 210)\n");
+    let entry = scripts.get_mut("mode.star").unwrap();
+    entry.push_str("\n_original = initialize\ndef adjust(catalog):\n    _original(catalog)\n    catalog.override_supply('range_optic', 210)\ninitialize = adjust\n");
     let compiled = mechcore_modpack::CompiledRules::from_rules(rules, None).unwrap();
     let mode = crate::StandardMode::from_compiled_rules(compiled).unwrap();
     let card = mode.ordinary_catalog.get("range_optic").unwrap();
     assert_eq!(card.level, 4);
     assert_eq!(mode.economy.card(card.native_id), Some(210));
+}
+
+#[test]
+fn required_hooks_are_checked_at_binding() {
+    for source in [
+        "x = 0",
+        "def initialize(catalog):\n    pass",
+        "initialize = 42",
+    ] {
+        assert!(
+            Script::compile("test", &sources(source))
+                .unwrap()
+                .validate_hooks()
+                .is_err()
+        );
+    }
 }

@@ -6,9 +6,9 @@ use std::collections::HashSet;
 
 use super::{
     AliasesCatalog, AttackKind, Effect, GrantPayload, GrantSpec, GrantTiming, NativeIds,
-    OpeningSpecialistSpec, PackRules, PerkEconomySpec, PerkSpec, ReinforcementCardSpec,
-    ResolvedIds, ScalarOrByLevel, StatModifiersEffect, UnitDomain, UnitFilter, UnitSpec,
-    VariantSpec, format_variant_ref, parse_variant_ref,
+    OpeningSpecialistSpec, PackRules, PerkEconomySpec, PerkSpec, ResolvedIds, ScalarOrByLevel,
+    StatModifiersEffect, UnitDomain, UnitFilter, UnitSpec, VariantSpec, format_variant_ref,
+    parse_variant_ref,
 };
 use crate::behaviors::BehaviorOwnerKey;
 use crate::compiled::CompiledRules;
@@ -25,10 +25,6 @@ fn weapon_json() -> serde_json::Value {
         "delivery": {"type": "projectile", "speed": 300},
         "damage": 250
     })
-}
-
-fn plain_card() -> ReinforcementCardSpec {
-    ReinforcementCardSpec::default()
 }
 
 #[test]
@@ -410,7 +406,7 @@ fn perks_enforce_xor_zero_values_and_opening_whitelist_boundaries() {
 fn mode_references_reject_unknown_or_misclassified_perks_and_variants() {
     type MutateCase = (&'static str, fn(&mut PackRules), &'static str);
     let base = sandbox_builder().rules;
-    let cases: [MutateCase; 5] = [
+    let cases: [MutateCase; 3] = [
         (
             "whitelist_unknown",
             |r| {
@@ -437,30 +433,6 @@ fn mode_references_reject_unknown_or_misclassified_perks_and_variants() {
                     );
             },
             "must be an opening perk",
-        ),
-        (
-            "card_opening_perk",
-            |r| {
-                r.modes
-                    .get_mut("standard_1v1")
-                    .unwrap()
-                    .reinforcements
-                    .cards
-                    .insert("supply_officer".to_owned(), plain_card());
-            },
-            "cannot reference an opening perk",
-        ),
-        (
-            "card_unknown_variant",
-            |r| {
-                r.modes
-                    .get_mut("standard_1v1")
-                    .unwrap()
-                    .reinforcements
-                    .cards
-                    .insert("sniper.no_such".to_owned(), plain_card());
-            },
-            "unknown unit variant",
         ),
         (
             "prevented_unknown_variant",
@@ -674,50 +646,11 @@ fn variant_groups_preserve_pinned_holes_and_synthesize_deterministically() {
 }
 
 #[test]
-fn ordinary_card_rules_reject_legacy_level_cardless_refs_and_flat_collisions() {
-    assert!(serde_json::from_str::<ReinforcementCardSpec>(r#"{"level": 1}"#).is_err());
-
-    let mut rules = sandbox_builder().rules;
-    rules
-        .equipments
-        .insert("grant_only_eq".to_owned(), super::EquipmentSpec::default());
-    rules
-        .units
-        .get_mut("sniper")
-        .unwrap()
-        .variants
-        .insert("supply_less".to_owned(), VariantSpec::default());
-    rules.validate().unwrap();
-
-    let mut bad_eq_card = rules.clone();
-    bad_eq_card
-        .modes
-        .get_mut("standard_1v1")
-        .unwrap()
-        .reinforcements
-        .cards
-        .insert("grant_only_eq".to_owned(), plain_card());
-    assert!(
-        bad_eq_card
-            .validate()
-            .unwrap_err()
-            .contains("without `card`")
-    );
-
-    let mut bad_var_card = rules.clone();
-    bad_var_card
-        .modes
-        .get_mut("standard_1v1")
-        .unwrap()
-        .reinforcements
-        .cards
-        .insert("sniper.supply_less".to_owned(), plain_card());
-    assert!(
-        bad_var_card
-            .validate()
-            .unwrap_err()
-            .contains("without `supply`")
-    );
+fn ordinary_cards_reject_legacy_table_and_flat_collisions() {
+    let rules = sandbox_builder().rules;
+    let mut value = serde_json::to_value(&rules.modes["standard_1v1"].reinforcements).unwrap();
+    value["cards"] = serde_json::json!({});
+    assert!(serde_json::from_value::<super::ReinforcementModeSpec>(value).is_err());
 
     let mut flat_collide = rules.clone();
     flat_collide.perks.insert(

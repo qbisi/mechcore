@@ -48,7 +48,7 @@ fn field() -> Simulation {
                 "opening":{"default_scenario":"plain","starters":{},
                   "scenarios":{"plain":{"map":"plain","slots":["south","north"],"centers":[{"x":0,"y":-50},{"x":0,"y":-50}],
                     "core_hp":[100],"max_round":10}}},
-                "reinforcements":{"ordinary_count":0,"unit_count":0,"cards":{},"unit_cards":[],"pools":{},"weights":{}}
+                "reinforcements":{"ordinary_count":0,"unit_count":0,"unit_cards":[],"pools":{},"weights":{}}
               }},
               "structures":{
                 "gate":{"kind":"tower","footprint":{"width":20,"depth":20},

@@ -18,7 +18,11 @@ economy, scenarios, opening setup and reinforcement tables.
   equipments, and tactics, deriving tiers (`1..=4`) from effective supply, and
   sharing effective costs, repeatability, and variant groups across opening,
   dealing, economy, offer display, and pool validation. Preserve draw order
-  when resuming a checkpoint.
+  when resuming a checkpoint. `reinforcement::policy` binds the ordinary pool
+  hooks to draft membership, player investments and the native draw stream.
+  Only refresh can consume RNG. Eligibility follows card identity during
+  weighted draws. Restore previous offers without replaying the refresh.
+  Unit offers, weights and refunds remain in the standard driver.
 - `maps`, `rules`, `landing`, `mobility`, `transition` and `project` validate
   deployment, project the battle layout and apply the supplied outcome.
 

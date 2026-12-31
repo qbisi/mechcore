@@ -102,9 +102,18 @@ fn sandbox_mode_with_variants() -> StandardMode {
             },
         );
     }
-    if let Some(card) = mode.reinforcements.cards.get_mut("tactical_officer") {
-        card.repeated = Some(true);
-    }
+    mode.scripts.insert(
+        "mode.star".into(),
+        mechcore_modpack::testing::test_pool_script(
+            &["command_officer"],
+            &[
+                "tactical_officer",
+                "command_officer",
+                "range_optic",
+                "vital_core",
+            ],
+        ),
+    );
     pack.aliases
         .legacy_specialists
         .insert("old_elite_sniper".to_owned(), "sniper.elite".to_owned());

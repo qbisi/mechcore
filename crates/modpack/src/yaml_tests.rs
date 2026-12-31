@@ -90,7 +90,7 @@ fn l1_c3_integer_map_canonical_keys_enforced_at_type_boundary() {
     // while non-canonical forms (02, +2, -0, whitespace, overflow) fail closed.
     let make = |decline_yaml: &str, weights_yaml: &str| {
         let src = format!(
-            "ordinary_count: 1\nunit_count: 1\ncards: {{}}\nunit_cards: []\n\
+            "ordinary_count: 1\nunit_count: 1\nunit_cards: []\n\
              unit_decline_supply:\n{decline_yaml}\npools: {{}}\nweights:\n{weights_yaml}\n"
         );
         let val = parse_str("reinforcements.yaml", &src).unwrap();

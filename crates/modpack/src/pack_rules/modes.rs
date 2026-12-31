@@ -159,46 +159,6 @@ pub struct OpeningModeSpec {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SupplyShareSpec {
-    pub low: i32,
-    pub high: i32,
-    pub units: Vec<String>,
-}
-
-/// Optional per-card dynamic reinforcement policy overrides kept until
-/// Starlark ordinary pool policy takes over.
-///
-/// Card membership and derived tier (`1..=4`) are auto-discovered from static
-/// entity definitions (`supply` / `card.supply`); cards with default
-/// repeatability and no round window or dynamic condition need no entry here.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReinforcementCardSpec {
-    #[serde(default, skip_serializing_if = "is_zero_i32")]
-    pub earliest: i32,
-    #[serde(default, skip_serializing_if = "is_zero_i32")]
-    pub latest: i32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub repeated: Option<bool>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub absent_units: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub supply_share: Option<SupplyShareSpec>,
-}
-
-impl ReinforcementCardSpec {
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.earliest == 0
-            && self.latest == 0
-            && self.repeated.is_none()
-            && self.absent_units.is_empty()
-            && self.supply_share.is_none()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct UnitCardSpec {
     pub slug: String,
     pub unit: String,
@@ -238,8 +198,6 @@ pub struct UnitCostSpec {
 pub struct ReinforcementModeSpec {
     pub ordinary_count: usize,
     pub unit_count: usize,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub cards: BTreeMap<String, ReinforcementCardSpec>,
     pub unit_cards: Vec<UnitCardSpec>,
     #[serde(
         default,

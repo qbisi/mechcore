@@ -791,19 +791,9 @@ fn rejects_invalid_entity_and_mode_filename_slugs_and_stray_mode_files() {
 fn overlay_deleting_referenced_entities_fails_closed() {
     let cases = [
         (
-            "rules/entities/equipments/vital_core.yaml",
-            "null",
-            "reinforcement card \"vital_core\" does not exist",
-        ),
-        (
             "rules/entities/perks/supply_officer.yaml",
             "null",
             "unknown perk \"supply_officer\"",
-        ),
-        (
-            "rules/entities/perks/tactical_officer.yaml",
-            "null",
-            "reinforcement card \"tactical_officer\" does not exist",
         ),
         (
             "rules/entities/units/sniper.yaml",

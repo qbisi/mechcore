@@ -30,11 +30,11 @@ use crate::pack_rules::{
     AttackTargets, AttackTiming, CoreScoreRatesSpec, EconomyModeSpec, EquipmentSpec,
     ExperienceSpec, Footprint, FormationConfig, FormationFootprint, GroundFireSpec, MapRegionSpec,
     MapRegionType, MapSlotSpec, MapSpec, MapStructureSpec, ModeRulesSpec, OpeningModeSpec,
-    OpeningStructureSpec, PACK_RULES_SCHEMA_VERSION, PackRules, PerkSpec, ReinforcementCardSpec,
-    ReinforcementModeSpec, RvoConfig, RvoSize, ScalarOrByLevel, ScenarioDefaultsSpec, ScenarioSpec,
-    SlotFacing, StarterSpec, StructureSpec, SuperDeploymentSpec, TacticSpec, TechSpec,
-    TowerDestroyedBuffSpec, TowerLevelSpec, UnitCardSpec, UnitDomain, UnitExperienceSpec,
-    UnitLocomotionSpec, UnitPoolSpec, UnitPriceSpec, UnitSpec, VariantSpec, WorldSpec,
+    OpeningStructureSpec, PACK_RULES_SCHEMA_VERSION, PackRules, PerkSpec, ReinforcementModeSpec,
+    RvoConfig, RvoSize, ScalarOrByLevel, ScenarioDefaultsSpec, ScenarioSpec, SlotFacing,
+    StarterSpec, StructureSpec, SuperDeploymentSpec, TacticSpec, TechSpec, TowerDestroyedBuffSpec,
+    TowerLevelSpec, UnitCardSpec, UnitDomain, UnitExperienceSpec, UnitLocomotionSpec, UnitPoolSpec,
+    UnitPriceSpec, UnitSpec, VariantSpec, WorldSpec,
 };
 use crate::skills::{
     DamageAmount, DamageEffect, ImpactOrigin, RangeSource, SkillDelivery, SkillEffectEntry,
@@ -1624,11 +1624,34 @@ fn default_main_slot(
     }
 }
 
+/// Neutral fixture policy. A sandbox can drop or replace any of these entities.
+#[must_use]
+pub fn test_pool_script(single: &[&str], limited: &[&str]) -> String {
+    format!(
+        r"
+def initialize(catalog):
+    for card in {single:?}:
+        if catalog.contains(card):
+            catalog.override_repeatable(card, False)
+
+def refresh(catalog, pool, players, rng, round):
+    pass
+
+def eligible_cards(catalog, cards, round, previous):
+    return [c for c in cards if round <= 10 or c not in {limited:?}]
+
+def on_choose(catalog, pool, card):
+    if not catalog.repeatable(card):
+        pool.remove(card)
+"
+    )
+}
+
 fn default_mode() -> ModeRulesSpec {
     ModeRulesSpec {
         scripts: BTreeMap::from([(
             "mode.star".into(),
-            "def initialize(catalog):\n    pass\n".into(),
+            test_pool_script(&["tactical_officer"], &["tactical_officer"]),
         )]),
         economy: EconomyModeSpec {
             technology_repeat_step: 200,
@@ -1678,16 +1701,6 @@ fn default_mode() -> ModeRulesSpec {
         reinforcements: ReinforcementModeSpec {
             ordinary_count: 1,
             unit_count: 1,
-            cards: BTreeMap::from([(
-                "tactical_officer".to_owned(),
-                ReinforcementCardSpec {
-                    earliest: 0,
-                    latest: 10,
-                    repeated: Some(false),
-                    absent_units: Vec::new(),
-                    supply_share: None,
-                },
-            )]),
             unit_cards: vec![UnitCardSpec {
                 slug: "melee_1x_lv1@2".to_owned(),
                 unit: "melee".to_owned(),
