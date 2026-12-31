@@ -1,7 +1,6 @@
-#![cfg(feature = "mechabellum-tests")]
 //! Integration tests for `mechcore rpc` stateless JSON-RPC 2.0 server.
 
-mod support;
+use crate::support;
 
 use mechcore_document::{CompiledRules, test_mechabellum_rules};
 
@@ -23,13 +22,8 @@ use std::{
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-fn mechabellum_pack() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum")
-}
-
 fn cli(dir: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_mechcore"))
-        .env("MECHCORE_PROFILE", mechabellum_pack())
+    support::mechcore_cmd()
         .current_dir(dir)
         .args(args)
         .output()
@@ -37,8 +31,7 @@ fn cli(dir: &Path, args: &[&str]) -> std::process::Output {
 }
 
 fn spawn_rpc(args: &[&str]) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_mechcore"))
-        .env("MECHCORE_PROFILE", mechabellum_pack())
+    support::mechcore_cmd()
         .args(["rpc"])
         .args(args)
         .stdin(Stdio::piped())

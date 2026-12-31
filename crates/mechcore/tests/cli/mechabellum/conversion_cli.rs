@@ -1,8 +1,7 @@
-#![cfg(feature = "mechabellum-tests")]
 //! The conversion matrix: projecting input, encoding it, and fighting it are
 //! separate operations, with one layout shared by their execution paths.
 
-mod support;
+use crate::support;
 
 use serde_json::Value;
 use std::{
@@ -46,7 +45,6 @@ fn layout(at: &Path) {
 
 #[test]
 fn parallel_conversion_preserves_the_recorded_fight() {
-    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("crowd.yaml");
     let file = dir.path().join("crowd.mcfr");

@@ -1,5 +1,5 @@
+use crate::support;
 use std::{path::Path, process::Command};
-mod support;
 
 use mechcore_document::CompiledRules;
 use mechcore_mcfr::{

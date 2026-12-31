@@ -1,20 +1,14 @@
-#![cfg(feature = "mechabellum-tests")]
 //! Integration tests for `mechcore solve`.
 
-mod support;
+use crate::support;
 
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-fn mechabellum_pack() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum")
-}
-
 fn cli(dir: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_mechcore"))
-        .env("MECHCORE_PROFILE", mechabellum_pack())
+    support::mechcore_cmd()
         .current_dir(dir)
         .args(args)
         .output()
