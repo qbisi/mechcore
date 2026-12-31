@@ -1030,6 +1030,70 @@ fn production_rebirth_schema_cleanup_and_unit_max_level_bounds() {
 }
 
 #[test]
+fn unit_max_level_upper_bound_and_unit_cards_bounds_fail_closed() {
+    let rules = (*crate::testing::sandbox_pack().rules).clone();
+
+    for bad_max in [0, (i32::MAX as u32) + 1, u32::MAX] {
+        let mut bad_unit = rules.clone();
+        bad_unit.units.get_mut("trooper").unwrap().max_level = bad_max;
+        assert!(
+            bad_unit.validate().unwrap_err().contains("max_level"),
+            "max_level={bad_max}"
+        );
+    }
+    let mut high_max = rules.clone();
+    high_max.units.get_mut("trooper").unwrap().max_level = i32::MAX as u32;
+    high_max.validate().unwrap();
+
+    for (mutate, expected) in [
+        (
+            Box::new(|r: &mut PackRules| {
+                r.units.get_mut("trooper").unwrap().max_level = 1;
+                r.modes
+                    .get_mut("standard_1v1")
+                    .unwrap()
+                    .reinforcements
+                    .unit_cards[0]
+                    .level = 2;
+            }) as Box<dyn FnOnce(&mut PackRules)>,
+            "1..=1",
+        ),
+        (
+            Box::new(|r: &mut PackRules| {
+                r.modes
+                    .get_mut("standard_1v1")
+                    .unwrap()
+                    .reinforcements
+                    .unit_cards[0]
+                    .level = 0;
+            }),
+            "1..=",
+        ),
+        (
+            Box::new(|r: &mut PackRules| {
+                r.modes
+                    .get_mut("standard_1v1")
+                    .unwrap()
+                    .reinforcements
+                    .unit_cards[0]
+                    .squads = 0;
+            }),
+            "squads",
+        ),
+        (
+            Box::new(|r: &mut PackRules| {
+                r.units.get_mut("trooper").unwrap().deployable = false;
+            }),
+            "non-deployable",
+        ),
+    ] {
+        let mut bad_card = rules.clone();
+        mutate(&mut bad_card);
+        assert!(bad_card.validate().unwrap_err().contains(expected));
+    }
+}
+
+#[test]
 fn unit_experience_tables_must_be_non_empty() {
     let rules = (*crate::testing::sandbox_pack().rules).clone();
 

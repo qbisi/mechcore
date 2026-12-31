@@ -871,15 +871,24 @@ fn place(
     placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
 ) -> Result<(), Unsettled> {
     let (type_name, _) = unit_type_from_id(unit).ok_or(Unsettled::Unpriced("unit"))?;
-    let deployable = crate::CompiledCatalog::with_current(|catalog| {
-        catalog
+    let (deployable, max_level) = crate::CompiledCatalog::with_current(|catalog| {
+        let deployable = catalog
             .rules
             .units
             .get(&type_name)
-            .is_some_and(|spec| spec.deployable)
+            .is_some_and(|spec| spec.deployable);
+        let max_level = catalog
+            .unit_max_level(&type_name)
+            .unwrap_or(crate::experience::MAX_LEVEL);
+        (deployable, max_level)
     });
     if !deployable {
         return Err(Unsettled::Refused("placing a non-deployable unit"));
+    }
+    if !(1..=max_level).contains(&level) {
+        return Err(Unsettled::Refused(
+            "placing a unit outside its allowed levels",
+        ));
     }
     let Some(position) = placement(next, &type_name) else {
         return Err(Unsettled::GrantedPosition);

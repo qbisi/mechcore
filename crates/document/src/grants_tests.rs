@@ -392,3 +392,134 @@ fn equipment_economy_pays_active_wearers_only_and_applies_upgrade_discount() {
     let r2_recovered = open_round(econ, &after_recover, 2, &mut place, None).unwrap();
     assert_eq!(r2_recovered.supply - after_recover.supply, 400);
 }
+
+#[test]
+fn compiled_catalog_bounds_unit_max_level_fail_closed() {
+    for bad_max in [0, (i32::MAX as u32) + 1] {
+        let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
+        Arc::make_mut(&mut pack.rules)
+            .units
+            .get_mut("trooper")
+            .unwrap()
+            .max_level = bad_max;
+        assert!(
+            CompiledCatalog::from_pack(&pack)
+                .unwrap_err()
+                .contains("max_level")
+        );
+        assert!(
+            CompiledCatalog::from_rules(Arc::clone(&pack.rules), None)
+                .unwrap_err()
+                .contains("max_level")
+        );
+    }
+    let mut high_pack = mechcore_modpack::testing::sandbox_pack().clone();
+    Arc::make_mut(&mut high_pack.rules)
+        .units
+        .get_mut("trooper")
+        .unwrap()
+        .max_level = i32::MAX as u32;
+    let high_catalog = CompiledCatalog::from_pack(&high_pack).unwrap();
+    assert_eq!(high_catalog.unit_max_level("trooper"), Some(i32::MAX));
+}
+
+#[test]
+fn transition_place_and_shop_price_enforce_unit_max_level() {
+    let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
+    let rules = Arc::make_mut(&mut pack.rules);
+    rules.units.get_mut("trooper").unwrap().max_level = 1;
+    rules.specialists.insert(
+        "elite_recruiter".to_owned(),
+        SpecialistSpec {
+            opening_core_hp: None,
+            card: Some(CardEconomy { supply: 0 }),
+            economy: Some(mechcore_modpack::pack_rules::SpecialistEconomySpec {
+                shop_unit_level: 2,
+                ..Default::default()
+            }),
+            grants: Vec::new(),
+            filter: None,
+            deferred: false,
+            effects: Vec::new(),
+        },
+    );
+    rules
+        .validate()
+        .expect("max_level=1 shop officer pack validates");
+
+    // Mutate trooper's unit_card to level 2 after validate() to cover both
+    // PackRules::validate() rejection and transition::place defense-in-depth.
+    let trooper_card = rules
+        .modes
+        .get_mut("standard_1v1")
+        .unwrap()
+        .reinforcements
+        .unit_cards
+        .iter_mut()
+        .find(|card| card.unit == "trooper")
+        .unwrap();
+    trooper_card.level = 2;
+    let trooper_card_slug = trooper_card.slug.clone();
+    assert!(rules.validate().unwrap_err().contains("1..=1"));
+
+    let catalog = Arc::new(CompiledCatalog::from_pack(&pack).unwrap());
+    let _scope = CompiledCatalog::enter_scope(&catalog);
+    let econ = &catalog.economy;
+    let trooper_id = i32::try_from(catalog.ids.units["trooper"]).unwrap();
+    let officer_id = catalog.ids.specialists["elite_recruiter"];
+    let card_id = catalog.ids.unit_cards[&trooper_card_slug];
+
+    let mut base = SideState {
+        supply: 1000,
+        unlocked_units: vec![trooper_id],
+        ..SideState::default()
+    };
+    base.shop.buys_remaining = 2;
+
+    let buy_trooper = Action::BuyUnit {
+        unit: trooper_id,
+        position: Some(Position { x: 0, y: -150 }),
+        rotated: false,
+    };
+    assert_eq!(
+        crate::rules::unit_shop_price(econ, &base, trooper_id)
+            .unwrap()
+            .level,
+        1
+    );
+    let bought = step(econ, &base, &buy_trooper, None).unwrap();
+    assert_eq!(bought.units.len(), 1);
+    assert_eq!(bought.units[0].level, None);
+
+    let mut raised = base.clone();
+    raised.officers.push(officer_id);
+    assert_eq!(
+        crate::rules::unit_shop_price(econ, &raised, trooper_id),
+        None
+    );
+    let expected_err = Err(Unsettled::Refused(
+        "placing a unit outside its allowed levels",
+    ));
+    assert_eq!(step(econ, &raised, &buy_trooper, None), expected_err);
+
+    let mut card_state = base;
+    card_state.reinforce_choice = Some(Offers::UNANSWERED);
+    let offers = Offers {
+        dealt: vec![card_id],
+        refund: 50,
+    };
+    let mut placement = |_: &SideState, _: &str| Some(Position { x: 0, y: -150 });
+    assert_eq!(
+        crate::transition::step_placing(
+            econ,
+            &card_state,
+            &Action::ChooseReinforceItem {
+                index: 0,
+                id: ReinforceChoice::Card(card_id),
+            },
+            Some(&offers),
+            &mut placement,
+        ),
+        expected_err
+    );
+}

@@ -597,8 +597,12 @@ impl PackRules {
             if !is_valid_skill_slug(slug) {
                 return Err(format!("invalid unit slug {slug:?}"));
             }
-            if unit.max_level == 0 {
-                return Err(format!("unit {slug:?} max_level must be >= 1"));
+            if unit.max_level == 0 || i32::try_from(unit.max_level).is_err() {
+                return Err(format!(
+                    "unit {slug:?} max_level must be in 1..={} (got {})",
+                    i32::MAX,
+                    unit.max_level
+                ));
             }
             if unit.experience.upgrade_exp.is_empty() {
                 return Err(format!(
@@ -949,10 +953,32 @@ impl PackRules {
                 }
             }
             for unit_card in &mode.reinforcements.unit_cards {
-                if !self.units.contains_key(&unit_card.unit) {
+                let Some(spec) = self.units.get(&unit_card.unit) else {
                     return Err(format!(
                         "mode {mode_slug:?} unit_card {:?} references unknown unit {:?}",
                         unit_card.slug, unit_card.unit
+                    ));
+                };
+                if !spec.deployable {
+                    return Err(format!(
+                        "mode {mode_slug:?} unit_card {:?} references non-deployable unit {:?}",
+                        unit_card.slug, unit_card.unit
+                    ));
+                }
+                if unit_card.squads <= 0 {
+                    return Err(format!(
+                        "mode {mode_slug:?} unit_card {:?} squads must be >= 1 (got {})",
+                        unit_card.slug, unit_card.squads
+                    ));
+                }
+                if unit_card.level < 1
+                    || u32::try_from(unit_card.level)
+                        .ok()
+                        .is_none_or(|lvl| lvl > spec.max_level)
+                {
+                    return Err(format!(
+                        "mode {mode_slug:?} unit_card {:?} level {} for unit {:?} is out of 1..={} range",
+                        unit_card.slug, unit_card.level, unit_card.unit, spec.max_level
                     ));
                 }
             }

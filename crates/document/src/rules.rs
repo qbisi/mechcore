@@ -82,6 +82,16 @@ pub struct ShopPrice {
 pub fn unit_shop_price(economy: &Economy, state: &SideState, unit: i32) -> Option<ShopPrice> {
     let purse = Purse::for_side(economy, state);
     let level = purse.shop_level(unit);
+    let max_level = CompiledCatalog::try_with_current(|catalog| {
+        Ok(catalog
+            .unit_type_from_id(unit)
+            .and_then(|(type_name, _)| catalog.unit_max_level(type_name))
+            .unwrap_or(crate::experience::MAX_LEVEL))
+    })
+    .unwrap_or(crate::experience::MAX_LEVEL);
+    if !(1..=max_level).contains(&level) {
+        return None;
+    }
     Some(ShopPrice {
         level,
         base_buy: purse.buy(unit)?,
