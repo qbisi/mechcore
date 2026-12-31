@@ -1,0 +1,9 @@
+skill
+initial ready
+
+state ready {
+    on deferred_death -> ready {
+        detonate_self(damage_basis: current_life, multiplier: 1, radius: 40, include_allies: true)
+        spawn_terrain(terrain: fire, radius: 40, life_time: 7)
+    }
+}

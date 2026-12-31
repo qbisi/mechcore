@@ -1,0 +1,12 @@
+skill
+param multiplier: rate
+param radius: meters
+param friendly_fire: boolean
+initial armed
+emp_policy suspend
+
+state armed {
+    on deferred_death -> armed {
+        detonate_self(damage_basis: max_life, multiplier, radius, include_allies: friendly_fire)
+    }
+}

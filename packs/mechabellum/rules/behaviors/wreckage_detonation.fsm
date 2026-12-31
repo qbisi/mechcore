@@ -1,0 +1,16 @@
+skill
+param damage_base: integer_curve
+param range: meters
+param include_allies: boolean
+param scale_with_tower: boolean
+param chains: boolean
+param main_skill: boolean
+param extra_skill: boolean
+initial armed
+emp_policy suspend
+
+state armed {
+    on lethal_hit if guard.hit_context(main_skill, extra_skill, allow_secondary: chains) -> armed {
+        detonate_target(damage_base, range, include_allies, scale_with_tower)
+    }
+}

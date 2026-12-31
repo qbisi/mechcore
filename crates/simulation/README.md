@@ -61,8 +61,8 @@ deterministic core kernel, and extensible combat subsystems:
   production, movement-event/death summons, and support-power arrival side-table
   (`spawner`), delayed in-place and follow-ally pilot rebirth side-table
   (`rebirth`), and minimal L3 state-machine side-table
-  (`behavior/{mod,hit_history,actions,overlays}`, including stationary siege
-  stances via `siege_mode.json`).
+  (`behavior/{mod,locals,hit_history,actions,overlays}`, including stationary siege
+  stances via `siege_mode.fsm`).
 - **Execution loop, snapshots & observation** (`fight/runtime/`): fight runner
   (`run`), canonical world/entity snapshot builders (`snapshot`), streaming
   observation (`observe`), and experience/statistics accounting (`experience`,

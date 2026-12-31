@@ -1,0 +1,24 @@
+skill
+param max_life_rate: rate
+param damage_rate: rate
+initial anchored
+emp_policy explicit
+
+state anchored {
+    overlay stat_modifiers(max_life_rate, damage_rate)
+    overlay team_anchor()
+    on death -> collapsed {
+        collapse_team_if_last_anchor(reason: dominion_core)
+    }
+    on team_changed -> detached {
+        collapse_team_if_last_anchor(reason: dominion_core)
+    }
+}
+
+state collapsed {
+    overlay stat_modifiers(max_life_rate, damage_rate)
+}
+
+state detached {
+    on death -> collapsed
+}

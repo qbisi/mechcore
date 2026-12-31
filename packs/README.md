@@ -8,6 +8,8 @@
 
 > 核心 crate 的单元测试与边界集成测试不再依赖磁盘规则包，而是直接使用 `mechcore-modpack/test-support` 的纯内存零包构造器（见 [`crates/README.md`](../crates/README.md#testing)）。
 
+行为源文件位于 `rules/behaviors/<slug>.fsm`。实体引用模板，语法和规范 JSON 见 [FSM 契约](../docs/spec/modpack/fsm.md)。
+
 ## 校验
 
 从仓库根目录运行文档与规则包结构校验：

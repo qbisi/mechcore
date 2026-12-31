@@ -1,0 +1,38 @@
+skill
+param amplify_damage_rate: rate
+param relieve_distance: meters
+initial surfaced
+emp_policy reset
+
+rule lost_nearest {
+    on post_hit_expiry_tick if !guard.has_target(target: nearest) -> surfaced
+}
+
+rule no_attack_target {
+    on post_hit_expiry_tick if !guard.has_target(target: attack) -> stay
+}
+
+rule target_close {
+    on post_hit_expiry_tick if guard.target_distance(target: nearest, metric: signed_edge2d, op: lt, value: relieve_distance)
+        || guard.target_distance(target: attack, metric: signed_edge2d, op: lt, value: relieve_distance) -> surfaced
+}
+
+rule fight_ending {
+    on fight_ending -> surfaced
+}
+
+state surfaced {
+    use lost_nearest
+    use no_attack_target
+    use target_close
+    on post_hit_expiry_tick -> burrowed
+    use fight_ending
+}
+
+state burrowed {
+    overlay stat_modifiers(amplify_damage_rate)
+    use lost_nearest
+    use no_attack_target
+    use target_close
+    use fight_ending
+}

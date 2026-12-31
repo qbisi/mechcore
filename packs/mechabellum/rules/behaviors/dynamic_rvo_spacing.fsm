@@ -1,0 +1,17 @@
+skill
+param move_radius: meters
+param near_target_threshold: meters
+initial spread
+emp_policy explicit
+
+let near_target = guard.lock_target_edge_distance(op: le, value: near_target_threshold)
+
+state spread {
+    overlay rvo_team_radius(radius: move_radius)
+    on emp_disabled -> engaged
+    on post_move if !guard.emp_disabled() && near_target -> engaged
+}
+
+state engaged {
+    on post_move if !guard.emp_disabled() && !near_target -> spread
+}

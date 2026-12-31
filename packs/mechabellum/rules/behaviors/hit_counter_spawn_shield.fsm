@@ -1,0 +1,26 @@
+skill
+param first_hits: integer
+param hits_step: integer
+param max_spawns: integer
+param radius: meters
+param energy: integer_curve
+var remaining: integer
+var spawns: integer
+initial counting
+emp_policy suspend
+
+state counting {
+    enter remaining = first_hits
+    on primary_hit if remaining <= 1 && spawns < max_spawns -> counting {
+        spawn_temporary_shield(radius, energy)
+        spawns += 1
+        remaining = first_hits + spawns * hits_step
+    }
+    on primary_hit if remaining > 1 && spawns < max_spawns -> counting {
+        remaining -= 1
+    }
+    on primary_hit if spawns >= max_spawns -> exhausted
+}
+
+state exhausted {
+}

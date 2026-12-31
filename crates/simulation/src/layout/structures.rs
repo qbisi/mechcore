@@ -55,7 +55,7 @@ pub(crate) struct StructureBlock {
     /// Inline weapon configuration when this structure fires.
     pub(crate) skill: Option<AttackConfig>,
     /// Pre-compiled structure behavior state machines (e.g. magazine reload).
-    pub(crate) behaviors: Vec<mechcore_modpack::CompiledBehavior>,
+    pub(crate) behaviors: Vec<std::sync::Arc<mechcore_modpack::CompiledBehavior>>,
 }
 
 #[derive(Debug, Clone)]
@@ -70,7 +70,7 @@ struct CompiledFortification {
     tower_buff: bool,
     rotate_speed_mdeg: i64,
     skill: Option<(String, AttackConfig)>,
-    behaviors: Vec<mechcore_modpack::CompiledBehavior>,
+    behaviors: Vec<std::sync::Arc<mechcore_modpack::CompiledBehavior>>,
     extra_skill_slots: usize,
 }
 
@@ -149,7 +149,7 @@ impl StructureConfigs {
                             slug: slug.clone(),
                             behavior_index,
                         })
-                        .cloned()
+                        .cloned().map(std::sync::Arc::new)
                         .ok_or_else(|| {
                             Error::new(format!(
                                 "structure {slug:?} behavior[{behavior_index}] missing compiled machine"

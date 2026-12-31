@@ -118,12 +118,13 @@ impl Simulation {
         unit_id: u64,
         idx: usize,
     ) -> Result<()> {
+        let machine = self.behaviors.instances[&unit_id][idx].machine.clone();
         let (source_kind, overlays, counter) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
             (
                 inst.source_kind,
-                inst.machine.states[inst.current_state].overlays.clone(),
-                inst.counter,
+                &machine.states[inst.current_state].overlays,
+                inst.scaled_count(inst.current_state),
             )
         };
         let instance_index =
@@ -136,14 +137,14 @@ impl Simulation {
         for overlay in overlays {
             match overlay {
                 CompiledBehaviorOverlay::StatModifiers(stats) => {
-                    evaluate_behavior_stat_overlay(&stats, source, &mut entries);
+                    evaluate_behavior_stat_overlay(stats, source, &mut entries);
                 }
                 CompiledBehaviorOverlay::ScaledStatModifiers {
                     damage_rate_per_counter_q32,
                 } => {
                     push_scaled_damage_rate(
                         &mut entries,
-                        damage_rate_per_counter_q32,
+                        *damage_rate_per_counter_q32,
                         counter,
                         source,
                     );
@@ -186,14 +187,15 @@ impl Simulation {
         idx: usize,
         next_state: usize,
     ) -> Result<bool> {
+        let machine = self.behaviors.instances[&unit_id][idx].machine.clone();
         let (source_kind, was_applied, counter, old_overlays, new_overlays) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
             (
                 inst.source_kind,
                 inst.overlays_applied(),
-                inst.counter,
-                inst.machine.states[inst.current_state].overlays.clone(),
-                inst.machine.states[next_state].overlays.clone(),
+                inst.scaled_count(next_state),
+                &machine.states[inst.current_state].overlays,
+                &machine.states[next_state].overlays,
             )
         };
         let instance_index =
@@ -218,7 +220,7 @@ impl Simulation {
                             "unit {unit_id}: conflicting simultaneous rvo_team_radius overlays from behavior instances {owner} and {idx}"
                         )));
                     }
-                    new_rvo_radius = Some(radius_q32);
+                    new_rvo_radius = Some(*radius_q32);
                 }
                 CompiledBehaviorOverlay::Visibility { visibility } => {
                     if let Some(&(owner, _)) = self.behaviors.active_visibility.get(&unit_id)
@@ -228,7 +230,7 @@ impl Simulation {
                             "unit {unit_id}: conflicting simultaneous visibility overlays from behavior instances {owner} and {idx}"
                         )));
                     }
-                    new_visibility = Some(visibility);
+                    new_visibility = Some(*visibility);
                 }
                 CompiledBehaviorOverlay::TeamAnchor => {
                     new_team_anchor = true;
@@ -247,14 +249,14 @@ impl Simulation {
                     new_siege_elapsed = true;
                 }
                 CompiledBehaviorOverlay::StatModifiers(stats) => {
-                    evaluate_behavior_stat_overlay(&stats, source, &mut new_entries);
+                    evaluate_behavior_stat_overlay(stats, source, &mut new_entries);
                 }
                 CompiledBehaviorOverlay::ScaledStatModifiers {
                     damage_rate_per_counter_q32,
                 } => {
                     push_scaled_damage_rate(
                         &mut new_entries,
-                        damage_rate_per_counter_q32,
+                        *damage_rate_per_counter_q32,
                         counter,
                         source,
                     );
@@ -372,13 +374,14 @@ impl Simulation {
 
     #[allow(clippy::too_many_lines)]
     pub(super) fn apply_behavior_overlays(&mut self, unit_id: u64, idx: usize) -> Result<bool> {
+        let machine = self.behaviors.instances[&unit_id][idx].machine.clone();
         let (source_kind, already_applied, counter, overlays) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
             (
                 inst.source_kind,
                 inst.overlays_applied(),
-                inst.counter,
-                inst.machine.states[inst.current_state].overlays.clone(),
+                inst.scaled_count(inst.current_state),
+                &machine.states[inst.current_state].overlays,
             )
         };
         if already_applied {
@@ -406,7 +409,7 @@ impl Simulation {
                             "unit {unit_id}: conflicting simultaneous rvo_team_radius overlays from behavior instances {owner} and {idx}"
                         )));
                     }
-                    new_rvo_radius = Some(radius_q32);
+                    new_rvo_radius = Some(*radius_q32);
                 }
                 CompiledBehaviorOverlay::Visibility { visibility } => {
                     if let Some(&(owner, _)) = self.behaviors.active_visibility.get(&unit_id)
@@ -416,7 +419,7 @@ impl Simulation {
                             "unit {unit_id}: conflicting simultaneous visibility overlays from behavior instances {owner} and {idx}"
                         )));
                     }
-                    new_visibility = Some(visibility);
+                    new_visibility = Some(*visibility);
                 }
                 CompiledBehaviorOverlay::TeamAnchor => {
                     new_team_anchor = true;
@@ -435,14 +438,14 @@ impl Simulation {
                     new_siege_elapsed = true;
                 }
                 CompiledBehaviorOverlay::StatModifiers(stats) => {
-                    evaluate_behavior_stat_overlay(&stats, source, &mut entries);
+                    evaluate_behavior_stat_overlay(stats, source, &mut entries);
                 }
                 CompiledBehaviorOverlay::ScaledStatModifiers {
                     damage_rate_per_counter_q32,
                 } => {
                     push_scaled_damage_rate(
                         &mut entries,
-                        damage_rate_per_counter_q32,
+                        *damage_rate_per_counter_q32,
                         counter,
                         source,
                     );
@@ -539,12 +542,13 @@ impl Simulation {
     }
 
     pub(super) fn retract_behavior_overlays(&mut self, unit_id: u64, idx: usize) -> Result<bool> {
+        let machine = self.behaviors.instances[&unit_id][idx].machine.clone();
         let (source_kind, applied, overlays) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
             (
                 inst.source_kind,
                 inst.overlays_applied(),
-                inst.machine.states[inst.current_state].overlays.clone(),
+                &machine.states[inst.current_state].overlays,
             )
         };
         if !applied {
@@ -637,11 +641,12 @@ impl Simulation {
     /// equipment stat overlays (e.g. `team_collapse_on_loss` after death or at
     /// fight end).
     pub(super) fn retract_behavior_non_stat_overlays(&mut self, unit_id: u64, idx: usize) {
+        let machine = self.behaviors.instances[&unit_id][idx].machine.clone();
         let (applied, overlays) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
             (
                 inst.overlays_applied(),
-                inst.machine.states[inst.current_state].overlays.clone(),
+                &machine.states[inst.current_state].overlays,
             )
         };
         if !applied {

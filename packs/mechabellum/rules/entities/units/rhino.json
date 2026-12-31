@@ -187,37 +187,7 @@
       "effects": [
         {
           "type": "behavior",
-          "initial": "ready",
-          "states": {
-            "ready": {}
-          },
-          "transitions": [
-            {
-              "from": "ready",
-              "on": "on_slot_start_check",
-              "guard": {
-                "kind": "all",
-                "guards": [
-                  {
-                    "kind": "slot_is",
-                    "slot": "whirlwind"
-                  },
-                  {
-                    "kind": "slot_enemies_in_radius",
-                    "slot": "whirlwind",
-                    "radius": 25,
-                    "min_count": 2
-                  }
-                ]
-              },
-              "actions": [
-                {
-                  "kind": "authorize_slot_start"
-                }
-              ],
-              "to": "ready"
-            }
-          ]
+          "template": "whirlwind"
         }
       ],
       "weapon": {

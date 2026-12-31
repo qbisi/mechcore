@@ -20,6 +20,7 @@ use super::schema::{
     MAX_GUARD_DEPTH, MachineActionParamSlot, MachineEventRef, MachineStateRef, ParamRef, ParamSlot,
     TransitionFrom,
 };
+use super::{Arithmetic, Expr, LocalType, Operand};
 
 // ============================================================================
 // Compiled Behavior IR (consumed directly by crates/simulation)
@@ -66,6 +67,12 @@ pub enum CompiledDistanceRhs {
 /// Compiled Q32.32 / integer guard expression.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompiledGuard {
+    Compare {
+        left: Operand,
+        op: CompareOp,
+        right: Operand,
+        approx: bool,
+    },
     Always,
     All(Vec<Self>),
     Any(Vec<Self>),
@@ -76,10 +83,6 @@ pub enum CompiledGuard {
         value_q32: i64,
     },
     Counter {
-        op: CompareOp,
-        value: i32,
-    },
-    Cycles {
         op: CompareOp,
         value: i32,
     },
@@ -147,6 +150,10 @@ pub enum CompiledGuard {
 /// Compiled deterministic action executed on state entry or transition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompiledBehaviorAction {
+    Assign {
+        slot: usize,
+        value: Operand,
+    },
     SetCounter {
         value: i32,
     },
@@ -154,13 +161,6 @@ pub enum CompiledBehaviorAction {
         duration_q32: i64,
     },
     AddCounter {
-        by: i32,
-    },
-    SetCounterLinear {
-        base: i32,
-        step: i32,
-    },
-    AddCycles {
         by: i32,
     },
     SpawnTemporaryShield {
@@ -395,6 +395,8 @@ pub enum CompiledBehaviorOverlay {
 /// Compiled state within a [`CompiledBehavior`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledBehaviorState {
+    pub scaled_source: Option<usize>,
+    pub elapsed_source: Option<usize>,
     pub name: String,
     pub overlays: Vec<CompiledBehaviorOverlay>,
     pub on_enter: Vec<CompiledBehaviorAction>,
@@ -431,6 +433,7 @@ pub struct CompiledBehaviorTransition {
 /// template reference or an inline machine declaration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledBehavior {
+    pub local_count: usize,
     pub emp_policy: BehaviorEmpPolicy,
     pub start_phase: BehaviorStartPhase,
     pub initial_state: usize,
@@ -546,10 +549,14 @@ fn guard_hit_window_q32(guard: &CompiledGuard) -> Option<i64> {
 enum SlotEval<'a> {
     /// Validate an uninstantiated template: verify declared parameter dimensions
     /// and check all literal bounds; parameter slots return `Ok(None)`.
-    Template(&'a BTreeMap<String, BehaviorParamType>),
+    Template(
+        &'a BTreeMap<String, BehaviorParamType>,
+        &'a BTreeMap<String, LocalType>,
+    ),
     /// Compile a template call with concrete arguments (always returns `Some`).
     Args {
         declared: &'a BTreeMap<String, BehaviorParamType>,
+        locals: &'a BTreeMap<String, LocalType>,
         args: &'a BTreeMap<String, BehaviorParamValue>,
     },
     /// Compile an inline machine: reject any `ParamSlot::Param` (always returns `Some`).
@@ -672,11 +679,11 @@ impl SlotEval<'_> {
         expected: BehaviorParamType,
     ) -> Result<Option<(f64, i64)>, String> {
         let val = match (self, slot) {
-            (Self::Template(params), ParamSlot::Param(ParamRef { param })) => {
+            (Self::Template(params, _), ParamSlot::Param(ParamRef { param })) => {
                 Self::check_declared(params, who, field, param, expected)?;
                 return Ok(None);
             }
-            (Self::Args { declared, args }, ParamSlot::Param(ParamRef { param })) => {
+            (Self::Args { declared, args, .. }, ParamSlot::Param(ParamRef { param })) => {
                 Self::check_declared(declared, who, field, param, expected)?;
                 let raw = args
                     .get(param)
@@ -694,11 +701,11 @@ impl SlotEval<'_> {
 
     fn i64(self, who: &str, field: &str, slot: &ParamSlot<i64>) -> Result<Option<i64>, String> {
         match (self, slot) {
-            (Self::Template(params), ParamSlot::Param(ParamRef { param })) => {
+            (Self::Template(params, _), ParamSlot::Param(ParamRef { param })) => {
                 Self::check_declared(params, who, field, param, BehaviorParamType::Integer)?;
                 Ok(None)
             }
-            (Self::Args { declared, args }, ParamSlot::Param(ParamRef { param })) => {
+            (Self::Args { declared, args, .. }, ParamSlot::Param(ParamRef { param })) => {
                 Self::check_declared(declared, who, field, param, BehaviorParamType::Integer)?;
                 let raw = args
                     .get(param)
@@ -722,11 +729,11 @@ impl SlotEval<'_> {
 
     fn bool(self, who: &str, field: &str, slot: &ParamSlot<bool>) -> Result<Option<bool>, String> {
         match (self, slot) {
-            (Self::Template(params), ParamSlot::Param(ParamRef { param })) => {
+            (Self::Template(params, _), ParamSlot::Param(ParamRef { param })) => {
                 Self::check_declared(params, who, field, param, BehaviorParamType::Boolean)?;
                 Ok(None)
             }
-            (Self::Args { declared, args }, ParamSlot::Param(ParamRef { param })) => {
+            (Self::Args { declared, args, .. }, ParamSlot::Param(ParamRef { param })) => {
                 Self::check_declared(declared, who, field, param, BehaviorParamType::Boolean)?;
                 let raw = args
                     .get(param)
@@ -748,11 +755,11 @@ impl SlotEval<'_> {
         require_positive: bool,
     ) -> Result<Option<ScalarOrByLevel<i64>>, String> {
         let curve = match (self, slot) {
-            (Self::Template(params), ParamSlot::Param(ParamRef { param })) => {
+            (Self::Template(params, _), ParamSlot::Param(ParamRef { param })) => {
                 Self::check_declared(params, who, field, param, BehaviorParamType::IntegerCurve)?;
                 return Ok(None);
             }
-            (Self::Args { declared, args }, ParamSlot::Param(ParamRef { param })) => {
+            (Self::Args { declared, args, .. }, ParamSlot::Param(ParamRef { param })) => {
                 Self::check_declared(declared, who, field, param, BehaviorParamType::IntegerCurve)?;
                 let raw = args
                     .get(param)
@@ -775,7 +782,7 @@ impl SlotEval<'_> {
     ) -> Result<Option<CompiledMachineArg>, String> {
         let field = format!("params.{key}");
         match (self, slot) {
-            (Self::Template(declared), MachineActionParamSlot::Param(ParamRef { param })) => {
+            (Self::Template(declared, _), MachineActionParamSlot::Param(ParamRef { param })) => {
                 let Some(&ty) = declared.get(param) else {
                     return Err(format!(
                         "{who}.{field}: references undeclared parameter {param:?}"
@@ -788,7 +795,10 @@ impl SlotEval<'_> {
                 }
                 Ok(None)
             }
-            (Self::Args { declared, args }, MachineActionParamSlot::Param(ParamRef { param })) => {
+            (
+                Self::Args { declared, args, .. },
+                MachineActionParamSlot::Param(ParamRef { param }),
+            ) => {
                 let Some(&ty) = declared.get(param) else {
                     return Err(format!(
                         "{who}.{field}: references undeclared parameter {param:?}"
@@ -1143,10 +1153,9 @@ fn validate_action_hook_placement(
                 ));
             }
         }
-        BehaviorActionSpec::SetCounter { .. }
+        BehaviorActionSpec::Assign { .. }
+        | BehaviorActionSpec::SetCounter { .. }
         | BehaviorActionSpec::AddCounter { .. }
-        | BehaviorActionSpec::SetCounterLinear { .. }
-        | BehaviorActionSpec::AddCycles { .. }
         | BehaviorActionSpec::SpawnTemporaryShield { .. }
         | BehaviorActionSpec::SetTimer { .. }
         | BehaviorActionSpec::AdvanceTimer { .. }
@@ -1298,12 +1307,30 @@ impl BehaviorGuardSpec {
                     }),
                 )
             }
+            Self::Compare {
+                left,
+                op,
+                right,
+                exact,
+            } => {
+                let (ty, left) = eval.expr(who, left)?;
+                let (rhs, right) = eval.expr(who, right)?;
+                if ty != rhs
+                    || *exact && ty != LocalType::Timer
+                    || ty == LocalType::Boolean && !matches!(op, CompareOp::Eq | CompareOp::Ne)
+                {
+                    return Err(format!("{who}: incompatible comparison"));
+                }
+                Ok(Some(CompiledGuard::Compare {
+                    left,
+                    op: *op,
+                    right,
+                    approx: !*exact && !matches!(ty, LocalType::Integer | LocalType::Boolean),
+                }))
+            }
             Self::Counter { op, value } => Ok(eval
                 .i32(who, "guard.value", value)?
                 .map(|value| CompiledGuard::Counter { op: *op, value })),
-            Self::Cycles { op, value } => Ok(eval
-                .i32(who, "guard.value", value)?
-                .map(|value| CompiledGuard::Cycles { op: *op, value })),
             Self::BoolParam { value } => {
                 if matches!(eval, SlotEval::Inline) {
                     return Err(format!(
@@ -1529,6 +1556,14 @@ impl BehaviorActionSpec {
         tables: &mut Option<&mut MachineTables>,
     ) -> Result<Option<CompiledBehaviorAction>, String> {
         match self {
+            Self::Assign { variable, value } => {
+                let (slot, ty) = eval.local(who, variable)?;
+                let (rhs, value) = eval.expr(who, value)?;
+                if ty != rhs {
+                    return Err(format!("{who}: {variable} expects {ty:?}, got {rhs:?}"));
+                }
+                Ok(Some(CompiledBehaviorAction::Assign { slot, value }))
+            }
             Self::SetCounter { value } => Ok(eval
                 .i32(who, "value", value)?
                 .map(|value| CompiledBehaviorAction::SetCounter { value })),
@@ -1546,16 +1581,6 @@ impl BehaviorActionSpec {
             Self::AddCounter { by } => Ok(eval
                 .i32(who, "by", by)?
                 .map(|by| CompiledBehaviorAction::AddCounter { by })),
-            Self::SetCounterLinear { base, step } => {
-                let base = eval.i32(who, "base", base)?;
-                let step = eval.i32(who, "step", step)?;
-                Ok(base
-                    .zip(step)
-                    .map(|(base, step)| CompiledBehaviorAction::SetCounterLinear { base, step }))
-            }
-            Self::AddCycles { by } => Ok(eval
-                .i32(who, "by", by)?
-                .map(|by| CompiledBehaviorAction::AddCycles { by })),
             Self::SpawnTemporaryShield { radius, energy } => {
                 let rad = eval.f64(who, "radius", radius, BehaviorParamType::Meters)?;
                 if let Some((_, q)) = rad
@@ -2219,6 +2244,7 @@ impl BehaviorOverlaySpec {
             })),
             Self::ScaledStatModifiers {
                 damage_rate_per_counter,
+                ..
             } => {
                 let rate = eval.f64(
                     who,
@@ -2241,7 +2267,9 @@ impl BehaviorOverlaySpec {
             }
             Self::TeamAnchor {} => Ok(Some(CompiledBehaviorOverlay::TeamAnchor)),
             Self::MotionStop {} => Ok(Some(CompiledBehaviorOverlay::MotionStop)),
-            Self::ExportSiegeElapsed {} => Ok(Some(CompiledBehaviorOverlay::ExportSiegeElapsed)),
+            Self::ExportSiegeElapsed { .. } => {
+                Ok(Some(CompiledBehaviorOverlay::ExportSiegeElapsed))
+            }
         }
     }
 }
@@ -2262,7 +2290,14 @@ fn eval_machine_body(
     if states_map.is_empty() {
         return Err(format!("{who}: behavior states must not be empty"));
     }
-    let build_ir = !matches!(eval, SlotEval::Template(_));
+    if let Some(vars) = eval.variables() {
+        for name in vars.keys() {
+            if !is_valid_skill_slug(name) || eval.params().is_some_and(|p| p.contains_key(name)) {
+                return Err(format!("{who}: invalid or shadowed variable {name}"));
+            }
+        }
+    }
+    let build_ir = !matches!(eval, SlotEval::Template(..));
     let mut tables = MachineTables::default();
     let mut state_indices: BTreeMap<&str, usize> = BTreeMap::new();
     let mut compiled_states = Vec::with_capacity(if build_ir { states_map.len() } else { 0 });
@@ -2282,6 +2317,8 @@ fn eval_machine_body(
             mut siege_elapsed_count,
         ) = (0usize, 0usize, 0usize, 0usize, 0usize);
         let mut overlays = Vec::with_capacity(if build_ir { state.overlays.len() } else { 0 });
+        let mut scaled_source: Option<Option<usize>> = None;
+        let mut elapsed_source = None;
         for (ov_idx, ov) in state.overlays.iter().enumerate() {
             match ov {
                 BehaviorOverlaySpec::RvoTeamRadius { .. } => {
@@ -2316,7 +2353,20 @@ fn eval_machine_body(
                         ));
                     }
                 }
-                BehaviorOverlaySpec::ExportSiegeElapsed {} => {
+                BehaviorOverlaySpec::ScaledStatModifiers { source, .. } => {
+                    let slot = source
+                        .as_ref()
+                        .map(|name| eval.source(who, name, LocalType::Integer))
+                        .transpose()?;
+                    if scaled_source.replace(slot).is_some_and(|prev| prev != slot) {
+                        return Err(format!("{who}: conflicting scaled sources"));
+                    }
+                }
+                BehaviorOverlaySpec::ExportSiegeElapsed { source } => {
+                    elapsed_source = source
+                        .as_ref()
+                        .map(|s| eval.source(who, s, LocalType::Timer))
+                        .transpose()?;
                     siege_elapsed_count += 1;
                     if siege_elapsed_count > 1 {
                         return Err(format!(
@@ -2324,7 +2374,7 @@ fn eval_machine_body(
                         ));
                     }
                 }
-                _ => {}
+                BehaviorOverlaySpec::StatModifiers(_) => {}
             }
             let compiled = ov.eval(
                 &format!("{who} state {state_slug:?} overlay[{ov_idx}]"),
@@ -2348,6 +2398,8 @@ fn eval_machine_body(
 
         if build_ir {
             compiled_states.push(CompiledBehaviorState {
+                scaled_source: scaled_source.flatten(),
+                elapsed_source,
                 name: state_slug.clone(),
                 overlays,
                 on_enter,
@@ -2438,6 +2490,7 @@ fn eval_machine_body(
     }
 
     Ok(build_ir.then_some(CompiledBehavior {
+        local_count: eval.variables().map_or(0, BTreeMap::len),
         emp_policy,
         start_phase,
         initial_state,
@@ -2488,6 +2541,7 @@ impl BehaviorTemplateSpec {
                 "{who}: skill behavior template must declare kind \"skill\""
             ));
         }
+        super::locals::check_defaults(&who, &self.params, &self.defaults)?;
         for param_name in self.params.keys() {
             if !is_valid_skill_slug(param_name) {
                 return Err(format!("{who}: invalid parameter name {param_name:?}"));
@@ -2500,7 +2554,7 @@ impl BehaviorTemplateSpec {
             self.start_phase,
             &self.states,
             &self.transitions,
-            SlotEval::Template(&self.params),
+            SlotEval::Template(&self.params, &self.variables),
         )?;
         Ok(())
     }
@@ -2518,6 +2572,15 @@ impl BehaviorTemplateSpec {
         who: &str,
         args: &BTreeMap<String, BehaviorParamValue>,
     ) -> Result<CompiledBehavior, String> {
+        super::locals::check_defaults(who, &self.params, &self.defaults)?;
+        let mut merged;
+        let args = if self.defaults.is_empty() {
+            args
+        } else {
+            merged = self.defaults.clone();
+            merged.extend(args.clone());
+            &merged
+        };
         for (name, &expected_ty) in &self.params {
             let Some(val) = args.get(name) else {
                 return Err(format!(
@@ -2540,6 +2603,7 @@ impl BehaviorTemplateSpec {
             &self.transitions,
             SlotEval::Args {
                 declared: &self.params,
+                locals: &self.variables,
                 args,
             },
         )?
@@ -2616,5 +2680,113 @@ impl BehaviorEffect {
             }
             Self::Inline(machine) => machine.compile(who),
         }
+    }
+}
+
+impl<'a> SlotEval<'a> {
+    fn variables(self) -> Option<&'a BTreeMap<String, LocalType>> {
+        match self {
+            Self::Template(_, v) | Self::Args { locals: v, .. } => Some(v),
+            Self::Inline => None,
+        }
+    }
+    fn params(self) -> Option<&'a BTreeMap<String, BehaviorParamType>> {
+        match self {
+            Self::Template(v, _) | Self::Args { declared: v, .. } => Some(v),
+            Self::Inline => None,
+        }
+    }
+    fn local(self, who: &str, name: &str) -> Result<(usize, LocalType), String> {
+        self.variables()
+            .and_then(|vars| {
+                vars.iter()
+                    .enumerate()
+                    .find_map(|(i, (n, t))| (n == name).then_some((i, *t)))
+            })
+            .ok_or_else(|| format!("{who}: unknown variable {name}"))
+    }
+    fn source(self, who: &str, name: &str, expected: LocalType) -> Result<usize, String> {
+        let (slot, ty) = self.local(who, name)?;
+        if ty != expected {
+            return Err(format!("{who}: {name} must be {expected:?}"));
+        }
+        Ok(slot)
+    }
+    fn expr(self, who: &str, e: &Expr) -> Result<(LocalType, Operand), String> {
+        use LocalType::{Boolean, Integer, Meters, Rate, Timer};
+        let constant = |t, v| (t, Operand::Constant(v));
+        let fixed = |v| decimal_to_q32_trunc(v).map_err(|err| format!("{who}: {err}"));
+        Ok(match e {
+            Expr::Integer(n) => constant(Integer, i64::from(*n)),
+            Expr::Boolean(b) => constant(Boolean, i64::from(*b)),
+            Expr::Seconds { seconds } => constant(Timer, fixed(*seconds)?),
+            Expr::Meters { meters } => constant(Meters, fixed(*meters)?),
+            Expr::Rate { rate } => constant(Rate, fixed(*rate)?),
+            Expr::Local { local } => {
+                let (i, t) = self.local(who, local)?;
+                (t, Operand::Slot(i))
+            }
+            Expr::Next { next } => (Timer, Operand::Next(self.source(who, next, Timer)?)),
+            Expr::Steps { steps } => {
+                let (ty, v) = self.expr(who, steps)?;
+                if ty != Timer {
+                    return Err(format!("{who}: steps expects seconds"));
+                }
+                (Integer, Operand::Steps(Box::new(v)))
+            }
+            Expr::Param { param } => {
+                let ty = *self
+                    .params()
+                    .and_then(|p| p.get(param))
+                    .ok_or_else(|| format!("{who}: unknown parameter {param}"))?;
+                let slot = ParamRef {
+                    param: param.clone(),
+                };
+                match ty {
+                    BehaviorParamType::Integer => constant(
+                        Integer,
+                        i64::from(
+                            self.i32(who, param, &ParamSlot::Param(slot))?
+                                .unwrap_or_default(),
+                        ),
+                    ),
+                    BehaviorParamType::Boolean => constant(
+                        Boolean,
+                        i64::from(
+                            self.bool(who, param, &ParamSlot::Param(slot))?
+                                .unwrap_or_default(),
+                        ),
+                    ),
+                    BehaviorParamType::IntegerCurve => {
+                        return Err(format!("{who}: cannot use a curve as scalar"));
+                    }
+                    _ => constant(
+                        match ty {
+                            BehaviorParamType::Seconds => Timer,
+                            BehaviorParamType::Rate => Rate,
+                            _ => Meters,
+                        },
+                        self.f64(who, param, &ParamSlot::Param(slot), ty)?
+                            .unwrap_or_default()
+                            .1,
+                    ),
+                }
+            }
+            Expr::Binary { op, left, right } => {
+                let (lhs_type, lhs) = self.expr(who, left)?;
+                let (rhs_type, rhs) = self.expr(who, right)?;
+                let ty = match (lhs_type, rhs_type, op) {
+                    (Boolean, _, _) | (_, Boolean, _) => None,
+                    (Integer, t, Arithmetic::Mul) | (t, Integer, Arithmetic::Mul) => Some(t),
+                    (_, _, Arithmetic::Mul) => None,
+                    _ if lhs_type == rhs_type => Some(lhs_type),
+                    _ => None,
+                }
+                .ok_or_else(|| {
+                    format!("{who}: incompatible operands {lhs_type:?} {op:?} {rhs_type:?}")
+                })?;
+                (ty, Operand::Binary(*op, ty, Box::new(lhs), Box::new(rhs)))
+            }
+        })
     }
 }

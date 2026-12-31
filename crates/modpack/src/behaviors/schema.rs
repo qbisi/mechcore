@@ -1,5 +1,5 @@
 //! Unified declarative behavior AST shared by both compile-time templates
-//! (`rules/behaviors/<slug>.json`) and inline `Effect::Behavior` machines.
+//! (`rules/behaviors/<slug>.fsm`) and inline `Effect::Behavior` machines.
 
 use std::collections::BTreeMap;
 
@@ -204,16 +204,16 @@ impl ParamSlot<bool> {
     }
 }
 
-/// Top-level state-machine category inside `rules/behaviors/<slug>.json`,
+/// Top-level state-machine category inside `rules/behaviors/<slug>.fsm`,
 /// separating skill/combat behavior templates (`"skill"`, default) from unit
 /// movement state-machine templates (`"movement"`, explicit).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BehaviorTemplateKind {
-    /// Skill/combat behavior state machine (`rules/behaviors/<slug>.json`, default).
+    /// Skill/combat behavior state machine (`rules/behaviors/<slug>.fsm`, default).
     #[default]
     Skill,
-    /// Unit movement / locomotion state machine (`rules/behaviors/<slug>.json`, explicit `"kind": "movement"`).
+    /// Unit movement / locomotion state machine (`rules/behaviors/<slug>.fsm`, explicit `"kind": "movement"`).
     Movement,
 }
 
@@ -586,6 +586,13 @@ pub enum TransitionFrom {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BehaviorGuardSpec {
+    Compare {
+        left: super::Expr,
+        op: CompareOp,
+        right: super::Expr,
+        #[serde(default)]
+        exact: bool,
+    },
     Always {},
     All {
         guards: Vec<Self>,
@@ -602,10 +609,6 @@ pub enum BehaviorGuardSpec {
         value: ParamSlot<f64>,
     },
     Counter {
-        op: CompareOp,
-        value: ParamSlot<i64>,
-    },
-    Cycles {
         op: CompareOp,
         value: ParamSlot<i64>,
     },
@@ -701,6 +704,10 @@ pub enum BehaviorGuardSpec {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BehaviorActionSpec {
+    Assign {
+        variable: String,
+        value: super::Expr,
+    },
     SetCounter {
         value: ParamSlot<i64>,
     },
@@ -708,13 +715,6 @@ pub enum BehaviorActionSpec {
         duration: ParamSlot<f64>,
     },
     AddCounter {
-        by: ParamSlot<i64>,
-    },
-    SetCounterLinear {
-        base: ParamSlot<i64>,
-        step: ParamSlot<i64>,
-    },
-    AddCycles {
         by: ParamSlot<i64>,
     },
     SpawnTemporaryShield {
@@ -894,11 +894,16 @@ pub enum BehaviorOverlaySpec {
         visibility: BehaviorVisibility,
     },
     ScaledStatModifiers {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
         damage_rate_per_counter: ParamSlot<f64>,
     },
     TeamAnchor {},
     MotionStop {},
-    ExportSiegeElapsed {},
+    ExportSiegeElapsed {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
+    },
 }
 
 /// Single state inside a behavior template or inline machine.
@@ -924,7 +929,7 @@ pub struct BehaviorTransitionSpec {
     pub to: String,
 }
 
-/// Compile-time typed skill/combat behavior template loaded from `rules/behaviors/<slug>.json`.
+/// Compile-time typed skill/combat behavior template loaded from `rules/behaviors/<slug>.fsm`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BehaviorTemplateSpec {
@@ -933,6 +938,10 @@ pub struct BehaviorTemplateSpec {
     pub kind: BehaviorTemplateKind,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, BehaviorParamType>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub defaults: BTreeMap<String, BehaviorParamValue>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub variables: BTreeMap<String, super::LocalType>,
     pub initial: String,
     #[serde(default, skip_serializing_if = "is_default_emp_policy")]
     pub emp_policy: BehaviorEmpPolicy,
@@ -944,7 +953,7 @@ pub struct BehaviorTemplateSpec {
 }
 
 /// Unified compile-time behavior template entry stored in `PackRules.behaviors`
-/// (`rules/behaviors/<slug>.json`), discriminated by `"kind"`:
+/// (`rules/behaviors/<slug>.fsm`), discriminated by `"kind"`:
 /// - `"skill"` (default when omitted) -> [`BehaviorTemplateSpec`]
 /// - `"movement"` (explicit) -> [`super::MovementBehaviorTemplateSpec`]
 #[derive(Debug, Clone, PartialEq)]

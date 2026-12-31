@@ -259,7 +259,11 @@ impl PackArchive {
         Ok(dirs)
     }
 
-    pub(crate) fn list_json_files(&self, rel_dir: &Path) -> Result<Vec<PathBuf>, String> {
+    pub(crate) fn list_files(
+        &self,
+        rel_dir: &Path,
+        extension: Option<&str>,
+    ) -> Result<Vec<PathBuf>, String> {
         let key = normalize_lookup_path(rel_dir).ok_or_else(|| {
             format!(
                 "{}: invalid relative directory {}",
@@ -274,9 +278,11 @@ impl PackArchive {
             .filter_map(|entry| {
                 let rest = entry.strip_prefix(&prefix)?;
                 if !rest.contains('/')
-                    && Path::new(rest)
-                        .extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+                    && extension.is_none_or(|ext| {
+                        Path::new(rest)
+                            .extension()
+                            .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+                    })
                 {
                     Some(PathBuf::from(entry))
                 } else {

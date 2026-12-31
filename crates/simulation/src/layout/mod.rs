@@ -1287,17 +1287,22 @@ fn push_intrinsic_skill_behaviors(
         emp_immune: true,
         level,
         template: None,
-        machine: mechcore_modpack::CompiledBehavior {
+        machine: std::sync::Arc::new(mechcore_modpack::CompiledBehavior {
+            local_count: 0,
             emp_policy: mechcore_modpack::BehaviorEmpPolicy::Explicit,
             start_phase: mechcore_modpack::BehaviorStartPhase::default(),
             initial_state: 0,
             states: vec![
                 mechcore_modpack::CompiledBehaviorState {
+                    scaled_source: None,
+                    elapsed_source: None,
                     name: "armed".to_owned(),
                     overlays: Vec::new(),
                     on_enter: Vec::new(),
                 },
                 mechcore_modpack::CompiledBehaviorState {
+                    scaled_source: None,
+                    elapsed_source: None,
                     name: "disarmed".to_owned(),
                     overlays: Vec::new(),
                     on_enter: Vec::new(),
@@ -1328,7 +1333,7 @@ fn push_intrinsic_skill_behaviors(
             machine_events: Vec::new(),
             machine_states: Vec::new(),
             machine_actions: Vec::new(),
-        },
+        }),
     });
 }
 

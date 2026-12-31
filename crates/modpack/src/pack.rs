@@ -266,6 +266,13 @@ impl PackSource {
     }
 
     pub(crate) fn list_json_files(&self, rel_dir: &Path) -> Result<Vec<PathBuf>, String> {
+        self.list_files(rel_dir, Some("json"))
+    }
+    pub(crate) fn list_files(
+        &self,
+        rel_dir: &Path,
+        extension: Option<&str>,
+    ) -> Result<Vec<PathBuf>, String> {
         match self {
             Self::Dir(root) => {
                 let full_dir = root.join(rel_dir);
@@ -279,7 +286,7 @@ impl PackSource {
                     })?;
                     let path = entry.path();
                     if path.is_file()
-                        && path.extension().and_then(|ext| ext.to_str()) == Some("json")
+                        && extension.is_none_or(|ext| path.extension().is_some_and(|e| e == ext))
                         && let Some(name) = path.file_name()
                     {
                         files.push(rel_dir.join(name));
@@ -289,7 +296,7 @@ impl PackSource {
                 Ok(files)
             }
             #[cfg(feature = "archive-memory")]
-            Self::Archive(archive) => archive.list_json_files(rel_dir),
+            Self::Archive(archive) => archive.list_files(rel_dir, extension),
         }
     }
 
@@ -462,7 +469,7 @@ impl ModPack {
                 load_overlay_rules_value(&mut overlay_source, overlay_manifest)?
             {
                 reject_overlay_schema_version_patch(&patch_rules, overlay_manifest, "rules patch")?;
-                merge_json_patch(&mut merged_rules, patch_rules);
+                merge_rules(&mut merged_rules, patch_rules);
             }
             merge_optional_patch(
                 &mut merged_native_ids,
@@ -679,6 +686,51 @@ impl ModPack {
                 .to_owned(),
         )
     }
+}
+
+// Behavior templates are atomic. Recursive merge would retain obsolete states and parameters.
+fn merge_rules(target: &mut Value, patch: Value) {
+    if let Some(templates) = patch.get("behaviors").and_then(Value::as_object)
+        && let Some(old) = target.get_mut("behaviors").and_then(Value::as_object_mut)
+    {
+        for name in templates.keys() {
+            old.remove(name);
+        }
+    }
+    merge_json_patch(target, patch);
+}
+
+fn behavior_sources(
+    source: &mut PackSource,
+    dir: &Path,
+    overlay: bool,
+) -> Result<Option<serde_json::Map<String, Value>>, String> {
+    if !source.has_dir(dir) {
+        return Ok(None);
+    }
+    let mut templates = serde_json::Map::new();
+    for path in source.list_files(dir, None)? {
+        let slug = file_stem_string(&path)?;
+        if path.extension().is_none_or(|ext| ext != "fsm")
+            || !crate::skills::is_valid_skill_slug(&slug)
+        {
+            return Err(format!(
+                "{}: expected a <slug>.fsm behavior source",
+                path.display()
+            ));
+        }
+        let text = source.read_text(&path)?;
+        let value = if overlay && text.trim() == "delete" {
+            Value::Null
+        } else {
+            crate::behaviors::dsl::parse(&text)
+                .map_err(|e| format!("{} ({}): {e}", path.display(), source.path().display()))?
+        };
+        if templates.insert(slug, value).is_some() {
+            return Err(format!("{}: duplicate template", path.display()));
+        }
+    }
+    Ok(Some(templates))
 }
 
 /// Applies an RFC 7396 JSON Merge Patch in place.
@@ -984,6 +1036,27 @@ fn file_stem_string(rel_path: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("invalid UTF-8 file stem in {}", rel_path.display()))
 }
 
+fn contains_inline_machine(value: &Value) -> bool {
+    match value {
+        Value::Object(obj) => {
+            let inline = |node: &Value| {
+                node.get("states").is_some()
+                    || node.get("transitions").is_some()
+                    || node.get("initial").is_some()
+            };
+            (obj.get("type").is_some_and(|t| t == "behavior") && inline(value))
+                || obj
+                    .get("behaviors")
+                    .and_then(Value::as_array)
+                    .is_some_and(|items| items.iter().any(inline))
+                || obj.get("locomotion").is_some_and(inline)
+                || obj.values().any(contains_inline_machine)
+        }
+        Value::Array(v) => v.iter().any(contains_inline_machine),
+        _ => false,
+    }
+}
+
 fn load_entity_dir(
     source: &mut PackSource,
     rel_dir: &Path,
@@ -1046,6 +1119,12 @@ fn load_entity_dir(
                 if allow_null_tombstone { " or null" } else { "" }
             ));
         }
+        if contains_inline_machine(&val) {
+            return Err(format!(
+                "{}: inline behavior source is not supported, reference a .fsm template",
+                file_rel.display()
+            ));
+        }
         map.insert(stem, val);
     }
     Ok(Some(map))
@@ -1082,7 +1161,7 @@ fn load_rules_tree_from_source(
         }
     }
 
-    // Optional compile-time typed behavior templates (`rules/behaviors/*.json`,
+    // Optional compile-time typed behavior templates (`rules/behaviors/*.fsm`,
     // discriminated by `"kind": "skill"` (default) vs `"kind": "movement"`).
     let behaviors_dir = rules_dir.join("behaviors");
     if source.has_dir(&behaviors_dir)
@@ -1094,7 +1173,7 @@ fn load_rules_tree_from_source(
             behaviors_dir.display()
         ));
     }
-    if let Some(behaviors) = load_entity_dir(source, &behaviors_dir, false, !is_base)? {
+    if let Some(behaviors) = behavior_sources(source, &behaviors_dir, !is_base)? {
         assembled.insert("behaviors".to_owned(), Value::Object(behaviors));
     }
 

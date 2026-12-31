@@ -551,7 +551,7 @@ pub(crate) struct BoundBehavior {
     pub(crate) emp_immune: bool,
     pub(crate) level: i64,
     pub(crate) template: Option<std::sync::Arc<str>>,
-    pub(crate) machine: CompiledBehavior,
+    pub(crate) machine: std::sync::Arc<CompiledBehavior>,
 }
 
 /// Converts a compiled reversible behavior state stat overlay into tagged

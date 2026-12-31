@@ -1,0 +1,15 @@
+skill
+var punches: integer
+initial ready
+
+let first = punches == 0 && guard.life_ratio(op: le, value: 0.85)
+let second = punches == 1 && guard.life_ratio(op: le, value: 0.55)
+
+state ready {
+    on slot_start_check if guard.slot_is(slot: rocket_punch) && (first || second) -> ready {
+        authorize_slot_start()
+    }
+    on slot_blow_committed if guard.slot_is(slot: rocket_punch) -> ready {
+        punches += 1
+    }
+}

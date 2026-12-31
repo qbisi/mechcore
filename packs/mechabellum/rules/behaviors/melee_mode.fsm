@@ -1,0 +1,71 @@
+skill
+var shots_left: integer
+initial init
+
+let gun = guard.slot_is(slot: main) || guard.slot_is(slot: dual_wield)
+let can_switch = guard.alive() && !guard.has_permanent_preemption() && shots_left <= 0
+
+rule fight_end {
+    on fight_end -> exited {
+        cancel_timers()
+    }
+}
+
+state init {
+    on fight_start if guard.has_slot(slot: dual_wield) -> dormant {
+        shots_left = 26
+    }
+    on fight_start -> dormant {
+        shots_left = 13
+    }
+    on unit_joined if guard.has_slot(slot: dual_wield) -> dormant {
+        shots_left = 26
+    }
+    on unit_joined -> dormant {
+        shots_left = 13
+    }
+}
+
+state dormant {
+    on slot_blow_committed if gun -> dormant {
+        shots_left -= 1
+    }
+    on slot_cycle_completed if gun && can_switch -> transitioning {
+        try_preempt(slot: melee_mode, mode: permanent)
+        set_motion_driver(slot: melee_mode)
+        lock_slot(slot: melee_mode)
+        lock_slot(slot: dual_wield)
+        schedule_timer(delay: 1.5)
+        set_body_enabled(enabled: false)
+        heal_self(life_rate: 1, ignore_disable: true)
+    }
+    on preemptive_check if can_switch -> transitioning {
+        try_preempt(slot: melee_mode, mode: permanent)
+        set_motion_driver(slot: melee_mode)
+        lock_slot(slot: melee_mode)
+        lock_slot(slot: dual_wield)
+        schedule_timer(delay: 1.5)
+        set_body_enabled(enabled: false)
+        heal_self(life_rate: 1, ignore_disable: true)
+    }
+}
+
+state transitioning {
+    overlay motion_stop()
+    on timer_fired if guard.alive() && guard.has_permanent_preemption() -> active {
+        unlock_slot(slot: melee_mode)
+        enter_motion_idle()
+    }
+    on death -> transitioning {
+        cancel_timers()
+    }
+    use fight_end
+}
+
+state active {
+    overlay stat_modifiers(max_life_rate: 3, move_speed_add: 18, damage_rate: 3)
+    use fight_end
+}
+
+state exited {
+}

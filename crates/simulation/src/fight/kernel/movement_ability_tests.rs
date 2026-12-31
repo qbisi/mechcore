@@ -110,7 +110,7 @@ fn compile_inline_behavior(json: &str) -> crate::modifier::BoundBehavior {
         emp_immune: false,
         level: 1,
         template: None,
-        machine,
+        machine: machine.into(),
     }
 }
 

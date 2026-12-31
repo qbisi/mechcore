@@ -171,101 +171,11 @@
         },
         {
           "type": "behavior",
-          "initial": "dormant",
-          "emp_policy": "explicit",
-          "states": {
-            "dormant": {},
-            "active": {}
-          },
-          "transitions": [
-            {
-              "from": "dormant",
-              "on": "on_preemptive_check",
-              "guard": {
-                "kind": "all",
-                "guards": [
-                  {
-                    "kind": "not",
-                    "guard": {
-                      "kind": "has_permanent_preemption"
-                    }
-                  },
-                  {
-                    "kind": "not",
-                    "guard": {
-                      "kind": "emp_disabled"
-                    }
-                  },
-                  {
-                    "kind": "life_ratio",
-                    "op": "le",
-                    "value": 0.5
-                  }
-                ]
-              },
-              "actions": [
-                {
-                  "kind": "try_preempt",
-                  "slot": "scorching_charge",
-                  "mode": "permanent"
-                },
-                {
-                  "kind": "clear_command"
-                },
-                {
-                  "kind": "set_motion_driver",
-                  "slot": "scorching_charge"
-                },
-                {
-                  "kind": "reset_slot",
-                  "slot": "scorching_charge"
-                },
-                {
-                  "kind": "enter_motion_idle"
-                },
-                {
-                  "kind": "apply_self_buff",
-                  "buff": {
-                    "slug": "scorching_charge_rush",
-                    "duration": "permanent",
-                    "step_time": 0.5,
-                    "invincible": true,
-                    "move_speed_value": 60
-                  }
-                }
-              ],
-              "to": "active"
-            }
-          ]
+          "template": "scorching_charge"
         },
         {
           "type": "behavior",
-          "initial": "ready",
-          "states": {
-            "ready": {}
-          },
-          "transitions": [
-            {
-              "from": "ready",
-              "on": "on_deferred_death",
-              "actions": [
-                {
-                  "kind": "detonate_self",
-                  "damage_basis": "current_life",
-                  "multiplier": 1,
-                  "radius": 40,
-                  "include_allies": true
-                },
-                {
-                  "kind": "spawn_terrain",
-                  "terrain": "fire",
-                  "radius": 40,
-                  "life_time": 7
-                }
-              ],
-              "to": "ready"
-            }
-          ]
+          "template": "scorching_charge_explosion"
         }
       ],
       "weapon": {

@@ -1,0 +1,43 @@
+skill
+param trigger_life_rate: rate
+param duration: seconds
+var suppressions: integer
+timer elapsed
+initial pending
+emp_policy explicit
+
+state pending {
+    on damaged if guard.life_ratio(op: le, value: trigger_life_rate) -> active
+    on before_repair if guard.life_ratio(op: le, value: trigger_life_rate) -> active
+    on emp_disabled -> suppressed {
+        suppressions = 1
+    }
+}
+
+state suppressed {
+    on emp_disabled -> suppressed {
+        suppressions += 1
+    }
+    on emp_enabled if suppressions > 1 -> suppressed {
+        suppressions -= 1
+    }
+    on emp_enabled if suppressions <= 1 && guard.life_ratio(op: le, value: trigger_life_rate) -> active {
+        suppressions = 0
+    }
+    on emp_enabled if suppressions <= 1 -> pending {
+        suppressions = 0
+    }
+}
+
+state active {
+    overlay visibility(visibility: stealth)
+    enter elapsed = 0.0s
+    on emp_disabled -> spent
+    on before_repair if exact(elapsed) > duration -> spent
+    on before_repair -> active {
+        advance elapsed
+    }
+}
+
+state spent {
+}

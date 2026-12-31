@@ -108,6 +108,16 @@ pub const BURROW_TEMPLATE_JSON: &str = r#"{
   }
 }"#;
 
+/// Parse a minimal in-memory test template using the directory pack syntax.
+///
+/// # Panics
+/// Panics on a malformed test definition.
+#[must_use]
+pub fn parse_fsm(source: &str) -> BehaviorTemplate {
+    let value = crate::behaviors::dsl::parse(source).expect("test FSM source");
+    serde_json::from_value(value).expect("test FSM template")
+}
+
 /// Fluent in-memory builder for minimal valid `ModPack` v2 instances.
 ///
 /// Ships with three neutral default units (`melee`, `ranged`, `air`), standard
@@ -117,6 +127,7 @@ pub const BURROW_TEMPLATE_JSON: &str = r#"{
 pub struct TestPackBuilder {
     pub(super) manifest: PackManifest,
     pub(super) rules: PackRules,
+    sources: BTreeMap<String, String>,
 }
 
 impl TestPackBuilder {
@@ -184,7 +195,11 @@ impl TestPackBuilder {
             modes,
         };
 
-        Self { manifest, rules }
+        Self {
+            manifest,
+            rules,
+            sources: BTreeMap::new(),
+        }
     }
 
     #[must_use]
@@ -217,6 +232,15 @@ impl TestPackBuilder {
         self
     }
 
+    /// Add a source template suitable for both in-memory and directory tests.
+    #[must_use]
+    pub fn with_fsm(mut self, name: &str, source: &str) -> Self {
+        let tpl = parse_fsm(source);
+        self.sources.insert(name.to_owned(), source.to_owned());
+        self.rules.behaviors.insert(name.to_owned(), tpl);
+        self
+    }
+
     /// Parses and inserts a behavior template JSON (`skill` or `movement`).
     #[must_use]
     pub fn with_behavior_json(self, slug: impl Into<String>, raw_json: &str) -> Self {
@@ -228,7 +252,79 @@ impl TestPackBuilder {
     /// Registers the canonical 5-state `burrow` movement template.
     #[must_use]
     pub fn with_burrow_template(self) -> Self {
-        self.with_behavior_json("burrow", BURROW_TEMPLATE_JSON)
+        self.with_fsm("burrow",r"movement
+param enter: seconds
+param exit: seconds
+param exit_keep: seconds
+param attack_range: meters
+initial surface
+exposed_actions {scale_transition_time: {op: scale_active_timer, allowed_on_event: emerge_start}}
+arrival {exit_range: attack_range, check_lock_under_waypoint: true}
+combat {idle_touch_radius_multiplier: 10, reaches_hidden_non_stealth: true, waypoint_immediate_research: true, defer_fight_end_drain: true}
+
+rule timer_complete {
+    on timer_complete -> surface {
+        emit_event(event: emerge_finish)
+    }
+}
+
+rule death {
+    on death -> surface {
+        emit_event(event: emerge_finish)
+    }
+}
+
+state surface {
+    on enter_moving -> burrowing
+    on idle_to_attack -> surface pass_through
+}
+
+state burrowing {
+    phase transitioning
+    overlay lock_agent()
+    overlay suspend_skills()
+    enter start_timer(duration: enter)
+    enter emit_event(event: burrow_start)
+    on timer_complete -> underground {
+        emit_event(event: burrow_finish)
+    }
+    on death -> surface
+}
+
+state underground {
+    phase active
+    export_states [underground]
+    overlay rvo_channel(channel: {kind: subterranean})
+    overlay visibility(visibility: hide)
+    overlay suppress_main_attack()
+    on leave_moving -> emerging_hidden
+    on fight_exit -> surface {
+        keep_agent_locked()
+    }
+}
+
+state emerging_hidden {
+    phase transitioning
+    overlay lock_agent()
+    overlay suspend_skills()
+    overlay rvo_channel(channel: {kind: subterranean})
+    overlay visibility(visibility: hide)
+    enter start_timer(duration: exit, milestone: exit_keep)
+    enter emit_event(event: emerge_start)
+    on timer_milestone -> emerging_visible
+    use timer_complete
+    use death
+}
+
+state emerging_visible {
+    phase transitioning
+    overlay lock_agent()
+    overlay suspend_skills()
+    overlay rvo_channel(channel: {kind: subterranean})
+    use timer_complete
+    use death
+}
+")
     }
 
     #[must_use]
@@ -334,11 +430,14 @@ impl TestPackBuilder {
                 contraption,
             )?;
         }
-        for (slug, template) in &self.rules.behaviors {
-            write_json(
-                &rules_dir.join("behaviors").join(format!("{slug}.json")),
-                template,
-            )?;
+        for slug in self.rules.behaviors.keys() {
+            let source = self
+                .sources
+                .get(slug)
+                .ok_or_else(|| format!("directory fixture {slug} requires with_fsm"))?;
+            let dir = rules_dir.join("behaviors");
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            fs::write(dir.join(format!("{slug}.fsm")), source).map_err(|e| e.to_string())?;
         }
         for (slug, item) in &self.rules.equipments {
             write_json(

@@ -51,6 +51,11 @@ impl Simulation {
     ) -> Result<()> {
         for action in actions {
             match action {
+                CompiledBehaviorAction::Assign { slot, value } => {
+                    self.behaviors.instances.get_mut(&unit_id).unwrap()[idx]
+                        .locals
+                        .assign(*slot, value);
+                }
                 CompiledBehaviorAction::SetCounter { value } => {
                     self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].counter = *value;
                 }
@@ -63,14 +68,6 @@ impl Simulation {
                 CompiledBehaviorAction::AddCounter { by } => {
                     let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
                     inst.counter = inst.counter.saturating_add(*by);
-                }
-                CompiledBehaviorAction::SetCounterLinear { base, step } => {
-                    let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
-                    inst.counter = base.saturating_add(inst.cycles.saturating_mul(*step));
-                }
-                CompiledBehaviorAction::AddCycles { by } => {
-                    let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
-                    inst.cycles = inst.cycles.saturating_add(*by);
                 }
                 CompiledBehaviorAction::SpawnTemporaryShield { radius_q32, energy } => {
                     let level = self.behaviors.instances[&unit_id][idx].level;

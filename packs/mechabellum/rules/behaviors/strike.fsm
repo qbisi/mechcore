@@ -1,0 +1,84 @@
+skill
+param exit_time_rate: rate
+param trigger_count: integer
+param damage_rate: rate
+param splash_range_add: meters
+var hits: integer
+initial inactive
+emp_policy explicit
+
+rule burrow_start {
+    on movement.burrow_start -> inactive {
+        hits = 0
+    }
+}
+
+rule emerge_start {
+    on movement.emerge_start -> stay {
+        machine_action(machine: movement, action: scale_transition_time, params: {rate: exit_time_rate})
+    }
+}
+
+rule emerge_finish {
+    on movement.emerge_finish -> ready {
+        hits = 0
+    }
+}
+
+rule slot_attack_started {
+    on slot_attack_started if guard.slot_is(slot: main) && hits >= trigger_count -> inactive {
+        hits += 1
+    }
+}
+
+rule slot_reset {
+    on slot_reset if guard.slot_is(slot: main) -> inactive
+}
+
+rule death {
+    on death -> inactive
+}
+
+rule fight_ending {
+    on fight_ending -> inactive
+}
+
+state inactive {
+    use burrow_start
+    use emerge_start
+    use emerge_finish
+    use slot_reset
+    use death
+    use fight_ending
+}
+
+state ready {
+    use burrow_start
+    use emerge_start
+    use emerge_finish
+    use slot_attack_started
+    on slot_attack_started if guard.slot_is(slot: main) && !guard.emp_disabled() -> enhanced {
+        hits += 1
+    }
+    on slot_attack_started if guard.slot_is(slot: main) -> ready {
+        hits += 1
+    }
+    use slot_reset
+    use death
+    use fight_ending
+}
+
+state enhanced {
+    overlay stat_modifiers(damage_rate, splash_range_add)
+    use burrow_start
+    use emerge_start
+    use emerge_finish
+    use slot_attack_started
+    on slot_attack_started if guard.slot_is(slot: main) -> enhanced {
+        hits += 1
+    }
+    on emp_disabled -> ready
+    use slot_reset
+    use death
+    use fight_ending
+}

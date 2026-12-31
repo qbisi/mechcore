@@ -1,0 +1,20 @@
+skill
+param charges: integer
+param damage_taken_rate: rate
+var remaining: integer
+initial charged
+emp_policy suspend
+
+state charged {
+    overlay stat_modifiers(amplify_damage_rate: damage_taken_rate)
+    enter remaining = charges
+    on damaged if remaining <= 1 -> depleted {
+        remaining = 0
+    }
+    on damaged if remaining > 1 -> charged {
+        remaining -= 1
+    }
+}
+
+state depleted {
+}

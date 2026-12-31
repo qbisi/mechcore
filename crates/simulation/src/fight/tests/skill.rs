@@ -1092,11 +1092,14 @@ sides:
     let skill_ref = SkillRef::main(owner);
     let fortress = unit_target(1);
 
+    let remaining = |sim: &Simulation| {
+        sim.constructions.active[&turret_id].behaviors[0]
+            .locals
+            .get(0)
+    };
+
     // Exhaust the magazine via 10 blow commits while locked onto the fortress.
-    assert_eq!(
-        simulation.constructions.active[&turret_id].behaviors[0].counter,
-        10
-    );
+    assert_eq!(remaining(&simulation), 10);
     {
         let skill = simulation.skill_mut(skill_ref);
         skill.write_lock(Some(fortress));
@@ -1105,10 +1108,7 @@ sides:
     for _ in 0..10 {
         simulation.on_construction_slot_blow_committed(turret_id);
     }
-    assert_eq!(
-        simulation.constructions.active[&turret_id].behaviors[0].counter,
-        0
-    );
+    assert_eq!(remaining(&simulation), 0);
 
     // Next update enters `SkillState::Reloading` for 2.5s (50 logic ticks),
     // preserving the lock and projecting `SkillMachineState::Reloading`.
@@ -1153,10 +1153,7 @@ sides:
             .is_none()
     );
     let skill = simulation.skill(skill_ref);
-    assert_eq!(
-        simulation.constructions.active[&turret_id].behaviors[0].counter,
-        10
-    );
+    assert_eq!(remaining(&simulation), 10);
     assert_eq!(
         skill.state,
         crate::fight::skill::SkillState::Idle { ready_step: None }
