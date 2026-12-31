@@ -168,7 +168,7 @@ mod tests {
             contraption_role(&catalog, "missile"),
             Some(ContraptionRole::Missile)
         );
-        let map = catalog.resolve_1v1_map(None).unwrap();
+        let map = catalog.resolve_1v1_physical_map(None, None).unwrap();
         assert_eq!(
             tower_name_on_map(&map, false, -140, -170),
             Some(TowerName::EnergyTower)
@@ -223,7 +223,7 @@ mod tests {
         assert!(renamed.is_tower_structure("left_spire"));
         assert!(renamed.is_tower_structure("right_spire"));
         assert!(!renamed.is_tower_structure("energy_tower"));
-        let renamed_map = renamed.resolve_1v1_map(None).unwrap();
+        let renamed_map = renamed.resolve_1v1_physical_map(None, None).unwrap();
         assert_eq!(
             tower_name_on_map(&renamed_map, false, -140, -170),
             Some(TowerName::EnergyTower)

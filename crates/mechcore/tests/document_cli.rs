@@ -814,7 +814,9 @@ fn partial_and_opening_match_documents_verify() {
     assert_eq!(report["coverage"]["total"]["unequal"], 0);
     assert_eq!(report["coverage"]["total"]["unimplemented"], 0);
 
-    let mut unchosen = mechcore_document::r#match::read(&fs::read(&full_path).unwrap())
+    let mode = mechcore_engine::StandardMode::test_mechabellum();
+    let mut unchosen = mode
+        .parse_match_yaml(&fs::read(&full_path).unwrap())
         .unwrap()
         .unwrap();
     unchosen.has_opening = true;
@@ -825,7 +827,7 @@ fn partial_and_opening_match_documents_verify() {
     let unchosen_path = directory.path().join("unchosen.yaml");
     fs::write(
         &unchosen_path,
-        mechcore_document::r#match::canonical_yaml(&unchosen).unwrap(),
+        mode.canonical_match_yaml(&unchosen).unwrap(),
     )
     .unwrap();
     let (ok, r_unchosen) = verify_doc(&unchosen_path);
@@ -834,7 +836,8 @@ fn partial_and_opening_match_documents_verify() {
     assert_eq!(r_unchosen["kind"], "match");
     assert_eq!(r_unchosen["map_id"], 1011);
 
-    let mut suffix = mechcore_document::r#match::read(&fs::read(&full_path).unwrap())
+    let mut suffix = mode
+        .parse_match_yaml(&fs::read(&full_path).unwrap())
         .unwrap()
         .unwrap();
     suffix.has_opening = false;
@@ -842,11 +845,7 @@ fn partial_and_opening_match_documents_verify() {
     suffix.red.opening.choose = None;
     suffix.turns.retain(|turn| turn.round >= 2);
     let suffix_path = directory.path().join("suffix.yaml");
-    fs::write(
-        &suffix_path,
-        mechcore_document::r#match::canonical_yaml(&suffix).unwrap(),
-    )
-    .unwrap();
+    fs::write(&suffix_path, mode.canonical_match_yaml(&suffix).unwrap()).unwrap();
     let (ok, r_suffix) = verify_doc(&suffix_path);
     assert!(ok, "{r_suffix}");
     assert_eq!(r_suffix["valid"], true);
@@ -855,12 +854,11 @@ fn partial_and_opening_match_documents_verify() {
 
 #[test]
 fn final_result_verifies_the_last_fight_without_a_next_state() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let mode = mechcore_engine::StandardMode::test_mechabellum();
     let directory = tempfile::tempdir().unwrap();
     let base_path = simple_arena_match(directory.path(), 12345, 1011, 1, true, false, "base.yaml");
-    let mut weak = mechcore_document::r#match::read(&fs::read(&base_path).unwrap())
+    let mut weak = mode
+        .parse_match_yaml(&fs::read(&base_path).unwrap())
         .unwrap()
         .unwrap();
     weak.has_opening = false;
@@ -885,7 +883,8 @@ fn final_result_verifies_the_last_fight_without_a_next_state() {
     let terminal_yaml = game.canonical_yaml().unwrap();
     let terminal_path = directory.path().join("terminal.yaml");
     fs::write(&terminal_path, &terminal_yaml).unwrap();
-    let mut term = mechcore_document::r#match::read(terminal_yaml.as_bytes())
+    let mut term = mode
+        .parse_match_yaml(terminal_yaml.as_bytes())
         .unwrap()
         .unwrap();
     let result = term.result.as_ref().unwrap();
@@ -895,7 +894,7 @@ fn final_result_verifies_the_last_fight_without_a_next_state() {
     assert_eq!(verify_doc(&terminal_path).1["valid"], true);
 
     term.turns.pop();
-    let yaml = mechcore_document::r#match::canonical_yaml(&term).unwrap();
+    let yaml = mode.canonical_match_yaml(&term).unwrap();
     fs::write(&terminal_path, &yaml).unwrap();
     let (ok, report) = verify_doc(&terminal_path);
     assert!(ok, "{report}");
@@ -912,11 +911,7 @@ fn final_result_verifies_the_last_fight_without_a_next_state() {
     assert_eq!(fs::read_to_string(&terminal_path).unwrap(), yaml);
 
     term.result.as_mut().unwrap().blue.reactor_core -= 1;
-    fs::write(
-        &terminal_path,
-        mechcore_document::r#match::canonical_yaml(&term).unwrap(),
-    )
-    .unwrap();
+    fs::write(&terminal_path, mode.canonical_match_yaml(&term).unwrap()).unwrap();
     let (ok, tampered) = verify_doc(&terminal_path);
     assert!(!ok);
     assert_eq!(tampered["valid"], false);

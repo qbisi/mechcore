@@ -8,39 +8,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use crate::compiled_catalog::{try_with_active_rules, with_active_rules};
 pub use mechcore_modpack::RoundSupply;
 use mechcore_modpack::pack_rules::{
     GrantPayload, GrantSpec, GrantTiming, ModeResolvedIds, ModeRulesSpec, PackRules, ResolvedIds,
     StructureSpec,
 };
-
-/// Binary build version formatted as `<pkg_version>-<rev>`.
-#[must_use]
-pub const fn version() -> &'static str {
-    env!("MECHCORE_VERSION")
-}
-
-/// Default build version when a document omits `build`/`game_build`.
-pub(crate) fn this_build() -> String {
-    with_active_rules(|rules| rules.build.clone())
-}
-
-/// Whether a layout or fight writer leaves the build out: when it matches the
-/// active pack's build, so a version is written only where it differs.
-pub(crate) fn is_this_build(stated: &str) -> bool {
-    with_active_rules(|rules| stated == rules.build)
-}
-
-/// Validates that an optional document `build` / `game_build` targets the
-/// active pack's build.
-///
-/// # Errors
-///
-/// Rejects empty strings and builds other than the active pack's build.
-pub fn require_current_build(stated: Option<&str>) -> Result<String, String> {
-    try_with_active_rules(|rules| rules.require_build(stated))
-}
 
 /// The prices and payouts of one build.
 #[derive(Clone, Debug)]
@@ -885,13 +857,12 @@ pub(crate) fn compile_grant(
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
+    use super::super::StandardMode;
     use super::{CardKind, OpeningKind};
 
     #[test]
     fn reads_every_embedded_table() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
+        let economy = &StandardMode::test_mechabellum().economy;
         let fortress = economy.unit(1).unwrap();
         assert_eq!((fortress.supply, fortress.unlock_supply), (400, 200));
         let marksman = economy.unit(2).unwrap();
@@ -910,9 +881,7 @@ mod tests {
 
     #[test]
     fn releasing_a_contraption_costs_its_own_price() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
+        let economy = &StandardMode::test_mechabellum().economy;
         assert_eq!(economy.contraption(10_001), Some(100));
         assert_eq!(economy.contraption(20_001), Some(50));
         assert_eq!(economy.contraption(30_001), Some(100));
@@ -920,9 +889,7 @@ mod tests {
 
     #[test]
     fn an_equipment_can_pay_and_discount() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
+        let economy = &StandardMode::test_mechabellum().economy;
         assert_eq!(economy.equipment_round_supply(13_030_010), 50);
         assert_eq!(economy.equipment_upgrade_supply(13_030_004), -100);
         assert_eq!(economy.equipment_round_supply(13_030_004), 0);
@@ -930,21 +897,15 @@ mod tests {
 
     #[test]
     fn declining_the_round_card_pays_back() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         assert_eq!(
-            crate::CompiledCatalog::test_mechabellum()
-                .economy
-                .reinforce_decline(),
+            StandardMode::test_mechabellum().economy.reinforce_decline(),
             50
         );
     }
 
     #[test]
     fn prices_a_card_of_every_kind() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
+        let economy = &StandardMode::test_mechabellum().economy;
         // A commander skill, an equipment, an officer and a unit card.
         assert_eq!(economy.card(300_001), Some(50));
         assert_eq!(economy.card(13_030_001), Some(50));
@@ -960,9 +921,7 @@ mod tests {
 
     #[test]
     fn an_opening_names_the_formations_it_hands_out() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
+        let economy = &StandardMode::test_mechabellum().economy;
         let team = economy.advance_team(9871).unwrap();
         assert_eq!(team.kind, OpeningKind::Units);
         assert_eq!(team.units, vec![2, 2, 2, 13, 13]);
@@ -976,9 +935,7 @@ mod tests {
 
     #[test]
     fn a_unit_card_says_what_it_hands_out() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
+        let economy = &StandardMode::test_mechabellum().economy;
         let sledgehammer = economy.unit_reinforcement(1_072_213).unwrap();
         assert_eq!(
             (sledgehammer.unit, sledgehammer.squads, sledgehammer.level),
@@ -990,26 +947,22 @@ mod tests {
 
     #[test]
     fn reads_the_officers_that_change_a_price() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
+        let mode = StandardMode::test_mechabellum();
+        let economy = &mode.economy;
         let small = economy.officer(20023).unwrap();
         assert_eq!(small.unit_supply, -50);
         assert!(small.units.contains(&2) && !small.units.contains(&1));
         assert_eq!(economy.officer(10002).unwrap().round_supply, 50);
         // The catalogue's chains are the blueprints the tables grant an
         // officer through.
-        let catalog = crate::CompiledCatalog::test_mechabellum();
-        for &(blueprint, officer) in &catalog.bindings.chain_blueprints {
+        for &(blueprint, officer) in &mode.rules.bindings.chain_blueprints {
             assert_eq!(economy.blueprint_officer(blueprint), Some(officer));
         }
     }
 
     #[test]
     fn rapid_supply_pays_now_and_owes_later() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
+        let economy = &StandardMode::test_mechabellum().economy;
         let rapid = economy.energy_tower_skill(1).unwrap();
         assert_eq!((rapid.supply, rapid.granted, rapid.owed), (0, 200, 300));
     }

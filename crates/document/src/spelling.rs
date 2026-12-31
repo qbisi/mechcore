@@ -110,7 +110,7 @@ pub fn format_syntactic_match(bytes: &[u8]) -> Result<String, String> {
 ///
 /// Returns an error when the document is not a mapping, or a scalar cannot be
 /// quoted.
-pub(crate) fn document(root: &Value) -> Result<String, String> {
+pub fn document(root: &Value) -> Result<String, String> {
     let Value::Mapping(fields) = root else {
         return Err("a document is a mapping".into());
     };

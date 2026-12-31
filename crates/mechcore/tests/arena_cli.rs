@@ -255,7 +255,8 @@ fn parallel_trials_match_the_recording_and_leave_both_openings_unchanged() {
             "arena.jsonl",
         ],
     ));
-    let game = mechcore_document::r#match::read(&bytes).unwrap().unwrap();
+    let mode = mechcore_engine::StandardMode::test_mechabellum();
+    let game = mode.parse_match_yaml(&bytes).unwrap().unwrap();
     let log = json_lines(&dir.join("arena.jsonl"));
     for ([query, reply], side) in log[..4].as_chunks::<2>().0.iter().zip(["blue", "red"]) {
         assert_eq!(query["side"], side);
@@ -396,7 +397,10 @@ fn deadline_and_illegal_deploy_adjudicate_as_concede() {
             "adj.jsonl",
         ];
         let bytes = success(play(dir.path(), &args));
-        let game = mechcore_document::r#match::read(&bytes).unwrap().unwrap();
+        let game = mechcore_engine::StandardMode::test_mechabellum()
+            .parse_match_yaml(&bytes)
+            .unwrap()
+            .unwrap();
         assert_eq!(json!(game.result.unwrap().winner), "blue");
         assert_eq!(
             game.turns.last().unwrap().actions.red,
@@ -437,7 +441,8 @@ for line in sys.stdin:
 
 #[test]
 fn load_reopens_only_the_selected_round_and_uses_the_new_bot_names() {
-    use mechcore_document::r#match::{Action, Winner, canonical_yaml, read};
+    use mechcore_document::r#match::{Action, Winner};
+    let mode = mechcore_engine::StandardMode::test_mechabellum();
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
         mechcore_document::CompiledCatalog::test_mechabellum(),
     );
@@ -454,11 +459,11 @@ fn load_reopens_only_the_selected_round_and_uses_the_new_bot_names() {
         original.path(),
         &["--red", "exec python3 bot.py", "--full-tech"],
     ));
-    let mut recorded = read(&bytes).unwrap().unwrap();
+    let mut recorded = mode.parse_match_yaml(&bytes).unwrap().unwrap();
     assert_eq!(recorded.result.as_ref().unwrap().winner, Winner::Blue);
     recorded.blue.elo_score = Some(1900);
     recorded.red.elo_score = Some(2100);
-    let source = canonical_yaml(&recorded).unwrap();
+    let source = mode.canonical_match_yaml(&recorded).unwrap();
 
     for round in [Some("2"), None] {
         let replay = fixture();
@@ -483,7 +488,10 @@ fn load_reopens_only_the_selected_round_and_uses_the_new_bot_names() {
         if let Some(round) = round {
             args.extend(["--round", round]);
         }
-        let output = read(&success(cli(dir, &args))).unwrap().unwrap();
+        let output = mode
+            .parse_match_yaml(&success(cli(dir, &args)))
+            .unwrap()
+            .unwrap();
         let (last, history) = output.turns.split_last().unwrap();
         let (expected, history_before) = if round.is_some() {
             recorded.turns.split_last().unwrap()
@@ -667,13 +675,10 @@ fn arena_new_supports_max_round_and_base_core_overrides() {
     assert!(!output.contains("round: 2\n"), "{output}");
     assert!(output.contains("kind: result\n"), "{output}");
 
-    let game = mechcore_document::r#match::read(output.as_bytes())
-        .unwrap()
-        .unwrap();
-    let stated = mechcore_document::opening::stated(output.as_bytes())
-        .unwrap()
-        .unwrap();
-    let prob0 = mechcore_document::standalone::problem_json(&game, 0, None).unwrap();
+    let mode = mechcore_engine::StandardMode::test_mechabellum();
+    let game = mode.parse_match_yaml(output.as_bytes()).unwrap().unwrap();
+    let stated = mode.stated_match(output.as_bytes()).unwrap().unwrap();
+    let prob0 = mode.match_problem_json(&game, 0, None).unwrap();
     let offer_mod = |side: &str, team: &mechcore_document::r#match::MatchSide| {
         let choice = usize::try_from(team.opening.choose.unwrap()).unwrap();
         prob0["state"][side]["offers"][choice]["core_modify"]
@@ -752,19 +757,17 @@ fn arena_default_loadout_completeness_and_disabled_reinforcements() {
     ));
     let output = String::from_utf8(stdout).unwrap();
     assert!(!output.contains("tech_loadout: full"), "{output}");
-    let game = mechcore_document::r#match::read(output.as_bytes())
-        .unwrap()
-        .unwrap();
+    let mode = mechcore_engine::StandardMode::test_mechabellum();
+    let game = mode.parse_match_yaml(output.as_bytes()).unwrap().unwrap();
     assert!(!game.reinforce);
     assert_eq!(game.blue.tech_loadout, game.red.tech_loadout);
-    let catalog = mechcore_document::CompiledCatalog::test_mechabellum();
-    let available = catalog.economy.unit_technologies();
+    let available = mode.economy.unit_technologies();
     for side in [&game.blue, &game.red] {
         assert_eq!(side.tech_loadout.len(), available.len());
         for (unit, technologies) in &available {
             let name = catalog::unit_type_from_id(*unit).unwrap().0;
             let chosen = &side.tech_loadout[unit];
-            let slots = catalog.research_limit(*unit);
+            let slots = mode.research_limit(*unit);
             assert_eq!(chosen.len(), slots, "{name}");
             assert!(chosen.windows(2).all(|p| p[0] < p[1]), "{name}");
             assert!(chosen.iter().all(|t| technologies.contains(t)), "{name}");
@@ -783,11 +786,7 @@ fn arena_default_loadout_completeness_and_disabled_reinforcements() {
     from_game.turns.truncate(1);
     from_game.turns[0].actions = mechcore_document::r#match::TurnActions::default();
     let src_path = dir.path().join("from_game.yaml");
-    fs::write(
-        &src_path,
-        mechcore_document::r#match::canonical_yaml(&from_game).unwrap(),
-    )
-    .unwrap();
+    fs::write(&src_path, mode.canonical_match_yaml(&from_game).unwrap()).unwrap();
     let re_fought = success(cli(
         dir.path(),
         &[
@@ -802,9 +801,7 @@ fn arena_default_loadout_completeness_and_disabled_reinforcements() {
             "exec python3 pass_bot.py",
         ],
     ));
-    let updated = mechcore_document::r#match::read(&re_fought)
-        .unwrap()
-        .unwrap();
+    let updated = mode.parse_match_yaml(&re_fought).unwrap().unwrap();
     assert_eq!(updated.source, Source::Simulator);
 }
 
@@ -877,7 +874,8 @@ while True:
 }
 
 fn assert_centurion_checkpoint(stdout: &[u8]) {
-    let mut stated = mechcore_document::opening::stated(stdout).unwrap().unwrap();
+    let mode = mechcore_engine::StandardMode::test_mechabellum();
+    let mut stated = mode.stated_match(stdout).unwrap().unwrap();
     assert_eq!(stated.turns.len(), 4);
     assert_eq!(stated.turns[2].round, 3);
     assert_eq!(stated.turns[3].round, 4);
@@ -912,11 +910,7 @@ fn assert_centurion_checkpoint(stdout: &[u8]) {
 
     let tail = stated.turns.split_off(stated.turns.len() - 2);
     stated.turns = tail;
-    let dealt = mechcore_document::reinforcement::deal_checkpoint(
-        &mechcore_document::CompiledCatalog::test_mechabellum().economy,
-        &stated,
-    )
-    .unwrap();
+    let dealt = mechcore_engine::mode::reinforcement::deal_checkpoint(mode, &stated).unwrap();
     let expected = &stated.turns.last().unwrap().state;
     assert_eq!(dealt.offers, expected.reinforce_offers);
     assert_eq!(dealt.checkpoint.random_state, expected.random_state);
@@ -947,17 +941,14 @@ fn arena_load_handles_captured_suffixes_missing_rounds_and_terminal_states() {
             "exec python3 pass_bot.py",
         ],
     ));
-    let mut doc = mechcore_document::r#match::read(&full).unwrap().unwrap();
+    let mode = mechcore_engine::StandardMode::test_mechabellum();
+    let mut doc = mode.parse_match_yaml(&full).unwrap().unwrap();
     doc.has_opening = false;
     doc.blue.opening.choose = None;
     doc.red.opening.choose = None;
     doc.result = None;
     let suffix_path = dir.path().join("suffix.yaml");
-    fs::write(
-        &suffix_path,
-        mechcore_document::r#match::canonical_yaml(&doc).unwrap(),
-    )
-    .unwrap();
+    fs::write(&suffix_path, mode.canonical_match_yaml(&doc).unwrap()).unwrap();
 
     for (args, needle) in [
         (&["--round", "99"][..], "no round 99"),
@@ -1004,11 +995,7 @@ fn arena_load_handles_captured_suffixes_missing_rounds_and_terminal_states() {
 
     // Zero-core starting checkpoint is rejected as an already finished match.
     doc.turns[0].state.blue.reactor_core = 0;
-    fs::write(
-        &suffix_path,
-        mechcore_document::r#match::canonical_yaml(&doc).unwrap(),
-    )
-    .unwrap();
+    fs::write(&suffix_path, mode.canonical_match_yaml(&doc).unwrap()).unwrap();
     let term_err = cli(
         dir.path(),
         &[

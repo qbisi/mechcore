@@ -250,14 +250,13 @@ fn assert_round_conversion(path: &Path, round: Option<&str>, directory: &Path) {
 
 #[test]
 fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let mode = mechcore_engine::StandardMode::test_mechabellum();
     let directory = tempfile::tempdir().unwrap();
     let path = generate_match(directory.path(), 12345, 1011, 2);
     let layout_path = directory.path().join("round.yaml");
 
-    let mut opening_only = mechcore_document::r#match::read(&fs::read(&path).unwrap())
+    let mut opening_only = mode
+        .parse_match_yaml(&fs::read(&path).unwrap())
         .unwrap()
         .unwrap();
     opening_only.result = None;
@@ -267,7 +266,7 @@ fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
     let empty_path = directory.path().join("opening_only.yaml");
     fs::write(
         &empty_path,
-        mechcore_document::r#match::canonical_yaml(&opening_only).unwrap(),
+        mode.canonical_match_yaml(&opening_only).unwrap(),
     )
     .unwrap();
     let empty = run(&empty_path, "layout", Some(&layout_path), &[]);
@@ -290,18 +289,15 @@ fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
     assert_round_conversion(&path, Some("1"), directory.path());
 
     let direct = directory.path().join("direct.yaml");
-    let mut suffix = mechcore_document::r#match::read(&fs::read(&path).unwrap())
+    let mut suffix = mode
+        .parse_match_yaml(&fs::read(&path).unwrap())
         .unwrap()
         .unwrap();
     suffix.has_opening = false;
     suffix.blue.opening.choose = None;
     suffix.red.opening.choose = None;
     suffix.turns.retain(|turn| turn.round == 2);
-    fs::write(
-        &path,
-        mechcore_document::r#match::canonical_yaml(&suffix).unwrap(),
-    )
-    .unwrap();
+    fs::write(&path, mode.canonical_match_yaml(&suffix).unwrap()).unwrap();
     converted(&path, "fight", Some(&direct), &["--force"]);
     let report = converted(&direct, "layout", Some(&layout_path), &["--force"]);
     assert_eq!(report["round"], 2);
@@ -309,10 +305,8 @@ fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
 
 #[test]
 fn repeated_reinforcement_refused_and_paid_upgrade_order_preserved_on_format() {
-    use mechcore_document::r#match::{self as match_doc, Action};
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    use mechcore_document::r#match::Action;
+    let mode = mechcore_engine::StandardMode::test_mechabellum();
     let directory = tempfile::tempdir().unwrap();
     let path = generate_match(directory.path(), 12345, 1011, 2);
 
@@ -331,7 +325,7 @@ fn repeated_reinforcement_refused_and_paid_upgrade_order_preserved_on_format() {
     assert!(!layout_out.exists());
 
     // Paid UpgradeUnit before UseEquipment survives formatting idempotently.
-    let mut game = match_doc::read(raw.as_bytes()).unwrap().unwrap();
+    let mut game = mode.parse_match_yaml(raw.as_bytes()).unwrap().unwrap();
     let turn = &mut game.turns[0];
     let unit = &mut turn.state.blue.units[0];
     let index = unit.index;
@@ -347,10 +341,10 @@ fn repeated_reinforcement_refused_and_paid_upgrade_order_preserved_on_format() {
         },
     ];
     let historical = turn.actions.blue.clone();
-    fs::write(&path, match_doc::canonical_yaml(&game).unwrap()).unwrap();
+    fs::write(&path, mode.canonical_match_yaml(&game).unwrap()).unwrap();
 
     let actions = |p: &Path| {
-        match_doc::read(&fs::read(p).unwrap())
+        mode.parse_match_yaml(&fs::read(p).unwrap())
             .unwrap()
             .unwrap()
             .turns

@@ -10,12 +10,13 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use mechcore_document::Layout;
+use mechcore_document::{Layout, r#match::Stated};
 use mechcore_simulation::SimulationCatalog;
 
 use crate::{
     document::DocumentKind,
     error::{Error, Result},
+    mode::{StandardMode, opening, project, reinforcement},
     simulate::{Parallelism, SimulationOptions},
     timeline::{Timeline, TimelineBuilder},
 };
@@ -60,6 +61,7 @@ pub struct ComputedRound {
 /// [`crate::error::ErrorKind::Failed`] on internal errors.
 pub(crate) fn prepare_session_with(
     simulation: &Arc<SimulationCatalog>,
+    mode: std::result::Result<&Arc<StandardMode>, &str>,
     kind: DocumentKind,
     input: &Path,
     bytes: &[u8],
@@ -89,19 +91,34 @@ pub(crate) fn prepare_session_with(
         DocumentKind::Layout => prepare_layout_session(simulation, title, &file_hash, bytes, seed),
         DocumentKind::Fight => prepare_fight_session(simulation, title, &file_hash, bytes),
         DocumentKind::Match => {
+            let mode = mode.map_err(|err| Error::refused(err.to_owned()))?;
             let stated_build =
                 mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
             if catalog.is_current_build(stated_build.as_deref()) {
-                let stated = catalog
+                let stated = mode
                     .stated_match(bytes)
                     .map_err(Error::refused)?
                     .ok_or_else(|| Error::refused("the document holds no match"))?;
-                prepare_match_session(simulation, title, &file_hash, &stated, round_filter, true)
+                prepare_match_session(
+                    simulation,
+                    mode,
+                    title,
+                    &file_hash,
+                    &stated,
+                    round_filter,
+                    true,
+                )
             } else {
-                let stated = catalog
-                    .adapt_match_all_rounds(bytes)
-                    .map_err(Error::refused)?;
-                prepare_match_session(simulation, title, &file_hash, &stated, round_filter, false)
+                let stated = mode.adapt_match_all_rounds(bytes).map_err(Error::refused)?;
+                prepare_match_session(
+                    simulation,
+                    mode,
+                    title,
+                    &file_hash,
+                    &stated,
+                    round_filter,
+                    false,
+                )
             }
         }
         DocumentKind::Mcfr => Err(Error::refused(
@@ -185,26 +202,20 @@ fn prepare_fight_session(
 
 fn prepare_match_session(
     simulation: &Arc<SimulationCatalog>,
+    mode: &StandardMode,
     title: String,
     file_hash: &str,
-    stated: &mechcore_document::opening::Stated,
+    stated: &Stated,
     round_filter: Option<i32>,
     verify_deal: bool,
 ) -> Result<PreparedSession> {
-    use mechcore_document::CompiledCatalog;
-
-    let catalog = &simulation.document;
-    catalog
+    mode.rules
         .require_build(Some(&stated.build))
         .map_err(Error::refused)?;
-    let economy = &catalog.economy;
     if verify_deal {
-        CompiledCatalog::scope(catalog, || {
-            mechcore_document::opening::verify(economy, stated).and_then(|opening| {
-                mechcore_document::reinforcement::verify(economy, stated, &opening)
-            })
-        })
-        .map_err(Error::refused)?;
+        opening::verify(mode, stated)
+            .and_then(|opening| reinforcement::verify(mode, stated, &opening))
+            .map_err(Error::refused)?;
     }
 
     let mut specs = Vec::new();
@@ -226,16 +237,14 @@ fn prepare_match_session(
             continue;
         }
 
-        let deployment = CompiledCatalog::scope(catalog, || {
-            mechcore_document::project::deployment(
-                economy,
-                &turn.state,
-                &turn.actions,
-                turn.round,
-                stated.map_id,
-                stated.seed,
-            )
-        })
+        let deployment = project::deployment(
+            mode,
+            &turn.state,
+            &turn.actions,
+            turn.round,
+            stated.map_id,
+            stated.seed,
+        )
         .map_err(Error::refused)?;
         warnings.extend(deployment.warnings.iter().cloned());
 

@@ -141,12 +141,12 @@ fn migrate_match(
     round: Option<i32>,
     format: mechcore_document::r#match::MatchFormat,
 ) -> Result<(String, MigrationReport), Failure> {
+    let mode = engine.mode().map_err(Failure::from)?;
     let (migrated, report) = engine
-        .catalog()
         .migrate_match_turn_with_report(bytes, round)
-        .map_err(Failure::refused)?;
-    let yaml = engine
-        .scope(|| migrated.canonical_yaml_with(format))
+        .map_err(Failure::from)?;
+    let yaml = migrated
+        .canonical_yaml_with(mode, format)
         .map_err(Failure::refused)?;
     Ok((yaml, report))
 }

@@ -488,6 +488,15 @@ shapes!(commander_skill, CommanderSkill);
 shapes!(equipment, Equipment);
 shapes!(contraption, Contraption);
 
+/// Formats a reinforcement card ID into its canonical name in the active scope.
+///
+/// # Errors
+///
+/// Returns an error if no scope is active or the card ID is unknown.
+pub fn card_name(id: i32) -> Result<String, String> {
+    card::name::<yaml_serde::Error>(id).map_err(|e| e.to_string())
+}
+
 /// Reinforcement cards by name. Writing needs nothing else; reading a unit
 /// card needs its round, which a match segment appends as `name@round`.
 pub(crate) mod card {
@@ -996,8 +1005,7 @@ pub mod loadout {
         fn loadout_round_trips_full_empty_and_partial_mappings() {
             let _scope =
                 crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-            let economy = &crate::CompiledCatalog::test_mechabellum().economy;
-            let full = economy.unit_technologies();
+            let full = crate::CompiledCatalog::test_mechabellum().unit_technologies();
             let full_yaml = yaml_serde::to_string(&CompactWrapper(&full)).unwrap();
             assert_eq!(full_yaml.trim(), "full");
             assert_eq!(yaml_serde::from_str::<Wrapper>(&full_yaml).unwrap().0, full);

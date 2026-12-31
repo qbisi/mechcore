@@ -15,9 +15,11 @@
 //! - [`timeline`]: HTML-free playback [`timeline::Timeline`] assembly from
 //!   recordings, layouts, fights, matches, and optional external replays.
 
+pub mod coverage;
 pub mod document;
 pub mod engine;
 pub mod error;
+pub mod mode;
 pub mod outcome;
 pub mod side;
 pub mod simulate;
@@ -33,11 +35,11 @@ pub use error::{Error, ErrorKind, Result};
 pub use mechcore_document::{
     CompiledCatalog, Fight, Layout,
     r#match::{Action, Match, MatchFormat, TurnActions},
-    rules,
     standalone::StandaloneState,
 };
 pub use mechcore_modpack::{ModPack, PackKind, PackManifest, assets, pack_profile};
 pub use mechcore_simulation::SimulationCatalog;
+pub use mode::{StandardMode, rules};
 pub use side::Side;
 pub use simulate::{
     ObservationOutput, ObservationPlan, Parallelism, Record, SimulationComparison,

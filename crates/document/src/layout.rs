@@ -74,8 +74,8 @@ pub struct Layout {
     /// The build whose tables this document is written against, which a
     /// document stating nothing inherits from the binary that reads it.
     #[serde(
-        default = "crate::economy::this_build",
-        skip_serializing_if = "crate::economy::is_this_build"
+        default = "crate::compiled_catalog::this_build",
+        skip_serializing_if = "crate::compiled_catalog::is_this_build"
     )]
     pub game_build: String,
     /// Physical map slug in `rules/maps/` (defaults to the active pack's
@@ -238,6 +238,18 @@ impl<'de> Deserialize<'de> for Experience {
 }
 
 impl Experience {
+    /// Experience at a specific rank, resolved against explicit static [`mechcore_modpack::CompiledRules`].
+    #[must_use]
+    pub fn at_level_in(
+        rules: &mechcore_modpack::CompiledRules,
+        current: i32,
+        type_name: &str,
+        level: i32,
+    ) -> Option<Self> {
+        let maximum = rules.experience_full(type_name, level)?;
+        Some(Self { current, maximum })
+    }
+
     /// Experience at a specific rank, including a rank that starts at zero.
     #[must_use]
     pub fn at_level(current: i32, type_name: &str, level: i32) -> Option<Self> {
@@ -323,7 +335,8 @@ pub struct StandingBattleSkill {
 
 impl StandingBattleSkill {
     /// Normal-form ordering key: by skill name, then by position/control points.
-    pub(crate) fn sort_key(&self) -> (String, Vec<(i32, i32)>) {
+    #[must_use]
+    pub fn sort_key(&self) -> (String, Vec<(i32, i32)>) {
         (self.type_name.clone(), self.standing.sort_points())
     }
 }
@@ -380,42 +393,45 @@ pub(crate) fn normalize_grid_rows_for(grid_rows: &mut BTreeMap<u32, Vec<u32>>, p
 impl Standing {
     /// Refuses a standing object on a skill it does not belong to.
     ///
+    /// Validates that `skill` is permitted to carry this standing object kind
+    /// against explicit static [`mechcore_modpack::CompiledRules`].
+    ///
     /// # Errors
     ///
     /// Names the skill, and says which skills leave a standing object.
-    pub fn require_skill(&self, skill: i32) -> Result<(), String> {
-        let (is_shield, is_oil, skill_name, own_label, standing_names) =
-            crate::compiled_catalog::with_active_rules(|rules| {
-                let is_shield = rules.is_standing_shield_skill(skill);
-                let is_oil = rules.is_standing_oil_skill(skill);
-                let skill_name = rules
-                    .battle_skill_type_from_id(skill)
-                    .map_or_else(|| skill.to_string(), str::to_owned);
-                let own_ids = match self {
-                    Self::Shield { .. } => rules.standing_shield_skills(),
-                    Self::Oil(_) => rules.standing_oil_skills(),
-                };
-                let own_names: Vec<_> = own_ids
-                    .iter()
-                    .filter_map(|&id| rules.battle_skill_type_from_id(id))
-                    .collect();
-                let own_label = if own_names.len() == 1 {
-                    own_names[0].to_owned()
-                } else {
-                    match self {
-                        Self::Shield { .. } => "standing shield".to_owned(),
-                        Self::Oil(_) => "standing oil".to_owned(),
-                    }
-                };
-                let all_names: Vec<_> = rules
-                    .standing_shield_skills()
-                    .iter()
-                    .chain(rules.standing_oil_skills().iter())
-                    .filter_map(|&id| rules.battle_skill_type_from_id(id))
-                    .map(str::to_owned)
-                    .collect();
-                (is_shield, is_oil, skill_name, own_label, all_names)
-            });
+    pub fn require_skill_in(
+        &self,
+        rules: &mechcore_modpack::CompiledRules,
+        skill: i32,
+    ) -> Result<(), String> {
+        let is_shield = rules.is_standing_shield_skill(skill);
+        let is_oil = rules.is_standing_oil_skill(skill);
+        let skill_name = rules
+            .battle_skill_type_from_id(skill)
+            .map_or_else(|| skill.to_string(), str::to_owned);
+        let own_ids = match self {
+            Self::Shield { .. } => rules.standing_shield_skills(),
+            Self::Oil(_) => rules.standing_oil_skills(),
+        };
+        let own_names: Vec<_> = own_ids
+            .iter()
+            .filter_map(|&id| rules.battle_skill_type_from_id(id))
+            .collect();
+        let own_label = if own_names.len() == 1 {
+            own_names[0].to_owned()
+        } else {
+            match self {
+                Self::Shield { .. } => "standing shield".to_owned(),
+                Self::Oil(_) => "standing oil".to_owned(),
+            }
+        };
+        let standing_names: Vec<_> = rules
+            .standing_shield_skills()
+            .iter()
+            .chain(rules.standing_oil_skills().iter())
+            .filter_map(|&id| rules.battle_skill_type_from_id(id))
+            .map(str::to_owned)
+            .collect();
         let matches_own = match self {
             Self::Shield { .. } => is_shield,
             Self::Oil(_) => is_oil,
@@ -440,6 +456,13 @@ impl Standing {
         }
     }
 
+    /// # Errors
+    ///
+    /// Names the skill, and says which skills leave a standing object.
+    pub fn require_skill(&self, skill: i32) -> Result<(), String> {
+        crate::compiled_catalog::with_active_rules(|rules| self.require_skill_in(rules, skill))
+    }
+
     /// The coordinate key used to order standing objects belonging to the same
     /// skill in normal form.
     pub(crate) fn sort_points(&self) -> Vec<(i32, i32)> {
@@ -455,7 +478,8 @@ impl Standing {
 
     /// The order standing entries take in normal form within a single panel
     /// skill slot.
-    pub(crate) fn sort_key(&self) -> (u8, Vec<(i32, i32)>) {
+    #[must_use]
+    pub fn sort_key(&self) -> (u8, Vec<(i32, i32)>) {
         let rank = match self {
             Self::Shield { .. } => 0,
             Self::Oil(_) => 1,
@@ -901,7 +925,7 @@ const MAX_EMBEDDED_BYTES: usize = 1 << 20;
 ///
 /// Rejects an illegal layout, an unresolved seed or an oversized member.
 pub fn canonical_json(layout: &Layout) -> Result<String, String> {
-    crate::economy::require_current_build(Some(&layout.game_build))?;
+    crate::compiled_catalog::require_current_build(Some(&layout.game_build))?;
     if layout.kind != DocumentKind::Layout || layout.seed.is_none_or(|seed| seed == 0) {
         return Err("layout.json requires kind layout and a resolved nonzero seed".into());
     }
@@ -939,7 +963,7 @@ pub fn parse_json(bytes: &[u8]) -> Result<Layout, String> {
         .game_build
         .as_deref()
         .ok_or("layout.json lacks game_build")?;
-    crate::economy::require_current_build(Some(build))?;
+    crate::compiled_catalog::require_current_build(Some(build))?;
     let layout: Layout =
         serde_json::from_slice(bytes).map_err(|error| format!("invalid layout.json: {error}"))?;
     if canonical_json(&layout)?.as_bytes() != bytes {
@@ -1035,7 +1059,7 @@ pub fn parse_yaml(bytes: &[u8]) -> Result<Layout, String> {
 /// Returns an error when the YAML does not match the shared layout structure.
 pub fn parse_embedded_yaml(bytes: &[u8]) -> Result<Layout, String> {
     let stated_build = peek_build(bytes)?;
-    crate::economy::require_current_build(stated_build.as_deref())?;
+    crate::compiled_catalog::require_current_build(stated_build.as_deref())?;
     parse_embedded_yaml_in_scope(bytes)
 }
 
@@ -1161,7 +1185,7 @@ pub fn canonical_yaml(layout: Layout) -> Result<String, String> {
 }
 
 fn normalize_for_output(layout: Layout) -> Result<Layout, String> {
-    crate::economy::require_current_build(Some(&layout.game_build))?;
+    crate::compiled_catalog::require_current_build(Some(&layout.game_build))?;
     compile_layout(layout.clone())?;
     validate_embedded_categories(&layout)?;
     Ok(layout.normalized())
@@ -1181,7 +1205,7 @@ pub fn canonical_yaml_with(
     layout: Layout,
     format: crate::r#match::MatchFormat,
 ) -> Result<String, String> {
-    crate::economy::require_current_build(Some(&layout.game_build))?;
+    crate::compiled_catalog::require_current_build(Some(&layout.game_build))?;
     compile_layout(layout.clone())?;
     if format == crate::r#match::MatchFormat::Compact {
         return canonical_embedded_yaml(layout);
@@ -1253,7 +1277,7 @@ pub fn to_json_value(
 ///
 /// Returns an error when the layout cannot be serialized.
 pub fn canonical_embedded_yaml(layout: Layout) -> Result<String, String> {
-    crate::economy::require_current_build(Some(&layout.game_build))?;
+    crate::compiled_catalog::require_current_build(Some(&layout.game_build))?;
     validate_embedded_categories(&layout)?;
     let layout = layout.normalized();
     let value = yaml_serde::to_value(&layout)

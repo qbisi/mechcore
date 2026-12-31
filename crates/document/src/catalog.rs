@@ -15,17 +15,15 @@ pub enum NativeFormation {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct FormationSpec {
-    pub(crate) native: NativeFormation,
-    pub(crate) footprint: Option<(i64, i64)>,
+pub struct FormationSpec {
+    pub native: NativeFormation,
+    pub footprint: Option<(i64, i64)>,
 }
 
 pub use mechcore_modpack::tactics::{BattleSkillMapRule, BattleSkillShape, BattleSkillSpec};
 
-pub(crate) fn resolve_unit_type_in(
-    rules: &CompiledRules,
-    type_name: &str,
-) -> Option<FormationSpec> {
+#[must_use]
+pub fn resolve_unit_type_in(rules: &CompiledRules, type_name: &str) -> Option<FormationSpec> {
     let entry = rules.units.get(type_name)?;
     entry.deployable.then_some(FormationSpec {
         native: NativeFormation::Unit(entry.id),
@@ -33,7 +31,8 @@ pub(crate) fn resolve_unit_type_in(
     })
 }
 
-pub(crate) fn resolve_construction_type_in(
+#[must_use]
+pub fn resolve_construction_type_in(
     rules: &CompiledRules,
     type_name: &str,
 ) -> Option<FormationSpec> {
@@ -44,7 +43,8 @@ pub(crate) fn resolve_construction_type_in(
     })
 }
 
-pub(crate) fn resolve_contraption_type_in(
+#[must_use]
+pub fn resolve_contraption_type_in(
     rules: &CompiledRules,
     type_name: &str,
 ) -> Option<FormationSpec> {
@@ -111,23 +111,28 @@ pub fn chain_blueprint(officer: i32) -> Option<i32> {
     with_active_rules(|rules| rules.chain_blueprint(officer))
 }
 
-pub(crate) fn unit_id_from_type(type_name: &str) -> Option<i32> {
+#[must_use]
+pub fn unit_id_from_type(type_name: &str) -> Option<i32> {
     with_active_rules(|rules| rules.unit_id_from_type(type_name))
 }
 
-pub(crate) fn resolve_unit_type(type_name: &str) -> Option<FormationSpec> {
+#[must_use]
+pub fn resolve_unit_type(type_name: &str) -> Option<FormationSpec> {
     with_active_rules(|rules| resolve_unit_type_in(rules, type_name))
 }
 
-pub(crate) fn resolve_construction_type(type_name: &str) -> Option<FormationSpec> {
+#[must_use]
+pub fn resolve_construction_type(type_name: &str) -> Option<FormationSpec> {
     with_active_rules(|rules| resolve_construction_type_in(rules, type_name))
 }
 
-pub(crate) fn resolve_contraption_type(type_name: &str) -> Option<FormationSpec> {
+#[must_use]
+pub fn resolve_contraption_type(type_name: &str) -> Option<FormationSpec> {
     with_active_rules(|rules| resolve_contraption_type_in(rules, type_name))
 }
 
-pub(crate) fn resolve_battle_skill_type(type_name: &str) -> Option<BattleSkillSpec> {
+#[must_use]
+pub fn resolve_battle_skill_type(type_name: &str) -> Option<BattleSkillSpec> {
     with_active_rules(|rules| rules.battle_skill_spec(type_name))
 }
 

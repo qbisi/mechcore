@@ -29,16 +29,22 @@ pub(crate) fn run(mut arguments: Args, engine: &Arc<MechEngine>) -> Outcome {
         } else {
             mechcore_document::r#match::MatchFormat::Compact
         };
-        engine.scope(|| match kind {
-            Kind::Match => mechcore_document::normalize::match_yaml_with(&bytes, doc_format),
-            Kind::Fight => mechcore_document::fight::parse_yaml(&bytes).and_then(|mut fight| {
-                format_fight_asserts(&mut fight.asserts)?;
-                mechcore_document::fight::canonical_yaml_with(fight, doc_format)
+        match kind {
+            Kind::Match => engine
+                .normalize_match_yaml(&bytes, doc_format)
+                .map_err(|err| err.reason().to_owned()),
+            Kind::Fight => engine.scope(|| {
+                mechcore_document::fight::parse_yaml(&bytes).and_then(|mut fight| {
+                    format_fight_asserts(&mut fight.asserts)?;
+                    mechcore_document::fight::canonical_yaml_with(fight, doc_format)
+                })
             }),
-            _ => mechcore_document::parse_yaml(&bytes).and_then(|layout| {
-                mechcore_document::layout::canonical_yaml_with(layout, doc_format)
+            _ => engine.scope(|| {
+                mechcore_document::parse_yaml(&bytes).and_then(|layout| {
+                    mechcore_document::layout::canonical_yaml_with(layout, doc_format)
+                })
             }),
-        })
+        }
     } else {
         if expanded {
             return Err(Failure::refused(format!(

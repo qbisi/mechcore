@@ -210,13 +210,13 @@ fn two_different_maps_and_four_slot_map_coexist_without_mode_dependency() {
         .tower_exclusion_radius = Some(10);
 
     let catalog = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
-    let compact_id = catalog.ids.maps["compact_twin"];
-    let large_id = catalog.ids.maps["large_std"];
     assert!(catalog.ids.maps.contains_key("quad_ffa"));
 
     // Independent geometry and tower protection ranges per physical map.
-    let c_map = catalog.resolve_1v1_map(Some(compact_id)).unwrap();
-    let l_map = catalog.resolve_1v1_map(Some(large_id)).unwrap();
+    let c_map = catalog
+        .resolve_1v1_map_by_slug("compact_twin", None)
+        .unwrap();
+    let l_map = catalog.resolve_1v1_map_by_slug("large_std", None).unwrap();
     assert_eq!(c_map.side_territory(false).main.max_x, 200);
     assert_eq!(l_map.side_territory(false).main.max_x, 300);
     assert_eq!(c_map.enemy_tower_protection_range(false), 90);
@@ -360,7 +360,7 @@ fn same_type_towers_preserve_red_reversal_and_ignore_json_key_ordering() {
     rules.maps = BTreeMap::from([("same_type".to_owned(), map)]);
 
     let catalog = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
-    let bound = catalog.resolve_1v1_map(None).unwrap();
+    let bound = catalog.resolve_1v1_physical_map(None, None).unwrap();
     // Blue native == doc ([0, 1]); Red native is reversed relative to local doc ([1, 0]).
     assert_eq!(bound.native_tower_index(false, 0).unwrap(), 0);
     assert_eq!(bound.native_tower_index(false, 1).unwrap(), 1);
@@ -437,8 +437,9 @@ fn lateral_flanks_asymmetric_landing_and_three_tower_rejection_work_cleanly() {
     ]);
     let catalog = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
 
-    let lat_id = catalog.ids.maps["lateral_asym"];
-    let lat_map = catalog.resolve_1v1_map(Some(lat_id)).unwrap();
+    let lat_map = catalog
+        .resolve_1v1_map_by_slug("lateral_asym", None)
+        .unwrap();
     assert_eq!(
         lat_map.region_of(false, crate::Position { x: 0, y: -110 }),
         crate::Region::Main
@@ -454,28 +455,8 @@ fn lateral_flanks_asymmetric_landing_and_three_tower_rejection_work_cleanly() {
         .unwrap();
     assert!(!compiled.blue.units[0].travelling);
 
-    let sniper_id = catalog.unit_id_from_type("sniper").unwrap();
-    CompiledCatalog::scope(&catalog, || {
-        let empty = crate::r#match::SideState::default();
-        let red_geom = crate::BoardGeometry::for_map(&lat_map, true, &empty);
-        assert!(!red_geom.unit_position_legal(
-            1,
-            sniper_id,
-            crate::Position { x: -60, y: -100 },
-            false,
-            None,
-        ));
-        assert!(red_geom.unit_position_legal(
-            1,
-            sniper_id,
-            crate::Position { x: -100, y: -120 },
-            false,
-            None,
-        ));
-    });
-
     let err = catalog
-        .resolve_1v1_map(Some(catalog.ids.maps["three_towers"]))
+        .resolve_1v1_map_by_slug("three_towers", None)
         .unwrap_err();
     assert!(err.contains("2 towers per side"), "{err}");
 }

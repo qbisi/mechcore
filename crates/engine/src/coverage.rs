@@ -12,12 +12,18 @@
 //! inventory with repeats are one leaf each. A leaf only one side has is still
 //! a leaf, so a formation missing from the prediction counts against it.
 
-use crate::economy::Economy;
-use crate::layout::{Position, Standing};
-use crate::r#match::{Action, Offers, SideState, SkillTarget, Turn};
-use crate::opening::{Stated, Stream};
-use crate::reinforcement::Verified;
-use crate::transition::{Unsettled, before_opening};
+use crate::mode::{
+    StandardMode,
+    opening::{Stated, Stream},
+    project,
+    reinforcement::Verified,
+    transition::{self, Unsettled, before_opening},
+};
+use mechcore_document::fight::{Fight, OutcomeSide};
+use mechcore_document::layout::{Layout, Position, Side, Standing};
+use mechcore_document::r#match::{
+    Action, MatchResult, Offers, SideState, SkillTarget, State, Turn,
+};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use yaml_serde::Value;
@@ -145,8 +151,8 @@ impl Coverage {
 }
 
 /// A round's offers as a document writes them.
-fn render_offers(offers: &Offers) -> String {
-    render(&to_value(offers))
+fn render_offers(mode: &StandardMode, offers: &Offers) -> String {
+    render(&mode.scope(|| to_value(offers)))
 }
 
 /// A side's own stream from `seed`, `draws` values on.
@@ -164,10 +170,10 @@ fn player_stream(seed: Option<i32>, draws: u32) -> Option<Stream> {
 /// prediction of `reinforce_offers`, which is dealt from a stream the header
 /// seeds rather than from the decisions.
 #[must_use]
-pub fn measure(economy: &Economy, stated: &Stated, deal: Result<&Verified, &str>) -> Coverage {
+pub fn measure(mode: &StandardMode, stated: &Stated, deal: Result<&Verified, &str>) -> Coverage {
     let mut coverage = Coverage::default();
     if let Some(first) = stated.turns.first().filter(|_| stated.has_opening) {
-        coverage.opening(economy, stated, first);
+        coverage.opening(mode, stated, first);
     }
     for pair in stated.turns.windows(2) {
         let [turn, next] = pair else { continue };
@@ -175,7 +181,7 @@ pub fn measure(economy: &Economy, stated: &Stated, deal: Result<&Verified, &str>
         for (side, red) in [("blue", false), ("red", true)] {
             let (state, actions, recorded) = sides(turn, next, red);
             dealt_from &= coverage.side(
-                economy,
+                mode,
                 (turn.round, turn.state.reinforce_offers.as_ref()),
                 state,
                 actions,
@@ -183,7 +189,7 @@ pub fn measure(economy: &Economy, stated: &Stated, deal: Result<&Verified, &str>
                 (side, Stream::from_state(state.random_state).ok()),
             );
         }
-        coverage.deal(turn, next, deal.ok(), dealt_from);
+        coverage.deal(mode, turn, next, deal.ok(), dealt_from);
     }
     if stated.ends_on_actions && stated.result.is_none() {
         coverage.untargeted_round = stated.turns.last().map(|turn| turn.round);
@@ -195,7 +201,7 @@ impl Coverage {
     /// Round zero's transition, from the position each side chooses its
     /// opening in onto the one round 1 opens with. The header deals that
     /// position, so it is built rather than read; nothing is fought in between.
-    fn opening(&mut self, economy: &Economy, stated: &Stated, first: &Turn) {
+    fn opening(&mut self, mode: &StandardMode, stated: &Stated, first: &Turn) {
         for (side, header, actions, recorded) in [
             (
                 "blue",
@@ -210,14 +216,7 @@ impl Coverage {
                 .expect("round 0 opening state has reactor_core");
             let before = before_opening(base_core, header.constructions.clone());
             let stream = player_stream(header.seed, 0);
-            self.side(
-                economy,
-                (0, None),
-                &before,
-                actions,
-                recorded,
-                (side, stream),
-            );
+            self.side(mode, (0, None), &before, actions, recorded, (side, stream));
         }
     }
 
@@ -226,7 +225,7 @@ impl Coverage {
     /// field the deal is dealt from came out equal.
     fn side(
         &mut self,
-        economy: &Economy,
+        mode: &StandardMode,
         (round, offers): (i32, Option<&Offers>),
         state: &SideState,
         actions: &[Action],
@@ -236,13 +235,12 @@ impl Coverage {
         let red = side == "red";
         // Round zero ends in round 1's opening without a fight.
         let fought = round > 0;
-        let predicted =
-            crate::transition::predict(economy, round, state, actions, red, offers, stream);
+        let predicted = transition::predict(mode, round, state, actions, red, offers, stream);
         let (leaves, unpredicted) = match &predicted {
             Ok(predicted) => {
-                let mut leaves = compare(predicted, recorded, fought);
+                let mut leaves = compare(mode, predicted, recorded, fought);
                 if fought {
-                    stray_shields(state, actions, recorded, &mut leaves);
+                    stray_shields(mode, state, actions, recorded, &mut leaves);
                 }
                 (leaves, None)
             }
@@ -264,7 +262,7 @@ impl Coverage {
                         Class::Unequal
                     }
                 };
-                let leaves = side_leaves(recorded)
+                let leaves = side_leaves(mode, recorded)
                     .into_iter()
                     .map(|(path, value)| {
                         let class = fixed(&path, fought).unwrap_or(class);
@@ -303,7 +301,14 @@ impl Coverage {
     /// The offers `next` is dealt. The deal is checked against the recorded
     /// position, so it is a deal of the predicted one only where `dealt_from`
     /// says every field it reads agreed.
-    fn deal(&mut self, turn: &Turn, next: &Turn, deal: Option<&Verified>, dealt_from: bool) {
+    fn deal(
+        &mut self,
+        mode: &StandardMode,
+        turn: &Turn,
+        next: &Turn,
+        deal: Option<&Verified>,
+        dealt_from: bool,
+    ) {
         let Some(recorded) = &next.state.reinforce_offers else {
             return;
         };
@@ -327,8 +332,8 @@ impl Coverage {
                 round: turn.round,
                 side: "match",
                 path: "reinforce_offers".into(),
-                predicted: predicted.as_ref().map(render_offers),
-                recorded: Some(render_offers(recorded)),
+                predicted: predicted.as_ref().map(|offers| render_offers(mode, offers)),
+                recorded: Some(render_offers(mode, recorded)),
             });
         }
         let counts = self.record(&[("reinforce_offers".into(), class)]);
@@ -357,19 +362,24 @@ type Leaf = (String, Class, Option<String>, Option<String>);
 
 /// Classifies every leaf either position has. `fought` says whether a fight
 /// ran between the decisions and the recorded position.
-fn compare(predicted: &SideState, recorded: &SideState, fought: bool) -> Vec<Leaf> {
-    let mut predicted = side_leaves(predicted);
-    let mut pairs: Vec<(String, Option<String>, Option<String>)> = side_leaves(recorded)
+fn compare(
+    mode: &StandardMode,
+    predicted: &SideState,
+    recorded: &SideState,
+    fought: bool,
+) -> Vec<Leaf> {
+    let mut predicted = side_leaves(mode, predicted);
+    let mut pairs: Vec<(String, Option<String>, Option<String>)> = side_leaves(mode, recorded)
         .into_iter()
         .map(|(path, held)| {
-            let made = predicted.remove(&path);
-            (path, made, Some(held))
+            let actual = predicted.remove(&path);
+            (path, actual, Some(held))
         })
         .collect();
     pairs.extend(
         predicted
             .into_iter()
-            .map(|(path, made)| (path, Some(made), None)),
+            .map(|(path, actual)| (path, Some(actual), None)),
     );
     let mut leaves: Vec<Leaf> = pairs
         .into_iter()
@@ -386,18 +396,13 @@ fn compare(predicted: &SideState, recorded: &SideState, fought: bool) -> Vec<Lea
     leaves
 }
 
-/// The class a leaf has whatever its value: the fight's, when one was
-/// `fought`, or not yet predicted.
-/// Marks a panel slot's standing leaf unequal when the fight left a shield
-/// standing on it that it could not have: one the slot neither held as the
-/// round opened nor released this round.
-///
-/// Which standing objects survive is the fight's to decide, so the leaf is
-/// otherwise the fight's. But a fight destroys shields and never places one,
-/// so what stands on a slot after it is bounded by what stood there before it
-/// and what the slot released, and a shield outside that is the record
-/// contradicting the rules.
-fn stray_shields(state: &SideState, actions: &[Action], recorded: &SideState, leaves: &mut [Leaf]) {
+fn stray_shields(
+    mode: &StandardMode,
+    state: &SideState,
+    actions: &[Action],
+    recorded: &SideState,
+    leaves: &mut [Leaf],
+) {
     for slot in &recorded.battle_skills {
         let mut possible: Vec<Position> = state
             .battle_skills
@@ -414,7 +419,7 @@ fn stray_shields(state: &SideState, actions: &[Action], recorded: &SideState, le
             } = action
                 && *index == slot.index
                 && *id == slot.id
-                && crate::CompiledCatalog::with_current(|c| c.is_standing_shield_skill(*id))
+                && mode.rules.is_standing_shield_skill(*id)
             {
                 possible.extend(points.iter().copied());
             }
@@ -484,9 +489,9 @@ fn to_value<T: Serialize>(value: &T) -> Value {
 }
 
 /// Every leaf of one side's position, by path.
-fn side_leaves(state: &SideState) -> BTreeMap<String, String> {
+fn side_leaves(mode: &StandardMode, state: &SideState) -> BTreeMap<String, String> {
     let mut leaves = BTreeMap::new();
-    if let Value::Mapping(fields) = to_value(state) {
+    if let Value::Mapping(fields) = mode.scope(|| to_value(state)) {
         for (key, value) in &fields {
             // The next deal sets its initial choice, so this belongs to deal coverage.
             if key.as_str() != Some("reinforce_choice") {
@@ -579,7 +584,7 @@ mod tests {
 
     /// Every field a side's position can hold, as the dotted path a leaf is
     /// grouped under, read off a fully populated sample position.
-    fn side_fields() -> Vec<String> {
+    fn side_fields(mode: &StandardMode) -> Vec<String> {
         fn walk(value: &serde_json::Value, path: &str, out: &mut Vec<String>) {
             match value {
                 serde_json::Value::Object(fields) => {
@@ -611,52 +616,57 @@ mod tests {
             energy_tower_skills: vec![1],
             tower_strengthen_levels: vec![0, 0],
             equipments: vec![1_305_003],
-            battle_skills: vec![crate::r#match::PanelSkill {
+            battle_skills: vec![mechcore_document::r#match::PanelSkill {
                 index: 0,
-                id: crate::CompiledCatalog::test_mechabellum().standing_shield_skills()[0],
+                id: mode.rules.standing_shield_skills()[0],
                 cooldown: 0,
                 standing: vec![Standing::Shield {
                     position: Position { x: 0, y: -50 },
                 }],
-                release: Some(crate::r#match::Release {
+                release: Some(mechcore_document::r#match::Release {
                     order: Some(0),
                     target: SkillTarget::Area(vec![Position { x: 0, y: -50 }]),
                 }),
             }],
-            next_index: crate::r#match::NextIndex {
+            next_index: mechcore_document::r#match::NextIndex {
                 unit: 1,
                 contraption: 1,
             },
             officers: vec![10002],
             techs: vec![702],
-            units: vec![crate::r#match::StateUnit {
+            units: vec![mechcore_document::r#match::StateUnit {
                 type_name: "marksman".into(),
                 index: 0,
                 value: Some(100),
                 level: Some(1),
-                source: crate::layout::UnitSource::Joined,
+                source: mechcore_document::layout::UnitSource::Joined,
                 recovered: false,
                 position: Some(Position { x: 0, y: -50 }),
-                exp: crate::layout::Experience::at_level(10, "marksman", 1),
+                exp: mechcore_document::layout::Experience::at_level_in(
+                    &mode.rules,
+                    10,
+                    "marksman",
+                    1,
+                ),
                 rotated: Some(false),
                 equipments: vec![1_305_003],
                 travelling: Some(false),
                 record_position: Some(Position { x: 0, y: -50 }),
                 record_rotated: Some(false),
             }],
-            constructions: vec![crate::layout::StaticPlacement {
+            constructions: vec![mechcore_document::layout::StaticPlacement {
                 type_name: "defensive_wall".into(),
                 index: 0,
                 position: Position { x: 0, y: -50 },
             }],
-            contraptions: vec![crate::layout::ContraptionPlacement {
+            contraptions: vec![mechcore_document::layout::ContraptionPlacement {
                 type_name: "missile_interceptor".into(),
                 index: 0,
                 position: Position { x: 0, y: -50 },
             }],
             ..SideState::default()
         };
-        let value = serde_json::to_value(&sample).unwrap();
+        let value = mode.scope(|| serde_json::to_value(&sample).unwrap());
         let mut out = Vec::new();
         walk(&value, "", &mut out);
         out
@@ -666,9 +676,8 @@ mod tests {
     /// field cannot leave an entry that no leaf matches.
     #[test]
     fn every_listed_field_is_one_a_position_holds() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let fields = side_fields();
+        let mode = StandardMode::test_mechabellum();
+        let fields = side_fields(mode);
         assert!(fields.iter().any(|field| field == "units.exp"));
         for field in DEALT_FROM.iter().chain(FIGHT).chain(UNIMPLEMENTED) {
             assert!(
@@ -753,9 +762,9 @@ impl Fights {
 /// is [`measure`]'s. A final result compares only the cores without opening
 /// another round. A round with neither a next position nor a result is not fought.
 pub fn fights(
-    economy: &Economy,
+    mode: &StandardMode,
     stated: &Stated,
-    mut fight: impl FnMut(&crate::layout::Layout) -> Result<crate::fight::Fight, String>,
+    mut fight: impl FnMut(&Layout) -> Result<Fight, String>,
 ) -> Fights {
     let mut found = Fights::default();
     for (index, turn) in stated.turns.iter().enumerate() {
@@ -775,8 +784,8 @@ pub fn fights(
             }
             continue;
         }
-        let projected = crate::project::deployment(
-            economy,
+        let projected = project::deployment(
+            mode,
             &turn.state,
             &turn.actions,
             turn.round,
@@ -815,19 +824,19 @@ pub fn fights(
             }
         };
         found.rounds.push(compare_round_fight(
-            economy, turn.round, &position, &fought, next, result,
+            mode, turn.round, &position, &fought, next, result,
         ));
     }
     found
 }
 
 fn compare_round_fight(
-    economy: &Economy,
+    mode: &StandardMode,
     round: i32,
-    position: &crate::r#match::State,
-    fought: &crate::fight::Fight,
+    position: &State,
+    fought: &Fight,
     next: Option<&Turn>,
-    result: Option<&crate::r#match::MatchResult>,
+    result: Option<&MatchResult>,
 ) -> Fought {
     let (fought_blue, fought_red) = match (fought.blue(), fought.red()) {
         (Ok(blue), Ok(red)) => (blue, red),
@@ -847,7 +856,7 @@ fn compare_round_fight(
                 &next.state.blue
             };
             differences.extend(settled_differences(
-                economy,
+                mode,
                 round,
                 (deployed, layout_side, outcome_side, recorded),
                 (side, red),
@@ -871,7 +880,7 @@ fn compare_round_fight(
     fight_comparison(round, differences)
 }
 
-fn concession_comparison(turn: &Turn, result: &crate::r#match::MatchResult) -> Fought {
+fn concession_comparison(turn: &Turn, result: &MatchResult) -> Fought {
     let mut differences = Vec::new();
     for (side, predicted, recorded) in [
         (
@@ -916,19 +925,14 @@ fn fight_comparison(round: i32, differences: Vec<Difference>) -> Fought {
 /// with the fight's result written on and the next round opened, for one
 /// side; the one entry `fight` when the result does not settle.
 fn settled_differences(
-    economy: &Economy,
+    mode: &StandardMode,
     round: i32,
-    (deployed, layout_side, outcome_side, recorded): (
-        &SideState,
-        &crate::layout::Side,
-        &crate::fight::OutcomeSide,
-        &SideState,
-    ),
+    (deployed, layout_side, outcome_side, recorded): (&SideState, &Side, &OutcomeSide, &SideState),
     (side, red): (&'static str, bool),
     stream: Option<Stream>,
 ) -> Vec<Difference> {
-    let predicted = match crate::transition::settle(
-        economy,
+    let predicted = match transition::settle(
+        mode,
         round,
         deployed,
         layout_side,
@@ -947,8 +951,8 @@ fn settled_differences(
             }];
         }
     };
-    let mut predicted = side_leaves(&predicted);
-    let recorded = side_leaves(recorded);
+    let mut predicted = side_leaves(mode, &predicted);
+    let recorded = side_leaves(mode, recorded);
     let paths: std::collections::BTreeSet<String> =
         predicted.keys().chain(recorded.keys()).cloned().collect();
     paths
@@ -958,13 +962,13 @@ fn settled_differences(
             FIGHT.iter().any(|field| within(&group, field))
         })
         .filter_map(|path| {
-            let made = predicted.remove(&path);
+            let actual = predicted.remove(&path);
             let held = recorded.get(&path).cloned();
-            (made != held).then_some(Difference {
+            (actual != held).then_some(Difference {
                 round,
                 side,
                 path,
-                predicted: made,
+                predicted: actual,
                 recorded: held,
             })
         })

@@ -1054,8 +1054,8 @@ struct WrittenFight {
     kind: FightKind,
     source: Source,
     #[serde(
-        default = "crate::economy::this_build",
-        skip_serializing_if = "crate::economy::is_this_build"
+        default = "crate::compiled_catalog::this_build",
+        skip_serializing_if = "crate::compiled_catalog::is_this_build"
     )]
     game_build: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1357,7 +1357,7 @@ pub fn parse_yaml(bytes: &[u8]) -> Result<Fight, String> {
         }
         Err(_) => None,
     };
-    crate::economy::require_current_build(stated_build.as_deref())?;
+    crate::compiled_catalog::require_current_build(stated_build.as_deref())?;
     let fight: Fight = if bytes
         .windows(b"sub_effects".len())
         .any(|w| w == b"sub_effects")
@@ -1379,7 +1379,7 @@ pub fn parse_yaml(bytes: &[u8]) -> Result<Fight, String> {
 ///
 /// Names the first rule the fight breaks.
 pub fn validate(fight: &Fight) -> Result<(), String> {
-    crate::economy::require_current_build(Some(&fight.game_build))?;
+    crate::compiled_catalog::require_current_build(Some(&fight.game_build))?;
     compile_layout(project(fight))?;
     validate_trajectory(fight)?;
     let blue_exp = fight.outcome.blue.is_expanded();
@@ -1429,7 +1429,7 @@ fn normalize_for_output(
     fight: Fight,
     format: crate::r#match::MatchFormat,
 ) -> Result<Fight, String> {
-    crate::economy::require_current_build(Some(&fight.game_build))?;
+    crate::compiled_catalog::require_current_build(Some(&fight.game_build))?;
     validate(&fight)?;
     Ok(match format {
         crate::r#match::MatchFormat::Compact => fight.into_compact(),

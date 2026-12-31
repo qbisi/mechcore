@@ -10,9 +10,10 @@
 //! Initialization advances the reinforcement stream explicitly; map
 //! constructions use a separate stream seeded with the same match seed.
 
-use crate::economy::{Economy, OpeningKind};
-use crate::layout::{Position, StaticPlacement};
-use crate::r#match::{Action, OpeningOffer, Turn};
+use super::StandardMode;
+use super::economy::{Economy, OpeningKind};
+use mechcore_document::layout::{Position, StaticPlacement};
+use mechcore_document::r#match::OpeningOffer;
 use mechcore_modpack::{ModeResolvedIds, ModeRulesSpec, ResolvedIds};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -305,15 +306,16 @@ fn passes(
     Ok(true)
 }
 
-/// The shipped inputs to initialization, loaded from [`PackRules`].
-#[derive(Default)]
-pub(crate) struct Setup {
+/// The shipped inputs to initialization, loaded from [`mechcore_modpack::PackRules`].
+#[derive(Clone, Debug, Default)]
+pub struct Setup {
     officer_groups: BTreeMap<i32, Vec<i32>>,
     unit_round_pools: Vec<i32>,
     maps: BTreeMap<i32, MapSetup>,
     constructions: BTreeMap<i32, Vec<Construction>>,
 }
 
+#[derive(Clone, Debug)]
 struct MapSetup {
     groups: Vec<i32>,
     centers: [Position; 2],
@@ -321,6 +323,7 @@ struct MapSetup {
     max_round: i32,
 }
 
+#[derive(Clone, Debug)]
 struct Construction {
     unit: i32,
     position: Position,
@@ -487,15 +490,12 @@ pub struct Initialization {
 /// Advances the stream through officer selection and unit reinforcement setup.
 ///
 /// # Errors
-/// Returns an error if the embedded initialization inputs cannot be read.
-pub fn initialize(seed: i32) -> Result<Initialization, String> {
-    crate::CompiledCatalog::try_with_current(|catalog| {
-        catalog.require_single_mode()?;
-        if catalog.opening.unit_round_pools.is_empty() {
-            return Err("active mode defines no unit reinforcement round pools".to_owned());
-        }
-        Ok(catalog.opening.initialize(seed))
-    })
+/// Returns an error if the active mode defines no unit reinforcement round pools.
+pub fn initialize(mode: &StandardMode, seed: i32) -> Result<Initialization, String> {
+    if mode.opening.unit_round_pools.is_empty() {
+        return Err("active mode defines no unit reinforcement round pools".to_owned());
+    }
+    Ok(mode.opening.initialize(seed))
 }
 
 /// Both initial construction lists in the match document's side-local frame.
@@ -552,14 +552,9 @@ impl Setup {
 ///
 /// A match dealt on any of them is one [`predict`] can deal, so this is what a
 /// caller that was given no map draws from.
-///
-/// # Errors
-/// Returns an error when the embedded initialization cannot be read.
-pub fn maps() -> Result<Vec<i32>, String> {
-    crate::CompiledCatalog::try_with_current(|catalog| {
-        catalog.require_single_mode()?;
-        Ok(catalog.opening.map_ids())
-    })
+#[must_use]
+pub fn maps(mode: &StandardMode) -> Vec<i32> {
+    mode.opening.map_ids()
 }
 
 /// The reactor core a seat starts a match on `map_id` with, before its
@@ -570,22 +565,16 @@ pub fn maps() -> Result<Vec<i32>, String> {
 ///
 /// # Errors
 /// Refuses a map without a supported opening, or a seat the list cannot name.
-pub fn reactor_core(map_id: i32, seat: usize) -> Result<i32, String> {
-    crate::CompiledCatalog::try_with_current(|catalog| {
-        catalog.require_single_mode()?;
-        catalog.opening.reactor_core_for(map_id, seat)
-    })
+pub fn reactor_core(mode: &StandardMode, map_id: i32, seat: usize) -> Result<i32, String> {
+    mode.opening.reactor_core_for(map_id, seat)
 }
 
 /// The round limit of the map's `MatchSetting` preset.
 ///
 /// # Errors
 /// Refuses a map without a supported initialization preset.
-pub fn max_round(map_id: i32) -> Result<i32, String> {
-    crate::CompiledCatalog::try_with_current(|catalog| {
-        catalog.require_single_mode()?;
-        catalog.opening.max_round_for(map_id)
-    })
+pub fn max_round(mode: &StandardMode, map_id: i32) -> Result<i32, String> {
+    mode.opening.max_round_for(map_id)
 }
 
 /// Predicts standard 1v1 offers and initial defensive constructions from a seed.
@@ -594,301 +583,77 @@ pub fn max_round(map_id: i32) -> Result<i32, String> {
 /// # Errors
 /// Refuses unsupported maps or negative seeds, unreadable configuration, and
 /// pools that cannot deal a complete opening.
-pub fn predict(economy: &Economy, seed: i32, map_id: i32) -> Result<Prediction, String> {
+pub fn predict(mode: &StandardMode, seed: i32, map_id: i32) -> Result<Prediction, String> {
     if seed < 0 {
         return Err("negative match seeds are outside the verified opening scope".into());
     }
-    crate::CompiledCatalog::try_with_current(|catalog| {
-        catalog.require_single_mode()?;
-        let setup = &catalog.opening;
-        let map = setup
-            .maps
-            .get(&map_id)
-            .ok_or_else(|| format!("map {map_id} has no supported opening initialization"))?;
-        let initialization = setup.initialize(seed);
-        let mut stream = initialization.stream;
-        let opening_offset = stream.draws;
-        let opening_state = stream.state();
-        let deal = deal(economy, &mut stream)?;
-        // MapSystem copies GRRandom.seed; it does not draw from Match.random.
-        let mut map_stream = Stream::seeded(seed);
-        let construction_group = map.groups[map_stream.pick(0, map.groups.len())];
-        // GRRandom.NextBool is Next(1000) < 500, including range rejection.
-        let reversed = [
-            map_stream.pick(0, 1000) < 500,
-            map_stream.pick(0, 1000) < 500,
-        ];
-        let group = setup
-            .constructions
-            .get(&construction_group)
-            .ok_or_else(|| format!("construction group {construction_group} is missing"))?;
-        let build_side = |side: usize| -> Result<Vec<StaticPlacement>, String> {
-            group
-                .iter()
-                .enumerate()
-                .map(|(index, unit)| {
-                    let (type_name, _) = catalog
-                        .construction_type_from_id(unit.unit)
-                        .ok_or_else(|| format!("unknown construction {}", unit.unit))?;
-                    Ok(StaticPlacement {
-                        type_name: type_name.into(),
-                        index: i32::try_from(index).map_err(|error| error.to_string())?,
-                        position: Position {
-                            x: map.centers[side].x
-                                + if reversed[side] {
-                                    -unit.position.x
-                                } else {
-                                    unit.position.x
-                                },
-                            y: map.centers[side].y + unit.position.y,
-                        },
-                    })
+    let setup = &mode.opening;
+    let map = setup
+        .maps
+        .get(&map_id)
+        .ok_or_else(|| format!("map {map_id} has no supported opening initialization"))?;
+    let initialization = setup.initialize(seed);
+    let mut stream = initialization.stream;
+    let opening_offset = stream.draws;
+    let opening_state = stream.state();
+    let deal = deal(&mode.economy, &mut stream)?;
+    // MapSystem copies GRRandom.seed; it does not draw from Match.random.
+    let mut map_stream = Stream::seeded(seed);
+    let construction_group = map.groups[map_stream.pick(0, map.groups.len())];
+    // GRRandom.NextBool is Next(1000) < 500, including range rejection.
+    let reversed = [
+        map_stream.pick(0, 1000) < 500,
+        map_stream.pick(0, 1000) < 500,
+    ];
+    let group = setup
+        .constructions
+        .get(&construction_group)
+        .ok_or_else(|| format!("construction group {construction_group} is missing"))?;
+    let build_side = |side: usize| -> Result<Vec<StaticPlacement>, String> {
+        group
+            .iter()
+            .enumerate()
+            .map(|(index, unit)| {
+                let (type_name, _) = mode
+                    .rules
+                    .construction_type_from_id(unit.unit)
+                    .ok_or_else(|| format!("unknown construction {}", unit.unit))?;
+                Ok(StaticPlacement {
+                    type_name: type_name.into(),
+                    index: i32::try_from(index).map_err(|error| error.to_string())?,
+                    position: Position {
+                        x: map.centers[side].x
+                            + if reversed[side] {
+                                -unit.position.x
+                            } else {
+                                unit.position.x
+                            },
+                        y: map.centers[side].y + unit.position.y,
+                    },
                 })
-                .collect()
-        };
-        Ok(Prediction {
-            map_id,
-            seed,
-            initialization,
-            opening_offset,
-            opening_state,
-            after_opening_offset: stream.draws,
-            after_opening_state: stream.state(),
-            deal,
-            construction_group,
-            reversed,
-            construction_draws: map_stream.draws,
-            constructions: Constructions {
-                blue: build_side(0)?,
-                red: build_side(1)?,
-            },
-        })
-    })
-}
-
-pub use crate::r#match::{Stated, StatedOpening, StatedSide};
-
-/// Reads the openings and rounds out of a match stream, or nothing when the
-/// file is not one.
-///
-/// # Errors
-///
-/// Returns an error when the document names itself a match and then breaks
-/// the stream's grammar, states a build other than the active pack's build, or has a
-/// malformed state field or action operand.
-pub fn stated(bytes: &[u8]) -> Result<Option<Stated>, String> {
-    let Some(stream) = crate::r#match::segments(bytes)? else {
-        return Ok(None);
-    };
-    stated_from_segments(stream).map(Some)
-}
-
-pub(crate) fn stated_from_segments(stream: crate::r#match::Segments) -> Result<Stated, String> {
-    let raw = crate::r#match::parse_raw_match_stream_from_segments(stream, false)?;
-    stated_from_raw(raw)
-}
-
-pub(crate) fn stated_from_raw(raw: crate::r#match::RawMatchStream) -> Result<Stated, String> {
-    let max_round = match raw.header.max_round {
-        Some(value) => value,
-        None => max_round(raw.header.map_id)?,
-    };
-    if max_round < 1 {
-        return Err(format!("match max_round must be >= 1, not {max_round}"));
-    }
-    let result = raw
-        .result
-        .as_ref()
-        .map(|raw_res| crate::r#match::validate_raw_match_result(raw_res, max_round))
-        .transpose()?;
-    let has_opening = raw.opening_state.is_some();
-    if let Some(members) = raw
-        .opening_state
-        .as_ref()
-        .and_then(|state| state.reinforce_pool.as_deref())
-    {
-        if !raw.header.reinforce {
-            return Err("round 0 states reinforce_pool while reinforcements are disabled".into());
-        }
-        let delta = crate::reinforcement::compact_pool(raw.header.seed, members)
-            .map_err(|error| format!("round 0: {error}"))?;
-        if !delta.is_empty() {
-            return Err(
-                "round 0 reinforce_pool disagrees with the match seed's initial pool".into(),
-            );
-        }
-    }
-    let opening = raw.opening_actions.unwrap_or_default();
-    let (blue_open, red_open) = match raw.opening_state {
-        Some(state) => (Some(state.blue), Some(state.red)),
-        None => (None, None),
-    };
-    let blue = stated_side(raw.header.blue, blue_open, &opening.blue, "blue")?;
-    let red = stated_side(raw.header.red, red_open, &opening.red, "red")?;
-    let ends_on_actions = raw
-        .rounds
-        .last()
-        .is_some_and(|round| round.actions.is_some());
-    let turns = raw
-        .rounds
-        .into_iter()
-        .map(|round| {
-            let mut state = round.state;
-            if let crate::r#match::RawReinforcePool::Members(members) = round.raw_reinforce_pool {
-                state.reinforce_pool =
-                    crate::reinforcement::compact_pool(raw.header.seed, &members).map_err(
-                        |error| format!("round {} state is not readable: {error}", round.round),
-                    )?;
-            }
-            state
-                .check_reinforcement(true)
-                .map_err(|error| format!("round {}: {error}", round.round))?;
-            state
-                .check_towers(true)
-                .map_err(|error| format!("round {}: {error}", round.round))?;
-            // A state segment is the position a round opens with, so its
-            // unanswered reinforcement choice and allowances come from the opening.
-            state.open_reinforcement();
-            crate::transition::open_allowances(&mut state.blue);
-            crate::transition::open_allowances(&mut state.red);
-            Ok(Turn {
-                round: round.round,
-                state,
-                actions: round.actions.unwrap_or_default(),
             })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    let stated = Stated {
-        has_opening,
-        build: raw.header.build,
-        source: raw.header.source,
-        reinforce: raw.header.reinforce,
-        max_round,
-        map_id: raw.header.map_id,
-        seed: raw.header.seed,
-        blue,
-        red,
-        turns,
-        opening,
-        ends_on_actions,
-        result,
+            .collect()
     };
-    validate_rules(&stated)?;
-    Ok(stated)
-}
-
-fn stated_side(
-    header: crate::r#match::RawHeaderSide,
-    open: Option<crate::r#match::RawOpeningStateSide>,
-    actions: &[crate::r#match::Action],
-    seat: &str,
-) -> Result<StatedSide, String> {
-    let (reactor_core, seed, offers, constructions) = match open {
-        Some(open) => {
-            if open.reactor_core <= 0 {
-                return Err(format!(
-                    "{seat} round 0 reactor_core must be > 0, not {}",
-                    open.reactor_core
-                ));
-            }
-            (
-                Some(open.reactor_core),
-                open.seed,
-                open.offers,
-                open.constructions,
-            )
-        }
-        None => (None, None, Vec::new(), Vec::new()),
-    };
-    Ok(StatedSide {
-        name: header.name,
-        elo_score: header.elo_score,
-        opening: StatedOpening::from_actions(actions, seat)?,
-        reactor_core,
+    Ok(Prediction {
+        map_id,
         seed,
-        offers,
-        constructions,
-        tech_loadout: header.tech_loadout,
+        initialization,
+        opening_offset,
+        opening_state,
+        after_opening_offset: stream.draws,
+        after_opening_state: stream.state(),
+        deal,
+        construction_group,
+        reversed,
+        construction_draws: map_stream.draws,
+        constructions: Constructions {
+            blue: build_side(0)?,
+            red: build_side(1)?,
+        },
     })
 }
 
-fn validate_rules(stated: &Stated) -> Result<(), String> {
-    crate::CompiledCatalog::try_with_current(|catalog| {
-        let economy = &catalog.economy;
-        for (index, turn) in stated.turns.iter().enumerate() {
-            if !stated.reinforce
-                && (turn.state.reinforce_offers.is_some() || !turn.state.reinforce_pool.is_empty())
-            {
-                return Err(format!(
-                    "round {} states reinforcements while they are disabled",
-                    turn.round
-                ));
-            }
-            let conceded = turn.actions.blue.contains(&Action::Concede)
-                || turn.actions.red.contains(&Action::Concede);
-            // The live writer can end on an empty action segment for the round
-            // still being played. Its decisions and commits are private.
-            let finished = index + 1 < stated.turns.len()
-                || !turn.actions.blue.is_empty()
-                || !turn.actions.red.is_empty()
-                || stated
-                    .result
-                    .as_ref()
-                    .is_some_and(|result| result.round == turn.round);
-            for (name, side, opened, actions) in [
-                ("blue", &stated.blue, &turn.state.blue, &turn.actions.blue),
-                ("red", &stated.red, &turn.state.red, &turn.actions.red),
-            ] {
-                let mut techs = opened.techs.clone();
-                for tech in &techs {
-                    validate_technology(economy, &side.tech_loadout, *tech, &techs)?;
-                }
-                let invalid = |error| format!("round {} {name}: {error}", turn.round);
-                let mut choice = opened.reinforce_choice;
-                for action in actions {
-                    choice = crate::transition::reinforcement_after(
-                        choice,
-                        action,
-                        turn.state.reinforce_offers.as_ref(),
-                    )
-                    .map_err(invalid)?;
-                    if let Action::UpgradeTechnology { tech, .. } = action {
-                        techs.push(*tech);
-                        validate_technology(economy, &side.tech_loadout, *tech, &techs)?;
-                    }
-                }
-                if finished {
-                    crate::transition::check_reinforcement_finished(choice, conceded)
-                        .map_err(invalid)?;
-                }
-            }
-        }
-        Ok(())
-    })
-}
-
-fn validate_technology(
-    economy: &Economy,
-    loadout: &BTreeMap<i32, Vec<i32>>,
-    tech: i32,
-    held: &[i32],
-) -> Result<(), String> {
-    let unit = economy
-        .technology_owner(tech)
-        .ok_or("unknown research technology")?;
-    if !loadout.get(&unit).is_some_and(|row| row.contains(&tech)) {
-        return Err(format!("technology {tech} is outside its unit loadout"));
-    }
-    if held
-        .iter()
-        .filter(|id| economy.technology_owner(**id) == Some(unit))
-        .count()
-        > crate::r#match::research_limit(unit)
-    {
-        return Err(format!("unit {unit} exceeds its technology research limit"));
-    }
-    Ok(())
-}
+pub use mechcore_document::r#match::{Stated, StatedOpening, StatedSide};
 
 /// Checks both offer arrays and construction lists against their seed and map.
 /// The chosen index must be in range; a seed cannot determine a player's choice.
@@ -896,8 +661,8 @@ fn validate_technology(
 /// # Errors
 /// Returns an error for a mismatched deal, layout, invalid choice or unsupported
 /// initialization scope.
-pub fn verify(economy: &Economy, stated: &Stated) -> Result<Prediction, String> {
-    let found = predict(economy, stated.seed, stated.map_id)?;
+pub fn verify(mode: &StandardMode, stated: &Stated) -> Result<Prediction, String> {
+    let found = predict(mode, stated.seed, stated.map_id)?;
     if !stated.has_opening {
         return Ok(found);
     }
@@ -1001,23 +766,29 @@ mod stream_tests {
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
-    use super::{Stream, deal, stated};
+    use super::super::StandardMode;
+    use super::{Stream, deal};
 
     /// Nothing but a match takes this path.
     #[test]
     fn a_layout_is_not_a_match() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        assert!(stated(b"kind: layout\nround: 1\n").unwrap().is_none());
-        assert!(stated(b"not a document at all").unwrap().is_none());
+        let mode = StandardMode::test_mechabellum();
+        assert!(
+            mode.stated_match(b"kind: layout\nround: 1\n")
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            mode.stated_match(b"not a document at all")
+                .unwrap()
+                .is_none()
+        );
     }
 
     /// Dealing twice from one position gives one answer.
     #[test]
     fn a_deal_is_a_function_of_the_position_it_starts_from() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
+        let economy = &StandardMode::test_mechabellum().economy;
         let mut one = Stream::seeded(31_103_914);
         one.skip(29);
         let mut two = Stream::seeded(31_103_914);

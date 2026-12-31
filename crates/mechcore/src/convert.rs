@@ -279,10 +279,8 @@ fn projected(
     match from {
         Kind::Layout | Kind::Fight | Kind::Match => {
             let projected = engine
-                .scope(|| {
-                    mechcore_document::project::layout_from_document(from, bytes, request.round)
-                })
-                .map_err(Failure::refused)?;
+                .layout_from_document(from, bytes, request.round)
+                .map_err(Failure::from)?;
             for warning in &projected.warnings {
                 eprintln!("warning: {warning}");
             }
@@ -314,9 +312,8 @@ pub(crate) fn match_layout(
     round: Option<i32>,
 ) -> Result<mechcore_document::Layout, Failure> {
     let projected = engine
-        .catalog()
         .project_match_layout_bytes(bytes, round)
-        .map_err(Failure::refused)?;
+        .map_err(Failure::from)?;
     for warning in &projected.warnings {
         eprintln!("warning: {warning}");
     }

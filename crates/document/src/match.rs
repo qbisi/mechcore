@@ -13,7 +13,7 @@ use crate::layout::{
 pub use crate::names::OfferEntry;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use yaml_serde::Value;
 
 /// One recorded match, as `docs/spec/document/match.md` defines it.
@@ -72,6 +72,12 @@ impl Source {
 #[must_use]
 pub fn research_limit(unit: i32) -> usize {
     crate::compiled_catalog::with_active_rules(|rules| rules.research_limit(unit))
+}
+
+/// Maximum researched technologies for one unit type under explicit static rules.
+#[must_use]
+pub fn research_limit_in(rules: &mechcore_modpack::CompiledRules, unit: i32) -> usize {
+    rules.research_limit(unit)
 }
 
 /// The final score, independent of any next-round opening.
@@ -318,20 +324,6 @@ impl State {
         Ok(())
     }
 
-    pub(crate) fn check_towers(&self, require_present: bool) -> Result<(), String> {
-        self.check_towers_for_map(None, require_present)
-    }
-
-    pub(crate) fn check_towers_for_map(
-        &self,
-        map_id: Option<i32>,
-        require_present: bool,
-    ) -> Result<(), String> {
-        let bound_map =
-            crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(map_id)).ok();
-        self.check_towers_for_bound_map(bound_map.as_ref(), require_present)
-    }
-
     /// Validates both sides' `tower_strengthen_levels` against an optional bound
     /// 1v1 map without consulting mode state or TLS.
     ///
@@ -508,8 +500,7 @@ pub struct SideState {
     pub contraptions: Vec<ContraptionPlacement>,
 }
 
-/// A round's allowances, as [`crate::transition::open_round`] sets them and
-/// its decisions spend them.
+/// A round's deployment allowances.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Allowances {
@@ -578,7 +569,11 @@ impl<'de> Deserialize<'de> for StateUnit {
 
 impl StateUnit {
     /// The layout pose and experience of a standing formation, with its fitted items.
-    pub(crate) fn placement(&self) -> Result<UnitPlacement, String> {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the formation has no board position.
+    pub fn placement(&self) -> Result<UnitPlacement, String> {
         Ok(UnitPlacement {
             type_name: self.type_name.clone(),
             index: self.index,
@@ -596,24 +591,8 @@ impl StateUnit {
         })
     }
 
-    /// Deployment movement follows the source, persistent mobility modifiers,
-    /// and any Redeploy action already taken in this round.
-    #[must_use]
-    pub fn movable(&self, side: &SideState) -> bool {
-        !self.recovered
-            && (self.source != UnitSource::Legacy
-                || crate::mobility::free(self, side)
-                || crate::CompiledCatalog::with_current(|catalog| {
-                    side.battle_skills.iter().any(|slot| {
-                        catalog.is_redeploy_skill(slot.id)
-                            && slot.release.as_ref().is_some_and(|release| {
-                                release.target == SkillTarget::Unit(self.index)
-                            })
-                    })
-                }))
-    }
-
-    pub(crate) fn mark_recovered(&mut self) {
+    /// Marks this formation as recovered in place, clearing its active board fields.
+    pub fn mark_recovered(&mut self) {
         self.recovered = true;
         self.position = None;
         self.exp = None;
@@ -637,168 +616,6 @@ impl SideState {
             .find(|unit| unit.index == index)
             .map(|unit| unit.equipments.clone())
             .unwrap_or_default()
-    }
-
-    pub(crate) fn check_board(&self, opening: bool) -> Result<(), String> {
-        let mut indices = BTreeSet::new();
-        let spent: BTreeSet<_> = crate::CompiledCatalog::with_current(|catalog| {
-            self.battle_skills
-                .iter()
-                .filter_map(|slot| {
-                    if catalog.is_recovery_skill(slot.id)
-                        && let SkillTarget::Unit(index) = slot.release.as_ref()?.target
-                    {
-                        return Some(index);
-                    }
-                    None
-                })
-                .collect()
-        });
-        for unit in &self.units {
-            if !indices.insert(unit.index) {
-                return Err(format!("formation {} appears twice", unit.index));
-            }
-            if unit.recovered {
-                if opening
-                    || !spent.contains(&unit.index)
-                    || unit.position.is_some()
-                    || unit.rotated.is_some()
-                    || unit.exp.is_some()
-                    || !unit.equipments.is_empty()
-                    || unit.travelling.is_some()
-                    || unit.record_position.is_some()
-                    || unit.record_rotated.is_some()
-                {
-                    return Err(format!(
-                        "formation {} is an invalid recovery tombstone",
-                        unit.index
-                    ));
-                }
-            } else if unit.position.is_none() || spent.contains(&unit.index) {
-                return Err(format!(
-                    "formation {} has an invalid on-board state",
-                    unit.index
-                ));
-            }
-        }
-        if let Some(index) = spent.iter().find(|index| !indices.contains(index)) {
-            return Err(format!("recovery of formation {index} has no tombstone"));
-        }
-        self.check_modifiers_and_equipment()?;
-        Ok(())
-    }
-
-    fn check_modifiers_and_equipment(&self) -> Result<(), String> {
-        for (index, &bp) in self.blueprints.iter().enumerate() {
-            if self.blueprints[..index].contains(&bp) {
-                return Err(format!("blueprints contains duplicate ID {bp}"));
-            }
-        }
-        let holds_superseded = crate::CompiledCatalog::try_with_current(|catalog| {
-            Ok(self.blueprints.iter().any(|&bp| {
-                catalog
-                    .economy
-                    .blueprint_has_held_successor(bp, &self.blueprints)
-            }))
-        })
-        .unwrap_or(false);
-        if holds_superseded {
-            return Err("blueprints holds a superseded upgrade alongside its successor".into());
-        }
-        crate::CompiledCatalog::try_with_current(|catalog| {
-            for (index, &officer) in self.officers.iter().enumerate() {
-                if crate::catalog::chain_blueprint(officer).is_some() {
-                    return Err(format!(
-                        "officers[{index}] is a chain blueprint's officer; name its blueprint in blueprints instead"
-                    ));
-                }
-                if self.officers[..index].contains(&officer)
-                    && catalog.mode_ids.is_some()
-                    && !crate::reinforcement::repeatable(officer)?
-                {
-                    let name = catalog.specialist_key(officer).unwrap_or("?");
-                    return Err(format!(
-                        "side holds officer {name} ({officer}) more than once: the pool deals it once"
-                    ));
-                }
-            }
-            let opening_specialists: Vec<i32> = self
-                .officers
-                .iter()
-                .copied()
-                .filter(|officer| {
-                    catalog
-                        .economy
-                        .advance_team(*officer)
-                        .is_some_and(|team| team.kind == crate::economy::OpeningKind::Officer)
-                })
-                .collect();
-            if let [first, second, ..] = opening_specialists[..] {
-                let first_name = catalog.specialist_key(first).unwrap_or("?");
-                let second_name = catalog.specialist_key(second).unwrap_or("?");
-                return Err(format!(
-                    "side holds opening specialists {first_name} ({first}) and {second_name} ({second}): a side picks one opening"
-                ));
-            }
-            let slots = catalog.economy.equipment_slots(&self.officers);
-            for unit in self.active_units() {
-                if unit.equipments.len() > slots {
-                    return Err(format!(
-                        "formation {} ({:?}) wears {} equipment, exceeding the side's {slots} slot(s)",
-                        unit.index,
-                        unit.type_name,
-                        unit.equipments.len()
-                    ));
-                }
-            }
-            Ok(())
-        })
-    }
-
-    /// Validates mode-level flank opening round and travelling-history rules
-    /// on a deployment round (`round >= 1`).
-    pub(crate) fn check_flank_round(
-        &self,
-        round: i32,
-        map: &crate::territory::Standard1v1Map,
-        red: bool,
-    ) -> Result<(), String> {
-        let territory = map.side_territory(red);
-        for unit in self.active_units() {
-            let Some(position) = unit.position else {
-                continue;
-            };
-            let travelling = unit.travelling.unwrap_or(false);
-            let in_ambush = territory.region_of(position).is_flank();
-            if travelling && !in_ambush {
-                return Err(format!(
-                    "unit {:?} at ({}, {}) sets travelling=true outside the ambush zones",
-                    unit.type_name, position.x, position.y
-                ));
-            }
-            if !in_ambush {
-                continue;
-            }
-            if round == 1 {
-                return Err(format!(
-                    "unit {:?} at ({}, {}) cannot occupy an ambush zone in round 1",
-                    unit.type_name, position.x, position.y
-                ));
-            }
-            if round == 2 && !travelling {
-                return Err(format!(
-                    "unit {:?} at ({}, {}) must set travelling=true: a round 2 ambush unit is always a first flank deployment",
-                    unit.type_name, position.x, position.y
-                ));
-            }
-            if !travelling && unit.source != UnitSource::Legacy {
-                return Err(format!(
-                    "unit {} at ({}, {}) stands on a flank without travelling, and is not legacy: a unit that joins during the round reaches a flank by travelling",
-                    unit.type_name, position.x, position.y
-                ));
-            }
-        }
-        Ok(())
     }
 }
 
@@ -901,7 +718,8 @@ impl Release {
 }
 
 impl PanelSkill {
-    pub(crate) fn battle_order(&self) -> Option<i32> {
+    #[must_use]
+    pub fn battle_order(&self) -> Option<i32> {
         self.release.as_ref()?.order
     }
 }
@@ -1569,7 +1387,7 @@ fn default_reinforce_true() -> bool {
 pub struct RawMatchHeader {
     #[allow(dead_code)]
     kind: String,
-    #[serde(default = "crate::economy::this_build")]
+    #[serde(default = "crate::compiled_catalog::this_build")]
     pub build: String,
     pub source: Source,
     #[serde(default = "default_reinforce_true")]
@@ -1696,12 +1514,18 @@ pub fn parse_raw_match_stream(
     parse_raw_match_stream_from_segments(stream, with_segments_json).map(Some)
 }
 
-pub(crate) fn parse_raw_match_stream_from_segments(
+/// Parses a pre-segmented match stream structurally without executing any
+/// opening, reinforcement, allowance, or deployment policy.
+///
+/// # Errors
+///
+/// Returns an error on build mismatch or malformed segment payloads.
+pub fn parse_raw_match_stream_from_segments(
     stream: Segments,
     with_segments_json: bool,
 ) -> Result<RawMatchStream, String> {
     let stated_build = stream.header.get("build").and_then(Value::as_str);
-    crate::economy::require_current_build(stated_build)?;
+    crate::compiled_catalog::require_current_build(stated_build)?;
     let segments_json = if with_segments_json {
         Some(segments_to_json(&stream)?)
     } else {
@@ -1787,7 +1611,7 @@ pub fn segment_values_with_pools(
     opening_pool: Option<Vec<i32>>,
     round_pools: &[Option<Vec<i32>>],
 ) -> Result<Vec<Value>, String> {
-    crate::economy::require_current_build(Some(&game.game_build))?;
+    crate::compiled_catalog::require_current_build(Some(&game.game_build))?;
     values_of(&segments_of_with_pools(
         game,
         format,
@@ -1812,60 +1636,6 @@ pub fn write_values(values: &[Value]) -> Result<String, String> {
     Ok(yaml)
 }
 
-/// Serializes a match as the stream `docs/spec/document/match.md` defines,
-/// in the normal form the match, state and action documents define.
-///
-/// # Errors
-///
-/// Returns an error when a segment cannot be serialized.
-pub fn canonical_yaml(r#match: &Match) -> Result<String, String> {
-    canonical_yaml_with(r#match, MatchFormat::Compact)
-}
-
-/// Serializes a match with the requested compact or expanded representation.
-///
-/// # Errors
-///
-/// Returns an error when a segment cannot be serialized.
-pub fn canonical_yaml_with(r#match: &Match, format: MatchFormat) -> Result<String, String> {
-    write_values(&segment_values_with(r#match, format)?)
-}
-
-/// The match's YAML documents as values, in their written order and shape.
-///
-/// # Errors
-/// Returns an error when a segment cannot be serialized.
-pub fn segment_values(game: &Match) -> Result<Vec<Value>, String> {
-    segment_values_with(game, MatchFormat::Compact)
-}
-
-/// The match's YAML documents as values, with the requested representation.
-///
-/// # Errors
-/// Returns an error when a segment cannot be serialized.
-pub fn segment_values_with(game: &Match, format: MatchFormat) -> Result<Vec<Value>, String> {
-    let (opening_pool, round_pools) = match format {
-        MatchFormat::Expanded if game.reinforce => {
-            let opening = if game.has_opening {
-                Some(crate::reinforcement::initial_members(game.seed)?)
-            } else {
-                None
-            };
-            let rounds = game
-                .turns
-                .iter()
-                .map(|turn| {
-                    crate::reinforcement::expand_pool(game.seed, &turn.state.reinforce_pool)
-                        .map(Some)
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            (opening, rounds)
-        }
-        _ => (None, vec![None; game.turns.len()]),
-    };
-    segment_values_with_pools(game, format, opening_pool, &round_pools)
-}
-
 fn values_of(segments: &[Segment<'_>]) -> Result<Vec<Value>, String> {
     segments
         .iter()
@@ -1881,28 +1651,9 @@ fn values_of(segments: &[Segment<'_>]) -> Result<Vec<Value>, String> {
 /// # Errors
 /// Returns an error when the header cannot be serialized.
 pub fn header_value(game: &Match) -> Result<Value, String> {
-    crate::economy::require_current_build(Some(&game.game_build))?;
+    crate::compiled_catalog::require_current_build(Some(&game.game_build))?;
     yaml_serde::to_value(Segment::Match(header_of(game, MatchFormat::Compact)))
         .map_err(|error| format!("cannot serialize match header: {error}"))
-}
-
-/// Reads a match document whole, or nothing when the file is not a match.
-///
-/// This is [`canonical_yaml`]'s other direction: what it writes, this reads
-/// back. A match still being played reads too, which is what lets a
-/// match keep its ledger on disk rather than in memory — a side that has not
-/// taken its opening, and a round whose decisions only one side has written,
-/// are both positions a document may be in between two operations.
-///
-/// # Errors
-///
-/// Returns an error when the stream's grammar is broken, a segment is not
-/// readable, or an opening names an offer its side was not dealt.
-pub fn read(bytes: &[u8]) -> Result<Option<Match>, String> {
-    let Some(stated) = crate::opening::stated(bytes)? else {
-        return Ok(None);
-    };
-    read_from_stated(stated).map(Some)
 }
 
 /// Assembles a [`Match`] from a validated [`Stated`] view.
@@ -2115,16 +1866,6 @@ pub fn parse_raw_round_state(
     Ok((state, raw_pool))
 }
 
-/// Deserializes a round `state` segment, compacting expanded card lists via
-/// reinforcement policy.
-pub(crate) fn read_round_state(value: Value, seed: i32, reinforce: bool) -> Result<State, String> {
-    let (mut state, raw_pool) = parse_raw_round_state(value, reinforce)?;
-    if let RawReinforcePool::Members(members) = raw_pool {
-        state.reinforce_pool = crate::reinforcement::compact_pool(seed, &members)?;
-    }
-    Ok(state)
-}
-
 /// A match stream read as the segments it is made of, each checked for its
 /// place in the sequence and otherwise left as YAML.
 ///
@@ -2132,28 +1873,28 @@ pub(crate) fn read_round_state(value: Value, seed: i32, reinforce: bool) -> Resu
 /// what this checks is the grammar: which segment may follow which, and where
 /// the stream has to stop.
 #[derive(Debug)]
-pub(crate) struct Segments {
-    pub(crate) header: Value,
+pub struct Segments {
+    pub header: Value,
     /// Round zero's opening state segment (`offers` and `constructions`), absent
     /// from a stream that holds only its header or a partial match starting at
     /// a later round.
-    pub(crate) opening_state: Option<Value>,
+    pub opening_state: Option<Value>,
     /// The round-zero action segment, absent from a stream that holds only its
     /// header, stops on `state(0)`, or is a partial match starting at a later
     /// round.
-    pub(crate) opening: Option<Value>,
-    pub(crate) rounds: Vec<RoundSegments>,
-    pub(crate) result: Option<RawMatchResultSegment>,
+    pub opening: Option<Value>,
+    pub rounds: Vec<RoundSegments>,
+    pub result: Option<RawMatchResultSegment>,
 }
 
 /// One deployment round: its state, and its decisions once they are known.
 #[derive(Debug)]
-pub(crate) struct RoundSegments {
-    pub(crate) round: i32,
-    pub(crate) state: Value,
+pub struct RoundSegments {
+    pub round: i32,
+    pub state: Value,
     /// Absent only on the stream's last round, whose decisions are not yet
     /// stated.
-    pub(crate) actions: Option<Value>,
+    pub actions: Option<Value>,
 }
 
 /// Raw JSON-valued header and action segments of a parsed match stream so
@@ -2175,30 +1916,12 @@ pub struct RoundSegmentsJson {
     pub actions: Option<serde_json::Value>,
 }
 
-/// Parses a match stream once, returning both the validated [`Match`] and its
-/// raw JSON header/action segments, or `None` when the file is not a match.
-///
-/// Unlike converting every round's raw `state` YAML to JSON, this only
-/// materializes the header and action segments alongside the typed [`Match`].
+/// Converts a segmented match stream's header and action segments to JSON.
 ///
 /// # Errors
 ///
-/// Returns an error if the match stream grammar is invalid, the build does not
-/// match the active pack, a segment cannot be deserialized, or a header/action
-/// segment carries a non-JSON-representable YAML value.
-pub fn read_with_segments(bytes: &[u8]) -> Result<Option<(Match, MatchSegmentsJson)>, String> {
-    let Some(stream) = segments(bytes)? else {
-        return Ok(None);
-    };
-    let stated_build = stream.header.get("build").and_then(Value::as_str);
-    crate::economy::require_current_build(stated_build)?;
-    let segments_json = segments_to_json(&stream)?;
-    let stated = crate::opening::stated_from_segments(stream)?;
-    let game = read_from_stated(stated)?;
-    Ok(Some((game, segments_json)))
-}
-
-fn segments_to_json(stream: &Segments) -> Result<MatchSegmentsJson, String> {
+/// Returns an error if a header or action segment carries a non-JSON-representable YAML value.
+pub fn segments_to_json(stream: &Segments) -> Result<MatchSegmentsJson, String> {
     let header = yaml_to_json(&stream.header)?;
     let opening = stream.opening.as_ref().map(yaml_to_json).transpose()?;
     let rounds = stream
@@ -2276,7 +1999,7 @@ fn yaml_to_json(value: &Value) -> Result<serde_json::Value, String> {
 /// Returns an error when a match's segments are out of order, misnumbered,
 /// continue past the end of the match, or state a release in a round's
 /// opening position.
-pub(crate) fn segments(bytes: &[u8]) -> Result<Option<Segments>, String> {
+pub fn segments(bytes: &[u8]) -> Result<Option<Segments>, String> {
     let mut documents = yaml_serde::Deserializer::from_slice(bytes);
     let Some(header) = documents
         .next()
@@ -2495,1343 +2218,22 @@ fn conceded(actions: &Value, round: i32) -> Result<bool, String> {
     Ok(any)
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
-mod tests {
-    #[test]
-    fn hidden_and_explicit_zero_restore_the_same_level_bar() {
-        use super::{Experience, StateUnit};
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-
-        for (level, maximum) in [(1, 450), (2, 1014)] {
-            for exp in [String::new(), format!(", exp: 0/{maximum}")] {
-                let text = format!("{{name: crawler, index: 8, level: {level}{exp}}}");
-                let unit: StateUnit = yaml_serde::from_str(&text).unwrap();
-                assert_eq!(
-                    unit.exp,
-                    Some(Experience {
-                        current: 0,
-                        maximum
-                    })
-                );
-                assert!(serde_json::to_value(&unit).unwrap().get("exp").is_none());
-                assert_eq!(
-                    yaml_serde::from_str::<StateUnit>(&yaml_serde::to_string(&unit).unwrap())
-                        .unwrap(),
-                    unit
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn actions_read_targets_and_refuse_lost_operands() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        for target in [
-            "{area: [{x: 10, y: -20}]}",
-            "{unit: 4}",
-            "{construction: 2}",
-        ] {
-            let yaml = format!(
-                "{{type: release_commander_skill, index: 3, name: missile_strike, target: {target}}}"
-            );
-            let action: super::Action = yaml_serde::from_str(&yaml).unwrap();
-            let spelled = yaml_serde::to_string(&action).unwrap();
-            assert!(!spelled.contains('!'), "{spelled}");
-            assert_eq!(
-                yaml_serde::from_str::<super::Action>(&spelled).unwrap(),
-                action
-            );
-        }
-        for yaml in [
-            "{type: buy_unit}",
-            "{type: buy_unit, name: crawler, level: 1}",
-            "{type: choose_advance_team, index: 1, name: vortex-fire_badger}",
-            "{type: release_commander_skill, index: 0, target: {unit: 4}}",
-            "{type: release_commander_skill, index: 0, name: missile_strike, target: !unit 4}",
-            "{type: move_unit, index: 0, position: {x: 0, y: 0}, rotated: yes}",
-            "{type: upgrade_unit, index: 0, typo: 1}",
-            "{type: release_commander_skill, index: 0, name: missile_strike, target: {unknown: 1}}",
-            "{type: unknown_action}",
-        ] {
-            assert!(
-                yaml_serde::from_str::<super::Action>(yaml).is_err(),
-                "{yaml}"
-            );
-        }
-    }
-
-    /// A unit type is written by name and ordered by ID: Vortex is unit 31
-    /// and Mountain unit 2002, the reverse of their names' order. A number,
-    /// or a name that is not a unit type, is refused.
-    #[test]
-    fn unit_types_are_names_in_id_order() {
-        #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
-        struct Loadout {
-            #[serde(with = "crate::names::loadout")]
-            rows: std::collections::BTreeMap<i32, Vec<i32>>,
-        }
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let loadout = Loadout {
-            rows: [(2002, vec![72_002]), (31, vec![631])].into(),
-        };
-        let yaml = yaml_serde::to_string(&loadout).unwrap();
-        assert_eq!(
-            yaml,
-            "rows:\n  vortex:\n  - grid_integration\n  mountain:\n  - saturation_bombardment\n"
-        );
-        assert_eq!(yaml_serde::from_str::<Loadout>(&yaml).unwrap(), loadout);
-        for yaml in [
-            "{type: unlock_unit, name: 9}",
-            "{type: unlock_unit, name: defensive_wall}",
-            "{type: buy_unit, name: death_knell, position: {x: 0, y: -160}}",
-        ] {
-            assert!(
-                yaml_serde::from_str::<super::Action>(yaml).is_err(),
-                "{yaml}"
-            );
-        }
-    }
-
-    /// Every decision reads back what it writes. The match has no wildcard,
-    /// so a decision added to [`super::Action`] stops this compiling until it
-    /// is sampled here, and [`super::ActionReader`] is the other place it goes.
-    #[test]
-    fn every_action_reads_back_what_it_writes() {
-        use super::{Action, SkillTarget};
-        use crate::layout::Position;
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let at = Position { x: 10, y: -20 };
-        let samples = [
-            Action::ChooseReinforceItem {
-                index: 4,
-                id: crate::r#match::ReinforceChoice::Refund(50),
-            },
-            Action::ChooseReinforceItem {
-                index: 2,
-                id: crate::r#match::ReinforceChoice::Card(1_305_003),
-            },
-            Action::ChooseAdvanceTeam {
-                index: 1,
-                id: 9910,
-                specialist: 20005,
-            },
-            Action::BuyUnit {
-                unit: 2,
-                position: Some(at),
-                rotated: true,
-            },
-            Action::BuyUnit {
-                unit: 2,
-                position: Some(at),
-                rotated: false,
-            },
-            Action::BuyUnit {
-                unit: 2,
-                position: None,
-                rotated: false,
-            },
-            Action::UpgradeUnit { index: 0 },
-            Action::UnlockUnit { unit: 9 },
-            Action::UpgradeTechnology { unit: 2, tech: 702 },
-            Action::ActiveBlueprint { id: 5 },
-            Action::ActiveEnergyTowerSkill { skill: 1 },
-            Action::StrengthenTower { tower: 1 },
-            Action::UseEquipment {
-                equipment: 13_030_001,
-                index: 0,
-            },
-            Action::MoveUnit {
-                index: 0,
-                position: at,
-                rotated: true,
-            },
-            Action::ReleaseCommanderSkill {
-                index: 0,
-                id: 300_001,
-                target: SkillTarget::Area(vec![at]),
-            },
-            Action::ReleaseCommanderSkill {
-                index: 0,
-                id: 300_001,
-                target: SkillTarget::Unit(4),
-            },
-            Action::ReleaseCommanderSkill {
-                index: 0,
-                id: 300_001,
-                target: SkillTarget::Construction(2),
-            },
-            Action::ReleaseContraption {
-                contraption: 10_001,
-                position: at,
-            },
-            Action::Concede,
-        ];
-        for action in samples {
-            match action {
-                Action::ChooseReinforceItem { .. }
-                | Action::ChooseAdvanceTeam { .. }
-                | Action::BuyUnit { .. }
-                | Action::UpgradeUnit { .. }
-                | Action::UnlockUnit { .. }
-                | Action::UpgradeTechnology { .. }
-                | Action::ActiveBlueprint { .. }
-                | Action::ActiveEnergyTowerSkill { .. }
-                | Action::StrengthenTower { .. }
-                | Action::UseEquipment { .. }
-                | Action::MoveUnit { .. }
-                | Action::ReleaseCommanderSkill { .. }
-                | Action::ReleaseContraption { .. }
-                | Action::Concede => {}
-            }
-            let value = yaml_serde::to_value(&action).unwrap();
-            let spelled = crate::spelling::document(&value).unwrap();
-            assert_eq!(
-                yaml_serde::from_str::<Action>(&spelled).unwrap(),
-                action,
-                "{spelled}"
-            );
-        }
-    }
-
-    /// A round's offers are its structured cards and then the supply decline,
-    /// and a list that does not end in the supply entry is not a round's offers.
-    #[test]
-    fn offers_end_in_the_decline_and_its_refund() {
-        use super::{Offers, State, payload};
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let state = |offers: &str| {
-            format!(
-                "random_state: [1, 2, 3, 4]\nreinforce_offers: {offers}\nblue: {{random_state: [1, 2, 3, 4], reactor_core: 0, supply: 0, unlocked_units: [], \
-                 tower_strengthen_levels: [], next_index: {{unit: 0, contraption: 0}}, units: []}}\n\
-                 red: {{random_state: [1, 2, 3, 4], reactor_core: 0, supply: 0, unlocked_units: [], tower_strengthen_levels: [], \
-                 next_index: {{unit: 0, contraption: 0}}, units: []}}\n"
-            )
-        };
-        let read: State = yaml_serde::from_str(&state(
-            "[{type: equipment, name: photon_coating, cost: 0}, \
-              {type: commander_skill, name: missile_strike, cost: 50}, \
-              {type: supply, name: refund_150, cost: -150}]",
-        ))
-        .unwrap();
-        let offers = read.reinforce_offers.clone().unwrap();
-        assert_eq!(
-            offers,
-            Offers {
-                dealt: vec![1_305_003, 300_001],
-                refund: 150
-            }
-        );
-        assert_eq!(offers.decline_index(), 2);
-        let written = yaml_serde::to_string(&read).unwrap();
-        assert_eq!(yaml_serde::from_str::<State>(&written).unwrap(), read);
-        assert!(written.contains("name: refund_150"));
-        assert!(written.contains("cost: -150"));
-        assert!(written.contains("cost: 0"));
-
-        let unit_yaml = format!(
-            "kind: state\nround: 2\n{}",
-            state(
-                "[{type: officer, name: super_supply_enhancement, cost: 250}, \
-                  {type: unit, name: rhino_1x_lv1, unit: rhino, level: 1, squads: 1, cost: 50}, \
-                  {type: supply, name: refund_200, cost: -200}]"
-            )
-        );
-        let unit_state: State = payload(yaml_serde::from_str(&unit_yaml).unwrap()).unwrap();
-        assert_eq!(
-            unit_state.reinforce_offers,
-            Some(Offers {
-                dealt: vec![10_003, 102_115],
-                refund: 200
-            })
-        );
-
-        for amount in [0, 50, 400, i32::MAX] {
-            let neg = -amount;
-            let value: State = yaml_serde::from_str(&state(&format!(
-                "[{{type: supply, name: refund_{amount}, cost: {neg}}}]"
-            )))
-            .unwrap();
-            assert_eq!(value.reinforce_offers.unwrap().refund, amount);
-        }
-        for refused in [
-            "[]",
-            "[photon_coating, refund_50]",
-            "[{type: supply, name: refund_-1, cost: 1}]",
-            "[{type: supply, name: refund_2147483648, cost: -2147483648}]",
-            "[{type: supply, name: refund_, cost: 0}]",
-            "[{type: supply, name: refund_+50, cost: -50}]",
-            "[{type: supply, name: refund_50, cost: 50}]",
-            "[{type: supply, name: refund_50, cost: -100}]",
-            "[{type: supply, name: refund_50, cost: -50}, {type: supply, name: refund_100, cost: -100}]",
-            "[{type: equipment, name: photon_coating, cost: 0}, {type: commander_skill, name: missile_strike, cost: 50}]",
-            "[{type: supply, name: refund_50, cost: -50}, {type: equipment, name: photon_coating, cost: 0}]",
-            "[{type: commander_skill, name: photon_coating, cost: 0}, {type: supply, name: refund_50, cost: -50}]",
-            "[{type: equipment, name: photon_coating, cost: 50}, {type: supply, name: refund_50, cost: -50}]",
-            "[{type: equipment, name: photon_coating, cost: 0, extra: 1}, {type: supply, name: refund_50, cost: -50}]",
-            "[{name: decline, refund: 50}]",
-        ] {
-            assert!(
-                yaml_serde::from_str::<State>(&state(refused)).is_err(),
-                "{refused}"
-            );
-        }
-        for refused_unit in [
-            "[{type: unit, name: rhino_1x_lv1, unit: wasp, level: 1, squads: 1, cost: 50}, {type: supply, name: refund_200, cost: -200}]",
-            "[{type: unit, name: rhino_1x_lv1, unit: rhino, level: 2, squads: 1, cost: 50}, {type: supply, name: refund_200, cost: -200}]",
-            "[{type: unit, name: rhino_1x_lv1, unit: rhino, level: 1, squads: 2, cost: 50}, {type: supply, name: refund_200, cost: -200}]",
-            "[{type: unit, name: rhino_1x_lv1, unit: rhino, level: 1, squads: 1, cost: 0}, {type: supply, name: refund_200, cost: -200}]",
-        ] {
-            let yaml = format!("kind: state\nround: 2\n{}", state(refused_unit));
-            assert!(
-                payload::<State>(yaml_serde::from_str(&yaml).unwrap()).is_err(),
-                "{refused_unit}"
-            );
-        }
-    }
-
-    #[test]
-    fn pool_changes_use_card_names_and_require_complete_random_states() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let state = super::State {
-            random_state: [1, 2, 3, 4],
-            reinforce_pool: super::PoolDelta {
-                removed: vec![300_001],
-                added: vec![1_305_003],
-            },
-            blue: super::SideState {
-                random_state: [5, 6, 7, 8],
-                ..Default::default()
-            },
-            red: super::SideState {
-                random_state: [9, 10, 11, 12],
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let yaml = yaml_serde::to_string(&state).unwrap();
-        assert!(yaml.contains("missile_strike"));
-        assert!(yaml.contains("photon_coating"));
-        assert_eq!(yaml_serde::from_str::<super::State>(&yaml).unwrap(), state);
-        for invalid in [
-            yaml.replacen("random_state:", "missing_state:", 1),
-            yaml.replacen("- 4\n", "", 1),
-            yaml.replace("missile_strike", "unknown_card"),
-        ] {
-            assert!(yaml_serde::from_str::<super::State>(&invalid).is_err());
-        }
-        let empty = yaml_serde::to_string(&super::State::default()).unwrap();
-        assert!(!empty.contains("reinforce_pool"));
-    }
-
-    #[test]
-    fn a_state_refuses_a_field_it_does_not_define() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let formation = "{name: crawler, index: 0, position: {x: 0, y: -160}, value: 100}";
-        let read =
-            |formation: &str| yaml_serde::from_str::<super::StateUnit>(formation).map(|_| ());
-        read(formation).unwrap();
-        for broken in [
-            formation.replace("value: 100", "value: 100, typo: 1"),
-            formation.replace("value: 100", "value: 100, movable: true"),
-            formation.replace("value: 100", "value: 100, unpinned: true"),
-            formation.replace("value: 100", "value: 100, redeployed: true"),
-            formation.replace(", index: 0", ""),
-        ] {
-            assert!(read(&broken).is_err(), "{broken}");
-        }
-    }
-
-    #[test]
-    fn equipments_spell_inline_and_tombstones_refuse_worn_items() {
-        use super::{PanelSkill, Release, SideState, SkillTarget, StateUnit};
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-
-        let unit: StateUnit = yaml_serde::from_str(
-            "{name: crawler, index: 0, position: {x: 0, y: -160}, equipments: [heavy_armor, laser_sights]}",
-        )
-        .unwrap();
-        assert_eq!(unit.equipments, [13_030_002, 13_030_001]);
-
-        let equip_exp = crate::CompiledCatalog::test_mechabellum()
-            .names
-            .officers
-            .id("equipment_expansion")
-            .unwrap();
-        let side = SideState {
-            officers: vec![equip_exp],
-            equipments: vec![13_030_001, 13_030_001],
-            units: vec![unit],
-            ..Default::default()
-        };
-        side.check_board(false).unwrap();
-        let written = crate::spelling::document(&yaml_serde::to_value(&side).unwrap()).unwrap();
-        assert!(
-            written.contains("equipments: [laser_sights, laser_sights]\n"),
-            "{written}"
-        );
-        assert!(
-            written.contains(
-                "- {name: crawler, index: 0, position: {x: 0, y: -160}, equipments: [heavy_armor, laser_sights]}\n"
-            ),
-            "{written}"
-        );
-        let restored: SideState = yaml_serde::from_str(&written).unwrap();
-        assert_eq!(restored, side);
-
-        let tombstone = StateUnit {
-            recovered: true,
-            position: None,
-            equipments: vec![13_030_001],
-            ..restored.units.into_iter().next().unwrap()
-        };
-        let invalid = SideState {
-            battle_skills: vec![PanelSkill {
-                index: 0,
-                id: crate::ledger::RECOVERY_SKILLS[0],
-                cooldown: 0,
-                standing: Vec::new(),
-                release: Some(Release {
-                    order: None,
-                    target: SkillTarget::Unit(0),
-                }),
-            }],
-            units: vec![tombstone],
-            ..Default::default()
-        };
-        assert!(
-            invalid
-                .check_board(false)
-                .unwrap_err()
-                .contains("recovery tombstone")
-        );
-    }
-
-    use super::segments;
-
-    #[test]
-    fn the_header_always_preserves_its_game_build() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let input = b"kind: match\nsource: simulator\nreinforce: true\nmax_round: 40\nmap_id: 1021\nseed: 1\nblue: {tech_loadout: {}}\nred: {tech_loadout: {}}\n---\nkind: state\nround: 0\nblue: {reactor_core: 4500, offers: [], constructions: []}\nred: {reactor_core: 4500, offers: [], constructions: []}\n---\nkind: action\nround: 0\nblue: []\nred: []\n";
-        let game = super::read(input).unwrap().unwrap();
-        let written = super::canonical_yaml(&game).unwrap();
-        let header = super::segment_values(&game).unwrap().remove(0);
-        assert_eq!(
-            header["build"].as_str(),
-            Some(crate::CompiledCatalog::test_mechabellum().build.as_str())
-        );
-        assert!(header.get("game_build").is_none());
-        let read = super::read(written.as_bytes()).unwrap().unwrap();
-        assert_eq!(super::canonical_yaml(&read).unwrap(), written);
-        let foreign_yaml = written.replace(
-            &format!(
-                "build: {}",
-                crate::CompiledCatalog::test_mechabellum().build.as_str()
-            ),
-            "build: another-version",
-        );
-        let error = super::read(foreign_yaml.as_bytes()).unwrap_err();
-        assert!(error.contains("unsupported game build"), "{error}");
-    }
-
-    #[test]
-    fn historical_ratings_are_optional_header_metadata() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let input = b"kind: match\nsource: simulator\nreinforce: true\nmap_id: 1021\nseed: 1\nblue: {elo_score: 1448, tech_loadout: {}}\nred: {tech_loadout: {}}\n---\nkind: state\nround: 0\nblue: {reactor_core: 4500, offers: [], constructions: []}\nred: {reactor_core: 4500, offers: [], constructions: []}\n---\nkind: action\nround: 0\nblue: []\nred: []\n";
-        let game = super::read(input).unwrap().unwrap();
-        assert_eq!(game.blue.elo_score, Some(1448));
-        assert_eq!(game.red.elo_score, None);
-        let formatted = super::canonical_yaml(&game).unwrap();
-        let restored = super::read(formatted.as_bytes()).unwrap().unwrap();
-        assert_eq!(restored, game);
-        let header = super::header_value(&restored).unwrap();
-        assert_eq!(header["blue"]["elo_score"].as_i64(), Some(1448));
-        assert!(header["red"].get("elo_score").is_none());
-        let zero = String::from_utf8(input.to_vec())
-            .unwrap()
-            .replace("elo_score: 1448", "elo_score: 0");
-        assert_eq!(
-            super::read(zero.as_bytes())
-                .unwrap()
-                .unwrap()
-                .blue
-                .elo_score,
-            Some(0)
-        );
-        let invalid = zero.replace("elo_score: 0", "elo_score: unknown");
-        assert!(super::read(invalid.as_bytes()).is_err());
-    }
-
-    const HEADER: &str =
-        "kind: match\nsource: simulator\nreinforce: true\nmax_round: 40\nmap_id: 1021\nseed: 1\n";
-    const OPENING_STATE: &str = "---\nkind: state\nround: 0\nblue: {reactor_core: 4500, offers: [], constructions: []}\nred: {reactor_core: 4500, offers: [], constructions: []}\n";
-    const OPENING: &str = "---\nkind: state\nround: 0\nblue: {reactor_core: 4500, offers: [], constructions: []}\nred: {reactor_core: 4500, offers: [], constructions: []}\n---\nkind: action\nround: 0\nblue: []\nred: []\n";
-
-    fn state(round: i32, blue_core: i32) -> String {
-        format!(
-            "---\nkind: state\nround: {round}\nblue: {{reactor_core: {blue_core}}}\nred: {{reactor_core: 4800}}\n"
-        )
-    }
-
-    fn actions(round: i32, red: &str) -> String {
-        format!("---\nkind: action\nround: {round}\nblue: []\nred: {red}\n")
-    }
-
-    fn read(stream: &str) -> Result<super::Segments, String> {
-        let parsed = segments(stream.as_bytes())?.expect("a match stream");
-        if let Some(ref raw_result) = parsed.result
-            && parsed.header.get("max_round").is_none()
-        {
-            let map_id = parsed
-                .header
-                .get("map_id")
-                .and_then(super::Value::as_i64)
-                .and_then(|id| i32::try_from(id).ok())
-                .ok_or("a result requires a map_id")?;
-            let max_round = crate::opening::max_round(map_id)?;
-            let _ = super::validate_raw_match_result(raw_result, max_round)?;
-        }
-        Ok(parsed)
-    }
-
-    fn read_ok(stream: &str) -> bool {
-        read(stream).is_ok()
-    }
-
-    #[test]
-    fn final_results_are_terminal_and_require_consistent_scores() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let prefix = format!("{HEADER}{}{}", state(6, 4800), actions(6, "[]"));
-        let result = "---\nkind: result\nround: 6\nwinner: blue\nblue: {reactor_core: 4700}\nred: {reactor_core: -240}\n";
-        let complete = format!("{prefix}{result}");
-        assert_eq!(
-            read(&complete)
-                .unwrap()
-                .result
-                .unwrap()
-                .result
-                .red
-                .reactor_core,
-            -240
-        );
-        for invalid in [
-            format!("{complete}{}", state(7, 4700)),
-            format!("{complete}{result}"),
-            complete.replace("round: 6\nwinner", "round: 7\nwinner"),
-            complete.replace("winner: blue", "winner: red"),
-            complete.replace("red: {reactor_core: -240}", "red: {reactor_core: 240}"),
-            complete.replace("blue: {reactor_core: 4700}\n", ""),
-            format!("{HEADER}{}{result}", state(6, 4800)),
-        ] {
-            assert!(read(&invalid).is_err(), "{invalid}");
-        }
-        let conceded = format!(
-            "{HEADER}{}{}{result}",
-            state(6, 4800),
-            actions(6, "[{type: concede}]")
-        );
-        assert!(read_ok(&conceded));
-        let terminal = format!("{prefix}{}{result}", state(7, 0));
-        assert!(read(&terminal).is_err());
-    }
-
-    #[test]
-    fn positive_final_cores_require_the_maps_round_limit() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let stream = format!(
-            "kind: match\nsource: simulator\nreinforce: true\nmap_id: 1012\nseed: 1\n{}{}---\nkind: result\nround: 13\nwinner: draw\nblue: {{reactor_core: 402}}\nred: {{reactor_core: 12}}\n",
-            state(13, 402),
-            actions(13, "[]"),
-        );
-        assert!(read_ok(&stream));
-        assert!(read(&stream.replace("map_id: 1012", "map_id: 1011")).is_err());
-        assert!(read(&stream.replace("map_id: 1012\n", "map_id: 1011\nmax_round: 13\n")).is_ok());
-        assert!(read(&stream.replace("round: 13", "round: 12")).is_err());
-        assert!(read(&stream.replace("winner: draw", "winner: blue")).is_err());
-        assert!(read(&stream.replace("winner: draw", "winner: red")).is_err());
-        assert!(read_ok(
-            &stream.replace("reactor_core: 12", "reactor_core: 402")
-        ));
-        assert_eq!(crate::opening::max_round(1011).unwrap(), 40);
-    }
-
-    #[test]
-    fn mutual_knockout_is_always_a_draw() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let stream = format!(
-            "{HEADER}{}{}---\nkind: result\nround: 6\nwinner: draw\nblue: {{reactor_core: -100}}\nred: {{reactor_core: -500}}\n",
-            state(6, 400),
-            actions(6, "[]"),
-        );
-        assert!(read_ok(&stream));
-        assert!(read(&stream.replace("winner: draw", "winner: blue")).is_err());
-        assert!(read(&stream.replace("winner: draw", "winner: red")).is_err());
-    }
-
-    /// A stream may stop after any segment, which is what lets a later reader
-    /// append the next one.
-    #[test]
-    fn a_stream_may_end_after_any_segment() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let full = format!(
-            "{HEADER}{OPENING}{}{}{}",
-            state(1, 4800),
-            actions(1, "[]"),
-            state(2, 4800)
-        );
-        let read = read(&full).unwrap();
-        assert!(read.opening_state.is_some());
-        assert!(read.opening.is_some());
-        assert_eq!(read.rounds.len(), 2);
-        assert!(read.rounds[0].actions.is_some());
-        assert!(read.rounds[1].actions.is_none());
-        assert!(super::segments(HEADER.as_bytes()).unwrap().is_some());
-        let at_opening_state = format!("{HEADER}{OPENING_STATE}");
-        let parsed = self::read(&at_opening_state).unwrap();
-        assert!(parsed.opening_state.is_some());
-        assert!(parsed.opening.is_none());
-        let ends_on_actions = format!("{HEADER}{OPENING}{}{}", state(1, 4800), actions(1, "[]"));
-        assert!(read_ok(&ends_on_actions));
-    }
-
-    #[test]
-    fn segments_alternate_and_count_up() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let skipped = format!("{HEADER}{OPENING}{}", state(2, 4800));
-        assert!(
-            read(&skipped)
-                .unwrap_err()
-                .contains("the stream expects state round 1")
-        );
-        let doubled = format!("{HEADER}{OPENING}{}{}", state(1, 4800), state(2, 4800));
-        assert!(
-            read(&doubled)
-                .unwrap_err()
-                .contains("the stream expects action round 1")
-        );
-        for first in [1, 7] {
-            let suffix = format!(
-                "{HEADER}{}{}{}",
-                state(first, 4800),
-                actions(first, "[]"),
-                state(first + 1, 4800)
-            );
-            let captured = read(&suffix).unwrap();
-            assert!(captured.opening_state.is_none());
-            assert!(captured.opening.is_none());
-            assert_eq!(captured.rounds[0].round, first);
-            assert!(!read_ok(&format!("{suffix}{}", actions(first + 2, "[]"))));
-            assert!(!read_ok(&format!(
-                "{HEADER}{}{}{}",
-                state(first, 4800),
-                actions(first, "[]"),
-                state(first + 2, 4800)
-            )));
-        }
-        let action_before_opening_state = format!("{HEADER}{}", actions(0, "[]"));
-        assert!(!read_ok(&action_before_opening_state));
-    }
-
-    #[test]
-    fn nothing_follows_a_concession() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let conceded = format!(
-            "{HEADER}{OPENING}{}{}",
-            state(1, 4800),
-            actions(1, "[{type: concede}]")
-        );
-        assert!(read_ok(&conceded));
-        let continued = format!("{conceded}{}", state(2, 4800));
-        assert!(
-            read(&continued)
-                .unwrap_err()
-                .contains("follows a concession")
-        );
-        let decided_after = format!(
-            "{HEADER}{OPENING}{}{}",
-            state(1, 4800),
-            actions(1, "[{type: concede}, {type: unlock_unit, unit: 9}]")
-        );
-        assert!(
-            read(&decided_after)
-                .unwrap_err()
-                .contains("round 1 red decides after conceding")
-        );
-    }
-
-    #[test]
-    fn nothing_follows_a_destroyed_reactor_core() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let ended = format!(
-            "{HEADER}{OPENING}{}{}{}",
-            state(1, 4800),
-            actions(1, "[]"),
-            state(2, 0)
-        );
-        assert!(read_ok(&ended));
-        let continued = format!("{ended}{}", actions(2, "[]"));
-        assert!(
-            read(&continued)
-                .unwrap_err()
-                .contains("follows a destroyed reactor core")
-        );
-    }
-
-    /// A match a fight has just ended is written as one a reader takes: its
-    /// stream stops on the state that destroyed a reactor core, with no
-    /// decisions after it.
-    #[test]
-    fn a_match_ended_by_a_fight_is_written_without_a_round_after_it() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let side = || super::MatchSide {
-            elo_score: None,
-            name: "player".to_owned(),
-            opening: super::Opening {
-                choose: None,
-                offers: Vec::new(),
-            },
-            constructions: Vec::new(),
-            tech_loadout: std::collections::BTreeMap::new(),
-            reactor_core: Some(4500),
-            seed: None,
-        };
-        let state = |round, blue| super::Turn {
-            round,
-            state: super::State {
-                random_state: [0; 4],
-                reinforce_pool: crate::r#match::PoolDelta::default(),
-                reinforce_offers: None,
-                blue: super::SideState {
-                    reactor_core: blue,
-                    ..Default::default()
-                },
-                red: super::SideState {
-                    reactor_core: 4800,
-                    ..Default::default()
-                },
-            },
-            actions: super::TurnActions::default(),
-        };
-        let ended = super::Match {
-            source: super::Source::Simulator,
-            reinforce: true,
-            max_round: 40,
-            result: None,
-            has_opening: true,
-            game_build: crate::CompiledCatalog::test_mechabellum()
-                .build
-                .as_str()
-                .to_owned(),
-            map_id: 1021,
-            seed: 1,
-            blue: side(),
-            red: side(),
-            turns: vec![state(1, 4800), state(2, 0)],
-        };
-        let written = super::canonical_yaml(&ended).unwrap();
-        let segments = read(&written).unwrap();
-        assert_eq!(segments.rounds.len(), 2);
-        assert!(segments.rounds[0].actions.is_some());
-        assert!(segments.rounds[1].actions.is_none(), "{written}");
-    }
-
-    /// A state segment is the position a round opens with, so no decision of
-    /// that round can have left a release on its panel.
-    #[test]
-    fn a_state_segment_carries_no_release() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let released = format!(
-            "{HEADER}{OPENING}---\nkind: state\nround: 1\nblue:\n  battle_skills:\n  - {{index: 0, id: 900001, cooldown: 0, release: {{order: 1, target: {{unit: 4}}}}}}\n"
-        );
-        assert!(
-            read(&released)
-                .unwrap_err()
-                .contains("round 1 state carries a release")
-        );
-    }
-
-    /// The spelling follows the three rules and says what the value says.
-    #[test]
-    fn a_segment_is_spelled_by_shape() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let block = "kind: state\nround: 3\nreinforce_offers:\n- 1033115\n- 1031122\nblue:\n  shop:\n    unlocked_units:\n    - 2\n    - 10\n    buys_remaining: 2\n  next_index:\n    unit: 7\n    contraption: 0\n  units:\n  - type: vortex\n    index: 0\n    position:\n      x: -120\n      y: -100\n  constructions: []\nred:\n  units:\n  - type: release_commander_skill\n    target:\n      area:\n      - x: 197\n        y: -40\n  - type: concede\n";
-        let value: yaml_serde::Value = yaml_serde::from_str(block).unwrap();
-        let spelled = crate::spelling::document(&value).unwrap();
-        assert_eq!(
-            spelled,
-            "kind: state\nround: 3\nreinforce_offers: [1033115, 1031122]\nblue:\n\
-             \x20 shop:\n    unlocked_units: [2, 10]\n    buys_remaining: 2\n\
-             \x20 next_index: {unit: 7, contraption: 0}\n  units:\n\
-             \x20 - {type: vortex, index: 0, position: {x: -120, y: -100}}\n\
-             \x20 constructions: []\nred:\n  units:\n\
-             \x20 - {type: release_commander_skill, target: {area: [{x: 197, y: -40}]}}\n\
-             \x20 - {type: concede}\n"
-        );
-        assert_eq!(
-            yaml_serde::from_str::<yaml_serde::Value>(&spelled).unwrap(),
-            value
-        );
-    }
-
-    /// Integer keys, as a tech loadout has, are written bare.
-    #[test]
-    fn a_tech_loadout_row_is_one_line() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let value: yaml_serde::Value = yaml_serde::from_str(
-            "blue:\n  tech_loadout:\n    1: [1001, 1105]\n    2001: [32001]\n",
-        )
-        .unwrap();
-        assert_eq!(
-            crate::spelling::document(&value).unwrap(),
-            "blue:\n  tech_loadout:\n    1: [1001, 1105]\n    2001: [32001]\n"
-        );
-    }
-
-    #[test]
-    fn only_a_match_header_opens_a_match() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        assert!(segments(b"kind: layout\nsides: {}\n").unwrap().is_none());
-        assert!(segments(b"not: [a document").unwrap().is_none());
-        assert!(segments(b"").unwrap().is_none());
-    }
-
-    #[test]
-    fn opening_state_segment_omits_and_refuses_reinforce_choice() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let side = || super::MatchSide {
-            name: "side".into(),
-            elo_score: None,
-            opening: super::Opening {
-                choose: None,
-                offers: Vec::new(),
-            },
-            constructions: Vec::new(),
-            tech_loadout: std::collections::BTreeMap::new(),
-            reactor_core: None,
-            seed: None,
-        };
-        let mut r2 = super::State {
-            random_state: [1, 2, 3, 4],
-            blue: super::SideState {
-                random_state: [5, 6, 7, 8],
-                reactor_core: 4800,
-                tower_strengthen_levels: vec![0, 0],
-                ..Default::default()
-            },
-            red: super::SideState {
-                random_state: [9, 10, 11, 12],
-                reactor_core: 4800,
-                tower_strengthen_levels: vec![0, 0],
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        r2.set_reinforce_offers(Some(super::Offers {
-            dealt: vec![1_100_001],
-            refund: 50,
-        }));
-        let game = super::Match {
-            source: super::Source::Simulator,
-            reinforce: true,
-            max_round: 40,
-            result: None,
-            has_opening: false,
-            game_build: crate::CompiledCatalog::test_mechabellum()
-                .build
-                .as_str()
-                .to_owned(),
-            map_id: 1021,
-            seed: 1,
-            blue: side(),
-            red: side(),
-            turns: vec![super::Turn {
-                round: 2,
-                state: r2,
-                actions: super::TurnActions::default(),
-            }],
-        };
-        let written = super::canonical_yaml(&game).unwrap();
-        assert!(!written.contains("reinforce_choice"), "{written}");
-        let restored = super::read(written.as_bytes()).unwrap().unwrap();
-        assert_eq!(
-            restored.turns[0].state.blue.reinforce_choice,
-            Some(super::Offers::UNANSWERED)
-        );
-        assert_eq!(
-            restored.turns[0].state.red.reinforce_choice,
-            Some(super::Offers::UNANSWERED)
-        );
-        let explicit =
-            written.replacen("  supply: 0\n", "  supply: 0\n  reinforce_choice: -1\n", 1);
-        assert!(explicit.contains("reinforce_choice: -1"));
-        assert!(
-            super::read(explicit.as_bytes())
-                .unwrap_err()
-                .contains("reinforce_choice disagrees")
-        );
-    }
-
-    #[test]
-    fn invalid_tower_strengthen_levels_are_refused() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let valid = || super::State {
-            blue: super::SideState {
-                tower_strengthen_levels: vec![0, 0],
-                ..Default::default()
-            },
-            red: super::SideState {
-                tower_strengthen_levels: vec![0, 0],
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        valid().check_towers(true).unwrap();
-
-        let mut wrong_count = valid();
-        wrong_count.blue.tower_strengthen_levels.pop();
-        assert!(
-            wrong_count
-                .check_towers(true)
-                .unwrap_err()
-                .contains("2 levels")
-        );
-
-        let mut bad_level = valid();
-        bad_level.red.tower_strengthen_levels[1] = 5;
-        assert!(bad_level.check_towers(true).unwrap_err().contains("0..=4"));
-    }
-
-    #[test]
-    fn opening_offer_serializes_core_modify_and_refuses_mismatch() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let predicted = crate::opening::predict(
-            &crate::CompiledCatalog::test_mechabellum().economy,
-            12345,
-            1012,
-        )
-        .unwrap();
-        let offer = predicted.deal.blue[0];
-        let expected_modify = offer.core_modify().unwrap();
-        let value = yaml_serde::to_value(offer).unwrap();
-        let text = yaml_serde::to_string(&value).unwrap();
-        assert_eq!(
-            value.get("core_modify").and_then(yaml_serde::Value::as_i64),
-            Some(i64::from(expected_modify))
-        );
-        let parsed: super::OpeningOffer = yaml_serde::from_str(&text).unwrap();
-        assert_eq!(parsed, offer);
-
-        let wrong = text.replace(
-            &format!("core_modify: {expected_modify}"),
-            &format!("core_modify: {}", expected_modify + 100),
-        );
-        assert!(
-            yaml_serde::from_str::<super::OpeningOffer>(&wrong)
-                .unwrap_err()
-                .to_string()
-                .contains("core_modify")
-        );
-    }
-
-    #[test]
-    fn canonical_match_writes_compact_and_expanded_loadouts() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
-        let mut custom = economy.unit_technologies();
-        for (unit, list) in &mut custom {
-            list.truncate(super::research_limit(*unit));
-        }
-        let side = |loadout| super::MatchSide {
-            name: "side".into(),
-            elo_score: None,
-            opening: super::Opening {
-                choose: None,
-                offers: Vec::new(),
-            },
-            constructions: Vec::new(),
-            tech_loadout: loadout,
-            reactor_core: Some(4700),
-            seed: None,
-        };
-        let game = super::Match {
-            has_opening: true,
-            game_build: crate::CompiledCatalog::test_mechabellum()
-                .build
-                .as_str()
-                .to_owned(),
-            source: super::Source::Simulator,
-            reinforce: true,
-            max_round: 13,
-            map_id: 1012,
-            seed: 1,
-            blue: side(economy.unit_technologies()),
-            red: side(custom),
-            turns: Vec::new(),
-            result: None,
-        };
-        let compact = super::canonical_yaml(&game).unwrap();
-        assert!(compact.contains("reinforce: true\nmax_round: 13\n"));
-        assert!(compact.contains("tech_loadout: full"));
-        assert!(compact.contains("---\nkind: state\nround: 0\nblue:\n  reactor_core: 4700\n"));
-        assert_eq!(super::read(compact.as_bytes()).unwrap().unwrap(), game);
-
-        let expanded = super::canonical_yaml_with(&game, super::MatchFormat::Expanded).unwrap();
-        assert!(expanded.contains("  tech_loadout:\n    fortress: ["));
-        assert!(expanded.contains("round: 0\nreinforce_pool: ["));
-        assert_eq!(super::read(expanded.as_bytes()).unwrap().unwrap(), game);
-    }
-
-    #[test]
-    fn canonical_match_expanded_preserves_tower_levels_and_rejects_towers_or_size() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
-        let pred = crate::opening::predict(economy, 7, 1001).unwrap();
-        let side = || super::MatchSide {
-            name: "side".into(),
-            elo_score: None,
-            opening: super::Opening {
-                choose: Some(0),
-                offers: pred.deal.blue.clone(),
-            },
-            constructions: pred.constructions.blue.clone(),
-            tech_loadout: economy.unit_technologies(),
-            reactor_core: Some(4500),
-            seed: None,
-        };
-        let mut deployed_side: super::SideState = serde_json::from_value(serde_json::json!({
-            "random_state": [1, 2, 3, 4],
-            "reactor_core": 4500,
-            "supply": 200,
-            "unlocked_units": [],
-            "tower_strengthen_levels": [1, 2],
-            "next_index": {"unit": 2, "contraption": 2},
-            "units": [
-                {"name": "steel_ball", "index": 0, "value": 200, "position": {"x": -330, "y": 50}, "rotated": true},
-                {"name": "steel_ball", "index": 1, "value": 200, "position": {"x": -330, "y": 150}},
-            ],
-            "constructions": pred.constructions.blue.clone(),
-            "contraptions": [
-                {"name": "shield", "index": 0, "position": {"x": 0, "y": -80}},
-                {"name": "interceptor", "index": 1, "position": {"x": 60, "y": -80}},
-            ],
-        }))
-        .unwrap();
-        deployed_side.shop = super::Allowances {
-            buys_remaining: 2,
-            unlocks_remaining: 1,
-            contraptions_remaining: 8,
-        };
-        let game = super::Match {
-            has_opening: true,
-            game_build: crate::CompiledCatalog::test_mechabellum()
-                .build
-                .as_str()
-                .to_owned(),
-            source: super::Source::Simulator,
-            reinforce: true,
-            max_round: 40,
-            map_id: 1001,
-            seed: 7,
-            blue: side(),
-            red: side(),
-            turns: vec![super::Turn {
-                round: 1,
-                state: super::State {
-                    random_state: [5, 6, 7, 8],
-                    reinforce_pool: super::PoolDelta::default(),
-                    reinforce_offers: None,
-                    blue: deployed_side.clone(),
-                    red: deployed_side,
-                },
-                actions: super::TurnActions::default(),
-            }],
-            result: None,
-        };
-        let expanded = super::canonical_yaml_with(&game, super::MatchFormat::Expanded).unwrap();
-        assert!(expanded.contains("tower_strengthen_levels: [1, 2]"));
-        assert!(!expanded.contains("  towers:"));
-        assert!(!expanded.contains("size:"));
-        assert_eq!(super::read(expanded.as_bytes()).unwrap().unwrap(), game);
-
-        for broken in [
-            expanded.replace(
-                "rotated: true}",
-                "rotated: true, size: {width: 20, depth: 50}}",
-            ),
-            expanded.replace(
-                "  tower_strengthen_levels: [1, 2]\n",
-                "  towers:\n  - {name: energy_tower, index: 0, position: {x: -140, y: -170}, level: 1}\n",
-            ),
-        ] {
-            assert!(super::read(broken.as_bytes()).is_err(), "{broken}");
-        }
-    }
-
-    fn pool_fixture_match(reinforce: bool) -> super::Match {
-        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
-        let initial = crate::reinforcement::initial_members(7).unwrap();
-        let group1 = [30101, 30102, 30104, 30105];
-        let removed = *group1
-            .iter()
-            .find(|id| initial.contains(id))
-            .expect("group-1 card in seed 7 initial pool");
-        let added = *group1
-            .iter()
-            .find(|id| !initial.contains(id))
-            .expect("group-1 card outside seed 7 initial pool");
-        let side = || super::MatchSide {
-            name: "side".into(),
-            elo_score: None,
-            opening: super::Opening {
-                choose: None,
-                offers: Vec::new(),
-            },
-            constructions: Vec::new(),
-            tech_loadout: economy.unit_technologies(),
-            reactor_core: Some(4500),
-            seed: None,
-        };
-        let side_state = || super::SideState {
-            random_state: [1, 2, 3, 4],
-            reactor_core: 4500,
-            supply: 200,
-            shop: super::Allowances {
-                buys_remaining: 2,
-                unlocks_remaining: 1,
-                contraptions_remaining: 8,
-            },
-            next_index: super::NextIndex {
-                unit: 0,
-                contraption: 0,
-            },
-            tower_strengthen_levels: vec![0, 0],
-            ..Default::default()
-        };
-        let delta = if reinforce {
-            super::PoolDelta {
-                removed: vec![removed],
-                added: vec![added],
-            }
-        } else {
-            super::PoolDelta::default()
-        };
-        super::Match {
-            has_opening: true,
-            game_build: crate::CompiledCatalog::test_mechabellum()
-                .build
-                .as_str()
-                .to_owned(),
-            source: super::Source::Simulator,
-            reinforce,
-            max_round: 40,
-            map_id: 1001,
-            seed: 7,
-            blue: side(),
-            red: side(),
-            turns: vec![
-                super::Turn {
-                    round: 1,
-                    state: super::State {
-                        random_state: [1, 2, 3, 4],
-                        reinforce_pool: super::PoolDelta::default(),
-                        reinforce_offers: None,
-                        blue: side_state(),
-                        red: side_state(),
-                    },
-                    actions: super::TurnActions::default(),
-                },
-                super::Turn {
-                    round: 2,
-                    state: super::State {
-                        random_state: [5, 6, 7, 8],
-                        reinforce_pool: delta,
-                        reinforce_offers: None,
-                        blue: side_state(),
-                        red: side_state(),
-                    },
-                    actions: super::TurnActions::default(),
-                },
-            ],
-            result: None,
-        }
-    }
-
-    #[test]
-    fn expanded_reinforce_pool_round_trips() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let game = pool_fixture_match(true);
-        let expanded = super::canonical_yaml_with(&game, super::MatchFormat::Expanded).unwrap();
-        assert_eq!(expanded.matches("reinforce_pool: [").count(), 3);
-        assert_eq!(super::read(expanded.as_bytes()).unwrap().unwrap(), game);
-
-        let no_reinforce = pool_fixture_match(false);
-        let no_reinforce_expanded =
-            super::canonical_yaml_with(&no_reinforce, super::MatchFormat::Expanded).unwrap();
-        assert!(!no_reinforce_expanded.contains("reinforce_pool"));
-        assert_eq!(
-            super::read(no_reinforce_expanded.as_bytes())
-                .unwrap()
-                .unwrap(),
-            no_reinforce
-        );
-    }
-
-    #[test]
-    fn expanded_reinforce_pool_refuses_invalid_lists() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let game = pool_fixture_match(true);
-        let expanded = super::canonical_yaml_with(&game, super::MatchFormat::Expanded).unwrap();
-        let no_reinforce = pool_fixture_match(false);
-        let no_reinforce_expanded =
-            super::canonical_yaml_with(&no_reinforce, super::MatchFormat::Expanded).unwrap();
-
-        let initial = crate::reinforcement::initial_members(7).unwrap();
-        let first_card = crate::names::card::name::<yaml_serde::Error>(initial[0]).unwrap();
-        let second_card = crate::names::card::name::<yaml_serde::Error>(initial[1]).unwrap();
-        let group1 = [30101, 30102, 30104, 30105];
-        let mut with_group_dup = initial;
-        let extra = *group1
-            .iter()
-            .find(|id| !with_group_dup.contains(id))
-            .expect("spare group-1 card");
-        with_group_dup.push(extra);
-        with_group_dup.sort_unstable();
-        let dup_names: Vec<_> = with_group_dup
-            .iter()
-            .map(|id| crate::names::card::name::<yaml_serde::Error>(*id).unwrap())
-            .collect();
-        let dup_line = format!("reinforce_pool: [{}]", dup_names.join(", "));
-        let initial_line = expanded
-            .lines()
-            .find(|line| line.starts_with("reinforce_pool: ["))
-            .unwrap();
-
-        for invalid in [
-            no_reinforce_expanded.replace(
-                "round: 0\n",
-                &format!("round: 0\nreinforce_pool: [{first_card}]\n"),
-            ),
-            expanded.replace(
-                &format!("[{first_card}, {second_card}"),
-                &format!("[{second_card}, {first_card}"),
-            ),
-            expanded.replace(&format!("[{first_card}, "), "[no_such_card, "),
-            expanded.replacen(initial_line, &dup_line, 1),
-            expanded.replacen(&format!("[{first_card}, "), "[", 1),
-            super::canonical_yaml(&game).unwrap().replace(
-                "round: 0\n",
-                &format!("round: 0\nreinforce_pool:\n  removed: [{first_card}]\n"),
-            ),
-        ] {
-            assert!(super::read(invalid.as_bytes()).is_err(), "{invalid}");
-        }
-    }
-
-    #[test]
-    fn expanded_match_does_not_expand_standing_oil_and_rejects_sub_effects() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let mut game = pool_fixture_match(false);
-        let mut grid_rows = std::collections::BTreeMap::new();
-        grid_rows.insert(0, Vec::new());
-        grid_rows.insert(
-            2,
-            vec![
-                240, 1020, 2046, 2046, 4095, 4095, 1023, 511, 254, 126, 60, 48,
-            ],
-        );
-        let standing_oil_id = crate::CompiledCatalog::test_mechabellum().standing_oil_skills()[0];
-        game.turns[0]
-            .state
-            .blue
-            .battle_skills
-            .push(super::PanelSkill {
-                index: 0,
-                id: standing_oil_id,
-                cooldown: 1,
-                standing: vec![crate::layout::Standing::Oil(crate::layout::OilArea {
-                    control_points: vec![
-                        crate::layout::Position { x: -24, y: 11 },
-                        crate::layout::Position { x: 80, y: 1 },
-                    ],
-                    grid_rows,
-                })],
-                release: None,
-            });
-        game.turns[0]
-            .state
-            .red
-            .battle_skills
-            .push(super::PanelSkill {
-                index: 0,
-                id: standing_oil_id,
-                cooldown: 1,
-                standing: vec![crate::layout::Standing::Oil(crate::layout::OilArea {
-                    control_points: vec![
-                        crate::layout::Position { x: -30, y: 20 },
-                        crate::layout::Position { x: 30, y: 20 },
-                    ],
-                    grid_rows: std::collections::BTreeMap::new(),
-                })],
-                release: None,
-            });
-
-        let expanded = super::canonical_yaml_with(&game, super::MatchFormat::Expanded).unwrap();
-        assert!(!expanded.contains("sub_effects:"));
-        assert_eq!(super::read(expanded.as_bytes()).unwrap().unwrap(), game);
-
-        let tampered = expanded.replace(
-            "control_points: [{x: -30, y: 20}, {x: 30, y: 20}]",
-            "control_points: [{x: -30, y: 20}, {x: 30, y: 20}]\n      sub_effects: []",
-        );
-        assert_ne!(tampered, expanded);
-        assert!(super::read(tampered.as_bytes()).is_err());
-    }
-}
-
 #[cfg(test)]
 mod unit_tests {
     use super::*;
     use std::sync::Arc;
 
-    fn reference_catalog() -> Arc<crate::CompiledCatalog> {
-        Arc::new(
-            crate::CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
-                .expect("sandbox pack compiles"),
-        )
-    }
-
     #[test]
-    fn parse_match_with_segments_parses_once_and_preserves_header_and_actions() {
-        let catalog = reference_catalog();
+    fn parse_raw_match_with_segments_json_preserves_header_and_actions_without_policy() {
+        let pack = mechcore_modpack::testing::sandbox_pack();
+        let rules = pack.compiled_rules();
+        let (_, mode) = rules.rules.single_mode().unwrap().unwrap();
+        let mode_ids = rules.resolve_single_mode_ids().unwrap().unwrap();
+        let refs = Arc::new(
+            crate::ModeReferenceTable::from_mode(&rules, mode, &mode_ids)
+                .expect("build passive mode reference table"),
+        );
+        let sniper_id = rules.units["sniper"].id;
         let side = |name: &str| MatchSide {
             name: name.to_owned(),
             elo_score: None,
@@ -3844,14 +2246,13 @@ mod unit_tests {
             reactor_core: None,
             seed: None,
         };
-        let sniper_id = catalog.units["sniper"].id;
         let game = Match {
             has_opening: false,
-            game_build: catalog.build.clone(),
+            game_build: rules.build.clone(),
             source: Source::Simulator,
             reinforce: false,
             max_round: 10,
-            map_id: 1021,
+            map_id: 1,
             seed: 7,
             blue: side("blue"),
             red: side("red"),
@@ -3879,21 +2280,19 @@ mod unit_tests {
             }],
             result: None,
         };
-        let yaml = catalog
-            .canonical_match_yaml(&game)
-            .expect("serialize reference match");
+        let yaml = crate::scope_document(&rules, Some(&refs), || {
+            canonical_yaml_with_pools(&game, MatchFormat::Compact, None, &[None])
+        })
+        .expect("serialize structural match");
 
-        let (parsed, segments) = catalog
-            .parse_match_with_segments(yaml.as_bytes())
-            .expect("parse match with segments")
-            .expect("is a match");
-        let parsed_plain = catalog
-            .parse_match_yaml(yaml.as_bytes())
-            .expect("parse match yaml")
-            .expect("is a match");
-        assert_eq!(parsed, parsed_plain);
+        let raw = crate::scope_document(&rules, Some(&refs), || {
+            parse_raw_match_stream(yaml.as_bytes(), true)
+        })
+        .expect("parse raw match with segments")
+        .expect("is a match");
+        let segments = raw.segments_json.expect("segments json");
         assert_eq!(segments.header["kind"], "match");
-        assert_eq!(segments.header["build"], catalog.build);
+        assert_eq!(segments.header["build"], rules.build);
         assert!(!segments.has_opening_state);
         assert!(segments.opening.is_none());
         assert_eq!(segments.rounds.len(), 1);
@@ -3901,24 +2300,23 @@ mod unit_tests {
         let actions = segments.rounds[0]
             .actions
             .as_ref()
-            .expect("round 1 has actions");
+            .expect("round 1 actions");
         assert_eq!(actions["blue"][0]["type"], "unlock_unit");
         assert_eq!(actions["blue"][0]["name"], "sniper");
         assert!(segments.result.is_none());
 
-        // Non-match document returns Ok(None).
         assert!(
-            catalog
-                .parse_match_with_segments(b"kind: layout\nround: 1\n")
-                .expect("non-match")
-                .is_none()
+            crate::scope_document(&rules, Some(&refs), || {
+                parse_raw_match_stream(b"kind: layout\nround: 1\n", true)
+            })
+            .expect("non-match")
+            .is_none()
         );
-
-        // Wrong build fails closed.
-        let wrong_build = yaml.replace(&format!("build: {}", catalog.build), "build: 9.9.9");
-        let err = catalog
-            .parse_match_with_segments(wrong_build.as_bytes())
-            .unwrap_err();
+        let wrong_build = yaml.replace(&format!("build: {}", rules.build), "build: 9.9.9");
+        let err = crate::scope_document(&rules, Some(&refs), || {
+            parse_raw_match_stream(wrong_build.as_bytes(), true)
+        })
+        .unwrap_err();
         assert!(err.contains("9.9.9"), "{err}");
     }
 

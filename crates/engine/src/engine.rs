@@ -10,9 +10,9 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock, atomic::AtomicBool};
 
 use mechcore_document::{
-    CompiledCatalog, Fight, Layout,
-    r#match::{Match, MatchFormat, State, TurnActions},
-    project::Deployment,
+    CompiledCatalog, Fight, Layout, Position,
+    r#match::{Match, MatchFormat, MatchSegmentsJson, SideState, State, Stated, TurnActions},
+    migrate::MigrationReport,
     standalone::StandaloneState,
 };
 #[cfg(feature = "archive")]
@@ -26,12 +26,16 @@ use serde_json::Value;
 #[cfg(feature = "archive")]
 use crate::simulate::SimulationComparison;
 #[cfg(feature = "timeline")]
+use crate::timeline::{self, ComputedRound, PreparedSession, RoundSpec};
 use crate::{
     document::DocumentKind,
-    timeline::{self, ComputedRound, PreparedSession, RoundSpec},
-};
-use crate::{
     error::{Error, Result},
+    mode::{
+        StandardMode,
+        migrate::MigratedMatch,
+        project::{Deployment, ProjectedLayout},
+        rules::BoardGeometry,
+    },
     outcome,
     simulate::{
         self, ObservationOutput, ObservationPlan, Parallelism, Record, SimulationOptions,
@@ -71,10 +75,12 @@ struct ExportedAssetsRef<'a> {
     i18n: &'a BTreeMap<String, Value>,
 }
 
-/// Top-level pack-bound engine facade holding a compiled [`SimulationCatalog`].
+/// Top-level pack-bound engine facade holding a compiled [`SimulationCatalog`]
+/// and optional single-mode [`StandardMode`] context.
 #[derive(Clone, Debug)]
 pub struct MechEngine {
     simulation: Arc<SimulationCatalog>,
+    mode: std::result::Result<Arc<StandardMode>, String>,
     assets: AssetSource,
 }
 
@@ -122,6 +128,11 @@ impl MechEngine {
 
     /// Compiles a [`MechEngine`] from an already-loaded [`ModPack`].
     ///
+    /// Validates every declared game mode up front so broken references fail
+    /// closed immediately; packs with zero or multiple valid modes still
+    /// construct cleanly for standalone `Layout`/`Fight` simulation while
+    /// mode-dependent match operations refuse missing or ambiguous mode selection.
+    ///
     /// # Errors
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] if compilation fails.
@@ -129,8 +140,12 @@ impl MechEngine {
         let simulation = SimulationCatalog::from_pack(pack)
             .map(Arc::new)
             .map_err(|error| Error::refused(error.to_string()))?;
+        let rules = &simulation.document.static_rules;
+        StandardMode::validate_all_modes(rules).map_err(Error::refused)?;
+        let mode = StandardMode::from_compiled_rules(Arc::clone(rules)).map(Arc::new);
         Ok(Self {
             simulation,
+            mode,
             assets: AssetSource::Pack {
                 pack: Arc::new(pack.clone()),
                 loaded: Arc::new(OnceLock::new()),
@@ -178,17 +193,26 @@ impl MechEngine {
         let simulation = SimulationCatalog::from_pack(&pack)
             .map(Arc::new)
             .map_err(|error| Error::refused(error.to_string()))?;
+        let rules = &simulation.document.static_rules;
+        StandardMode::validate_all_modes(rules).map_err(Error::refused)?;
+        let mode = StandardMode::from_compiled_rules(Arc::clone(rules)).map(Arc::new);
         Ok(Self {
             simulation,
+            mode,
             assets: AssetSource::Inline(None),
         })
     }
 
     /// Wraps an already-compiled [`SimulationCatalog`].
     #[must_use]
-    pub const fn from_simulation_catalog(simulation: Arc<SimulationCatalog>) -> Self {
+    pub fn from_simulation_catalog(simulation: Arc<SimulationCatalog>) -> Self {
+        let rules = &simulation.document.static_rules;
+        let mode = StandardMode::validate_all_modes(rules)
+            .and_then(|()| StandardMode::from_compiled_rules(Arc::clone(rules)))
+            .map(Arc::new);
         Self {
             simulation,
+            mode,
             assets: AssetSource::Inline(None),
         }
     }
@@ -303,10 +327,38 @@ impl MechEngine {
         &self.simulation.document.build
     }
 
-    /// Resolves this pack's default map ID for layouts that omit `map_id`.
+    /// Active single-mode [`StandardMode`] context, if this pack declares
+    /// exactly one unambiguous mode.
+    #[must_use]
+    pub fn try_mode(&self) -> Option<&Arc<StandardMode>> {
+        self.mode.as_ref().ok()
+    }
+
+    /// Requires this pack's single unambiguous [`StandardMode`] context.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] if the pack declares zero
+    /// modes, declares multiple modes (ambiguous), or failed mode compilation.
+    pub fn mode(&self) -> Result<&Arc<StandardMode>> {
+        self.mode
+            .as_ref()
+            .map_err(|err| Error::refused(err.clone()))
+    }
+
+    /// Resolves this pack's default map ID for documents that omit `map_id`
+    /// (scenario ID when a single mode is active, else physical map ID).
     #[must_use]
     pub fn default_map_id(&self) -> Option<i32> {
-        Some(self.catalog().default_map_id())
+        self.try_mode()
+            .map(|mode| mode.default_map_id())
+            .or_else(|| {
+                self.catalog()
+                    .ids
+                    .maps
+                    .get(self.catalog().default_physical_map())
+                    .copied()
+            })
     }
 
     /// Identity and content fingerprint of the loaded pack.
@@ -323,10 +375,15 @@ impl MechEngine {
         }
     }
 
-    /// Executes `f` with this engine's [`CompiledCatalog`] bound on the current thread
-    /// for document serde helpers.
+    /// Executes `f` with this engine's static [`mechcore_modpack::CompiledRules`]
+    /// and optional passive [`mechcore_document::ModeReferenceTable`] bound on
+    /// the current thread for `mechcore-document` serde helpers.
     pub fn scope<R>(&self, f: impl FnOnce() -> R) -> R {
-        CompiledCatalog::scope(self.catalog(), f)
+        mechcore_document::scope_document(
+            &self.simulation.document.static_rules,
+            self.mode.as_ref().ok().map(|mode| &mode.name_refs),
+            f,
+        )
     }
 
     /// Validates that an optional caller-declared build matches this engine's pack.
@@ -388,8 +445,8 @@ impl MechEngine {
     ///
     /// # Errors
     ///
-    /// Returns [`crate::error::ErrorKind::Refused`] when any decision or placement
-    /// violates the pack's rules.
+    /// Returns [`crate::error::ErrorKind::Refused`] when no active mode is
+    /// available or any decision/placement violates the pack's rules.
     pub fn project_match(
         &self,
         opening: &State,
@@ -398,17 +455,261 @@ impl MechEngine {
         map_id: i32,
         seed: i32,
     ) -> Result<Deployment> {
-        self.scope(|| {
-            mechcore_document::project::deployment(
-                &self.catalog().economy,
-                opening,
-                actions,
-                round,
-                map_id,
-                seed,
-            )
+        let mode = self.mode()?;
+        mode.project_deployment(opening, actions, round, map_id, seed)
             .map_err(Error::refused)
-        })
+    }
+
+    /// Reads a match document's stated opening and turns under this pack's active mode.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] when mode or parsing fails.
+    pub fn stated_match(&self, bytes: &[u8]) -> Result<Option<Stated>> {
+        self.mode()?.stated_match(bytes).map_err(Error::refused)
+    }
+
+    /// Parses a `kind: match` YAML document under this pack's active mode.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] when mode or parsing fails.
+    pub fn parse_match_yaml(&self, bytes: &[u8]) -> Result<Option<Match>> {
+        self.mode()?.parse_match_yaml(bytes).map_err(Error::refused)
+    }
+
+    /// Parses a `kind: match` YAML document once, returning both the typed
+    /// [`Match`] and its raw JSON header/action segments.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] when mode or parsing fails.
+    pub fn parse_match_with_segments(
+        &self,
+        bytes: &[u8],
+    ) -> Result<Option<(Match, MatchSegmentsJson)>> {
+        self.mode()?
+            .parse_match_with_segments(bytes)
+            .map_err(Error::refused)
+    }
+
+    /// Serializes a [`Match`] into canonical compact YAML.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] on mode or serialization errors.
+    pub fn canonical_match_yaml(&self, game: &Match) -> Result<String> {
+        self.mode()?
+            .canonical_match_yaml(game)
+            .map_err(Error::refused)
+    }
+
+    /// Parses a standalone `kind: state` YAML document under this pack's active mode.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] on mode or parse errors.
+    pub fn parse_standalone_state_yaml(&self, bytes: &[u8]) -> Result<StandaloneState> {
+        self.mode()?
+            .parse_standalone_state_yaml(bytes)
+            .map_err(Error::refused)
+    }
+
+    /// Parses a standalone `kind: state` JSON value under this pack's active mode.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] on mode or parse errors.
+    pub fn parse_standalone_state_json(&self, value: &Value) -> Result<StandaloneState> {
+        self.mode()?
+            .parse_standalone_state_json(value)
+            .map_err(Error::refused)
+    }
+
+    /// Returns whether `state` is a clean round-opening checkpoint.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] if no active mode is available.
+    pub fn standalone_is_round_opening(&self, state: &StandaloneState) -> Result<bool> {
+        Ok(self.mode()?.standalone_is_round_opening(state))
+    }
+
+    /// Extracts the standalone opening state of `round` from `game`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] on mode or extraction errors.
+    pub fn standalone_from_match_round(&self, game: &Match, round: i32) -> Result<StandaloneState> {
+        self.mode()?
+            .standalone_from_match_round(game, round)
+            .map_err(Error::refused)
+    }
+
+    /// Serializes a standalone state into a pure JSON `kind: state` object.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] on mode or serialization errors.
+    pub fn standalone_to_json_value(
+        &self,
+        state: &StandaloneState,
+        format: MatchFormat,
+        runtime_fields: bool,
+    ) -> Result<Value> {
+        self.mode()?
+            .standalone_to_json_value(state, format, runtime_fields)
+            .map_err(Error::refused)
+    }
+
+    /// Builds an expanded pure-JSON `problem` object for a standalone state.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] on mode or serialization errors.
+    pub fn standalone_problem_json(
+        &self,
+        state: &StandaloneState,
+        ref_id: Option<&str>,
+    ) -> Result<Value> {
+        self.mode()?
+            .standalone_problem_json(state, ref_id)
+            .map_err(Error::refused)
+    }
+
+    /// Builds an expanded pure-JSON `problem` object for `target_round` in `game`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] on mode, lookup, or normalization errors.
+    pub fn match_problem_json(
+        &self,
+        game: &Match,
+        target_round: i32,
+        ref_id: Option<&str>,
+    ) -> Result<Value> {
+        self.mode()?
+            .match_problem_json(game, target_round, ref_id)
+            .map_err(Error::refused)
+    }
+
+    /// Normalizes a `kind: match` YAML document into canonical compact or expanded form.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] on mode, parsing, or normalization errors.
+    pub fn normalize_match_yaml(&self, bytes: &[u8], format: MatchFormat) -> Result<String> {
+        self.mode()?
+            .normalize_match_yaml(bytes, format)
+            .map_err(Error::refused)
+    }
+
+    /// Migrates one playable round of a `kind: match` YAML document onto this pack's build.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] on mode or migration errors.
+    pub fn migrate_match_turn_with_report(
+        &self,
+        bytes: &[u8],
+        round: Option<i32>,
+    ) -> Result<(MigratedMatch, MigrationReport)> {
+        self.mode()?
+            .migrate_match_turn_with_report(bytes, round)
+            .map_err(Error::refused)
+    }
+
+    /// Projects one round of a `kind: match` YAML document into its starting combat layout.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] on mode or projection errors.
+    pub fn project_match_layout_bytes(
+        &self,
+        bytes: &[u8],
+        round: Option<i32>,
+    ) -> Result<ProjectedLayout> {
+        self.mode()?
+            .project_match_layout_bytes(bytes, round)
+            .map_err(Error::refused)
+    }
+
+    /// Projects a `layout`, `fight`, or `match` YAML document into its starting
+    /// combat [`Layout`], migrating older builds automatically.
+    ///
+    /// `layout` and `fight` run purely against static [`mechcore_modpack::CompiledRules`]
+    /// without requiring any game mode; `match` delegates to the active [`StandardMode`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] on unsupported kind, parse,
+    /// migration, mode, or projection errors.
+    pub fn layout_from_document(
+        &self,
+        kind: DocumentKind,
+        bytes: &[u8],
+        round: Option<i32>,
+    ) -> Result<ProjectedLayout> {
+        let rules = &self.simulation.document.static_rules;
+        match kind {
+            DocumentKind::Layout => {
+                let stated =
+                    mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
+                let layout = if rules.is_current_build(stated.as_deref()) {
+                    mechcore_document::parse_layout_yaml_with(rules, bytes)
+                        .map_err(Error::refused)?
+                } else {
+                    mechcore_document::migrate::migrate_layout_with_report_in(rules, bytes)
+                        .map_err(Error::refused)?
+                        .0
+                };
+                Ok(ProjectedLayout {
+                    layout,
+                    warnings: Vec::new(),
+                })
+            }
+            DocumentKind::Fight => {
+                let stated =
+                    mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
+                let layout = if rules.is_current_build(stated.as_deref()) {
+                    let fight = mechcore_document::parse_fight_yaml_with(rules, bytes)
+                        .map_err(Error::refused)?;
+                    mechcore_document::fight::project(&fight)
+                } else {
+                    mechcore_document::migrate::migrate_fight_layout_in(rules, bytes)
+                        .map_err(Error::refused)?
+                };
+                Ok(ProjectedLayout {
+                    layout,
+                    warnings: Vec::new(),
+                })
+            }
+            DocumentKind::Match => self.project_match_layout_bytes(bytes, round),
+            _ => Err(Error::refused(format!(
+                "cannot project a combat layout from a {} document",
+                kind.name()
+            ))),
+        }
+    }
+
+    /// Captures deployment occupancy geometry for `state` on the active mode's default 1v1 map.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] if no active mode or default 1v1 map exists.
+    pub fn board_geometry(&self, state: &SideState) -> Result<BoardGeometry> {
+        self.mode()?.board_geometry(state).map_err(Error::refused)
+    }
+
+    /// Validates whether `area` is legal for battle skill `skill_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] on mode, skill, or area errors.
+    pub fn validate_battle_skill_area(&self, skill_id: i32, area: &[Position]) -> Result<()> {
+        self.mode()?
+            .validate_battle_skill_area(skill_id, area)
+            .map_err(Error::refused)
     }
 
     // ---- Simulation & outcomes ----
@@ -567,13 +868,14 @@ impl MechEngine {
 
     // ---- State & match progression ----
 
-    /// Builds a stateless [`StateContext`] bound to this engine's pack.
+    /// Builds a stateless [`StateContext`] bound to this engine's pack and active mode.
     ///
     /// # Errors
     ///
-    /// Returns [`crate::error::ErrorKind::Refused`] on build mismatch.
+    /// Returns [`crate::error::ErrorKind::Refused`] on missing/ambiguous mode or build mismatch.
     pub fn state_context(&self, state: StandaloneState) -> Result<StateContext> {
-        StateContext::from_standalone_with(Arc::clone(&self.simulation), state)
+        let mode = Arc::clone(self.mode()?);
+        StateContext::from_standalone_in_mode(Arc::clone(&self.simulation), mode, state)
     }
 
     /// Parses a JSON `kind: state` object into a [`StateContext`] bound to this pack.
@@ -581,43 +883,45 @@ impl MechEngine {
     /// # Errors
     ///
     /// Returns [`crate::error::ErrorKind::Usage`] for non-objects or
-    /// [`crate::error::ErrorKind::Refused`] on parse/build failures.
+    /// [`crate::error::ErrorKind::Refused`] on mode or parse/build failures.
     pub fn state_context_from_json(&self, value: &Value) -> Result<StateContext> {
-        StateContext::from_json_state_with(Arc::clone(&self.simulation), value)
+        let mode = Arc::clone(self.mode()?);
+        StateContext::from_json_state_in_mode(Arc::clone(&self.simulation), mode, value)
     }
 
     /// Parses a YAML `kind: state` document into a [`StateContext`] bound to this pack.
     ///
     /// # Errors
     ///
-    /// Returns [`crate::error::ErrorKind::Refused`] on parse/build failures.
+    /// Returns [`crate::error::ErrorKind::Refused`] on mode or parse/build failures.
     pub fn state_context_from_yaml(&self, bytes: &[u8]) -> Result<StateContext> {
-        let state = self
-            .catalog()
+        let mode = Arc::clone(self.mode()?);
+        let state = mode
             .parse_standalone_state_yaml(bytes)
             .map_err(Error::refused)?;
-        self.state_context(state)
+        StateContext::from_standalone_in_mode(Arc::clone(&self.simulation), mode, state)
     }
 
     /// Deals a new 1v1 [`MatchGame`] in memory bound to this engine's pack.
     ///
     /// # Errors
     ///
-    /// Propagates invalid seed/map/option refusals.
+    /// Propagates missing/ambiguous mode or invalid seed/map/option refusals.
     pub fn new_match(
         &self,
         seed: Option<i32>,
         map: Option<i32>,
         options: MatchOptions,
     ) -> Result<MatchGame> {
-        MatchGame::new_match_with(Arc::clone(&self.simulation), seed, map, options)
+        let mode = Arc::clone(self.mode()?);
+        MatchGame::new_match_in_mode(Arc::clone(&self.simulation), mode, seed, map, options)
     }
 
     /// Loads a `kind: match` file from disk and reopens `round` under this pack.
     ///
     /// # Errors
     ///
-    /// Propagates I/O or reopen validation errors.
+    /// Propagates I/O, mode, or reopen validation errors.
     pub fn load_match_file(
         &self,
         path: &Path,
@@ -625,8 +929,10 @@ impl MechEngine {
         max_round: Option<i32>,
         base_core: Option<i32>,
     ) -> Result<MatchGame> {
-        MatchGame::load_match_file_with(
+        let mode = Arc::clone(self.mode()?);
+        MatchGame::load_match_file_in_mode(
             Arc::clone(&self.simulation),
+            mode,
             path,
             round,
             max_round,
@@ -638,7 +944,7 @@ impl MechEngine {
     ///
     /// # Errors
     ///
-    /// Propagates reopen validation errors.
+    /// Propagates mode or reopen validation errors.
     pub fn reopen_match(
         &self,
         document: Match,
@@ -646,8 +952,10 @@ impl MechEngine {
         max_round: Option<i32>,
         base_core: Option<i32>,
     ) -> Result<MatchGame> {
-        MatchGame::reopen_match_with(
+        let mode = Arc::clone(self.mode()?);
+        MatchGame::reopen_match_in_mode(
             Arc::clone(&self.simulation),
+            mode,
             document,
             round,
             max_round,
@@ -687,7 +995,15 @@ impl MechEngine {
         seed: Option<i32>,
         round_filter: Option<i32>,
     ) -> Result<PreparedSession> {
-        timeline::prepare_session_with(&self.simulation, kind, input, bytes, seed, round_filter)
+        timeline::prepare_session_with(
+            &self.simulation,
+            self.mode.as_ref().map_err(String::as_str),
+            kind,
+            input,
+            bytes,
+            seed,
+            round_filter,
+        )
     }
 
     /// Computes one round [`Timeline`] from a [`RoundSpec`].
@@ -744,7 +1060,10 @@ impl MechEngine {
 pub fn inspect_pack(
     path: impl AsRef<Path>,
 ) -> std::result::Result<mechcore_modpack::PackInspection, String> {
-    mechcore_modpack::inspect_pack_with(path, |pack| CompiledCatalog::from_pack(pack).map(|_| ()))
+    mechcore_modpack::inspect_pack_with(path, |pack| {
+        let rules = pack.try_compiled_rules()?;
+        StandardMode::validate_all_modes(&rules)
+    })
 }
 
 /// Validates a `ModPack` directory (including full static and mode cross-table
@@ -762,7 +1081,8 @@ pub fn bundle_pack_dir(
     force: bool,
 ) -> std::result::Result<mechcore_modpack::BundleReport, String> {
     mechcore_modpack::bundle_pack_dir_with(dir, out_path, force, |pack| {
-        CompiledCatalog::from_pack(pack).map(|_| ())
+        let rules = pack.try_compiled_rules()?;
+        StandardMode::validate_all_modes(&rules)
     })
 }
 
