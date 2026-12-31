@@ -1,0 +1,105 @@
+deployable: true
+max_level: 9
+formation:
+  members: 5
+  slot_size: 13
+  footprint: {width: 40, depth: 20}
+domain: ground
+size: small
+max_life: 879
+collision_radius: 4
+move_speed: 10
+rotate_speed: 120
+has_body: false
+rvo:
+  outer_radius: 5
+  inner_radius: 3
+  size: s
+  collider_priority: 4
+  priority: 0.005
+price:
+  supply: 100
+experience:
+  upgrade_exp: [750, 1690, 2671, 3368, 3908, 4349, 4722, 5046]
+  loot_exp: [20, 60, 100, 140, 180, 220, 260, 300, 340]
+core_score: 20
+main_weapon:
+  mounts: [2]
+  targets: ground
+  range: 70
+  attack_half_angle: 20
+  timing:
+    interval: 2.4
+    interval_offset: 0.3
+    backswing: 0.8
+  delivery:
+    type: projectile
+    speed: 300
+  splash_radius: 6
+  damage: 246
+technologies:
+  armor_enhancement:
+    supply: 250
+    effects:
+      - type: stat_modifiers
+        max_life_rate: 0.2
+        armor_add: [60, 120, 180, 240, 300, 360, 420, 480, 540]
+  chamber_compression:
+    supply: 250
+    effects:
+      - {type: stat_modifiers, attack_interval_add: 0.6}
+      - type: buff_trigger
+        trigger: on_battle_start
+        target: self
+        buff:
+          slug: chamber_compression
+          duration: permanent
+          step_time: 0.1
+          clear_on_emp: true
+          damage_rate: 0.065
+          stacking:
+            condition: periodic_step
+            reset_condition: on_projectile_hit
+  fire_extinguisher:
+    supply: 200
+    init_order: terrain_clear
+    effects:
+      - type: behavior
+        template: terrain_clear
+        params:
+          clear_radius: 40
+          add_collision_radius: true
+  incendiary_bomb:
+    supply: 300
+    weapon:
+      mounts: [0, 1]
+      targets: ground
+      min_range: 40
+      range: 160
+      attack_half_angle: 180
+      timing:
+        interval: 16
+      delivery:
+        type: projectile
+        count: 1
+        release_interval: 0.25
+        speed: 150
+        target_offset_radius: 10
+        pre_flight_height: 100
+        interceptible: true
+        max_life: 25920
+      splash_radius: 12
+      on_hit:
+        - type: damage
+          amount:
+            kind: flat
+            value: 0
+        - {type: spawn_terrain, kind: fire, radius: 12, life_time: 10}
+  mechanical_rage:
+    supply: 300
+    effects:
+      - {type: stat_modifiers, move_speed_add: 4, attack_interval_add: -0.8}
+  range_enhancement:
+    supply: 300
+    effects:
+      - {type: stat_modifiers, attack_range_add: 40}

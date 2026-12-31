@@ -1,0 +1,3 @@
+opening_core_hp: 300
+effects:
+  - {type: stat_modifiers, move_speed_add: 3}

@@ -1,0 +1,12 @@
+card:
+  supply: 350
+filter:
+  size: huge
+  domain: ground
+effects:
+  - type: shield
+    kind: carried_dome
+    radius: 65
+    energy: 80000
+    recover_time: 20
+    priority: 1

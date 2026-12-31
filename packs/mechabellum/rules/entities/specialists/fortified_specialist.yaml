@@ -1,0 +1,3 @@
+opening_core_hp: 300
+effects:
+  - {type: stat_modifiers, max_life_rate: 0.17}

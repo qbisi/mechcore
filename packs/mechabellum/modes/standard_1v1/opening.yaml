@@ -1,0 +1,160 @@
+default_scenario: training_base
+starters:
+  arclight-sabertooth:
+    units: [arclight, arclight, arclight, sabertooth, sabertooth]
+    core_hp_delta: -300
+  arclight-sledgehammer:
+    units: [arclight, arclight, arclight, sledgehammer, sledgehammer]
+    core_hp_delta: -200
+  arclight-steel_ball:
+    units: [arclight, arclight, arclight, steel_ball, steel_ball]
+    core_hp_delta: 300
+  crawler-fire_badger:
+    units: [crawler, crawler, crawler, fire_badger, fire_badger]
+    core_hp_delta: -100
+  crawler-mustang:
+    units: [crawler, crawler, crawler, mustang, mustang]
+    core_hp_delta: 500
+  crawler-sabertooth:
+    units: [crawler, crawler, crawler, sabertooth, sabertooth]
+    core_hp_delta: -400
+  crawler-sledgehammer:
+    units: [crawler, crawler, crawler, sledgehammer, sledgehammer]
+    core_hp_delta: -300
+  crawler-steel_ball:
+    units: [crawler, crawler, crawler, steel_ball, steel_ball]
+    core_hp_delta: 200
+  crawler-tarantula:
+    units: [crawler, crawler, crawler, tarantula, tarantula]
+    core_hp_delta: -300
+  fang-fire_badger:
+    units: [fang, fang, fang, fire_badger, fire_badger]
+    core_hp_delta: 100
+  fang-sabertooth:
+    units: [fang, fang, fang, sabertooth, sabertooth]
+    core_hp_delta: 200
+  fang-sledgehammer:
+    units: [fang, fang, fang, sledgehammer, sledgehammer]
+    core_hp_delta: 100
+  fang-steel_ball:
+    units: [fang, fang, fang, steel_ball, steel_ball]
+    core_hp_delta: 700
+  fang-tarantula:
+    units: [fang, fang, fang, tarantula, tarantula]
+    core_hp_delta: 100
+  hound-mustang:
+    units: [hound, hound, hound, mustang, mustang]
+    core_hp_delta: 400
+  hound-sabertooth:
+    units: [hound, hound, hound, sabertooth, sabertooth]
+    core_hp_delta: -300
+  hound-sledgehammer:
+    units: [hound, hound, hound, sledgehammer, sledgehammer]
+    core_hp_delta: 100
+  hound-steel_ball:
+    units: [hound, hound, hound, steel_ball, steel_ball]
+    core_hp_delta: 100
+  marksman-fire_badger:
+    units: [marksman, marksman, marksman, fire_badger, fire_badger]
+    core_hp_delta: 100
+  marksman-sledgehammer:
+    units: [marksman, marksman, marksman, sledgehammer, sledgehammer]
+    core_hp_delta: -200
+  marksman-tarantula:
+    units: [marksman, marksman, marksman, tarantula, tarantula]
+    core_hp_delta: 300
+  void_eye-fire_badger:
+    units: [void_eye, void_eye, void_eye, fire_badger, fire_badger]
+    core_hp_delta: -100
+  void_eye-mustang:
+    units: [void_eye, void_eye, void_eye, mustang, mustang]
+    core_hp_delta: 500
+  void_eye-sledgehammer:
+    units: [void_eye, void_eye, void_eye, sledgehammer, sledgehammer]
+    core_hp_delta: 300
+  void_eye-tarantula:
+    units: [void_eye, void_eye, void_eye, tarantula, tarantula]
+    core_hp_delta: -100
+  vortex-fire_badger:
+    units: [vortex, vortex, vortex, fire_badger, fire_badger]
+    core_hp_delta: 100
+  vortex-mustang:
+    units: [vortex, vortex, vortex, mustang, mustang]
+    core_hp_delta: 400
+  vortex-sledgehammer:
+    units: [vortex, vortex, vortex, sledgehammer, sledgehammer]
+    core_hp_delta: 500
+  vortex-tarantula:
+    units: [vortex, vortex, vortex, tarantula, tarantula]
+    core_hp_delta: 500
+specialist_groups:
+  group_1:
+    - mass_produced_fortress
+    - assault_fortress
+    - improved_fortress
+    - extended_range_fortress
+  group_2: [extended_range_marksman, smart_marksman, subsidized_marksman, elite_marksman]
+  group_3: [extended_range_vulcan, assault_vulcan]
+  group_4: [assault_melting_point, improved_melting_point, mass_produced_melting_point]
+  group_5: [mass_produced_rhino, berserk_rhino, elite_rhino]
+  group_6: [mass_produced_wasp, improved_wasp, elite_wasp]
+  group_7: [subsidized_mustang, fortified_mustang, elite_mustang]
+  group_8: [subsidized_steel_ball, improved_steel_ball, elite_steel_ball]
+  group_9: [elite_fang, assault_fang]
+  group_10: [subsidized_crawler, elite_crawler]
+  group_11: [fortified_overlord, mass_produced_overlord, improved_overlord]
+  group_12:
+    - assault_stormcaller
+    - extended_range_stormcaller
+    - subsidized_stormcaller
+    - elite_stormcaller
+  group_13:
+    - mass_produced_sledgehammer
+    - extended_range_sledgehammer
+    - improved_sledgehammer
+    - elite_sledgehammer
+  group_14: [fortified_hacker, elite_hacker]
+  group_15:
+    - subsidized_arclight
+    - smart_arclight
+    - fortified_arclight
+    - extended_range_arclight
+    - elite_arclight
+  group_16: [mass_produced_phoenix, extended_range_phoenix, improved_phoenix, elite_phoenix]
+  group_17: [extended_range_war_factory, improved_war_factory]
+  group_18: [mass_produced_wraith, improved_wraith]
+  group_19: [assault_scorpion, mass_produced_scorpion, improved_scorpion]
+  group_21: [extended_range_sabertooth, mass_produced_sabertooth, improved_sabertooth]
+  group_23: [improved_sandworm, mass_produced_sandworm]
+  group_24: [improved_tarantula, elite_tarantula]
+  group_25: [extended_range_phantom_ray]
+  group_26: [mass_produced_farseer, fortified_farseer]
+  group_27: [assault_raiden]
+  group_28: [strike_hound]
+  group_30: [improved_void_eye]
+scenario_defaults:
+  slots: [south, north]
+  structure_groups: [group_71]
+  centers:
+    - {x: 0, y: -160}
+    - {x: 0, y: -160}
+  core_hp: [4500]
+  max_round: 40
+scenarios:
+  railway_town_day:
+    map: railway_town
+  forest_eye:
+    map: forest_eye
+  forest_eye_tournament:
+    map: forest_eye
+    max_round: 13
+  training_base:
+    map: training_base
+  railway_town_dusk:
+    map: railway_town
+  railway_town_night:
+    map: railway_town
+opening_structures:
+  group_71:
+    - structure: defensive_wall
+      position: {x: 140, y: 105}

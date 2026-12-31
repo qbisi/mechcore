@@ -1,0 +1,10 @@
+kind: fortification
+footprint: {width: 60, depth: 10}
+segment_offsets: [-24, -12, 0, 12, 24]
+recovers: 50
+max_life: 1112
+rotate_speed: 120
+exp: 6
+collider_priority: 5
+radius: 4
+enable_block: true

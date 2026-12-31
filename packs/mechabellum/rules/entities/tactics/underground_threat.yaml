@@ -1,0 +1,20 @@
+cooldown:
+  initial: 0
+  spent: 3
+card:
+  supply: 50
+deployment:
+  positions: 1
+  shape:
+    type: circle
+    radius: 32
+  map_rule: contained
+  tower_exclusion_radius: 32
+effect:
+  category: support
+  unit: crawler
+  max_count: 36
+  per_time: 4
+  appear: underground_strike
+  start_time: 1.3
+  create_interval: 0.25

@@ -1,0 +1,10 @@
+card:
+  supply: 50
+filter:
+  units: [fortress]
+effects:
+  - type: stat_modifiers
+    max_life_rate: 0.2
+    damage_rate: 0.2
+    move_speed_add: 3
+    attack_range_add: -10

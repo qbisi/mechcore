@@ -1,0 +1,8 @@
+cooldown:
+  initial: 0
+  spent: 1
+card:
+  supply: 50
+effect:
+  category: deployment_action
+  action: training

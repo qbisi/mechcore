@@ -1,0 +1,29 @@
+card:
+  supply: 300
+economy:
+  unit_supply: -50
+  units:
+    - marksman
+    - rhino
+    - wasp
+    - mustang
+    - steel_ball
+    - fang
+    - crawler
+    - stormcaller
+    - sledgehammer
+    - hacker
+    - arclight
+    - phoenix
+    - wraith
+    - scorpion
+    - fire_badger
+    - sabertooth
+    - typhoon
+    - tarantula
+    - farseer
+    - phantom_ray
+    - hound
+    - void_eye
+    - vortex
+    - centurion

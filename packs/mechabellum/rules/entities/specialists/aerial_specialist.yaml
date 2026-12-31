@@ -1,0 +1,8 @@
+opening_core_hp: 400
+economy:
+  unlock_supply: -200
+  units: [wasp, overlord, phoenix, wraith, phantom_ray, raiden, abyss]
+filter:
+  domain: air
+effects:
+  - {type: stat_modifiers, max_life_rate: 0.13, damage_rate: 0.13}

@@ -1,0 +1,16 @@
+tick_rate: 20
+max_fight_ticks: 2360
+default_research_limit: 4
+super_deployment:
+  travel_time: 8
+  life_rate: 0.4
+core_score_rates:
+  support: 0.25
+  rebirth: 0.25
+  team_changed: 0.25
+ground_fire:
+  damage: 54
+  interval: 0.2
+experience:
+  assist_kill_exp_rate: 1
+  assist_exp_range: 65

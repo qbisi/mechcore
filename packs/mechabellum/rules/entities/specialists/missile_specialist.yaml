@@ -1,0 +1,3 @@
+opening_core_hp: 200
+grants:
+  - {round: 3, tactic: heavy_missile_strike}

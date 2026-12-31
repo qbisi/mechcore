@@ -1,0 +1,23 @@
+cooldown:
+  initial: 1
+  spent: 4
+card:
+  supply: 200
+deployment:
+  positions: 1
+  shape:
+    type: circle
+    radius: 130
+  map_rule: overlap
+effect:
+  category: buff
+  shield_damage: 30000
+  start_time: 2.7
+  move_speed: 650
+  move_time: 4.5
+  buff:
+    slug: emp_power_debuff
+    duration: 25
+    debuff: true
+    disable_technology: true
+    move_speed_rate: -0.4

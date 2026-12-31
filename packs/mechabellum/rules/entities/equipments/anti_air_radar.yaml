@@ -1,0 +1,6 @@
+card:
+  supply: 200
+filter:
+  attack_kind: ranged
+effects:
+  - {type: targeting_rule, skill_scope: main, toggle_air_attack: true, keep_air_attack: true}

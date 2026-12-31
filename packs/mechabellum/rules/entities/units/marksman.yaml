@@ -1,0 +1,105 @@
+deployable: true
+max_level: 9
+formation:
+  members: 1
+  slot_size: 20
+  footprint: {width: 20, depth: 20}
+domain: ground
+size: medium
+max_life: 1622
+collision_radius: 8
+move_speed: 8
+rotate_speed: 70
+has_body: true
+rvo:
+  outer_radius: 8
+  inner_radius: 4
+  size: l
+  collider_priority: 6
+  priority: 0.006
+price:
+  supply: 100
+experience:
+  upgrade_exp: [650, 1465, 2315, 2919, 3387, 3769, 4093, 4373]
+  loot_exp: [100, 300, 500, 700, 900, 1100, 1300, 1500, 1700]
+core_score: 100
+main_weapon:
+  targets: both
+  range: 140
+  attack_half_angle: 20
+  timing:
+    interval: 3.1
+    interval_offset: 0.6
+    prepare: 0.5
+    attack_point: 0.1
+    cooling: 0.2
+  delivery:
+    type: projectile
+    release_interval: 0.2
+    speed: 500
+  damage: 2329
+technologies:
+  aerial_specialization:
+    supply: 250
+    effects:
+      - {type: targeting_rule, air_range_add: 30, air_score_offset: -30, air_damage_rate: 0.9}
+  assault_mode:
+    supply: 200
+    effects:
+      - type: stat_modifiers
+        max_life_rate: 5
+        damage_rate: 0.6
+        move_speed_add: 3
+        attack_range_add: -70
+        splash_range_add: 9
+  doubleshot:
+    supply: 250
+    effects:
+      - {type: stat_modifiers, attack_interval_rate: 0.15, projectile_count_add: 1}
+  electromagnetic_shot:
+    supply: 250
+    effects:
+      - type: buff_trigger
+        trigger: on_hit
+        target: enemies
+        buff:
+          slug: emp_marksman
+          duration: 4
+          debuff: true
+          disable_technology: true
+          clear_on_emp: true
+          move_speed_rate: -0.4
+  elite_marksman:
+    supply: 400
+    effects:
+      - type: stat_modifiers
+        damage_rate: [0.17, 0.34, 0.51, 0.68, 0.85, 1.02, 1.19, 1.36, 1.53]
+        attack_range_add: [5, 10, 15, 20, 25, 30, 35, 40, 45]
+  quick_reload:
+    supply: 150
+    effects:
+      - {type: stat_modifiers, damage_rate: -0.6, attack_interval_rate: -0.5}
+  range_enhancement:
+    supply: 300
+    effects:
+      - {type: stat_modifiers, attack_range_add: 40}
+  shooting_squad:
+    supply: 300
+    effects:
+      - type: production
+        trigger: periodic
+        spec:
+          unit: fang
+          level: parent
+          max_batch: 0
+          max_alive: 100
+          per_time: 4
+          appear: transition
+          interval: 1000000
+          frame: parent
+          offsets:
+            - {x: 20, z: 20}
+            - {x: 10, z: 20}
+            - {x: 0, z: 20}
+            - {x: -10, z: 20}
+            - {x: -20, z: 20}

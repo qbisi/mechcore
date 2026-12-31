@@ -1,0 +1,6 @@
+card:
+  supply: 50
+filter:
+  units: [vulcan]
+effects:
+  - {type: stat_modifiers, max_life_rate: -0.35, attack_range_add: 20}

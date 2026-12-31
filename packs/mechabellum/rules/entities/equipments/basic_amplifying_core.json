@@ -1,9 +1,0 @@
-{
-  "effects": [
-    {
-      "type": "stat_modifiers",
-      "max_life_rate": 0.15,
-      "damage_rate": 0.15
-    }
-  ]
-}

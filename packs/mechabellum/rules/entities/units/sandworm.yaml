@@ -1,0 +1,113 @@
+deployable: true
+max_level: 9
+formation:
+  members: 1
+  slot_size: 40
+  footprint: {width: 40, depth: 40}
+domain: ground
+size: huge
+max_life: 48645
+collision_radius: 13
+move_speed: 16
+rotate_speed: 90
+has_body: true
+locomotion:
+  template: burrow
+  params:
+    enter: 1
+    exit: 1.5
+    exit_keep: 1
+    attack_range: 30
+rvo:
+  outer_radius: 15
+  inner_radius: 9
+  size: xl
+  collider_priority: 9
+  priority: 0.009
+price:
+  supply: 400
+  unlock_supply: 200
+experience:
+  upgrade_exp: [2000, 4506, 7124, 8981, 10421, 11598, 12593, 13455]
+  loot_exp: [400, 1200, 2000, 2800, 3600, 4400, 5200, 6000, 6800]
+core_score: 350
+main_weapon:
+  targets: ground
+  range: 60
+  attack_half_angle: 30
+  melee: true
+  crosses_shields: true
+  timing:
+    interval: 2.5
+    attack_point: 1
+    backswing: 1.5
+  delivery: instant
+  splash_radius: 12
+  damage: 9726
+technologies:
+  anti_aerial:
+    supply: 100
+    effects:
+      - {type: stat_modifiers, damage_rate: 0.3}
+      - {type: targeting_rule, toggle_air_attack: true}
+  armor_enhancement:
+    supply: 250
+    effects:
+      - type: stat_modifiers
+        max_life_rate: 0.5
+        armor_add: [60, 120, 180, 240, 300, 360, 420, 480, 540]
+  burrow_maintenance:
+    supply: 150
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.2}
+      - type: behavior
+        template: auto_recovery
+        params:
+          start_time: 0
+          interval: 0.1
+          life_rate: 0.02
+          underground_only: true
+  mechanical_division:
+    supply: 200
+    effects:
+      - type: production
+        trigger: on_death
+        unit: larva
+        count: 4
+        level: parent
+  mechanical_rage:
+    supply: 150
+    effects:
+      - {type: stat_modifiers, move_speed_add: 5, attack_interval_add: -0.8}
+  replicate:
+    supply: 250
+    effects:
+      - type: production
+        trigger:
+          machine: movement
+          event: emerge_start
+        spec:
+          unit: larva
+          level: parent
+          max_batch: 1
+          max_alive: 99
+          per_time: 1
+          appear: underground_emerge
+          produce_time: 1
+          offsets:
+            - {x: 0, z: 35}
+          summon_time: 2
+  sandstorm:
+    supply: 200
+    effects:
+      - {type: behavior, template: sandstorm}
+  strike:
+    supply: 100
+    effects:
+      - type: behavior
+        template: strike
+        params:
+          exit_time_rate: -0.5
+          trigger_count: 1
+          damage_rate: 0.3
+          splash_range_add: 10

@@ -1,0 +1,29 @@
+template: standard_1v1
+crystals:
+  - {x: -279, y: -496, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -279, y: -482, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -279, y: -469, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -279, y: -457, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: 289, y: -31, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: 289, y: -25, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: 276, y: -18, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: 289, y: -18, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -276, y: -17, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -261, y: -17, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -289, y: 16, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -276, y: 16, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: 276, y: 16, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: 289, y: 16, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -261, y: 16, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -289, y: 22, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -276, y: 22, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -262, y: 22, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: 276, y: 22, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: 289, y: 22, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -289, y: 28, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -276, y: 28, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -262, y: 28, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -685, y: 139, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: -655, y: 1013, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: 82, y: 1451, radius: 5, collider_priority: 1, life: 1, strength: 1}
+  - {x: 764, y: 1510, radius: 5, collider_priority: 1, life: 1, strength: 1}

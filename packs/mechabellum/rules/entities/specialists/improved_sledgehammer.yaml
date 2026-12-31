@@ -1,0 +1,9 @@
+card:
+  supply: 0
+economy:
+  unit_supply: 50
+  units: [sledgehammer]
+filter:
+  units: [sledgehammer]
+effects:
+  - {type: stat_modifiers, damage_rate: 1, move_speed_add: 3}

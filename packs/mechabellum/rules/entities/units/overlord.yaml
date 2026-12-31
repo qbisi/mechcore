@@ -1,0 +1,130 @@
+deployable: true
+max_level: 9
+formation:
+  members: 1
+  slot_size: 50
+  footprint: {width: 50, depth: 50}
+domain: air
+size: huge
+max_life: 21339
+collision_radius: 15
+move_speed: 10
+rotate_speed: 20
+has_body: false
+rvo:
+  outer_radius: 14
+  inner_radius: 10
+  size: l
+  collider_priority: 9
+  priority: 0.009
+price:
+  supply: 500
+  unlock_supply: 200
+experience:
+  upgrade_exp: [1750, 3943, 6233, 7858, 9118, 10148, 11019, 11773]
+  loot_exp: [500, 1500, 2500, 3500, 4500, 5500, 6500, 7500, 8500]
+core_score: 400
+main_weapon:
+  mounts: [2, 3]
+  targets: both
+  range: 120
+  attack_half_angle: 360
+  lock_target: false
+  timing:
+    interval: 4.6
+  delivery:
+    type: projectile
+    count: 4
+    release_interval: 0.25
+    speed: 192
+    target_offset_radius: 15
+    pre_flight_height: 20
+    interceptible: true
+    max_life: 152895
+  splash_radius: 7
+  damage: 4742
+technologies:
+  armor_enhancement:
+    supply: 150
+    effects:
+      - type: stat_modifiers
+        max_life_rate: 0.35
+        armor_add: [60, 120, 180, 240, 300, 360, 420, 480, 540]
+  field_maintenance:
+    supply: 150
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.3}
+      - type: behavior
+        template: auto_recovery
+        params:
+          start_time: 0
+          interval: 0.1
+          life_rate: 0.0045
+          underground_only: false
+  high_explosive_ammo:
+    supply: 200
+    effects:
+      - {type: stat_modifiers, damage_rate: -0.4, splash_range_add: 7}
+  jump_drive:
+    supply: 300
+    effects:
+      - {type: stat_modifiers, move_speed_add: 5}
+      - {type: deployment_trait, trait: free_redeploy}
+  launcher_overload:
+    supply: 300
+    effects:
+      - {type: stat_modifiers, attack_range_add: -20, attack_interval_rate: -0.5}
+  mothership:
+    supply: 250
+    effects:
+      - type: production
+        trigger: periodic
+        spec:
+          unit: wasp
+          level: 1
+          max_batch: 3
+          max_alive: 100
+          per_time: 5
+          appear: immediate_fx
+          interval: 32
+          frame: parent
+  overlord_artillery:
+    supply: 300
+    weapon:
+      mounts:
+        layout: standalone
+        indices: [0, 1]
+        per_skill: 2
+        rotation_speed: 50
+      targets: ground
+      range: 140
+      attack_half_angle: 20
+      timing:
+        interval: 3
+        interval_offset: 0.3
+        cooling: 0.5
+      delivery:
+        type: projectile
+        release_interval: 0.05
+        speed: 400
+      splash_radius: 4.5
+      damage: [7000, 14000, 21000, 28000, 35000, 42000, 49000, 56000, 63000]
+  photon_emission:
+    supply: 300
+    effects:
+      - type: buff_trigger
+        trigger: on_battle_start
+        target: other_allies
+        range: 100
+        include_target_radius: true
+        delay: 0.6
+        buff:
+          slug: photon_emission
+          duration: 20
+          invincible: true
+          clear_on_emp: true
+          amplify_damage_rate: -0.3
+  range_enhancement:
+    supply: 300
+    effects:
+      - {type: stat_modifiers, attack_range_add: 40}

@@ -1,0 +1,107 @@
+deployable: true
+max_level: 9
+formation:
+  members: 1
+  slot_size: 40
+  footprint: {width: 40, depth: 40}
+domain: air
+size: huge
+max_life: 16065
+collision_radius: 13
+move_speed: 10
+rotate_speed: 60
+has_body: false
+rvo:
+  outer_radius: 8
+  inner_radius: 3
+  size: m
+  collider_priority: 8
+  priority: 0.006
+price:
+  supply: 400
+  unlock_supply: 200
+experience:
+  upgrade_exp: [2400, 5408, 8548, 10777, 12505, 13917, 15111, 16146]
+  loot_exp: [400, 1200, 2000, 2800, 3600, 4400, 5200, 6000, 6800]
+core_score: 350
+main_weapon:
+  mounts:
+    layout: group
+    indices: [0, 1, 2]
+    per_skill: 1
+    fusillade: true
+    allow_same_target: false
+    fixed_to_body: true
+  targets: both
+  range: 110
+  attack_half_angle: 60
+  timing:
+    interval: 4.6
+    cooling: 0.5
+  delivery: instant
+  damage: 5027
+technologies:
+  chain:
+    supply: 200
+    effects:
+      - {type: stat_modifiers, attack_range_add: -20}
+      - type: damage_rule
+        trigger: on_hit
+        guard:
+          primary_only: true
+        action:
+          kind: chain_bounce
+          select_range: 60
+          preferred_range: 25
+          delay: 0.2
+          max_hops: 1
+          damage_rate_per_hop: 0.35
+  electromagnetic_shot:
+    supply: 300
+    effects:
+      - type: buff_trigger
+        trigger: on_hit
+        target: enemies
+        buff:
+          slug: emp_raiden
+          duration: 5
+          debuff: true
+          disable_technology: true
+          clear_on_emp: true
+          move_speed_rate: -0.4
+  energy_shield:
+    supply: 150
+    effects:
+      - {type: shield, kind: personal, life_rate: 1}
+  fork:
+    supply: 250
+    effects:
+      - {type: stat_modifiers, attack_range_add: -10}
+    weapon:
+      scheduling: join_group
+      mounts:
+        layout: group
+        indices: [3, 4]
+        per_skill: 1
+        fusillade: true
+        allow_same_target: false
+        fixed_to_body: true
+      range:
+        main_plus: 10
+      attack_half_angle: 360
+  ionization:
+    supply: 100
+    effects:
+      - {type: stat_modifiers, damage_rate: -0.7}
+      - type: damage_rule
+        trigger: on_hit
+        skill_scope: all_skills
+        guard:
+          target_kind: any
+        action:
+          kind: percent_remaining_life
+          rate: 0.5
+  range_enhancement:
+    supply: 300
+    effects:
+      - {type: stat_modifiers, attack_range_add: 40}

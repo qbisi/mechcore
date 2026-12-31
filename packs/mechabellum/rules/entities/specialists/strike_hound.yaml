@@ -1,0 +1,6 @@
+card:
+  supply: 0
+filter:
+  units: [hound]
+effects:
+  - {type: stat_modifiers, damage_rate: 2.7, attack_interval_add: 2.6}
