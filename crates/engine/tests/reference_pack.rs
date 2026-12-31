@@ -416,12 +416,12 @@ fn mech_engine_loads_and_exports_reference_pack_assets() {
     );
 
     let en_bytes = base_engine
-        .read_asset_bytes("reference", "assets/i18n/en.json")
+        .read_asset_bytes("reference", "assets/i18n/en.yaml")
         .expect("read declared asset via engine");
     assert!(String::from_utf8(en_bytes).unwrap().contains("Brawler"));
     assert!(
         base_engine
-            .read_asset_bytes("reference", "pack.json")
+            .read_asset_bytes("reference", "pack.yaml")
             .is_err()
     );
 }
@@ -437,8 +437,8 @@ fn mech_engine_applies_pure_asset_overlay_without_changing_fingerprint() {
     fs::create_dir_all(overlay_dir.join("assets/icons")).unwrap();
     fs::create_dir_all(overlay_dir.join("assets/i18n")).unwrap();
     fs::write(
-        overlay_dir.join("pack.json"),
-        r#"{"schema_version":2,"kind":"overlay","id":"reference-skin-overlay","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+        overlay_dir.join("pack.yaml"),
+        "schema_version: 2\nkind: overlay\nid: reference-skin-overlay\nversion: \"1.0.0\"\nextends: reference\nassets_manifest: assets/manifest.yaml\n",
     )
     .unwrap();
     fs::write(
@@ -447,13 +447,13 @@ fn mech_engine_applies_pure_asset_overlay_without_changing_fingerprint() {
     )
     .unwrap();
     fs::write(
-        overlay_dir.join("assets/i18n/en.json"),
-        r#"{"units":{"sniper":{"name":"Rail Sniper"}}}"#,
+        overlay_dir.join("assets/i18n/en.yaml"),
+        "units:\n  sniper:\n    name: Rail Sniper\n",
     )
     .unwrap();
     fs::write(
-        overlay_dir.join("assets/manifest.json"),
-        r##"{"schema_version":1,"i18n":{"en":"i18n/en.json"},"files":{"units.sniper.portrait":"icons/sniper.png"},"visuals":{"units":{"sniper":{"skills":{"main":{"vfx":{"preset":"custom:skin/rail_beam","fallback":"builtin:beam","params":{"outer":"#22d3ee","width":2.4}}}}}}}}"##,
+        overlay_dir.join("assets/manifest.yaml"),
+        "schema_version: 1\ni18n:\n  en: i18n/en.yaml\nfiles:\n  units.sniper.portrait: icons/sniper.png\nvisuals:\n  units:\n    sniper:\n      skills:\n        main:\n          vfx:\n            preset: \"custom:skin/rail_beam\"\n            fallback: \"builtin:beam\"\n            params:\n              outer: \"#22d3ee\"\n              width: 2.4\n",
     )
     .unwrap();
 

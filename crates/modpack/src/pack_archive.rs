@@ -203,9 +203,15 @@ impl PackArchive {
             }
         }
 
-        if !files.contains_key("pack.json") {
+        if files.contains_key("pack.json") {
             return Err(format!(
-                "{}: missing top-level `pack.json` in .mpack archive (nested wrapper directories are not allowed)",
+                "{}: obsolete `pack.json` in .mpack archive is not supported; use top-level `pack.yaml`",
+                path.display()
+            ));
+        }
+        if !files.contains_key("pack.yaml") {
+            return Err(format!(
+                "{}: missing top-level `pack.yaml` in .mpack archive (nested wrapper directories are not allowed)",
                 path.display()
             ));
         }
@@ -378,9 +384,9 @@ pub fn inspect_pack_with(
             let _ = derive_semantic_bindings(&loaded.rules, &ids);
             validate_base(&loaded)?;
             let has_assets = loaded.load_assets()?.is_some();
-            let has_compat = load_optional_compat_value(&mut source, &manifest, "aliases.json")?
+            let has_compat = load_optional_compat_value(&mut source, &manifest, "aliases")?
                 .is_some()
-                || load_optional_compat_value(&mut source, &manifest, "native_ids.json")?.is_some();
+                || load_optional_compat_value(&mut source, &manifest, "native_ids")?.is_some();
             let compat_build = loaded.manifest.effective_compat_build().to_owned();
             Ok(PackInspection {
                 id: loaded.manifest.id,
@@ -399,9 +405,9 @@ pub fn inspect_pack_with(
         PackKind::Overlay => {
             ensure_overlay_non_empty(&source, &manifest)?;
             let has_data = load_overlay_rules_value(&mut source, &manifest)?.is_some();
-            let has_compat = load_optional_compat_value(&mut source, &manifest, "aliases.json")?
+            let has_compat = load_optional_compat_value(&mut source, &manifest, "aliases")?
                 .is_some()
-                || load_optional_compat_value(&mut source, &manifest, "native_ids.json")?.is_some();
+                || load_optional_compat_value(&mut source, &manifest, "native_ids")?.is_some();
             let has_assets = validate_single_source_assets(&mut source, &manifest)?;
             let compat_build = manifest.effective_compat_build().to_owned();
             Ok(PackInspection {
@@ -892,13 +898,13 @@ mod tests {
         let rule_overlay_dir = tmp.path().join("fast_sniper");
         fs::create_dir_all(rule_overlay_dir.join("rules/entities/units")).expect("mkdir");
         fs::write(
-            rule_overlay_dir.join("pack.json"),
-            r#"{"schema_version":2,"kind":"overlay","id":"fast-sniper","version":"1.0.0","extends":"reference","rules_dir":"rules"}"#,
+            rule_overlay_dir.join("pack.yaml"),
+            "schema_version: 2\nkind: overlay\nid: fast-sniper\nversion: \"1.0.0\"\nextends: reference\nrules_dir: rules\n",
         )
         .expect("write");
         fs::write(
-            rule_overlay_dir.join("rules/entities/units/sniper.json"),
-            r#"{"max_life":2600}"#,
+            rule_overlay_dir.join("rules/entities/units/sniper.yaml"),
+            "max_life: 2600\n",
         )
         .expect("write");
         let rule_overlay_mpack = tmp.path().join("fast-sniper.mpack");
@@ -911,18 +917,18 @@ mod tests {
         let asset_overlay_dir = tmp.path().join("skin_overlay");
         fs::create_dir_all(asset_overlay_dir.join("assets/i18n")).expect("mkdir");
         fs::write(
-            asset_overlay_dir.join("pack.json"),
-            r#"{"schema_version":2,"kind":"overlay","id":"alt-skin","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+            asset_overlay_dir.join("pack.yaml"),
+            "schema_version: 2\nkind: overlay\nid: alt-skin\nversion: \"1.0.0\"\nextends: reference\nassets_manifest: assets/manifest.yaml\n",
         )
         .expect("write");
         fs::write(
-            asset_overlay_dir.join("assets/manifest.json"),
-            r#"{"schema_version":1,"i18n":{"en":"i18n/en.json"}}"#,
+            asset_overlay_dir.join("assets/manifest.yaml"),
+            "schema_version: 1\ni18n:\n  en: i18n/en.yaml\n",
         )
         .expect("write");
         fs::write(
-            asset_overlay_dir.join("assets/i18n/en.json"),
-            r#"{"units":{"sniper":{"name":"Longshot"}}}"#,
+            asset_overlay_dir.join("assets/i18n/en.yaml"),
+            "units:\n  sniper:\n    name: Longshot\n",
         )
         .expect("write");
         let asset_overlay_mpack = tmp.path().join("alt-skin.mpack");
@@ -941,7 +947,7 @@ mod tests {
             .expect("assets present");
         assert_eq!(assets.i18n["en"]["units"]["sniper"]["name"], "Longshot");
         let en_bytes = assets
-            .read_file("alt-skin", "assets/i18n/en.json")
+            .read_file("alt-skin", "assets/i18n/en.yaml")
             .expect("read i18n file directly from .mpack archive");
         assert!(String::from_utf8(en_bytes).unwrap().contains("Longshot"));
 
@@ -970,19 +976,19 @@ mod tests {
         let err = ModPack::load(&zip_slip).unwrap_err();
         assert!(err.contains("escapes archive root"), "{err}");
 
-        // 2. Nested wrapper dir (no top-level pack.json)
+        // 2. Nested wrapper dir (no top-level pack.yaml)
         let nested = tmp.path().join("nested.mpack");
         {
             let file = File::create(&nested).expect("create");
             let mut writer = ZipWriter::new(file);
             writer
-                .start_file("wrapper/pack.json", SimpleFileOptions::default())
+                .start_file("wrapper/pack.yaml", SimpleFileOptions::default())
                 .expect("start");
             writer.write_all(b"{}").expect("write");
             writer.finish().expect("finish");
         }
         let err = ModPack::load(&nested).unwrap_err();
-        assert!(err.contains("missing top-level `pack.json`"), "{err}");
+        assert!(err.contains("missing top-level `pack.yaml`"), "{err}");
 
         // 3. Symlink entry inside zip
         let symlink_zip = tmp.path().join("symlink.mpack");
@@ -990,7 +996,7 @@ mod tests {
             let file = File::create(&symlink_zip).expect("create");
             let mut writer = ZipWriter::new(file);
             writer
-                .add_symlink("pack.json", "/etc/passwd", SimpleFileOptions::default())
+                .add_symlink("pack.yaml", "/etc/passwd", SimpleFileOptions::default())
                 .expect("add_symlink");
             writer.finish().expect("finish");
         }
@@ -1005,21 +1011,21 @@ mod tests {
             let file = File::create(&nested_move_mpack).expect("create");
             let mut writer = ZipWriter::new(file);
             writer
-                .start_file("pack.json", SimpleFileOptions::default())
-                .expect("start pack.json");
+                .start_file("pack.yaml", SimpleFileOptions::default())
+                .expect("start pack.yaml");
             writer
                 .write_all(
-                    br#"{"schema_version":2,"kind":"overlay","id":"nested-move-mpack","version":"1.0.0","extends":"reference"}"#,
+                    b"schema_version: 2\nkind: overlay\nid: nested-move-mpack\nversion: \"1.0.0\"\nextends: reference\n",
                 )
-                .expect("write pack.json");
+                .expect("write pack.yaml");
             writer
                 .start_file(
-                    "rules/behaviors/movement/leap.json",
+                    "rules/behaviors/movement/leap.fsm",
                     SimpleFileOptions::default(),
                 )
                 .expect("start nested behavior template");
             writer
-                .write_all(br#"{"kind":"movement","enter":0.5,"exit":0.5}"#)
+                .write_all(b"movement initial a state a {}\n")
                 .expect("write nested behavior template");
             writer.finish().expect("finish");
         }

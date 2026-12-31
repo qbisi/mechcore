@@ -65,7 +65,7 @@ state ready {
 
 ### 1. 编译期类型化模板（`rules/behaviors/<template>.fsm`）
 
-`rules/behaviors/` 为平铺目录（禁止嵌套子目录），文件名主干 `<template>` 须满足 `^[a-z][a-z0-9_]{0,63}$`，顶层严格启用 `deny_unknown_fields`，规范树通过顶层 `"kind"` 字段严格区分两类编译期模板（所有模板共享同一 `<template>` 命名空间，但在解析、校验与调用点强类型隔离）：
+`rules/behaviors/` 为平铺目录（禁止嵌套子目录），文件名主干 `<template>` 须满足 `^[a-z][a-z0-9_]{0,63}$` 且禁止保留字 `true`/`false`/`null`，顶层严格启用 `deny_unknown_fields`，规范树通过顶层 `"kind"` 字段严格区分两类编译期模板（所有模板共享同一 `<template>` 命名空间，但在解析、校验与调用点强类型隔离）：
 
 #### 1.1 技能/战斗行为状态机模板（`kind: "skill"`，默认）
 
@@ -293,7 +293,7 @@ state ready {
 
 ## 排除字段
 
-- **旧版 `behaviors_v2` 能力、已移除动作键与单位内联 `behaviors[]`**：禁止在 `pack.json` 中声明 `"behaviors_v2"` 能力，禁止在 `rules/entities/units/<unit>.json` 顶层声明 `behaviors` 字段，禁止旧版 `{"machine": ...}` 模板格式与已更名的 `detonate_target.scale_with_modifiers`（已替换为 `scale_with_tower`）；
+- **旧版 `behaviors_v2` 能力、已移除动作键与单位内联 `behaviors[]`**：禁止在 `pack.yaml` 中声明 `"behaviors_v2"` 能力，禁止在 `rules/entities/units/<unit>.yaml` 顶层声明 `behaviors` 字段，禁止旧版 `{"machine": ...}` 模板格式与已更名的 `detonate_target.scale_with_modifiers`（已替换为 `scale_with_tower`）；
 - **非封闭脚本与字符串反射路径**：禁止任意脚本语言、自由变量表及 `var:*` / `param:*` / `tech:*` / `source:*` / `q32:*` 反射表达式；
 - **单场战斗运行时快照**：模板与效果仅表达静态规则，不承载单局临时计数器或实体数字 ID。
 

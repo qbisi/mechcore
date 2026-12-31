@@ -27,11 +27,11 @@ fn tower_templates_expand_with_independent_overrides_and_reject_retired_paths() 
     let dir = tmp.path().join("base");
     sandbox_builder().write_to_dir(&dir).unwrap();
 
-    // Move tower base fields into `standard_tower.json` and independently
+    // Move tower base fields into `standard_tower.yaml` and independently
     // override energy_tower & research_center.
     write_file(
         &dir,
-        "rules/entities/structures/templates/standard_tower.json",
+        "rules/entities/structures/templates/standard_tower.yaml",
         r#"{
           "kind":"tower","footprint":{"width":20,"depth":20},"max_life":3400,"exp":100,
           "radius":10,"collision_enabled":true,
@@ -44,7 +44,7 @@ fn tower_templates_expand_with_independent_overrides_and_reject_retired_paths() 
     );
     write_file(
         &dir,
-        "rules/entities/structures/energy_tower.json",
+        "rules/entities/structures/energy_tower.yaml",
         r#"{
           "template":"standard_tower",
           "actions":{
@@ -55,7 +55,7 @@ fn tower_templates_expand_with_independent_overrides_and_reject_retired_paths() 
     );
     write_file(
         &dir,
-        "rules/entities/structures/research_center.json",
+        "rules/entities/structures/research_center.yaml",
         r#"{
           "template":"standard_tower",
           "max_life":4200,

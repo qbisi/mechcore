@@ -6,6 +6,9 @@ math for `mechcore`.
 
 This crate owns
 
+- restricted YAML 1.2 source reader built directly on `yaml-rust2`'s
+  `Parser::next_token` event stream (`yaml`) enforcing L1-C scalar typing,
+  duplicate-key rejection, and fail-closed diagnostics without `YamlLoader`,
 - runtime `ModPack` loading from directories, in-memory JSON, and optional
   `.mpack` ZIP archives behind the `archive-memory` (wasm32-compatible, pure
   in-memory ZIP) and `archive` (disk inspection, bundling, extraction, and
@@ -36,9 +39,9 @@ This crate owns
 ## Boundaries
 
 - **Pure pack layer with minimal dependencies**: depends only on `blake3`,
-  `serde`, `serde_json`, and optional archive crates (`zip`, `sha2`, `tempfile`)
-  — no YAML, XML, document formats, combat simulation, CLI, or database
-  dependencies.
+  `serde`, `serde_json`, `yaml-rust2` (`default-features = false`), and optional
+  archive crates (`zip`, `sha2`, `tempfile`) — no `yaml_serde`, XML, document
+  formats, combat simulation, CLI, or database dependencies.
 - **No embedded game packs or hardcoded version pins**: static rules data is
   always injected at runtime via `ModPack` (`packs/<id>/rules/` and optional
   `compat/`), never baked in with `include_str!` or pinned to a specific

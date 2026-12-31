@@ -296,8 +296,8 @@ OPTIONS:
   --report <path>    Write structured JSON migration report to <path>
 
 DESCRIPTION:
-  Pure static migration using the active pack's compat/aliases.json and
-  compat/retired.json; never runs combat simulation and refuses `kind: fight`."
+  Pure static migration using the active pack's compat/aliases.yaml and
+  retired reinforcement cards; never runs combat simulation and refuses `kind: fight`."
         ),
         ["diff"] => format!(
             "\

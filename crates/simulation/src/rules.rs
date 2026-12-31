@@ -1109,7 +1109,7 @@ pub(crate) struct UnitConfigs {
     units: BTreeMap<String, UnitConfig>,
 }
 
-/// Delayed flank/ambush deployment parameters compiled from `rules/world.json`.
+/// Delayed flank/ambush deployment parameters compiled from `rules/world.yaml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SuperDeploymentConfig {
     /// Base travel duration in Q32.32 seconds.
@@ -1142,7 +1142,7 @@ impl SuperDeploymentConfig {
 }
 
 /// Global ground-fire damage and periodic tick interval compiled from
-/// `rules/world.json`.
+/// `rules/world.yaml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct GroundFireConfig {
     pub(crate) damage: i64,
@@ -1460,7 +1460,7 @@ pub(crate) struct DestroyedBuff {
 }
 
 /// Per-tower-type strengthen levels and destruction debuff parameters compiled
-/// from `rules/entities/structures/<tower>.json`.
+/// from `rules/entities/structures/<tower>.yaml`.
 #[derive(Debug, Clone)]
 pub(crate) struct TowerTypeConfig {
     pub(crate) name: String,

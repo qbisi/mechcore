@@ -146,13 +146,33 @@ def _build_corpus_cases():
 CASES = _build_corpus_cases()
 
 
+def _read_pack_manifest_scalars(pack_path: Path) -> dict[str, str]:
+    manifest_path = pack_path / "pack.yaml"
+    if not manifest_path.is_file():
+        return {}
+    fields: dict[str, str] = {}
+    for raw_line in manifest_path.read_text(encoding="utf-8").splitlines():
+        if not raw_line or raw_line[0].isspace() or raw_line.lstrip().startswith("#"):
+            continue
+        key, sep, rest = raw_line.partition(":")
+        if not sep:
+            continue
+        val = rest.strip()
+        if not val or val.startswith("#"):
+            continue
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+            val = val[1:-1]
+        elif " #" in val:
+            val = val.split(" #", 1)[0].strip()
+        fields[key.strip()] = val
+    return fields
+
+
 def _pack_compat_build(pack_path: Path) -> str:
-    manifest_path = pack_path / "pack.json"
-    if manifest_path.is_file():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        build = manifest.get("compat_build") or manifest.get("version")
-        if isinstance(build, str) and build:
-            return build
+    manifest = _read_pack_manifest_scalars(pack_path)
+    build = manifest.get("compat_build") or manifest.get("version")
+    if isinstance(build, str) and build:
+        return build
     return "1.0.0"
 
 
@@ -167,13 +187,9 @@ def _inspect_profile(binary: str, profile_target: str) -> tuple[str, str]:
         return info["id"], info["compat_build"]
     except (OSError, subprocess.CalledProcessError, KeyError, ValueError):
         pack_path = Path(profile_target)
-        build = _pack_compat_build(pack_path)
-        manifest_path = pack_path / "pack.json"
-        if manifest_path.is_file():
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            pack_id = manifest.get("id") or pack_path.name
-        else:
-            pack_id = pack_path.name
+        manifest = _read_pack_manifest_scalars(pack_path)
+        build = manifest.get("compat_build") or manifest.get("version") or "1.0.0"
+        pack_id = manifest.get("id") or pack_path.name
         return pack_id, build
 
 

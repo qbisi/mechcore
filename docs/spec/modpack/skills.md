@@ -4,7 +4,7 @@
 
 本契约定义 [`ModPack` v2](pack.md) 中两套相互配合的战斗声明 Schema：
 
-1. **声明式武器与槽位挂载（`main_weapon` / `technologies.<id>.weapon` / `skill_slots`）**：单位（`rules/entities/units/<unit>.json`）与防御建筑（`rules/entities/structures/<structure>.json`）通过扁平化的 `main_weapon`、`technologies.<id>.weapon` 与可选显式 `skill_slots` 声明武器挂点拓扑、组协作策略、调度策略与投射管线；编译期展开为统一的规范 `skill_slots` 表，不再维护独立顶层 `skills.json` 分片。
+1. **声明式武器与槽位挂载（`main_weapon` / `technologies.<id>.weapon` / `skill_slots`）**：单位（`rules/entities/units/<unit>.yaml`）与防御建筑（`rules/entities/structures/<structure>.yaml`）通过扁平化的 `main_weapon`、`technologies.<id>.weapon` 与可选显式 `skill_slots` 声明武器挂点拓扑、组协作策略、调度策略与投射管线；编译期展开为统一的规范 `skill_slots` 表，不再维护独立顶层 `skills.json` 分片。
 2. **统一效果原语（`effects: Effect[]`）与共享结构**：单位科技、装备、专精、设施行动与设施升级共享同一套正交的 `Effect` 联合类型与共享结构（`UnitFilter`、`BuffSpec`、`TerrainKind`），彻底取代旧版按内部类名切分的 `effect.kind` 结构。
 
 与相邻契约的职责边界：
@@ -21,7 +21,7 @@
 
 ### 共享结构定义
 
-以下 3 项共享结构在技能副作用、统一 `Effect[]`、战术技能（`tactics.json`）与装置间复用：
+以下 3 项共享结构在技能副作用、统一 `Effect[]`、战术技能（`rules/entities/tactics/*.yaml`）与装置间复用：
 
 #### 1. `UnitFilter`（单位目标过滤器）
 
@@ -58,7 +58,7 @@
 
 #### 3. `TerrainKind`（战场地形种类）
 
-用于 `tactics.json` 与技能 `spawn_terrain` 的闭合地形枚举，取值为 `"fire"` \| `"oil"` \| `"fog"` \| `"acid"` \| `"sandstorm"`。
+用于战术技能（`rules/entities/tactics/*.yaml`）与技能 `spawn_terrain` 的闭合地形枚举，取值为 `"fire"` \| `"oil"` \| `"fog"` \| `"acid"` \| `"sandstorm"`。
 
 ---
 
@@ -180,7 +180,7 @@
 - **独立 `skills.json` 分片与旧式嵌套外壳**：禁止顶层 `skills.json`、旧式 `attack` / `extra_weapons` / `main_skill` 字段，以及已移除的 `topology` / `cadence` / `impact` / `effects` / `overrides` / `initial_state` / `side_arm` / `policy.range_source` 写法；
 - **已移除的产兵与复活无用字段**：禁止在 `production.spec` 中写入 `start_time` / `inherit_technology`，禁止在 `rebirth` 中写入 `unit` / `unit_count` 或在 `rebirth.follow` 中写入 `follow_rotate_rate`；
 - **内部类名与数字编码**：禁止 `effect.kind` 旧类名、数字 `mech_type`、数字 `buff.id` 与数字 `source_id`；
-- **视觉与多语言内容**：音效、VFX 预设、骨骼坐标与文案归 [`assets/manifest.json`](pack.md#视觉与本地化资产清单assets)。
+- **视觉与多语言内容**：音效、VFX 预设、骨骼坐标与文案归 [`assets/manifest.yaml`](pack.md#视觉与本地化资产清单assets)。
 
 ---
 

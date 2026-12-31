@@ -157,7 +157,7 @@ impl MechEngine {
     }
 
     /// Compiles a [`MechEngine`] from in-memory `ModPack` v2 JSON strings,
-    /// including optional `compat/native_ids.json` and `compat/aliases.json`.
+    /// including optional `native_ids` and `aliases` compat JSON tables.
     ///
     /// # Errors
     ///
@@ -269,7 +269,7 @@ impl MechEngine {
         loaded.read_file(pack_id, rel_path).map_err(Error::refused)
     }
 
-    /// Explicitly loads and exports the pack's merged `assets/manifest.json`
+    /// Explicitly loads and exports the pack's merged `assets/manifest.yaml`
     /// and `assets/i18n/` tables as host-portable JSON (`{ "manifest", "i18n" }`).
     ///
     /// Returns `Ok(None)` when no assets are declared or attached.

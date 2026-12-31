@@ -22,6 +22,9 @@ mod structures_tests;
 #[doc(hidden)]
 pub mod testing;
 pub mod types;
+pub mod yaml;
+#[cfg(test)]
+mod yaml_tests;
 
 pub use assets::{
     ASSETS_SCHEMA_VERSION, AssetLayerInput, AssetRef, AssetsManifest, LoadedAssets,

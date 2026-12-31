@@ -13,7 +13,7 @@ fn sandbox_dir() -> &'static Path {
 fn write_overlay(root: &Path, name: &str, manifest: &str, files: &[(&str, &str)]) -> PathBuf {
     let dir = root.join(name);
     fs::create_dir_all(&dir).expect("mkdir overlay");
-    fs::write(dir.join("pack.json"), manifest).expect("write manifest");
+    fs::write(dir.join("pack.yaml"), manifest).expect("write manifest");
     for (rel, body) in files {
         let path = dir.join(rel);
         if let Some(parent) = path.parent() {
@@ -73,12 +73,12 @@ fn overlay_patches_unit_fields_and_deletes_with_null() {
         &ref_overlay_manifest_with("fast-sniper", r#""rules_dir":"rules""#),
         &[
             (
-                "rules/entities/units/sniper.json",
-                r#"{"max_life":2500,"move_speed":12}"#,
+                "rules/entities/units/sniper.yaml",
+                "max_life: 2500\nmove_speed: 12\n",
             ),
             (
-                "rules/entities/units/guardian.json",
-                r#"{"price":{"unlock_supply":null}}"#,
+                "rules/entities/units/guardian.yaml",
+                "price:\n  unlock_supply: null\n",
             ),
         ],
     );
@@ -152,12 +152,12 @@ fn rejects_overlay_with_mismatched_extends_or_unsupported_capability() {
 
     let asset_only = PackManifest::from_json(&ref_overlay_manifest_with(
         "hd-skin",
-        r#""assets_manifest":"assets/manifest.json""#,
+        r#""assets_manifest":"assets/manifest.yaml""#,
     ))
     .unwrap();
     assert_eq!(
         (asset_only.kind, asset_only.assets_manifest.as_deref()),
-        (PackKind::Overlay, Some("assets/manifest.json"))
+        (PackKind::Overlay, Some("assets/manifest.yaml"))
     );
 
     let missing_rules = write_overlay(
@@ -212,7 +212,7 @@ fn rejects_legacy_behaviors_capability_fields_and_subdirectories() {
         tmp.path(),
         "legacy_unit",
         &ref_overlay_manifest_with("legacy-unit", r#""rules_dir":"rules""#),
-        &[("rules/entities/units/sniper.json", r#"{"behaviors":[]}"#)],
+        &[("rules/entities/units/sniper.yaml", "behaviors: []\n")],
     );
     assert!(
         ModPack::load_with_overlays(sandbox_dir(), &[&legacy_unit])
@@ -295,8 +295,8 @@ fn movement_behavior_template_overlays_replace_delete_and_bind_units() {
         &[
             ("rules/behaviors/leap.fsm", leap_tpl),
             (
-                "rules/entities/units/brawler.json",
-                r#"{"locomotion":{"template":"leap","params":{"enter":0.5,"exit":1,"range":15}}}"#,
+                "rules/entities/units/brawler.yaml",
+                "locomotion:\n  template: leap\n  params:\n    enter: 0.5\n    exit: 1\n    range: 15\n",
             ),
         ],
     );
@@ -441,7 +441,7 @@ fn implicit_rules_and_compat_overlays_respect_rfc7396() {
         tmp.path(),
         "implicit_rules",
         &ref_overlay_manifest("implicit-rules"),
-        &[("rules/entities/units/sniper.json", r#"{"max_life":2200}"#)],
+        &[("rules/entities/units/sniper.yaml", "max_life: 2200\n")],
     );
     let patched = ModPack::load_with_overlays(sandbox_dir(), &[&implicit_rules]).unwrap();
     assert_eq!(patched.rules.units["sniper"].max_life, 2200);
@@ -451,8 +451,8 @@ fn implicit_rules_and_compat_overlays_respect_rfc7396() {
         "implicit_compat",
         &ref_overlay_manifest("implicit-compat"),
         &[(
-            "compat/aliases.json",
-            r#"{"units":{"old_sniper":"sniper","obsolete_alias":null}}"#,
+            "compat/aliases.yaml",
+            "units:\n  old_sniper: sniper\n  obsolete_alias: null\n",
         )],
     );
     let base = ModPack::load(sandbox_dir()).unwrap();
@@ -655,18 +655,15 @@ fn root_mode_and_entity_overlays_are_merged_by_slug() {
         tmp.path(),
         "mode",
         &ref_overlay_manifest("mode"),
-        &[(
-            "modes/standard_1v1/economy.json",
-            r#"{"reinforce_decline":71}"#,
-        )],
+        &[("modes/standard_1v1/economy.yaml", "reinforce_decline: 71\n")],
     );
     let entity = write_overlay(
         tmp.path(),
         "entity",
         &ref_overlay_manifest("entity"),
         &[(
-            "rules/entities/specialists/test_card.json",
-            r#"{"card":{"supply":23}}"#,
+            "rules/entities/specialists/test_card.yaml",
+            "card:\n  supply: 23\n",
         )],
     );
     let pack = ModPack::load_with_overlays(sandbox_dir(), &[mode, entity]).unwrap();
@@ -681,10 +678,11 @@ fn root_mode_and_entity_overlays_are_merged_by_slug() {
 fn rejects_retired_paths_and_unknown_mode_driver() {
     for (path, body, token) in [
         ("rules/tactics/powers.json", "{}", "obsolete"),
-        ("rules/modes/duel/mode.json", "{}", "pack root"),
+        ("rules/tactics/powers.yaml", "{}", "obsolete"),
+        ("rules/modes/duel/mode.yaml", "{}", "pack root"),
         (
-            "modes/standard_1v1/mode.json",
-            r#"{"driver":"unknown"}"#,
+            "modes/standard_1v1/mode.yaml",
+            "driver: unknown\n",
             "unknown variant",
         ),
     ] {
@@ -704,27 +702,44 @@ fn rejects_retired_paths_and_unknown_mode_driver() {
 fn rejects_invalid_entity_and_mode_filename_slugs_and_stray_mode_files() {
     let cases = [
         (
-            "rules/entities/equipments/Bad-Slug.json",
+            "rules/entities/equipments/Bad-Slug.yaml",
             "null",
             "invalid entity filename slug",
         ),
         (
-            "rules/entities/tactics/123bad.json",
+            "rules/entities/tactics/123bad.yaml",
             "{}",
             "invalid entity filename slug",
         ),
         (
-            "modes/Bad-Mode/mode.json",
-            r#"{"driver":"standard"}"#,
+            "rules/entities/tactics/true.yaml",
+            "{}",
+            "invalid entity filename slug",
+        ),
+        (
+            "rules/entities/tactics/sniper.json",
+            "{}",
+            "lowercase `.yaml` suffix",
+        ),
+        ("rules/world.json", "{}", "obsolete"),
+        ("compat/aliases.json", "{}", "obsolete"),
+        (
+            "modes/Bad-Mode/mode.yaml",
+            "driver: standard\n",
             "invalid mode directory slug",
         ),
         (
-            "modes/extra_file.json",
+            "modes/extra_file.yaml",
             "{}",
             "unexpected file under modes/",
         ),
         (
-            "modes/standard_1v1/extra.json",
+            "modes/standard_1v1/extra.yaml",
+            "{}",
+            "unexpected mode rules file",
+        ),
+        (
+            "modes/standard_1v1/economy.json",
             "{}",
             "unexpected mode rules file",
         ),
@@ -746,22 +761,22 @@ fn rejects_invalid_entity_and_mode_filename_slugs_and_stray_mode_files() {
 fn overlay_deleting_referenced_entities_fails_closed() {
     let cases = [
         (
-            "rules/entities/equipments/vital_core.json",
+            "rules/entities/equipments/vital_core.yaml",
             "null",
             "reinforcement card \"vital_core\" does not exist",
         ),
         (
-            "rules/entities/specialists/supply_officer.json",
+            "rules/entities/specialists/supply_officer.yaml",
             "null",
             "unknown specialist \"supply_officer\"",
         ),
         (
-            "rules/entities/specialists/tactical_officer.json",
+            "rules/entities/specialists/tactical_officer.yaml",
             "null",
             "reinforcement card \"tactical_officer\" does not exist",
         ),
         (
-            "rules/entities/units/sniper.json",
+            "rules/entities/units/sniper.yaml",
             "null",
             "unknown unit \"sniper\"",
         ),
@@ -784,7 +799,7 @@ fn overlay_deleting_referenced_entities_fails_closed() {
         tmp.path(),
         "del_tactic",
         &ref_overlay_manifest("del-tactic"),
-        &[("rules/entities/tactics/orbital_strike.json", "null")],
+        &[("rules/entities/tactics/orbital_strike.yaml", "null")],
     );
     let base = ModPack::load(sandbox_dir()).unwrap();
     let patched = ModPack::load_with_overlays(sandbox_dir(), &[&del_tactic]).unwrap();
@@ -803,19 +818,19 @@ fn multiple_modes_never_implicitly_select_a_primary_mode() {
         &ref_overlay_manifest("add-mode"),
         &[
             (
-                "modes/blitz_1v1/mode.json",
+                "modes/blitz_1v1/mode.yaml",
                 &serde_json::to_string(&extra_mode.mode).unwrap(),
             ),
             (
-                "modes/blitz_1v1/economy.json",
+                "modes/blitz_1v1/economy.yaml",
                 &serde_json::to_string(&extra_mode.economy).unwrap(),
             ),
             (
-                "modes/blitz_1v1/opening.json",
+                "modes/blitz_1v1/opening.yaml",
                 &serde_json::to_string(&extra_mode.opening).unwrap(),
             ),
             (
-                "modes/blitz_1v1/reinforcements.json",
+                "modes/blitz_1v1/reinforcements.yaml",
                 &serde_json::to_string(&extra_mode.reinforcements).unwrap(),
             ),
         ],
@@ -828,12 +843,12 @@ fn multiple_modes_never_implicitly_select_a_primary_mode() {
     let id_err = crate::pack_rules::ResolvedIds::resolve(&multi.rules, None).unwrap_err();
     assert!(id_err.contains("multiple modes"), "{id_err}");
 
-    // Removing the extra mode via a modes/<slug>.json null tombstone restores single mode.
+    // Removing the extra mode via a modes/<slug>.yaml null tombstone restores single mode.
     let del_mode = write_overlay(
         tmp.path(),
         "del_mode",
         &ref_overlay_manifest("del-mode"),
-        &[("modes/blitz_1v1.json", "null")],
+        &[("modes/blitz_1v1.yaml", "null")],
     );
     let restored = ModPack::load_with_overlays(sandbox_dir(), &[&add_mode, &del_mode]).unwrap();
     assert_eq!(restored.rules.modes.len(), 1);
@@ -868,8 +883,8 @@ fn standalone_json_dir_mpack_and_pure_modes_overlay_are_equivalent() {
         "pure_mode_ov",
         &ref_overlay_manifest("pure-mode-ov"),
         &[(
-            "modes/standard_1v1/economy.json",
-            r#"{"reinforce_decline":85}"#,
+            "modes/standard_1v1/economy.yaml",
+            "# comment ignored by fingerprint\nreinforce_decline: 85\n",
         )],
     );
     let insp = crate::pack_archive::inspect_pack(&mode_ov_dir).unwrap();
@@ -904,16 +919,26 @@ fn standalone_json_dir_mpack_and_pure_modes_overlay_are_equivalent() {
         85
     );
 
-    // Archives with uppercase `.JSON` entity or mode filenames must fail closed
+    // Archives with uppercase `.YAML` or legacy `.json` entity/mode filenames must fail closed
     // rather than silently colliding or being ignored.
     for (entry_path, body, token) in [
         (
-            "rules/entities/tactics/orbital_strike.JSON",
+            "rules/entities/tactics/orbital_strike.YAML",
             "null",
-            "lowercase `.json` suffix",
+            "lowercase `.yaml` suffix",
         ),
         (
-            "modes/standard_1v1/economy.JSON",
+            "rules/entities/tactics/orbital_strike.json",
+            "null",
+            "lowercase `.yaml` suffix",
+        ),
+        (
+            "modes/standard_1v1/economy.YAML",
+            "reinforce_decline: 85\n",
+            "unexpected mode rules file",
+        ),
+        (
+            "modes/standard_1v1/economy.json",
             r#"{"reinforce_decline":85}"#,
             "unexpected mode rules file",
         ),
@@ -922,7 +947,7 @@ fn standalone_json_dir_mpack_and_pure_modes_overlay_are_equivalent() {
         {
             let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
             let opts = zip::write::SimpleFileOptions::default();
-            zip.start_file("pack.json", opts).unwrap();
+            zip.start_file("pack.yaml", opts).unwrap();
             std::io::Write::write_all(&mut zip, ref_overlay_manifest("bad-case").as_bytes())
                 .unwrap();
             zip.start_file(entry_path, opts).unwrap();
@@ -974,8 +999,8 @@ fn directory_rejects_inline_machines_and_reports_bad_source_locations() {
     let tmp = tempfile::tempdir().unwrap();
     for (file, text, error) in [
         (
-            "rules/entities/equipments/core.json",
-            r#"{"effects":[{"type":"behavior","initial":"idle","states":{"idle":{}}}]}"#,
+            "rules/entities/equipments/core.yaml",
+            "effects:\n  - type: behavior\n    initial: idle\n    states:\n      idle: {}\n",
             "inline behavior",
         ),
         (
@@ -993,4 +1018,60 @@ fn directory_rejects_inline_machines_and_reports_bad_source_locations() {
         let err = ModPack::load_with_overlays(sandbox_dir(), &[dir]).unwrap_err();
         assert!(err.contains(file) && err.contains(error), "{err}");
     }
+
+    // Conflicting `pack.json` next to `pack.yaml` or legacy `pack.json`-only fails closed.
+    let conflict = write_overlay(
+        tmp.path(),
+        "conflict_manifest",
+        &ref_overlay_manifest("conflict"),
+        &[
+            ("pack.json", "{}"),
+            ("rules/entities/units/sniper.yaml", "max_life: 2100\n"),
+        ],
+    );
+    assert!(
+        ModPack::load_with_overlays(sandbox_dir(), &[&conflict])
+            .unwrap_err()
+            .contains("conflicting `pack.yaml` and obsolete `pack.json`")
+    );
+
+    let legacy_only = tmp.path().join("legacy_only_manifest");
+    fs::create_dir_all(&legacy_only).unwrap();
+    fs::write(legacy_only.join("pack.json"), ref_overlay_manifest("old")).unwrap();
+    assert!(
+        ModPack::load_with_overlays(sandbox_dir(), &[&legacy_only])
+            .unwrap_err()
+            .contains("obsolete `pack.json`")
+    );
+
+    // YAML comments, layout, and array wholesale replacement in overlays.
+    let compact = write_overlay(
+        tmp.path(),
+        "yaml_compact",
+        &ref_overlay_manifest("yaml-fmt"),
+        &[(
+            "rules/entities/units/sniper.yaml",
+            "max_life: 2300\nexperience:\n  loot_exp: [10, 20, 30]\n",
+        )],
+    );
+    let verbose = write_overlay(
+        tmp.path(),
+        "yaml_verbose",
+        &format!(
+            "# overlay manifest comment\n{}\n",
+            ref_overlay_manifest("yaml-fmt")
+        ),
+        &[(
+            "rules/entities/units/sniper.yaml",
+            "# balance tweak\nmax_life: 2300 # inline comment\nexperience:\n  loot_exp:\n    - 10\n    - 20\n    - 30\n",
+        )],
+    );
+    let p_compact = ModPack::load_with_overlays(sandbox_dir(), &[&compact]).unwrap();
+    let p_verbose = ModPack::load_with_overlays(sandbox_dir(), &[&verbose]).unwrap();
+    assert_eq!(p_compact.fingerprint, p_verbose.fingerprint);
+    assert_eq!(p_compact.rules, p_verbose.rules);
+    assert_eq!(
+        p_compact.rules.units["sniper"].experience.loot_exp,
+        vec![10, 20, 30]
+    );
 }

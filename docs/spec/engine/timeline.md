@@ -18,7 +18,7 @@
 
 - [`stream.md`](../mcfr/stream.md)：定义 `mechcore-frame` 的两层流式契约——核心规范帧 `TickFrame`（`FrameSink`）与可演进单帧执行注解 `TickAnnotations`（`AnnotatedFrameSink`）；`TimelineBuilder` 仅实现 `AnnotatedFrameSink`，直接消费来自实时模拟器的 `AnnotatedTick<'_>`，不从离线 `.mcfr` 录制逆推表现细节；
 - [`mcfr.md`](../mcfr/mcfr.md)：定义 `WorldSnapshot`、`TransitionEvents`、`Identities` 与 `Settlement` 的持久化格式与内容哈希；
-- [`pack.md`](../modpack/pack.md)：定义运行时 `ModPack` 规则包及其前端视觉与本地化资产清单（`assets/manifest.json`、`assets/i18n/<locale>.json`）；
+- [`pack.md`](../modpack/pack.md)：定义运行时 `ModPack` 规则包及其前端视觉与本地化资产清单（`assets/manifest.yaml`、`assets/i18n/<locale>.yaml`）；
 - [`engine.md`](engine.md)：定义生成 `Timeline` 的 Rust 门面入口（`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_layout` 与 `TimelineView`）与错误分类；
 - [`rpc.md`](../mechcore/rpc.md)：定义无状态 `timeline` RPC 方法（同时接受 `context.layout` 与 `context.state + actions`，后者在 RPC 边界投影为战斗 `Layout` 后进入同一纯 `S(0)` 时间轴管线）。
 

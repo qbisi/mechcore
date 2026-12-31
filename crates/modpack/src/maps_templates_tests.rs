@@ -32,25 +32,25 @@ fn minimal_dir_with_templates(root: &Path) -> PathBuf {
     write_files(
         &dir,
         &[
-            ("rules/maps/templates/standard_1v1.json", &tpl_json),
+            ("rules/maps/templates/standard_1v1.yaml", &tpl_json),
             (
-                "rules/maps/arena_default.json",
+                "rules/maps/arena_default.yaml",
                 r#"{"template":"standard_1v1","crystals":[{"x":10,"y":-20,"radius":5,"collider_priority":2,"life":50,"strength":1}]}"#,
             ),
             (
-                "rules/maps/arena_shifted.json",
+                "rules/maps/arena_shifted.yaml",
                 r#"{"template":"standard_1v1","structures":{"south_energy":{"x":-150}},"crystals":[]}"#,
             ),
             (
-                "rules/entities/structures/templates/standard_tower.json",
+                "rules/entities/structures/templates/standard_tower.yaml",
                 r#"{"kind":"tower","footprint":{"width":20,"depth":20},"max_life":3000,"exp":100,"radius":10,"collision_enabled":true,"levels":[{"life_add":0,"loss_buff":"tower_loss_lv0","loss_duration":9}],"destroyed_buff":{"divide":1,"additive":true,"affects_structures":true,"move_speed_rate":-0.8,"damage_rate":-0.9,"amplify_damage_rate":0.5}}"#,
             ),
             (
-                "rules/entities/structures/energy_tower.json",
+                "rules/entities/structures/energy_tower.yaml",
                 r#"{"template":"standard_tower","max_life":3400}"#,
             ),
             (
-                "rules/entities/structures/research_center.json",
+                "rules/entities/structures/research_center.yaml",
                 r#"{"template":"standard_tower"}"#,
             ),
         ],
@@ -350,16 +350,16 @@ fn templates_expand_after_overlay_merge_exclude_ids_and_roundtrip_export() {
         &ov_dir,
         &[
             (
-                "pack.json",
-                r#"{"schema_version":2,"kind":"overlay","id":"ov-tpl","version":"1.0.0","extends":"test_minimal"}"#,
+                "pack.yaml",
+                "schema_version: 2\nkind: overlay\nid: ov-tpl\nversion: \"1.0.0\"\nextends: test_minimal\n",
             ),
             (
-                "rules/maps/templates/standard_1v1.json",
-                r#"{"structures":{"north_energy":{"y":180}},"crystals":[{"x":1,"y":2,"radius":3,"collider_priority":1,"life":1,"strength":1}]}"#,
+                "rules/maps/templates/standard_1v1.yaml",
+                "structures:\n  north_energy:\n    y: 180\ncrystals:\n  - {x: 1, y: 2, radius: 3, collider_priority: 1, life: 1, strength: 1}\n",
             ),
             (
-                "rules/entities/structures/templates/standard_tower.json",
-                r#"{"exp":250}"#,
+                "rules/entities/structures/templates/standard_tower.yaml",
+                "exp: 250\n",
             ),
         ],
     );

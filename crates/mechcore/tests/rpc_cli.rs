@@ -1694,9 +1694,9 @@ fn rpc_assets_manifest_and_file_read() {
     let requests = [
         json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "assets"}),
-        json!({"jsonrpc": "2.0", "id": 3, "method": "assets", "params": {"pack_id": "reference", "path": "assets/i18n/en.json"}}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "assets", "params": {"pack_id": "reference", "path": "assets/i18n/en.yaml"}}),
         json!({"jsonrpc": "2.0", "id": 4, "method": "assets", "params": {"pack_id": "reference"}}),
-        json!({"jsonrpc": "2.0", "id": 5, "method": "assets", "params": {"pack_id": "reference", "path": "../pack.json"}}),
+        json!({"jsonrpc": "2.0", "id": 5, "method": "assets", "params": {"pack_id": "reference", "path": "../pack.yaml"}}),
     ];
     {
         let mut stdin = child.stdin.take().unwrap();
@@ -1733,7 +1733,7 @@ fn rpc_assets_manifest_and_file_read() {
 
     let file_resp = &find(3)["result"];
     assert_eq!(file_resp["pack_id"], "reference");
-    assert_eq!(file_resp["path"], "assets/i18n/en.json");
+    assert_eq!(file_resp["path"], "assets/i18n/en.yaml");
     assert_eq!(file_resp["encoding"], "base64");
     assert!(
         !file_resp["data"].as_str().unwrap().is_empty(),

@@ -1094,8 +1094,8 @@ mod tests {
         mechcore_modpack::testing::write_sandbox_dir(&bad_pack).expect("write sandbox pack");
         fs::create_dir_all(bad_pack.join("compat")).expect("mkdir compat");
         fs::write(
-            bad_pack.join("compat/native_ids.json"),
-            r#"{"units":{"trooper":2147483648}}"#,
+            bad_pack.join("compat/native_ids.yaml"),
+            "units:\n  trooper: 2147483648\n",
         )
         .expect("write native_ids");
 

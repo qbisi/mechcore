@@ -2185,8 +2185,8 @@ sides:
         write_sandbox_dir(&bad_pack).expect("write sandbox dir");
         std::fs::create_dir_all(bad_pack.join("compat")).expect("mkdir compat");
         std::fs::write(
-            bad_pack.join("compat/native_ids.json"),
-            r#"{"units":{"trooper":2147483648}}"#,
+            bad_pack.join("compat/native_ids.yaml"),
+            "units:\n  trooper: 2147483648\n",
         )
         .expect("write native_ids");
 

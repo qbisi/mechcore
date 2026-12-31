@@ -140,9 +140,9 @@ mechcore --profile <target> rpc [--parallel <N>]
     ```json
     {
       "pack_id": "reference",
-      "path": "assets/i18n/en.json",
+      "path": "assets/i18n/en.yaml",
       "encoding": "base64",
-      "data": "eyJ1bml0cyI6..."
+      "data": "dW5pdHM6..."
     }
     ```
 - **拒绝与错误**：

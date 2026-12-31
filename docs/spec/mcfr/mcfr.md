@@ -16,7 +16,7 @@ hash_profile = "30"
 
 容器格式由 `0.30.0` 升级至 `0.31.0` 仅反映内嵌 `layout.json` 切换为 Layout v2（物理 `map`、席位 `sides`、统一 `modifiers`、`tactics` 与根级 `structure_levels`）；逐帧战斗表、`identities.json`、结算结构以及 `hash_profile = "30"`（含域标签 `content-tick-0.30.0` / `content-result-0.30.0` 与 `hashed-content.txt`）保持逐比特不变。读取器严格要求 `meta.json.format == "0.31.0"`，拒绝旧版 `0.30.0` 归档。
 
-录制中的实体类型与语义字段对齐运行时加载的 [`ModPack`](../modpack/pack.md)（`rules/` 及可选 `compat/native_ids.json`）。任意遵循本格式契约与哈希剖面的生产者均可产出等价录制。
+录制中的实体类型与语义字段对齐运行时加载的 [`ModPack`](../modpack/pack.md)（`rules/` 及可选 `compat/native_ids.yaml`）。任意遵循本格式契约与哈希剖面的生产者均可产出等价录制。
 
 与兄弟规范的分工：
 
@@ -290,7 +290,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 }
 ```
 
-> 所有 `*_type_id` 均为当前加载 [`ModPack`](../modpack/pack.md)（`rules/` 及可选 `compat/native_ids.json`）中的整数实体类型 ID，不另建私有类型编号空间。
+> 所有 `*_type_id` 均为当前加载 [`ModPack`](../modpack/pack.md)（`rules/` 及可选 `compat/native_ids.yaml`）中的整数实体类型 ID，不另建私有类型编号空间。
 
 ### 各节结构与不变式
 
