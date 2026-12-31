@@ -78,13 +78,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
     # The workspace's own crates are compiled afresh on every run, since a
-    # checkout gives every file a new time, so incremental state and full
-    # debug information are written only to be thrown away, and saved they
-    # made a cache of 2.4 GB that took 90 s to restore. Line tables keep a
-    # failing test's backtrace readable.
+    # checkout gives every file a new time, so incremental state is written
+    # only to be thrown away. (`[profile.dev]` in Cargo.toml already sets
+    # `debug = "line-tables-only"` to keep backtraces readable and artifacts lean.)
     env:
       CARGO_INCREMENTAL: 0
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
 
@@ -104,8 +102,8 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: cargo-test-lean-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: cargo-test-lean-${{ runner.os }}-
+          key: cargo-test-lean-v2-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-test-lean-v2-${{ runner.os }}-
 
       # The cheapest check in the file, and the one whose answer is never worth
       # arguing about, so it runs before the ones that take minutes.
@@ -150,7 +148,7 @@ jobs:
       # keeps the dependencies alone.
       - name: Leave the workspace's own crates out of the cache
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
-        run: cargo clean -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-mode -p mechcore-modpack -p mechcore-simulation
+        run: cargo clean -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-frame -p mechcore-mcfr -p mechcore-mode -p mechcore-modpack -p mechcore-simulation
 
       # Saved only on master, and only when the exact key missed: a key
       # already stored cannot be written again.
@@ -173,7 +171,10 @@ jobs:
     # The release profile's single codegen unit and LTO make the fastest
     # binary, and its build took two minutes here; `release-fast` uses sixteen
     # units and no LTO so it builds in half the time, and every pinned fight
-    # verifies as fast and with the same hash.
+    # verifies as fast and with the same hash. Disable incremental state in CI
+    # so the cache stays lean while local builds keep incremental enabled.
+    env:
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v4
 
@@ -215,7 +216,7 @@ jobs:
       # keeps the dependencies alone.
       - name: Leave the workspace's own crates out of the cache
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
-        run: cargo clean --profile release-fast -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-mode -p mechcore-modpack -p mechcore-simulation
+        run: cargo clean --profile release-fast -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-frame -p mechcore-mcfr -p mechcore-mode -p mechcore-modpack -p mechcore-simulation
 
       - uses: actions/cache/save@v4
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'

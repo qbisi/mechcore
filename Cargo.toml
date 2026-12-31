@@ -42,6 +42,17 @@ yaml-rust2 = { version = "0.13.2", default-features = false }
 yaml_serde = "0.10"
 zip = { version = "9", default-features = false }
 
+# Daily development and `cargo test` profile: keep assertions, overflow checks,
+# incremental compilation, and line-table backtraces, while applying light
+# optimization to workspace crates and full optimization to third-party
+# dependencies so simulation tests stay fast.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+
 [profile.release]
 codegen-units = 1
 lto = "thin"
@@ -54,12 +65,14 @@ inherits = "release"
 debug = "line-tables-only"
 strip = "none"
 
-# Fast optimized build for local fixture iteration without LTO link cost:
-# `cargo build --profile release-fast -p mechcore`.
+# Fast optimized build for local fixture iteration and CI verification without
+# LTO link cost: `cargo build --profile release-fast -p mechcore`.
 [profile.release-fast]
 inherits = "release"
 codegen-units = 16
 lto = false
+strip = "none"
+incremental = true
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
