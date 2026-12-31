@@ -1,6 +1,4 @@
-#![cfg(feature = "query")]
-
-mod support;
+use crate::support;
 
 use std::{fs, path::Path, path::PathBuf, process::Command};
 

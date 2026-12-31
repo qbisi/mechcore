@@ -1,4 +1,3 @@
-#![cfg(feature = "mechabellum-tests")]
 //! Synthetic pairs test the provenance gate without a game or fixture pins.
 
 use std::{
@@ -8,7 +7,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-mod support;
+use crate::support;
 use mechcore_document::{CompiledRules, enter_rules_scope, scope_rules, test_mechabellum_rules};
 use mechcore_mcfr::{
     DurableContext, HASH_PROFILE, MCFR_FORMAT, McfrWriter, Producer, Rational, Settlement,
@@ -85,12 +84,7 @@ fn recording(path: &Path, producer: Producer, seed: i32, rate: u32, ticks: u32) 
 }
 
 fn mechcore_cmd() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mechcore"));
-    cmd.env(
-        "MECHCORE_PROFILE",
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
-    );
-    cmd
+    support::mechcore_cmd()
 }
 
 fn verify(dir: &Path, template: &str, pair: bool, valid: bool) -> Value {

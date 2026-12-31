@@ -43,7 +43,7 @@ contracts.
   reverse-engineering tools.
 - **Headless CLI only**: no HTTP server, no GUI shell, and no embedded
   web assets.
-- **Testing**: keep `tests/*_cli.rs` focused on CLI, query, diff, RPC, and
+- **Testing**: keep `tests/cli/` focused on CLI, query, diff, RPC, and
   arena boundary contracts using shared command builders and cached read-only
-  fixtures in `tests/support/mod.rs`, while domain-rule coverage lives
+  fixtures in `tests/cli/support.rs`, while domain-rule coverage lives
   in-process in the owning core crate.
