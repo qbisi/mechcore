@@ -25,8 +25,10 @@ pub struct StructureNativeIds {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OpeningGroupNativeIds {
+    /// Pinned native mutual-exclusion group IDs keyed by owning unit slug
+    /// (preserving non-contiguous historical IDs).
     #[serde(default)]
-    pub specialist_groups: BTreeMap<String, i32>,
+    pub variant_groups: BTreeMap<String, i32>,
     #[serde(default)]
     pub structure_groups: BTreeMap<String, i32>,
 }
@@ -266,6 +268,9 @@ pub struct ResolvedIds {
     pub technologies_by_id: BTreeMap<i32, (String, String)>,
     pub variants: BTreeMap<(String, String), i32>,
     pub variants_by_id: BTreeMap<i32, (String, String)>,
+    /// Deterministic positive mutual-exclusion group IDs keyed by owning unit
+    /// slug for every unit declaring at least one variant.
+    pub variant_groups: BTreeMap<String, i32>,
     pub skill_production_sources: BTreeMap<(String, String), i32>,
     pub equipments: BTreeMap<String, i32>,
     pub perks: BTreeMap<String, i32>,
@@ -291,7 +296,6 @@ pub struct ModeResolvedIds {
     pub starters: BTreeMap<String, i32>,
     pub scenarios: BTreeMap<String, i32>,
     pub scenarios_by_id: BTreeMap<i32, String>,
-    pub specialist_groups: BTreeMap<String, i32>,
     pub structure_groups: BTreeMap<String, i32>,
     pub unit_round_pools: BTreeMap<String, i32>,
     pub unit_cards: BTreeMap<String, i32>,
@@ -323,12 +327,6 @@ impl ModeResolvedIds {
                 "maps",
                 mode.opening.scenarios.keys(),
                 native.map(|n| &n.maps),
-                1,
-            )?,
-            specialist_groups: resolve_i32_namespace(
-                "opening_groups.specialist_groups",
-                mode.opening.specialist_groups.keys(),
-                native.map(|n| &n.opening_groups.specialist_groups),
                 1,
             )?,
             structure_groups: resolve_i32_namespace(
@@ -538,6 +536,8 @@ impl ResolvedIds {
             out.variants_by_id
                 .insert(id, (unit_slug.clone(), variant_slug.clone()));
         }
+        out.variant_groups =
+            resolve_variant_groups(rules, native.map(|n| &n.opening_groups.variant_groups))?;
         let chain_upgrade_slugs: Vec<String> = facility_upgrades
             .iter()
             .filter(|(_, (_, v))| v.grants_chain_officer())
@@ -728,6 +728,75 @@ impl ResolvedIds {
     pub fn unit_id(&self, unit_slug: &str) -> Option<u32> {
         self.units.get(unit_slug).copied()
     }
+
+    /// Resolves an owning unit slug to its positive variant mutual-exclusion
+    /// group ID (present for every unit declaring at least one variant).
+    #[must_use]
+    pub fn variant_group_id(&self, unit_slug: &str) -> Option<i32> {
+        self.variant_groups.get(unit_slug).copied()
+    }
+}
+
+/// Resolves unit-keyed variant mutual-exclusion group IDs for every unit
+/// declaring at least one variant.
+///
+/// Pinned positive IDs from `compat/native_ids.yaml` (`opening_groups.variant_groups`)
+/// are honored verbatim, preserving non-contiguous historical numbering holes.
+/// Unpinned variant-owning units receive deterministic collision-free positive
+/// IDs starting after the highest pinned ID in sorted unit slug order.
+fn resolve_variant_groups(
+    rules: &PackRules,
+    native: Option<&BTreeMap<String, i32>>,
+) -> Result<BTreeMap<String, i32>, String> {
+    let variant_units: BTreeSet<&String> = rules
+        .units
+        .iter()
+        .filter_map(|(slug, unit)| (!unit.variants.is_empty()).then_some(slug))
+        .collect();
+    let mut out = BTreeMap::new();
+    let mut used = BTreeSet::new();
+    if let Some(map) = native {
+        for slug in &variant_units {
+            if let Some(&id) = map.get(*slug) {
+                if id <= 0 {
+                    return Err(format!(
+                        "invalid non-positive id {id} for {slug:?} in native_ids.opening_groups.variant_groups"
+                    ));
+                }
+                if !used.insert(id) {
+                    return Err(format!(
+                        "duplicate id {id} in native_ids.opening_groups.variant_groups"
+                    ));
+                }
+                out.insert((*slug).clone(), id);
+            }
+        }
+    }
+    let mut next_id: Option<i32> = None;
+    for slug in variant_units {
+        if out.contains_key(slug) {
+            continue;
+        }
+        let mut candidate = match next_id {
+            Some(id) => id,
+            None => used
+                .iter()
+                .next_back()
+                .copied()
+                .unwrap_or(0)
+                .checked_add(1)
+                .ok_or_else(|| "variant_groups id space overflowed i32::MAX".to_owned())?,
+        };
+        while used.contains(&candidate) {
+            candidate = candidate
+                .checked_add(1)
+                .ok_or_else(|| "variant_groups id space overflowed i32::MAX".to_owned())?;
+        }
+        used.insert(candidate);
+        out.insert(slug.clone(), candidate);
+        next_id = candidate.checked_add(1);
+    }
+    Ok(out)
 }
 
 fn resolve_u32_namespace<'a>(

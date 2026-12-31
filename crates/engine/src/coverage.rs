@@ -634,7 +634,7 @@ mod tests {
                 contraption: 1,
             },
             perks: vec![10002],
-            variants: Vec::new(),
+            variants: vec![*mode.rules.ids.variants.values().next().unwrap()],
             techs: vec![702],
             units: vec![mechcore_document::r#match::StateUnit {
                 type_name: "marksman".into(),

@@ -78,37 +78,72 @@ fn refresh_mode() -> Arc<StandardMode> {
         .ordinary_count(2)
         .unit_rounds(vec![99], BTreeMap::from([(99, 50)]))
         .weights(BTreeMap::from([(2, [4, 4, 0, 0])]))
-        .add_specialist_card("g1_l1_high", G1_L1_HIGH, 0, card_absent(1, &["trooper"]))
-        .add_specialist_card("g1_l2_rep_a", G1_L2_REP_A, 50, card_spec(2, false))
-        .add_specialist_card("g1_l2_rep_b", G1_L2_REP_B, 50, card_spec(2, false))
-        .add_specialist_card("g2_l1_mid", G2_L1_MID, 0, card_absent(1, &["trooper"]))
-        .add_specialist_card("g2_l1_only_rep", G2_L1_ONLY_REP, 0, card_spec(1, false))
-        .add_specialist_card(
+        .add_variant_card(
+            "trooper",
+            "g1_l1_high",
+            G1_L1_HIGH,
+            1,
+            0,
+            card_absent(&["trooper"]),
+        )
+        .add_variant_card(
+            "trooper",
+            "g1_l2_rep_a",
+            G1_L2_REP_A,
+            1,
+            50,
+            card_spec(false),
+        )
+        .add_variant_card(
+            "trooper",
+            "g1_l2_rep_b",
+            G1_L2_REP_B,
+            1,
+            50,
+            card_spec(false),
+        )
+        .add_variant_card(
+            "sniper",
+            "g2_l1_mid",
+            G2_L1_MID,
+            2,
+            0,
+            card_absent(&["trooper"]),
+        )
+        .add_variant_card(
+            "sniper",
+            "g2_l1_only_rep",
+            G2_L1_ONLY_REP,
+            2,
+            0,
+            card_spec(false),
+        )
+        .add_variant_card(
+            "sniper",
             "g2_l1_also_bad",
             G2_L1_ALSO_BAD,
+            2,
             0,
-            card_absent(1, &["trooper"]),
+            card_absent(&["trooper"]),
         )
-        .add_specialist_card("g3_l2_low", G3_L2_LOW, 50, card_absent(2, &["trooper"]))
-        .add_specialist_card(
+        .add_variant_card(
+            "brawler",
+            "g3_l2_low",
+            G3_L2_LOW,
+            3,
+            50,
+            card_absent(&["trooper"]),
+        )
+        .add_variant_card(
+            "brawler",
             "g3_l2_also_bad",
             G3_L2_ALSO_BAD,
+            3,
             50,
-            card_absent(2, &["trooper"]),
+            card_absent(&["trooper"]),
         )
-        .add_specialist_card("filler_l1", FILLER_L1, 0, card_spec(1, true))
-        .add_specialist_card("filler_l2", FILLER_L2, 50, card_spec(2, true))
-        .add_group(
-            "group_cross",
-            1,
-            &["g1_l1_high", "g1_l2_rep_a", "g1_l2_rep_b"],
-        )
-        .add_group(
-            "group_single",
-            2,
-            &["g2_l1_mid", "g2_l1_only_rep", "g2_l1_also_bad"],
-        )
-        .add_group("group_empty", 3, &["g3_l2_low", "g3_l2_also_bad"])
+        .add_specialist_card("filler_l1", FILLER_L1, 0, card_spec(true))
+        .add_specialist_card("filler_l2", FILLER_L2, 50, card_spec(true))
         .build()
 }
 
@@ -240,10 +275,9 @@ fn single_candidate_replacement_still_consumes_one_rng_draw() {
         .ordinary_count(1)
         .unit_rounds(vec![99], BTreeMap::from([(99, 50)]))
         .weights(BTreeMap::from([(2, [1, 0, 0, 0])]))
-        .add_specialist_card("s_old", 3110, 0, card_absent(1, &["trooper"]))
-        .add_specialist_card("s_only", 3111, 0, card_spec(1, false))
-        .add_specialist_card("filler", 3120, 0, card_spec(1, true))
-        .add_group("group_s", 1, &["s_old", "s_only"])
+        .add_variant_card("trooper", "s_old", 3110, 1, 0, card_absent(&["trooper"]))
+        .add_variant_card("trooper", "s_only", 3111, 1, 0, card_spec(false))
+        .add_specialist_card("filler", 3120, 0, card_spec(true))
         .build();
     let pred = opening::predict(&mode, SEED, MAP_ID).unwrap();
     let empty = side_with(Vec::new());
@@ -323,11 +357,17 @@ fn unit_round_does_not_refresh_ordinary_pool_until_next_ordinary_round() {
     let mode = BaselinePack::new()
         .ordinary_count(2)
         .weights(BTreeMap::from([(2, [100, 0, 0, 0])]))
-        .add_specialist_card("absent_trp", 3110, 0, card_absent(1, &["trooper"]))
-        .add_specialist_card("rep_trp", 3111, 0, card_spec(1, false))
-        .add_specialist_card("filler_a", 3120, 0, card_spec(1, true))
-        .add_specialist_card("filler_b", 3121, 0, card_spec(1, true))
-        .add_group("g_trp", 1, &["absent_trp", "rep_trp"])
+        .add_variant_card(
+            "trooper",
+            "absent_trp",
+            3110,
+            1,
+            0,
+            card_absent(&["trooper"]),
+        )
+        .add_variant_card("trooper", "rep_trp", 3111, 1, 0, card_spec(false))
+        .add_specialist_card("filler_a", 3120, 0, card_spec(true))
+        .add_specialist_card("filler_b", 3121, 0, card_spec(true))
         .build();
     let pred = opening::predict(&mode, SEED, MAP_ID).unwrap();
     let empty = side_with(Vec::new());

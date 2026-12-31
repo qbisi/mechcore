@@ -12,6 +12,7 @@
 
 use super::StandardMode;
 use super::economy::{Economy, OpeningKind};
+use super::reinforcement::OrdinaryCatalog;
 use mechcore_document::layout::{Position, StaticPlacement};
 use mechcore_document::r#match::OpeningOffer;
 use mechcore_modpack::{ModeResolvedIds, ModeRulesSpec, ResolvedIds};
@@ -337,29 +338,21 @@ impl Setup {
     pub(crate) fn from_mode(
         ids: &ResolvedIds,
         single_mode: Option<(&ModeRulesSpec, &ModeResolvedIds)>,
+        ordinary_catalog: &OrdinaryCatalog,
     ) -> Result<Self, String> {
         let Some((mode, mode_ids)) = single_mode else {
             return Ok(Self::default());
         };
         let opening = &mode.opening;
 
-        let mut officer_groups = BTreeMap::new();
-        for (group_slug, members) in &opening.specialist_groups {
-            let &group_id = mode_ids.specialist_groups.get(group_slug).ok_or_else(|| {
-                format!("missing resolved id for specialist group {group_slug:?}")
-            })?;
-            let member_ids = members
-                .iter()
-                .map(|m| {
-                    ids.perk_or_variant_id(m).ok_or_else(|| {
-                        format!(
-                            "specialist group {group_slug} references unknown perk or variant {m:?}"
-                        )
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            officer_groups.insert(group_id, member_ids);
-        }
+        // Share the exact static unit-owned variant group catalog with
+        // reinforcement refresh: ascending native group ID, ascending native
+        // member card ID, after construction-time exclusions.
+        let officer_groups: BTreeMap<i32, Vec<i32>> = ordinary_catalog
+            .groups()
+            .iter()
+            .map(|group| (group.group_id, group.member_ids.clone()))
+            .collect();
 
         // Derive the ordered pool ID list from `reinforcements.pools` sorted by
         // resolved pool ID (matches native ascending pool-ID selection order).

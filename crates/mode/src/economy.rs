@@ -249,6 +249,7 @@ impl Economy {
         rules: &PackRules,
         ids: &ResolvedIds,
         single_mode: Option<(&ModeRulesSpec, &ModeResolvedIds)>,
+        ordinary_catalog: &super::reinforcement::OrdinaryCatalog,
     ) -> Result<Self, String> {
         let unit_i32 = |slug: &str| -> Result<i32, String> {
             let raw_id = ids
@@ -420,6 +421,14 @@ impl Economy {
                         units: vec![owner_unit_id],
                     },
                 );
+            }
+        }
+        // Apply effective supply overrides from the frozen ordinary catalog so
+        // economy charges stay locked to derived levels and offer display, while
+        // preserving static prices on excluded entities for historical records.
+        for entry in ordinary_catalog.cards() {
+            if let Some(row) = cards.get_mut(&entry.native_id) {
+                row.supply = entry.supply;
             }
         }
         let mut unit_reinforcements = BTreeMap::new();

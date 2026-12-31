@@ -28,14 +28,7 @@ fn weapon_json() -> serde_json::Value {
 }
 
 fn plain_card() -> ReinforcementCardSpec {
-    ReinforcementCardSpec {
-        level: 1,
-        earliest: 0,
-        latest: 0,
-        repeated: false,
-        absent_units: Vec::new(),
-        supply_share: None,
-    }
+    ReinforcementCardSpec::default()
 }
 
 #[test]
@@ -622,5 +615,132 @@ fn aliases_and_air_init_order_route_perks_and_variants() {
             .air_officers
             .iter()
             .any(|(id, _)| *id == air_id)
+    );
+}
+
+#[test]
+fn variant_groups_preserve_pinned_holes_and_synthesize_deterministically() {
+    let rules = TestPackBuilder::minimal()
+        .with_variant_json("melee", "v1", r#"{"supply": 0}"#)
+        .with_variant_json("ranged", "v1", r#"{"supply": 50}"#)
+        .with_variant_json("air", "v1", r#"{"supply": 0}"#)
+        .rules;
+
+    // Without compat pins: deterministic 1, 2, 3 in sorted unit slug order (air, melee, ranged).
+    let synth = ResolvedIds::resolve(&rules, None).unwrap();
+    assert_eq!(synth.variant_group_id("air"), Some(1));
+    assert_eq!(synth.variant_group_id("melee"), Some(2));
+    assert_eq!(synth.variant_group_id("ranged"), Some(3));
+
+    // With non-contiguous pinned IDs (holes at 2 and 4): holes preserved, unpinned gets max+1.
+    let mut native = NativeIds::default();
+    native
+        .opening_groups
+        .variant_groups
+        .insert("ranged".to_owned(), 1);
+    native
+        .opening_groups
+        .variant_groups
+        .insert("melee".to_owned(), 5);
+    let pinned = ResolvedIds::resolve(&rules, Some(&native)).unwrap();
+    assert_eq!(pinned.variant_group_id("ranged"), Some(1));
+    assert_eq!(pinned.variant_group_id("melee"), Some(5));
+    assert_eq!(pinned.variant_group_id("air"), Some(6));
+
+    // Fail-closed on duplicate or non-positive pinned group IDs.
+    let mut dup = NativeIds::default();
+    dup.opening_groups
+        .variant_groups
+        .insert("ranged".to_owned(), 3);
+    dup.opening_groups
+        .variant_groups
+        .insert("melee".to_owned(), 3);
+    assert!(
+        ResolvedIds::resolve(&rules, Some(&dup))
+            .unwrap_err()
+            .contains("duplicate id 3")
+    );
+    for bad in [0, -2] {
+        let mut neg = NativeIds::default();
+        neg.opening_groups
+            .variant_groups
+            .insert("melee".to_owned(), bad);
+        assert!(
+            ResolvedIds::resolve(&rules, Some(&neg))
+                .unwrap_err()
+                .contains("non-positive id")
+        );
+    }
+}
+
+#[test]
+fn ordinary_card_rules_reject_legacy_level_cardless_refs_and_flat_collisions() {
+    assert!(serde_json::from_str::<ReinforcementCardSpec>(r#"{"level": 1}"#).is_err());
+
+    let mut rules = sandbox_builder().rules;
+    rules
+        .equipments
+        .insert("grant_only_eq".to_owned(), super::EquipmentSpec::default());
+    rules
+        .units
+        .get_mut("sniper")
+        .unwrap()
+        .variants
+        .insert("supply_less".to_owned(), VariantSpec::default());
+    rules.validate().unwrap();
+
+    let mut bad_eq_card = rules.clone();
+    bad_eq_card
+        .modes
+        .get_mut("standard_1v1")
+        .unwrap()
+        .reinforcements
+        .cards
+        .insert("grant_only_eq".to_owned(), plain_card());
+    assert!(
+        bad_eq_card
+            .validate()
+            .unwrap_err()
+            .contains("without `card`")
+    );
+
+    let mut bad_var_card = rules.clone();
+    bad_var_card
+        .modes
+        .get_mut("standard_1v1")
+        .unwrap()
+        .reinforcements
+        .cards
+        .insert("sniper.supply_less".to_owned(), plain_card());
+    assert!(
+        bad_var_card
+            .validate()
+            .unwrap_err()
+            .contains("without `supply`")
+    );
+
+    let mut flat_collide = rules.clone();
+    flat_collide.perks.insert(
+        "range_optic".to_owned(),
+        PerkSpec {
+            supply: Some(50),
+            ..PerkSpec::default()
+        },
+    );
+    assert!(
+        flat_collide
+            .validate()
+            .unwrap_err()
+            .contains("duplicate ordinary card identity")
+    );
+
+    let mut neg_eq = rules;
+    neg_eq.equipments.get_mut("range_optic").unwrap().card =
+        Some(super::CardEconomy { supply: -1 });
+    assert!(
+        neg_eq
+            .validate()
+            .unwrap_err()
+            .contains("card.supply must be >= 0")
     );
 }

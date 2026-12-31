@@ -45,7 +45,7 @@ fn field() -> Simulation {
                 "mode":{"driver":"standard"},
                 "economy":{"technology_repeat_step":1,"reinforce_decline":1,
                   "round_supply":{"first":10,"increase":10,"max":100}},
-                "opening":{"default_scenario":"plain","starters":{},"specialist_groups":{},
+                "opening":{"default_scenario":"plain","starters":{},
                   "scenarios":{"plain":{"map":"plain","slots":["south","north"],"centers":[{"x":0,"y":-50},{"x":0,"y":-50}],
                     "core_hp":[100],"max_round":10}}},
                 "reinforcements":{"ordinary_count":0,"unit_count":0,"cards":{},"unit_cards":[],"pools":{},"weights":{}}

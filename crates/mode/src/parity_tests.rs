@@ -22,7 +22,7 @@ use mechcore_document::{
 use mechcore_modpack::CompiledRules;
 use mechcore_modpack::pack_rules::{
     Effect, FacilityUpgradeSpec, OpeningSpecialistSpec, PackRules, PerkEconomySpec, PerkSpec,
-    ReinforcementCardSpec, ScalarOrByLevel, StarterSpec, StatModifiersEffect, StructureSpec,
+    ScalarOrByLevel, StarterSpec, StatModifiersEffect, StructureSpec, VariantSpec,
 };
 
 use super::StandardMode;
@@ -88,23 +88,6 @@ fn add_opening_and_reinforcement_variety(rules: &mut PackRules) {
             },
         );
     }
-    mode.opening.specialist_groups.insert(
-        "mutex_pair".to_owned(),
-        vec!["group_alpha".to_owned(), "group_beta".to_owned()],
-    );
-    for slug in ["group_alpha", "group_beta"] {
-        mode.reinforcements.cards.insert(
-            slug.to_owned(),
-            ReinforcementCardSpec {
-                level: 1,
-                earliest: 0,
-                latest: 10,
-                repeated: false,
-                absent_units: Vec::new(),
-                supply_share: None,
-            },
-        );
-    }
     mode.reinforcements.weights.insert(3, [100, 0, 0, 0]);
 }
 
@@ -112,31 +95,22 @@ fn rich_sandbox_mode() -> Arc<StandardMode> {
     let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
     let rules = Arc::make_mut(&mut pack.rules);
 
-    // Add a second starter, two mutually exclusive specialist cards, a non-repeatable
-    // officer, and an upgrade chain (tier 1 -> tier 2) so all mode paths exercise
-    // cleanly in memory.
-    rules.perks.insert(
-        "group_alpha".to_owned(),
-        PerkSpec {
-            core_hp_delta: None,
-            supply: Some(50),
-            economy: None,
-            grants: Vec::new(),
-            filter: None,
-            deferred: false,
-            effects: Vec::new(),
+    // Add two mutually exclusive unit-owned variants on `trooper` (auto-grouped
+    // by owning unit, level 1 from supply=0), a level-1 perk, and an upgrade
+    // chain (tier 1 -> tier 2) so all mode paths exercise cleanly in memory.
+    let trooper = rules.units.get_mut("trooper").unwrap();
+    trooper.variants.insert(
+        "alpha".to_owned(),
+        VariantSpec {
+            supply: Some(0),
+            ..VariantSpec::default()
         },
     );
-    rules.perks.insert(
-        "group_beta".to_owned(),
-        PerkSpec {
-            core_hp_delta: None,
-            supply: Some(50),
-            economy: None,
-            grants: Vec::new(),
-            filter: None,
-            deferred: false,
-            effects: Vec::new(),
+    trooper.variants.insert(
+        "beta".to_owned(),
+        VariantSpec {
+            supply: Some(0),
+            ..VariantSpec::default()
         },
     );
     rules.perks.insert(
@@ -210,8 +184,8 @@ fn build_r1_match(mode: &StandardMode, seed: i32) -> (Match, PoolDelta, SideStat
     assert_ne!(r1_blue.units.len(), 0);
 
     let initial = reinforcement::initial_members(mode, seed).unwrap();
-    let alpha = mode.rules.ids.perks["group_alpha"];
-    let beta = mode.rules.ids.perks["group_beta"];
+    let alpha = mode.rules.ids.variant_id("trooper", "alpha").unwrap();
+    let beta = mode.rules.ids.variant_id("trooper", "beta").unwrap();
     let (in_pool, out_pool) = if initial.contains(&alpha) {
         (alpha, beta)
     } else {
@@ -416,8 +390,8 @@ fn match_and_standalone_compact_expanded_roundtrip() {
 fn fail_closed_pool_group_and_officer_duplication() {
     let mode = rich_sandbox_mode();
     let seed = 42;
-    let alpha = mode.rules.ids.perks["group_alpha"];
-    let beta = mode.rules.ids.perks["group_beta"];
+    let alpha = mode.rules.ids.variant_id("trooper", "alpha").unwrap();
+    let beta = mode.rules.ids.variant_id("trooper", "beta").unwrap();
     let tactical = mode.rules.ids.perks["tactical_officer"];
 
     let mut conflict = reinforcement::initial_members(&mode, seed).unwrap();

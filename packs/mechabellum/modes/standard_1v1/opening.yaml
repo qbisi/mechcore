@@ -104,51 +104,6 @@ specialists:
   supply_specialist: {}
   training_specialist: {}
   typhoon_specialist: {}
-specialist_groups:
-  group_1:
-    - fortress.mass_produced
-    - fortress.assault
-    - fortress.improved
-    - fortress.extended_range
-  group_2: [marksman.extended_range, marksman.smart, marksman.subsidized, marksman.elite]
-  group_3: [vulcan.extended_range, vulcan.assault]
-  group_4: [melting_point.assault, melting_point.improved, melting_point.mass_produced]
-  group_5: [rhino.mass_produced, rhino.berserk, rhino.elite]
-  group_6: [wasp.mass_produced, wasp.improved, wasp.elite]
-  group_7: [mustang.subsidized, mustang.fortified, mustang.elite]
-  group_8: [steel_ball.subsidized, steel_ball.improved, steel_ball.elite]
-  group_9: [fang.elite, fang.assault]
-  group_10: [crawler.subsidized, crawler.elite]
-  group_11: [overlord.fortified, overlord.mass_produced, overlord.improved]
-  group_12:
-    - stormcaller.assault
-    - stormcaller.extended_range
-    - stormcaller.subsidized
-    - stormcaller.elite
-  group_13:
-    - sledgehammer.mass_produced
-    - sledgehammer.extended_range
-    - sledgehammer.improved
-    - sledgehammer.elite
-  group_14: [hacker.fortified, hacker.elite]
-  group_15:
-    - arclight.subsidized
-    - arclight.smart
-    - arclight.fortified
-    - arclight.extended_range
-    - arclight.elite
-  group_16: [phoenix.mass_produced, phoenix.extended_range, phoenix.improved, phoenix.elite]
-  group_17: [war_factory.extended_range, war_factory.improved]
-  group_18: [wraith.mass_produced, wraith.improved]
-  group_19: [scorpion.assault, scorpion.mass_produced, scorpion.improved]
-  group_21: [sabertooth.extended_range, sabertooth.mass_produced, sabertooth.improved]
-  group_23: [sandworm.improved, sandworm.mass_produced]
-  group_24: [tarantula.improved, tarantula.elite]
-  group_25: [phantom_ray.extended_range]
-  group_26: [farseer.mass_produced, farseer.fortified]
-  group_27: [raiden.assault]
-  group_28: [hound.strike]
-  group_30: [void_eye.improved]
 scenario_defaults:
   slots: [south, north]
   structure_groups: [group_71]

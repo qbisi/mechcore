@@ -1,5 +1,12 @@
 //! Stateful reinforcement dealing and round-offer prediction.
 
+pub mod catalog;
+
+pub use self::catalog::{
+    OrdinaryCardCategory, OrdinaryCardEntry, OrdinaryCatalog, OrdinaryCatalogBuilder, VariantGroup,
+    derive_ordinary_level,
+};
+
 use super::StandardMode;
 use super::economy::Economy;
 use super::opening::{self, Prediction, Stated, Stream};
@@ -159,6 +166,7 @@ impl Config {
         rules: &PackRules,
         ids: &ResolvedIds,
         single_mode: Option<(&ModeRulesSpec, &ModeResolvedIds)>,
+        ordinary_catalog: &OrdinaryCatalog,
     ) -> Result<Self, String> {
         let Some((mode, mode_ids)) = single_mode else {
             return Ok(Self::default());
@@ -172,44 +180,21 @@ impl Config {
             i32::try_from(raw_id).map_err(|_| format!("unit id {raw_id} overflows i32"))
         };
 
-        // Map each specialist slug to its opening specialist_group numeric ID.
-        let mut specialist_group_by_slug: BTreeMap<&str, i32> = BTreeMap::new();
-        for (group_slug, members) in &mode.opening.specialist_groups {
-            let &group_id = mode_ids.specialist_groups.get(group_slug).ok_or_else(|| {
-                format!("missing resolved id for specialist group {group_slug:?}")
-            })?;
-            for member in members {
-                specialist_group_by_slug.insert(member.as_str(), group_id);
-            }
-        }
-
-        let mut level_four_skills = Vec::new();
+        let level_four_skills = ordinary_catalog.level_four_excluded_ids().to_vec();
         let mut cards = BTreeMap::new();
-        for (slug, card) in &src.cards {
-            let (id, is_power) = if let Some(id) = ids.perk_or_variant_id(slug) {
-                (id, false)
-            } else if let Some(&id) = ids.equipments.get(slug) {
-                (id, false)
-            } else if let Some(&id) = ids.tactics.get(slug) {
-                (id, true)
-            } else {
-                return Err(format!("reinforcement card {slug:?} has no resolved id"));
-            };
-            if is_power && card.level == 4 {
-                level_four_skills.push(id);
-            }
-            let group = specialist_group_by_slug
-                .get(slug.as_str())
-                .copied()
-                .unwrap_or(0);
-            let absent_units = card
-                .absent_units
-                .iter()
-                .map(|u| unit_i32(u))
-                .collect::<Result<Vec<_>, _>>()?;
-            let supply_share = card
-                .supply_share
-                .as_ref()
+        for entry in ordinary_catalog.cards() {
+            let policy = src.cards.get(&entry.id);
+            let absent_units = policy
+                .map(|c| {
+                    c.absent_units
+                        .iter()
+                        .map(|u| unit_i32(u))
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .transpose()?
+                .unwrap_or_default();
+            let supply_share = policy
+                .and_then(|c| c.supply_share.as_ref())
                 .map(|share| -> Result<SupplyShare, String> {
                     Ok(SupplyShare {
                         low: i64::from(share.low),
@@ -223,21 +208,18 @@ impl Config {
                 })
                 .transpose()?;
             cards.insert(
-                id,
+                entry.native_id,
                 Card {
-                    level: card.level,
-                    group,
-                    earliest: card.earliest,
-                    latest: card.latest,
-                    repeated: card.repeated,
+                    level: entry.level,
+                    group: entry.group_id.unwrap_or(0),
+                    earliest: policy.map_or(0, |c| c.earliest),
+                    latest: policy.map_or(0, |c| c.latest),
+                    repeated: entry.repeatable,
                     absent_units,
                     supply_share,
                 },
             );
         }
-        level_four_skills.extend_from_slice(&ids.legacy.level_four_powers_extra);
-        level_four_skills.sort_unstable();
-        level_four_skills.dedup();
 
         let mut units = BTreeMap::new();
         for card in src.unit_cards.iter().filter(|card| !card.retired) {
@@ -470,17 +452,14 @@ pub struct Pool {
 /// never deals, an opening's specialist, is held once.
 #[must_use]
 pub fn repeatable(mode: &StandardMode, card: i32) -> bool {
-    mode.reinforcement
-        .cards
-        .get(&card)
-        .is_some_and(|card| card.repeated)
+    mode.ordinary_catalog.repeatable(card).unwrap_or(false)
 }
 
 /// Every level-4 commander skill, in the order a replay's
 /// `RoundExcludeReinforce` lists them under each round it excludes them from.
 #[must_use]
 pub fn level_four_skills(mode: &StandardMode) -> Vec<i32> {
-    mode.reinforcement.level_four_skills.clone()
+    mode.ordinary_catalog.level_four_excluded_ids().to_vec()
 }
 
 /// The initial ordinary reinforcement pool initialized by `seed`, in card ID order.
@@ -1586,6 +1565,8 @@ mod pure_tests {
     }
 }
 
+#[cfg(test)]
+mod catalog_tests;
 #[cfg(test)]
 mod choices_and_resume_tests;
 #[cfg(test)]

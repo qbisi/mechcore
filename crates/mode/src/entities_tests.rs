@@ -103,7 +103,7 @@ fn sandbox_mode_with_variants() -> StandardMode {
         );
     }
     if let Some(card) = mode.reinforcements.cards.get_mut("tactical_officer") {
-        card.repeated = true;
+        card.repeated = Some(true);
     }
     pack.aliases
         .legacy_specialists

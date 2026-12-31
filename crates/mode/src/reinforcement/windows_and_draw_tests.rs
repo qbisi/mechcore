@@ -158,28 +158,26 @@ fn round_windows_limit_only_candidates_and_still_allow_refresh_replacement() {
         .ordinary_count(2)
         .unit_rounds(vec![99], BTreeMap::from([(99, 50)]))
         .weights(BTreeMap::from([(2, [1, 0, 0, 0])]))
-        .add_specialist_card(
-            "win_early_only",
-            WIN_EARLY_ONLY,
+        .add_specialist_card("win_early_only", WIN_EARLY_ONLY, 0, card_window(0, 2, true))
+        .add_specialist_card("win_late_only", WIN_LATE_ONLY, 0, card_window(4, 0, true))
+        .add_specialist_card("win_always_a", WIN_ALWAYS_A, 0, card_spec(true))
+        .add_specialist_card("win_always_b", WIN_ALWAYS_B, 0, card_spec(true))
+        .add_variant_card(
+            "trooper",
+            "win_grp_old",
+            WIN_GRP_OLD,
+            1,
             0,
-            card_window(1, 0, 2, true),
+            card_absent(&["trooper"]),
         )
-        .add_specialist_card(
-            "win_late_only",
-            WIN_LATE_ONLY,
-            0,
-            card_window(1, 4, 0, true),
-        )
-        .add_specialist_card("win_always_a", WIN_ALWAYS_A, 0, card_spec(1, true))
-        .add_specialist_card("win_always_b", WIN_ALWAYS_B, 0, card_spec(1, true))
-        .add_specialist_card("win_grp_old", WIN_GRP_OLD, 0, card_absent(1, &["trooper"]))
-        .add_specialist_card(
+        .add_variant_card(
+            "trooper",
             "win_grp_rep_late",
             WIN_GRP_REP_LATE,
+            1,
             0,
-            card_window(1, 4, 0, false),
+            card_window(4, 0, false),
         )
-        .add_group("group_win", 1, &["win_grp_old", "win_grp_rep_late"])
         .build();
 
     let pred = opening::predict(&mode, SEED, MAP_ID).unwrap();
@@ -316,10 +314,10 @@ fn level_four_tactic_excludes_next_round_without_purchase_and_survives_resume() 
         .ordinary_count(2)
         .unit_rounds(vec![99], BTreeMap::from([(99, 50)]))
         .weights(BTreeMap::from([(2, [0, 0, 0, 1])]))
-        .add_tactic_card("l4_tactic_a", L4_TACTIC_A, 200, card_spec(4, true))
-        .add_tactic_card("l4_tactic_b", L4_TACTIC_B, 250, card_spec(4, true))
-        .add_equipment_card("l4_equip_a", L4_EQUIP_A, 200, card_spec(4, true))
-        .add_specialist_card("l4_perk_b", L4_PERK_B, 200, card_spec(4, true))
+        .add_tactic_card("l4_tactic_a", L4_TACTIC_A, 200, card_spec(true))
+        .add_tactic_card("l4_tactic_b", L4_TACTIC_B, 250, card_spec(true))
+        .add_equipment_card("l4_equip_a", L4_EQUIP_A, 200, card_spec(true))
+        .add_specialist_card("l4_perk_b", L4_PERK_B, 200, card_spec(true))
         .build();
     assert_eq!(level_four_skills(&mode), vec![L4_TACTIC_A, L4_TACTIC_B]);
 
@@ -393,11 +391,10 @@ fn ordinary_draw_last_candidate_skips_rng_unlike_refresh_replacement() {
         .ordinary_count(3)
         .unit_rounds(vec![99], BTreeMap::from([(99, 50)]))
         .weights(BTreeMap::from([(2, [2, 2, 0, 0])]))
-        .add_specialist_card("l1_solo", 3401, 0, card_absent(1, &["trooper"]))
-        .add_specialist_card("l1_rep", 3404, 0, card_spec(1, false))
-        .add_specialist_card("l2_a", 3402, 50, card_spec(2, true))
-        .add_specialist_card("l2_b", 3403, 50, card_spec(2, true))
-        .add_group("g_solo", 1, &["l1_solo", "l1_rep"])
+        .add_variant_card("trooper", "l1_solo", 3401, 1, 0, card_absent(&["trooper"]))
+        .add_variant_card("trooper", "l1_rep", 3404, 1, 0, card_spec(false))
+        .add_specialist_card("l2_a", 3402, 50, card_spec(true))
+        .add_specialist_card("l2_b", 3403, 50, card_spec(true))
         .build();
     let pred = opening::predict(&mode, SEED, MAP_ID).unwrap();
     let empty = side_with(Vec::new());
