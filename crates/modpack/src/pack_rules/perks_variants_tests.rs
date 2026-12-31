@@ -551,17 +551,15 @@ fn aliases_and_air_init_order_route_perks_and_variants() {
         .entry("sniper".to_owned())
         .or_default()
         .insert("old_var".to_owned(), "mass_produced".to_owned());
-    aliases.legacy_specialists.insert(
-        "mass_produced_sniper".to_owned(),
-        "sniper.mass_produced".to_owned(),
-    );
     assert_eq!(aliases.perk("old_perk"), "new_perk");
     assert_eq!(aliases.variant("sniper", "old_var"), "mass_produced");
-    assert_eq!(aliases.officer("old_perk"), "new_perk");
-    assert_eq!(
-        aliases.officer("mass_produced_sniper"),
-        "sniper.mass_produced"
-    );
+
+    let err = serde_json::from_str::<AliasesCatalog>(
+        r#"{"legacy_specialists":{"mass_produced_sniper":"sniper.mass_produced"}}"#,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(err.contains("unknown field `legacy_specialists`"), "{err}");
 
     let mut air_rules = sandbox_builder().rules;
     air_rules.perks.insert(

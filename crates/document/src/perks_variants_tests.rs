@@ -58,12 +58,10 @@ fn sandbox_with_variants() -> (Arc<CompiledRules>, Arc<ModeReferenceTable>) {
         },
     );
     pack.aliases
-        .legacy_specialists
-        .insert("old_elite_sniper".to_owned(), "sniper.elite".to_owned());
-    pack.aliases.legacy_specialists.insert(
-        "old_discount_sniper".to_owned(),
-        "sniper.discount".to_owned(),
-    );
+        .variants
+        .entry("sniper".to_owned())
+        .or_default()
+        .insert("old_elite".to_owned(), "elite".to_owned());
     pack.aliases
         .perks
         .insert("old_tactical".to_owned(), "tactical_officer".to_owned());
@@ -299,7 +297,7 @@ seed: 7
 sides:
   south:
     team: blue
-    modifiers: [old_tactical, old_elite_sniper]
+    modifiers: [old_tactical, sniper.old_elite]
     units:
     - {name: sniper, index: 0, position: {x: 0, y: -120}}
   north:
@@ -317,19 +315,19 @@ sides:
         report
             .aliases_applied
             .iter()
-            .any(|a| a.from == "old_elite_sniper" && a.to == "sniper.elite")
+            .any(|a| a.namespace == "variants" && a.from == "old_elite" && a.to == "elite")
     );
 
     // Rejects duplicate/conflict between legacy `modifiers` and existing `variants`,
     // economy-only variant in `modifiers`, and unknown modifier with concrete paths.
     for (mods_line, vars_block, expected_path) in [
         (
-            "modifiers: [old_elite_sniper]",
+            "modifiers: [sniper.old_elite]",
             "    variants:\n      sniper: [elite]\n",
             "sides.south.modifiers[0]",
         ),
         (
-            "modifiers: [old_discount_sniper]",
+            "modifiers: [sniper.discount]",
             "",
             "sides.south.modifiers[0]",
         ),

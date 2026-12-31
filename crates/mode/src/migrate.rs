@@ -1072,27 +1072,19 @@ enum ResolvedOfficerEntity {
     Unknown(String),
 }
 
-/// Pure entity-name translation for a perk or unit-variant reference (legacy
-/// flat specialist slug or `<unit>.<variant>`), separated from structural
-/// field-position changes (`officers` -> `perks` / `variants`; Task 15 owns
-/// `mode_state.reinforce` and `reinforce.choice` field moves).
+/// Pure entity-name translation for a perk or unit-variant reference
+/// (`<perk>` or `<unit>.<variant>`), separated from structural
+/// field-position changes (`officers` -> `perks` / `variants`).
 fn resolve_perk_or_variant_entity(
     raw: &str,
     rules: &CompiledRules,
     aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) -> ResolvedOfficerEntity {
-    let mapped = if aliases.perk(raw) != raw {
-        let to = aliases.perk(raw);
-        collector.record_alias("perks", raw, to);
-        to
-    } else if aliases.legacy_specialist(raw) != raw {
-        let to = aliases.legacy_specialist(raw);
-        collector.record_alias("legacy_specialists", raw, to);
-        to
-    } else {
-        raw
-    };
+    let mapped = aliases.perk(raw);
+    if mapped != raw {
+        collector.record_alias("perks", raw, mapped);
+    }
 
     if let Some((unit_raw, var_raw)) = mechcore_modpack::pack_rules::parse_variant_ref(mapped) {
         let mapped_unit = aliases.unit(unit_raw);

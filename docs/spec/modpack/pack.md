@@ -280,7 +280,7 @@ assets_manifest: assets/manifest.yaml
 
 - **未提供 `compat/native_ids.yaml`（推荐用于全部原创与参考包）**：编译器对每个实体命名空间（`units`、`structures`、`contraptions`、`buffs`、`technologies`、`variants`、`equipments`、`perks`、`tactics`、`facility_actions`、`facility_upgrades`、`maps`、`starters`、`unit_cards`、`unit_round_pools`）按规范 `slug` 字典升序确定性分配正整数 ID（其中卡片/特长/改型/起始编组/装备/战场技能/单位卡共享互不冲突的合成空间，产兵科技、产兵改型、产兵装备与 `gate_production` 槽位的产兵源 ID 亦自动去重防冲突），确保任意无 `compat/` 的规则包均拥有跨平台完全一致的运行时标识与排序。
 - **提供 `compat/native_ids.yaml`（用于与历史录制/回放格式保持字节级兼容的规则包）**：按命名空间显式覆写对应 `slug -> integer` 映射（含 `variants.<unit>.<variant>`、`perks.<slug>`、`structures.{towers,fortifications}`、`buffs`、`skill_production_sources`、`facility_upgrade_officers`、`opening_groups.{variant_groups,structure_groups}` [其中 `variant_groups` 按所属单位 `slug` 绑定原生互斥组编号并保留历史编号空洞，未固定单位按字典序在最大固定编号之后确定性合成] 及可选 `legacy.{level_four_powers_extra,recovery_powers_extra}` 历史兼容项；所有固定 ID 须为正整数且共享空间内互不重复），使 MCFR 内容哈希、回放编解码与发牌随机流与既有基线 100% 一致。
-- **`compat/aliases.yaml`**：声明历史 `slug` 重命名映射（键采用分类名：`units`、`technologies`、`variants`、`equipments`、`perks`、`legacy_specialists` [旧扁平专精名到 `<perk>` 或 `<unit>.<variant>` 的历史迁移映射]、`tactics`、`structures`、`contraptions`、`facility_upgrades`、`facility_actions`、`starters`），供 `mechcore migrate` 迁移旧文档。
+- **`compat/aliases.yaml`**：声明历史 `slug` 重命名映射（键采用分类名：`units`、`technologies`、`variants`、`equipments`、`perks`、`tactics`、`structures`、`contraptions`、`facility_upgrades`、`facility_actions`、`starters`），供 `mechcore migrate` 迁移旧文档。
 
 ---
 

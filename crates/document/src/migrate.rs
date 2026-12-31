@@ -301,10 +301,6 @@ fn resolve_layout_modifier_entity(
         let to = aliases.perk(raw);
         collector.record_alias("perks", raw, to);
         to
-    } else if aliases.legacy_specialist(raw) != raw {
-        let to = aliases.legacy_specialist(raw);
-        collector.record_alias("legacy_specialists", raw, to);
-        to
     } else if aliases.facility_upgrade(raw) != raw {
         let to = aliases.facility_upgrade(raw);
         collector.record_alias("facility_upgrades", raw, to);
