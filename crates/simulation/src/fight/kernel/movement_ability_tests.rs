@@ -98,7 +98,8 @@ fn scale_tech_json(event: &str, action: &str, rate: f64) -> String {
 }
 
 fn compile_inline_behavior(json: &str) -> crate::modifier::BoundBehavior {
-    let spec: BehaviorMachineSpec = serde_json::from_str(json).expect("valid behavior JSON");
+    let spec: BehaviorMachineSpec =
+        mechcore_modpack::testing::decode_rule(json).expect("valid behavior JSON");
     let machine = BehaviorEffect::Inline(spec)
         .compile("test_observer", &BTreeMap::new())
         .expect("compile behavior");
@@ -369,7 +370,7 @@ fn death_during_enter_exit_and_active_cleans_overlays_for_rebirth() {
         .with_unit_mut("melee", |u| {
             u.technologies.insert(
                 "emerge_terrain".to_owned(),
-                serde_json::from_str(
+                mechcore_modpack::testing::decode_rule(
                     r#"{
                         "supply": 100,
                         "effects": [{
@@ -863,8 +864,10 @@ fn host_binding_rejects_invalid_event_state_action_and_param_contracts() {
     ] {
         let pack = burrow_pack(1.0, 1.5, 1.0, 30.0)
             .with_unit_mut("melee", |u| {
-                u.technologies
-                    .insert("bad".to_owned(), serde_json::from_str(bad_tech).unwrap());
+                u.technologies.insert(
+                    "bad".to_owned(),
+                    mechcore_modpack::testing::decode_rule(bad_tech).unwrap(),
+                );
             })
             .build();
         let catalog = SimulationCatalog::from_pack(&pack).unwrap();
@@ -917,7 +920,7 @@ fn catalog_enforces_locomotion_validation_and_range_bounds() {
             .units
             .get_mut("melee")
             .unwrap()
-            .locomotion = Some(serde_json::from_str(bad_loco).unwrap());
+            .locomotion = Some(mechcore_modpack::testing::decode_rule(bad_loco).unwrap());
         assert!(SimulationCatalog::from_pack(&pack).is_err(), "{bad_loco}");
     }
 
@@ -969,7 +972,7 @@ fn strike_scaling_non_accumulation_and_movement_event_dispatch() {
         .with_unit_mut("melee", |u| {
             u.technologies.insert(
                 "strike_and_heal".to_owned(),
-                serde_json::from_str(
+                mechcore_modpack::testing::decode_rule(
                     r#"{
                         "supply": 100,
                         "effects": [{
@@ -1044,7 +1047,7 @@ fn movement_event_production_multiple_slots_rebirth_and_dead_buff_guard() {
         .with_unit_mut("melee", |u| {
             u.technologies.insert(
                 "dual_prod_and_buff".to_owned(),
-                serde_json::from_str(
+                mechcore_modpack::testing::decode_rule(
                     r#"{
                         "supply": 100,
                         "effects": [

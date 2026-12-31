@@ -26,7 +26,6 @@ SLUG_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 RESERVED_SLUGS = frozenset({"true", "false", "null"})
 
 MODE_FILES = (
-    "mode.yaml",
     "economy.yaml",
     "opening.yaml",
     "reinforcements.yaml",
@@ -1078,12 +1077,12 @@ def _check_modpack_v2(
             mode_sub = entry
             if not _is_valid_slug(mode_sub.name):
                 fail(f"{pack_rel}/modes/{mode_sub.name}: invalid mode slug")
+            if not (mode_sub / "mode.star").is_file():
+                fail(f"{pack_rel}/modes/{mode_sub.name}: missing mode.star")
             for sub_entry in sorted(mode_sub.iterdir()):
-                if not sub_entry.is_file() or sub_entry.suffix != ".yaml":
-                    fail(
-                        f"{pack_rel}/modes/{mode_sub.name}/{sub_entry.name}: "
-                        "expected lowercase .yaml source file"
-                    )
+                script = sub_entry.suffix == ".star" and _is_valid_slug(sub_entry.stem)
+                if not sub_entry.is_file() or not (script or sub_entry.name in MODE_FILES):
+                    fail(f"{pack_rel}/modes/{mode_sub.name}/{sub_entry.name}: invalid mode file")
             for name in MODE_FILES:
                 m_obj = _load_yaml_object(
                     mode_sub / name,
@@ -1096,11 +1095,6 @@ def _check_modpack_v2(
                         f"{pack_rel}/modes/{mode_sub.name}/{name}",
                         fail,
                     )
-                    if name == "mode.yaml" and m_obj.get("driver") != "standard":
-                        fail(
-                            f"{pack_rel}/modes/{mode_sub.name}/mode.yaml: "
-                            f"unsupported driver {m_obj.get('driver')!r}; expected 'standard'"
-                        )
 
     # 8. Source layout only. The Rust pack loader validates FSM syntax and bindings.
     beh_dir = rules_dir / "behaviors"

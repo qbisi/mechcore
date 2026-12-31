@@ -99,7 +99,7 @@ fn specialists_and_facility_upgrades_compile_across_effect_kinds() {
                 r#"{"supply":0,"filter":{"units":["brawler"]},"effects":[{"type":"behavior","template":"proximity_stance","params":{"threshold":25,"damage_rate":0.5,"move_speed_add":4}}]}"#,
             ),
         ] {
-            let spec: PerkSpec = serde_json::from_str(json).expect("valid perk JSON");
+            let spec: PerkSpec = mechcore_modpack::testing::decode_rule(json).expect("valid perk JSON");
             rules.perks.insert(slug.to_owned(), spec);
         }
     });
@@ -220,7 +220,7 @@ fn rotated_formation_swaps_config_footprint_without_rotating_unit_facing() {
 fn non_combat_and_invalid_waypoint_powers_fail_closed() {
     let mut draft = PackDraft::sandbox();
     draft.rules_mut(|rules| {
-        let beacon: TacticSpec = serde_json::from_str(
+        let beacon: TacticSpec = mechcore_modpack::testing::decode_rule(
             r#"{
                 "cooldown": {"initial": 0, "spent": 0},
                 "card": {"supply": 0},
@@ -458,7 +458,7 @@ fn burning_extra_weapons_auto_derive_and_stack_without_double_counting() {
             ] {
                 g.skill_slots.insert(
                     slot.to_owned(),
-                    serde_json::from_str(&format!(
+                    mechcore_modpack::testing::decode_rule(&format!(
                         r#"{{"order":{order},"unlock":{{"tech":"{slot}"}},"scheduling":"independent","mounts":[0],"targets":"ground","range":160,"attack_half_angle":180,"timing":{{"interval":16}},"delivery":{{"type":"projectile","speed":100}},"splash_radius":18,"on_hit":[{{"type":"damage","amount":{{"kind":"flat","value":0}}}},{terrain_json}]}}"#
                     ))
                     .unwrap(),
@@ -523,7 +523,7 @@ fn modeless_layout_preserves_modifier_order_stacking_scopes_and_round1_flank_tra
         rules.modes.clear();
         rules.perks.insert(
             "berserk_brawler".to_owned(),
-            serde_json::from_str(
+            mechcore_modpack::testing::decode_rule(
                 r#"{"supply":0,"filter":{"units":["brawler"]},"effects":[{"type":"behavior","template":"proximity_stance","params":{"threshold":25,"damage_rate":0.5,"move_speed_add":4}}]}"#,
             )
             .unwrap(),

@@ -4,6 +4,9 @@ Standard 1v1 match policy. A `StandardMode` binds a declared mode to the
 shared `Arc<CompiledRules>` and owns mode-specific IDs, name references,
 economy, scenarios, opening setup and reinforcement tables.
 
+- `script` compiles the pack-local `mode.star` import graph, freezes each
+  module once per mode and runs `initialize(catalog)` in an isolated evaluator
+  on a private draft. A failed initialization never publishes a catalog.
 - `codec`, `normalize` and `migrate` apply mode-dependent document semantics.
   Preserve omitted values, compact and expanded representations, and the
   distinction between round openings and deployment snapshots.

@@ -1382,7 +1382,7 @@ fn load_rules_tree_from_source(
         }
     }
 
-    // 5. modes/<mode>/{mode,economy,opening,reinforcements}.yaml
+    // 5. modes/<mode>/*.star and {economy,opening,reinforcements}.yaml
     let modes_root = Path::new("modes");
     if source.has_dir(modes_root) {
         let mut modes_map = serde_json::Map::new();
@@ -1443,14 +1443,25 @@ fn load_rules_tree_from_source(
                     mode_dir.display()
                 ));
             }
+            let mut scripts = serde_json::Map::new();
             for file_rel in source.list_files(&mode_dir, None)? {
                 let file_name = file_rel
                     .file_name()
                     .and_then(|n| n.to_str())
                     .ok_or_else(|| format!("invalid UTF-8 filename in {}", file_rel.display()))?;
+                if file_name
+                    .strip_suffix(".star")
+                    .is_some_and(crate::skills::is_valid_skill_slug)
+                {
+                    scripts.insert(
+                        file_name.to_owned(),
+                        Value::String(source.read_text(&file_rel)?),
+                    );
+                    continue;
+                }
                 if !matches!(
                     file_name,
-                    "mode.yaml" | "economy.yaml" | "opening.yaml" | "reinforcements.yaml"
+                    "economy.yaml" | "opening.yaml" | "reinforcements.yaml"
                 ) {
                     return Err(format!(
                         "{} ({}): unexpected mode rules file {file_name:?}",
@@ -1460,7 +1471,13 @@ fn load_rules_tree_from_source(
                 }
             }
             let mut mode_obj = serde_json::Map::new();
-            for section in ["mode", "economy", "opening", "reinforcements"] {
+            if is_base && !scripts.contains_key("mode.star") {
+                return Err(format!("missing required {}/mode.star", mode_dir.display()));
+            }
+            if !scripts.is_empty() {
+                mode_obj.insert("scripts".into(), Value::Object(scripts));
+            }
+            for section in ["economy", "opening", "reinforcements"] {
                 let sec_rel = mode_dir.join(format!("{section}.yaml"));
                 if source.has_file(&sec_rel) {
                     mode_obj.insert(

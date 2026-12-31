@@ -1,0 +1,2 @@
+def initialize(catalog):
+    pass

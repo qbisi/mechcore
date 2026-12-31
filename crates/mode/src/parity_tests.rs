@@ -379,7 +379,8 @@ fn match_and_standalone_compact_expanded_roundtrip() {
         parse_standalone_json_value(&mode, &json_cmp).unwrap(),
         standalone
     );
-    let yaml_str = yaml_serde::to_string(&json_cmp).unwrap();
+    let yaml = serde_json::from_value::<yaml_serde::Value>(json_cmp).unwrap();
+    let yaml_str = yaml_serde::to_string(&yaml).unwrap();
     assert_eq!(
         parse_standalone_yaml_bytes(&mode, yaml_str.as_bytes()).unwrap(),
         standalone

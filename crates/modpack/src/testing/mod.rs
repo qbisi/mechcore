@@ -6,6 +6,16 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// Decode test rule fragments through the same value tree as `PackRules::from_json`.
+/// Direct tagged-enum decoding can buffer decimals as private maps when a
+/// workspace dependency enables `serde_json/arbitrary_precision`.
+///
+/// # Errors
+/// Returns a JSON error for malformed input or an invalid rule structure.
+pub fn decode_rule<T: serde::de::DeserializeOwned>(text: &str) -> serde_json::Result<T> {
+    serde_json::from_value(serde_json::from_str(text)?)
+}
+
 mod sandbox;
 pub use sandbox::{sandbox_builder, sandbox_pack, write_sandbox_dir};
 
@@ -244,8 +254,8 @@ impl TestPackBuilder {
     /// Parses and inserts a behavior template JSON (`skill` or `movement`).
     #[must_use]
     pub fn with_behavior_json(self, slug: impl Into<String>, raw_json: &str) -> Self {
-        let template: BehaviorTemplate = serde_json::from_str(raw_json)
-            .unwrap_or_else(|e| panic!("invalid test behavior JSON: {e}"));
+        let template: BehaviorTemplate =
+            decode_rule(raw_json).unwrap_or_else(|e| panic!("invalid test behavior JSON: {e}"));
         self.with_behavior(slug, template)
     }
 
@@ -329,16 +339,16 @@ state emerging_visible {
 
     #[must_use]
     pub fn with_equipment_json(mut self, slug: impl Into<String>, raw_json: &str) -> Self {
-        let spec: EquipmentSpec = serde_json::from_str(raw_json)
-            .unwrap_or_else(|e| panic!("invalid test equipment JSON: {e}"));
+        let spec: EquipmentSpec =
+            decode_rule(raw_json).unwrap_or_else(|e| panic!("invalid test equipment JSON: {e}"));
         self.rules.equipments.insert(slug.into(), spec);
         self
     }
 
     #[must_use]
     pub fn with_power_json(mut self, slug: impl Into<String>, raw_json: &str) -> Self {
-        let spec: TacticSpec = serde_json::from_str(raw_json)
-            .unwrap_or_else(|e| panic!("invalid test power JSON: {e}"));
+        let spec: TacticSpec =
+            decode_rule(raw_json).unwrap_or_else(|e| panic!("invalid test power JSON: {e}"));
         self.rules.tactics.insert(slug.into(), spec);
         self
     }
@@ -363,8 +373,8 @@ state emerging_visible {
 
     #[must_use]
     pub fn with_perk_json(mut self, slug: impl Into<String>, raw_json: &str) -> Self {
-        let spec: PerkSpec = serde_json::from_str(raw_json)
-            .unwrap_or_else(|e| panic!("invalid test perk JSON: {e}"));
+        let spec: PerkSpec =
+            decode_rule(raw_json).unwrap_or_else(|e| panic!("invalid test perk JSON: {e}"));
         self.rules.perks.insert(slug.into(), spec);
         self
     }
@@ -376,8 +386,8 @@ state emerging_visible {
         variant_slug: impl Into<String>,
         raw_json: &str,
     ) -> Self {
-        let spec: VariantSpec = serde_json::from_str(raw_json)
-            .unwrap_or_else(|e| panic!("invalid test variant JSON: {e}"));
+        let spec: VariantSpec =
+            decode_rule(raw_json).unwrap_or_else(|e| panic!("invalid test variant JSON: {e}"));
         let unit = self
             .rules
             .units
@@ -486,7 +496,16 @@ state emerging_visible {
         }
         for (slug, mode) in &self.rules.modes {
             let mode_dir = dir.join("modes").join(slug);
-            write_yaml(&mode_dir.join("mode.yaml"), &mode.mode)?;
+            fs::create_dir_all(&mode_dir).map_err(|e| e.to_string())?;
+            for (name, source) in &mode.scripts {
+                if !name
+                    .strip_suffix(".star")
+                    .is_some_and(crate::skills::is_valid_skill_slug)
+                {
+                    return Err(format!("invalid mode script filename {name:?}"));
+                }
+                fs::write(mode_dir.join(name), source).map_err(|e| e.to_string())?;
+            }
             write_yaml(&mode_dir.join("economy.yaml"), &mode.economy)?;
             write_yaml(&mode_dir.join("opening.yaml"), &mode.opening)?;
             write_yaml(&mode_dir.join("reinforcements.yaml"), &mode.reinforcements)?;
@@ -864,8 +883,8 @@ impl TestUnitBuilder {
 
     #[must_use]
     pub fn with_slot_json(mut self, slot_id: impl Into<String>, raw_json: &str) -> Self {
-        let slot: SkillSlotSpec = serde_json::from_str(raw_json)
-            .unwrap_or_else(|e| panic!("invalid test skill slot JSON: {e}"));
+        let slot: SkillSlotSpec =
+            decode_rule(raw_json).unwrap_or_else(|e| panic!("invalid test skill slot JSON: {e}"));
         self.spec.skill_slots.insert(slot_id.into(), slot);
         self
     }
@@ -884,8 +903,8 @@ impl TestUnitBuilder {
 
     #[must_use]
     pub fn with_tech_json(self, slug: impl Into<String>, raw_json: &str) -> Self {
-        let tech: TechSpec = serde_json::from_str(raw_json)
-            .unwrap_or_else(|e| panic!("invalid test tech JSON: {e}"));
+        let tech: TechSpec =
+            decode_rule(raw_json).unwrap_or_else(|e| panic!("invalid test tech JSON: {e}"));
         self.with_tech(slug, tech)
     }
 
@@ -1607,9 +1626,10 @@ fn default_main_slot(
 
 fn default_mode() -> ModeRulesSpec {
     ModeRulesSpec {
-        mode: crate::pack_rules::ModeEntry {
-            driver: crate::pack_rules::ModeDriver::Standard,
-        },
+        scripts: BTreeMap::from([(
+            "mode.star".into(),
+            "def initialize(catalog):\n    pass\n".into(),
+        )]),
         economy: EconomyModeSpec {
             technology_repeat_step: 200,
             reinforce_decline: 50,

@@ -250,12 +250,14 @@ impl PackDraft {
     }
 
     pub(crate) fn tech_json(&mut self, unit: &str, slug: &str, json: &str) -> &mut Self {
-        let spec: TechSpec = serde_json::from_str(json).expect("parse TechSpec JSON");
+        let spec: TechSpec =
+            mechcore_modpack::testing::decode_rule(json).expect("parse TechSpec JSON");
         self.tech_spec(unit, slug, spec)
     }
 
     pub(crate) fn behavior_tech(&mut self, unit: &str, slug: &str, json: &str) -> &mut Self {
-        let effect: BehaviorEffect = serde_json::from_str(json).expect("parse BehaviorEffect JSON");
+        let effect: BehaviorEffect =
+            mechcore_modpack::testing::decode_rule(json).expect("parse BehaviorEffect JSON");
         self.tech(unit, slug, vec![Effect::Behavior(effect)])
     }
 
@@ -275,7 +277,8 @@ impl PackDraft {
     }
 
     pub(crate) fn behavior_equipment(&mut self, slug: &str, json: &str) -> &mut Self {
-        let effect: BehaviorEffect = serde_json::from_str(json).expect("parse BehaviorEffect JSON");
+        let effect: BehaviorEffect =
+            mechcore_modpack::testing::decode_rule(json).expect("parse BehaviorEffect JSON");
         self.equipment(slug, vec![Effect::Behavior(effect)])
     }
 

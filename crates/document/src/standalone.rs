@@ -535,7 +535,10 @@ impl StandaloneState {
 }
 
 fn json_to_yaml(value: &JsonValue) -> Result<YamlValue, String> {
-    yaml_serde::to_value(value).map_err(|e| format!("cannot convert JSON state to YAML value: {e}"))
+    // Deserialize numeric scalars directly. Serializing a JSON Number with
+    // arbitrary_precision would emit serde_json’s private wrapper into YAML.
+    YamlValue::deserialize(value)
+        .map_err(|e| format!("cannot convert JSON state to YAML value: {e}"))
 }
 
 fn remove_opt(mapping: &mut yaml_serde::Mapping, key: &str) -> Option<YamlValue> {

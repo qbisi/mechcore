@@ -59,19 +59,9 @@ where
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ModeEntry {
-    pub driver: ModeDriver,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ModeDriver {
-    Standard,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ModeRulesSpec {
-    pub mode: ModeEntry,
+    /// UTF-8 sources keyed by local filename, including the required mode.star.
+    pub scripts: BTreeMap<String, String>,
     pub economy: EconomyModeSpec,
     pub opening: OpeningModeSpec,
     pub reinforcements: ReinforcementModeSpec,

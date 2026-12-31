@@ -464,7 +464,7 @@ mod tests {
     fn turrets_compile_inline_skills_and_magazines_and_reject_unsupported_timings() {
         let mut draft = PackDraft::sandbox();
         draft.rules_mut(|rules| {
-            let turret: StructureSpec = serde_json::from_str(
+            let turret: StructureSpec = mechcore_modpack::testing::decode_rule(
                 r#"{
                     "kind": "fortification",
                     "footprint": {"width": 20, "depth": 20},

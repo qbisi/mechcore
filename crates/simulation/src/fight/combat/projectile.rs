@@ -900,7 +900,7 @@ mod tests {
                 ] {
                     g.skill_slots.insert(
                         slot.to_owned(),
-                        serde_json::from_str(&format!(
+                        mechcore_modpack::testing::decode_rule(&format!(
                             r#"{{"order":{order},"unlock":{{"tech":"{slot}"}},"scheduling":"independent","mounts":[0],"targets":"ground","range":160,"attack_half_angle":180,"timing":{{"interval":16}},"delivery":{{"type":"projectile","speed":100}},"splash_radius":18,"on_hit":[{{"type":"damage","amount":{{"kind":"flat","value":0}}}},{terrain_json}]}}"#
                         ))
                         .unwrap(),
@@ -908,7 +908,7 @@ mod tests {
                 }
                 rules.tactics.insert(
                     "drop_guardian".to_owned(),
-                    serde_json::from_str(
+                    mechcore_modpack::testing::decode_rule(
                         r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":20},"map_rule":"overlap"},"effect":{"category":"support","unit":"guardian","max_count":1,"per_time":1,"appear":"transition","start_time":0,"create_interval":0.1}}"#,
                     )
                     .unwrap(),
@@ -1041,7 +1041,7 @@ mod tests {
                 ] {
                     g.skill_slots.insert(
                         slot.to_owned(),
-                        serde_json::from_str(&format!(
+                        mechcore_modpack::testing::decode_rule(&format!(
                             r#"{{"order":{order},"unlock":{{"tech":"{slot}"}},"scheduling":"independent","mounts":[0],"targets":"ground","range":160,"attack_half_angle":180,"timing":{{"interval":16}},"delivery":{{"type":"projectile","speed":100}},"splash_radius":18,"on_hit":[{{"type":"damage","amount":{{"kind":"flat","value":0}}}},{terrain_json}]}}"#
                         ))
                         .unwrap(),

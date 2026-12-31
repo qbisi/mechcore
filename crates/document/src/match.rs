@@ -887,8 +887,8 @@ impl Action {
     /// # Errors
     ///
     /// Refuses malformed decisions and names absent from that round.
-    pub fn read_in_round(value: impl Serialize, round: i32) -> Result<Self, String> {
-        let mut value = yaml_serde::to_value(value).map_err(|error| error.to_string())?;
+    pub fn read_in_round(value: &serde_json::Value, round: i32) -> Result<Self, String> {
+        let mut value = Value::deserialize(value).map_err(|error| error.to_string())?;
         qualify_action(&mut value, i64::from(round));
         yaml_serde::from_value(value).map_err(|error| error.to_string())
     }

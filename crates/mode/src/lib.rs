@@ -13,6 +13,7 @@ pub mod opening;
 pub mod project;
 pub mod reinforcement;
 pub mod rules;
+mod script;
 pub mod transition;
 
 #[cfg(test)]
@@ -56,6 +57,7 @@ pub struct StandardMode {
     pub mode_slug: String,
     pub mode_ids: ModeResolvedIds,
     pub ordinary_catalog: Arc<OrdinaryCatalog>,
+    _script: script::Script,
     pub economy: Economy,
     pub opening: OpeningSetup,
     pub reinforcement: ReinforcementConfig,
@@ -135,6 +137,11 @@ impl StandardMode {
 
         let mut catalog_builder = OrdinaryCatalogBuilder::from_rules(&rules)?;
         configure_catalog(&mut catalog_builder)?;
+        let script = script::Script::compile(mode_slug, &mode.scripts)
+            .map_err(|e| format!("mode {mode_slug:?}: {e:#}"))?;
+        let mut catalog_builder = script
+            .initialize(catalog_builder)
+            .map_err(|e| format!("mode {mode_slug:?} initialize: {e:#}"))?;
         // Temporary bridge until Starlark pool policy owns non-default
         // repeatability exceptions: apply explicit `repeated` values declared
         // in `mode.reinforcements.cards` unless the caller already excluded or
@@ -193,6 +200,7 @@ impl StandardMode {
         Ok(Self {
             rules,
             mode_slug: mode_slug.to_owned(),
+            _script: script,
             mode_ids,
             ordinary_catalog,
             economy,

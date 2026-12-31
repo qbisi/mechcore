@@ -1033,8 +1033,24 @@ pub struct Assert {
     pub sql: String,
     /// What the game's recording answered, row by row, each cell as the
     /// query answers it; absent until it is recorded.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_rows"
+    )]
     pub rows: Option<Vec<Vec<serde_json::Value>>>,
+}
+
+// Materialize cells as plain scalars for non-JSON serializers, even when
+// feature unification enables serde_json/arbitrary_precision.
+fn serialize_rows<S: serde::Serializer>(
+    rows: &impl Serialize,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serde_json::to_value(rows)
+        .and_then(serde_json::from_value::<yaml_serde::Value>)
+        .map_err(serde::ser::Error::custom)?
+        .serialize(serializer)
 }
 
 impl Eq for Assert {}
