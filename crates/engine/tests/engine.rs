@@ -1664,6 +1664,10 @@ fn perks_variants_economy_projection_and_offline_combat_parity() {
     expected_vars.sort_unstable();
     assert_eq!(proj_blue.variants, expected_vars);
 
+    assert_variant_combat_parity(&engine, &projected);
+}
+
+fn assert_variant_combat_parity(engine: &MechEngine, projected: &mechcore_document::Layout) {
     let map_slug = projected.map.as_deref().unwrap();
     let build_layout = |variants_block: &str| {
         format!(
@@ -1678,30 +1682,15 @@ fn perks_variants_economy_projection_and_offline_combat_parity() {
         .unwrap();
     let baseline = engine.parse_layout(build_layout("").as_bytes()).unwrap();
     let cancel = AtomicBool::new(false);
-    let (_, rec_proj) = engine
-        .simulate_recording(
-            &projected,
-            None,
-            mechcore_engine::Parallelism::Serial,
-            &cancel,
-        )
-        .unwrap();
-    let (_, rec_off) = engine
-        .simulate_recording(
-            &offline,
-            None,
-            mechcore_engine::Parallelism::Serial,
-            &cancel,
-        )
-        .unwrap();
-    let (_, rec_base) = engine
-        .simulate_recording(
-            &baseline,
-            None,
-            mechcore_engine::Parallelism::Serial,
-            &cancel,
-        )
-        .unwrap();
+    let simulate = |layout| {
+        engine
+            .simulate_recording(layout, None, mechcore_engine::Parallelism::Serial, &cancel)
+            .unwrap()
+            .1
+    };
+    let rec_proj = simulate(projected);
+    let rec_off = simulate(&offline);
+    let rec_base = simulate(&baseline);
     let fight_proj = engine.read_outcome(&rec_proj).unwrap().fight().unwrap();
     let fight_off = engine.read_outcome(&rec_off).unwrap().fight().unwrap();
     let fight_base = engine.read_outcome(&rec_base).unwrap().fight().unwrap();
@@ -1804,13 +1793,16 @@ fn round4_specialist_delivery_sell_never_restores_on_resume() {
             "blue",
         )
         .unwrap();
-        assert!(proj.units.is_empty());
-        assert!(proj.modifiers.is_empty());
-        assert!(proj.variants.is_empty());
+        assert_eq!(proj.units, [] as [mechcore_document::UnitPlacement; 0]);
+        assert_eq!(proj.modifiers, [] as [String; 0]);
+        assert_eq!(proj.variants, [] as [i32; 0]);
 
         let mut place5 = landing::placement_on_map(&mode.rules, map.clone(), false);
         let opened_r5 =
             transition::open_round(mode, &resumed_round.state.blue, 5, &mut place5, None).unwrap();
-        assert!(opened_r5.units.is_empty());
+        assert_eq!(
+            opened_r5.units,
+            [] as [mechcore_document::r#match::StateUnit; 0]
+        );
     }
 }

@@ -495,7 +495,7 @@ fn stealth_visibility_nested_emp_and_exact_duration_timer() {
 
 fn kill_scaling_catalog() -> crate::SimulationCatalog {
     let mut draft = PackDraft::sandbox();
-    let scaler_eff: BehaviorEffect = serde_json::from_str(
+    let scaler_eff: BehaviorEffect = mechcore_modpack::testing::decode_rule(
         r#"{"initial":"active","emp_policy":"explicit","states":{"active":{"overlays":[{"type":"scaled_stat_modifiers","damage_rate_per_counter":0.1}]}},"transitions":[{"from":"active","on":"on_hit_target_killed","actions":[{"kind":"add_counter","by":1}],"to":"active"}]}"#,
     )
     .unwrap();
@@ -896,7 +896,7 @@ fn transient_preemption_lease_releases_under_emp_and_around_applies_buff() {
             ] {
                 brawler
                     .skill_slots
-                    .insert(slot.to_owned(), serde_json::from_str(json).unwrap());
+                    .insert(slot.to_owned(), mechcore_modpack::testing::decode_rule(json).unwrap());
             }
         })
         .behavior_tech(
@@ -963,7 +963,7 @@ fn movement_emerge_scale_and_slot_attack_strike_lifecycle() {
         .rules_mut(|rules| {
             rules.behaviors.insert(
                 "burrow".to_owned(),
-                serde_json::from_str(BURROW_TEMPLATE_JSON).unwrap(),
+                mechcore_modpack::testing::decode_rule(BURROW_TEMPLATE_JSON).unwrap(),
             );
             rules.units.get_mut("brawler").unwrap().locomotion =
                 Some(TestMovementBuilder::burrow_call(1.0, 1.0, 0.5, 30.0));
@@ -1150,7 +1150,7 @@ fn emp_suspend_vs_reset_timers_motion_stop_and_domain_cancel() {
             r#"{"initial":"arming","emp_policy":"reset","states":{"arming":{},"fired":{"overlays":[{"type":"visibility","visibility":"stealth"}]}},"transitions":[{"from":"arming","on":"on_fight_start","actions":[{"kind":"schedule_timer","delay":0.1}],"to":"arming"},{"from":"arming","on":"on_timer_fired","to":"fired"}]}"#,
         )
         .rules_mut(|rules| {
-            let tpl: BehaviorTemplateSpec = serde_json::from_str(
+            let tpl: BehaviorTemplateSpec = mechcore_modpack::testing::decode_rule(
                 r#"{"params":{"landing_duration":"seconds"},"initial":"idle","start_phase":"early","emp_policy":"explicit","states":{"idle":{},"pending_base":{},"pending_opposite":{}},"transitions":[{"from":"*","on":"on_fight_start","actions":[{"kind":"set_physical_domain","domain":"opposite"}],"to":"idle"},{"from":"*","on":"on_emp_disabled","guard":{"kind":"domain_is","domain":"opposite"},"actions":[{"kind":"schedule_timer","delay":{"param":"landing_duration"},"allow_dead":true}],"to":"pending_base"},{"from":"pending_base","on":"on_emp_enabled","actions":[{"kind":"cancel_timers"}],"to":"idle"},{"from":"*","on":"on_emp_enabled","guard":{"kind":"domain_is","domain":"base"},"actions":[{"kind":"set_physical_domain","domain":"opposite"},{"kind":"schedule_timer","delay":{"param":"landing_duration"},"allow_dead":true}],"to":"pending_opposite"},{"from":"pending_base","on":"on_timer_fired","actions":[{"kind":"set_physical_domain","domain":"base"}],"to":"idle"},{"from":"pending_opposite","on":"on_timer_fired","actions":[{"kind":"set_physical_domain","domain":"opposite"}],"to":"idle"}]}"#,
             )
             .unwrap();
@@ -1267,10 +1267,10 @@ fn joined_group_per_skill_member_identity_mcfr_mapping_and_fsm_addressing() {
             topo.per_skill = Some(2);
             topo.fusillade = Some(false);
             topo.allow_same_target = Some(true);
-            u.technologies.insert("aux_pod".into(), serde_json::from_str(r#"{"supply":200}"#).unwrap());
+            u.technologies.insert("aux_pod".into(), mechcore_modpack::testing::decode_rule(r#"{"supply":200}"#).unwrap());
             u.skill_slots.insert(
                 "aux_pod".into(),
-                serde_json::from_str(r#"{"order":10,"unlock":{"tech":"aux_pod"},"scheduling":"join_group","mounts":{"layout":"group","indices":[4,5],"per_skill":2,"fusillade":false,"allow_same_target":true},"range":{"main_plus":5},"attack_half_angle":180}"#).unwrap(),
+                mechcore_modpack::testing::decode_rule(r#"{"order":10,"unlock":{"tech":"aux_pod"},"scheduling":"join_group","mounts":{"layout":"group","indices":[4,5],"per_skill":2,"fusillade":false,"allow_same_target":true},"range":{"main_plus":5},"attack_half_angle":180}"#).unwrap(),
             );
         })
         .behavior_tech(
@@ -1454,7 +1454,7 @@ fn on_death_overlay_transition_withdraws_stats_before_rebirth_and_applies_preser
         .rules_mut(|rules| {
             let eq = rules.equipments.get_mut("vital_core").unwrap();
             eq.effects = vec![
-                serde_json::from_str(
+                mechcore_modpack::testing::decode_rule(
                     r#"{"type":"behavior","initial":"anchored","emp_policy":"explicit","states":{"anchored":{"overlays":[{"type":"stat_modifiers","damage_rate":0.5},{"type":"team_anchor"}]},"detached":{},"collapsed":{"overlays":[{"type":"stat_modifiers","damage_rate":0.5}]}},"transitions":[{"from":"anchored","on":"on_team_changed","to":"detached"},{"from":"detached","on":"on_death","to":"collapsed"}]}"#,
                 )
                 .unwrap(),
@@ -1552,19 +1552,19 @@ fn reborn_equipment_behavior_withdraws_preserved_death_stats_without_doubling_or
                 .skill_slots
                 .insert(
                     "aux_pod".to_owned(),
-                    serde_json::from_str(
+                    mechcore_modpack::testing::decode_rule(
                         r#"{"order":1,"unlock":{"tech":"aux_pod"},"scheduling":"independent","mounts":[0],"targets":"ground","range":100,"attack_half_angle":360,"timing":{"interval":2.0},"delivery":{"type":"projectile","speed":200},"damage":500}"#,
                     )
                     .unwrap(),
                 );
             rules.equipments.get_mut("vital_core").unwrap().effects = vec![
-                serde_json::from_str(
+                mechcore_modpack::testing::decode_rule(
                     r#"{"type":"behavior","initial":"anchored","emp_policy":"explicit","states":{"anchored":{"overlays":[{"type":"stat_modifiers","max_life_rate":1.0,"damage_rate":0.5},{"type":"team_anchor"}]},"collapsed":{"overlays":[{"type":"stat_modifiers","max_life_rate":1.0,"damage_rate":0.5}]}},"transitions":[{"from":"anchored","on":"on_death","to":"collapsed"}]}"#,
                 )
                 .unwrap(),
             ];
             rules.equipments.get_mut("range_optic").unwrap().effects = vec![
-                serde_json::from_str(
+                mechcore_modpack::testing::decode_rule(
                     r#"{"type":"behavior","initial":"waiting","emp_policy":"explicit","states":{"waiting":{},"collapsed":{"overlays":[{"type":"stat_modifiers","damage_rate":0.5}]}},"transitions":[{"from":"waiting","on":"on_death","to":"collapsed"}]}"#,
                 )
                 .unwrap(),

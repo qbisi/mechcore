@@ -5,7 +5,7 @@ fn reference_pack() -> &'static crate::ModPack {
 }
 
 fn parse_effect(json: &str) -> Effect {
-    serde_json::from_str(json).expect("valid effect JSON")
+    crate::testing::decode_rule(json).expect("valid effect JSON")
 }
 
 #[test]
@@ -22,10 +22,10 @@ fn effect_primitives_roundtrip_and_validate() {
         r#"{"type":"behavior","initial":"spread","states":{"spread":{"overlays":[{"type":"rvo_team_radius","radius":3.4}]},"engaged":{}},"transitions":[{"from":"spread","on":"on_post_move","guard":{"kind":"lock_target_edge_distance","op":"le","value":25},"to":"engaged"}]}"#,
     ];
     for raw in cases {
-        let effect: Effect = serde_json::from_str(raw).expect("valid effect JSON");
+        let effect: Effect = crate::testing::decode_rule(raw).expect("valid effect JSON");
         effect.validate("test").expect("effect validates");
         let encoded = serde_json::to_string(&effect).expect("serialize effect");
-        let decoded: Effect = serde_json::from_str(&encoded).expect("roundtrip effect");
+        let decoded: Effect = crate::testing::decode_rule(&encoded).expect("roundtrip effect");
         assert_eq!(decoded, effect);
     }
 }
@@ -221,7 +221,7 @@ fn buff_trigger_and_immunity_validate_fail_closed() {
             .validate("test")
             .unwrap_or_else(|e| panic!("should accept {json}: {e}"));
         let encoded = serde_json::to_string(&effect).expect("serialize");
-        let decoded: Effect = serde_json::from_str(&encoded).expect("deserialize");
+        let decoded: Effect = crate::testing::decode_rule(&encoded).expect("deserialize");
         assert_eq!(decoded, effect);
     }
 
@@ -445,7 +445,7 @@ fn semantic_bindings_collect_multiple_standing_powers_without_overwrite() {
     // Single-round circle oil is NOT a recoverable standing oil power.
     rules.tactics.insert(
         "zz_single_oil".to_owned(),
-        serde_json::from_str(
+        crate::testing::decode_rule(
             r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":20},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":1,"rounds":1,"start_time":0,"fire_life_time":5}}"#,
         )
         .unwrap(),
@@ -479,7 +479,7 @@ fn semantic_bindings_collect_multiple_standing_powers_without_overwrite() {
 #[test]
 fn power_spec_validation_enforces_bounds_fail_closed() {
     let parse_power = |json: &str| -> TacticSpec {
-        serde_json::from_str(json).unwrap_or_else(|e| panic!("failed to parse {json}: {e}"))
+        crate::testing::decode_rule(json).unwrap_or_else(|e| panic!("failed to parse {json}: {e}"))
     };
     let validate_power = |spec: &TacticSpec| -> std::result::Result<(), String> {
         spec.validate(&BTreeMap::new(), "test_power")
@@ -526,7 +526,8 @@ fn power_spec_validation_enforces_bounds_fail_closed() {
 
 fn burrow_movement_template() -> crate::behaviors::MovementBehaviorTemplateSpec {
     let tpl: crate::behaviors::MovementBehaviorTemplateSpec =
-        serde_json::from_str(crate::testing::BURROW_TEMPLATE_JSON).expect("burrow template JSON");
+        crate::testing::decode_rule(crate::testing::BURROW_TEMPLATE_JSON)
+            .expect("burrow template JSON");
     tpl.validate("burrow").expect("burrow template validates");
     tpl
 }
@@ -539,16 +540,18 @@ fn unit_locomotion_inline_roundtrips_and_derives_exports() {
     let enter_only_inline = r#"{"initial":"ready","states":{"ready":{},"charging":{"phase":"transitioning","overlays":[{"type":"lock_agent"}],"on_enter":[{"kind":"start_timer","duration":0.25}]},"dashing":{"phase":"active","overlays":[{"type":"rvo_channel","channel":{"kind":"isolated","channel":"phase_walk"}},{"type":"visibility","visibility":"stealth"}]}},"transitions":[{"from":"ready","on":"enter_moving","to":"charging"},{"from":"charging","on":"timer_complete","to":"dashing"},{"from":"dashing","on":"leave_moving","to":"ready"}]}"#;
 
     for raw in [minimal_inline, custom_inline, enter_only_inline] {
-        let spec: UnitLocomotionSpec = serde_json::from_str(raw).unwrap();
+        let spec: UnitLocomotionSpec = crate::testing::decode_rule(raw).unwrap();
         let _ = spec.resolve("test_unit", &empty).unwrap();
         assert_eq!(
-            serde_json::from_str::<UnitLocomotionSpec>(&serde_json::to_string(&spec).unwrap())
-                .unwrap(),
+            crate::testing::decode_rule::<UnitLocomotionSpec>(
+                &serde_json::to_string(&spec).unwrap()
+            )
+            .unwrap(),
             spec
         );
     }
 
-    let minimal = serde_json::from_str::<UnitLocomotionSpec>(minimal_inline)
+    let minimal = crate::testing::decode_rule::<UnitLocomotionSpec>(minimal_inline)
         .unwrap()
         .resolve("u", &empty)
         .unwrap();
@@ -572,7 +575,7 @@ fn unit_locomotion_inline_roundtrips_and_derives_exports() {
         )
     );
 
-    let custom = serde_json::from_str::<UnitLocomotionSpec>(custom_inline)
+    let custom = crate::testing::decode_rule::<UnitLocomotionSpec>(custom_inline)
         .unwrap()
         .resolve("u", &empty)
         .unwrap();
@@ -589,7 +592,7 @@ fn unit_locomotion_inline_roundtrips_and_derives_exports() {
         vec![("airborne", false), ("jump_layer", true)]
     );
 
-    let enter_only = serde_json::from_str::<UnitLocomotionSpec>(enter_only_inline)
+    let enter_only = crate::testing::decode_rule::<UnitLocomotionSpec>(enter_only_inline)
         .unwrap()
         .resolve("u", &empty)
         .unwrap();
@@ -605,13 +608,15 @@ fn unit_locomotion_burrow_template_roundtrips_and_derives_exports() {
         "burrow".to_owned(),
         crate::behaviors::BehaviorTemplate::from(burrow_movement_template()),
     )]);
-    let tpl_call: UnitLocomotionSpec = serde_json::from_str(
+    let tpl_call: UnitLocomotionSpec = crate::testing::decode_rule(
         r#"{"template":"burrow","params":{"enter":1,"exit":1.5,"exit_keep":1,"attack_range":30}}"#,
     )
     .unwrap();
     assert_eq!(
-        serde_json::from_str::<UnitLocomotionSpec>(&serde_json::to_string(&tpl_call).unwrap())
-            .unwrap(),
+        crate::testing::decode_rule::<UnitLocomotionSpec>(
+            &serde_json::to_string(&tpl_call).unwrap()
+        )
+        .unwrap(),
         tpl_call
     );
     let compiled = tpl_call.resolve("test_unit", &templates).unwrap();
@@ -664,19 +669,19 @@ fn unit_locomotion_rejects_legacy_unknown_fields_and_cross_kind_templates() {
         r#"{"initial":"a","states":{"a":{}},"combat":{"unknown_flag":true}}"#,
     ] {
         assert!(
-            serde_json::from_str::<UnitLocomotionSpec>(raw).is_err(),
+            crate::testing::decode_rule::<UnitLocomotionSpec>(raw).is_err(),
             "reject {raw}"
         );
     }
 
     assert!(
-        serde_json::from_str::<crate::behaviors::MovementBehaviorTemplateSpec>(
+        crate::testing::decode_rule::<crate::behaviors::MovementBehaviorTemplateSpec>(
             r#"{"initial":"a","states":{"a":{}}}"#
         )
         .is_err()
     );
     assert!(
-        serde_json::from_str::<crate::behaviors::MovementBehaviorTemplateSpec>(
+        crate::testing::decode_rule::<crate::behaviors::MovementBehaviorTemplateSpec>(
             r#"{"kind":"skill","initial":"a","states":{"a":{}}}"#
         )
         .unwrap()
@@ -684,7 +689,7 @@ fn unit_locomotion_rejects_legacy_unknown_fields_and_cross_kind_templates() {
         .is_err()
     );
     assert!(
-        serde_json::from_str::<crate::behaviors::BehaviorTemplateSpec>(
+        crate::testing::decode_rule::<crate::behaviors::BehaviorTemplateSpec>(
             r#"{"kind":"movement","initial":"a","states":{"a":{}},"transitions":[]}"#
         )
         .unwrap()
@@ -692,14 +697,15 @@ fn unit_locomotion_rejects_legacy_unknown_fields_and_cross_kind_templates() {
         .is_err()
     );
     assert!(
-        serde_json::from_str::<crate::behaviors::BehaviorTemplate>(
+        crate::testing::decode_rule::<crate::behaviors::BehaviorTemplate>(
             r#"{"kind":"bogus","initial":"a","states":{"a":{}},"transitions":[]}"#
         )
         .is_err()
     );
 
     let skill_tpl: crate::behaviors::BehaviorTemplate =
-        serde_json::from_str(r#"{"initial":"a","states":{"a":{}},"transitions":[]}"#).unwrap();
+        crate::testing::decode_rule(r#"{"initial":"a","states":{"a":{}},"transitions":[]}"#)
+            .unwrap();
     assert!(skill_tpl.as_skill().is_some());
     let mixed = BTreeMap::from([
         (
@@ -709,14 +715,14 @@ fn unit_locomotion_rejects_legacy_unknown_fields_and_cross_kind_templates() {
         ("stance".to_owned(), skill_tpl),
     ]);
     assert!(
-        serde_json::from_str::<UnitLocomotionSpec>(r#"{"template":"stance","params":{}}"#)
+        crate::testing::decode_rule::<UnitLocomotionSpec>(r#"{"template":"stance","params":{}}"#)
             .unwrap()
             .resolve("u", &mixed)
             .unwrap_err()
             .contains("has kind \"skill\"")
     );
     assert!(
-        serde_json::from_str::<crate::behaviors::BehaviorEffect>(
+        crate::testing::decode_rule::<crate::behaviors::BehaviorEffect>(
             r#"{"template":"burrow","params":{}}"#
         )
         .unwrap()
@@ -733,7 +739,7 @@ fn unit_locomotion_rejects_legacy_unknown_fields_and_cross_kind_templates() {
         r#"{"template":"burrow","params":{"enter":1,"exit":1.5,"exit_keep":2.0,"attack_range":30}}"#,
         r#"{"template":"burrow","params":{"enter":0.3333,"exit":1.5,"exit_keep":1,"attack_range":30}}"#,
     ] {
-        let call: UnitLocomotionSpec = serde_json::from_str(bad_call).unwrap();
+        let call: UnitLocomotionSpec = crate::testing::decode_rule(bad_call).unwrap();
         assert!(call.resolve("u", &mixed).is_err(), "reject {bad_call}");
     }
 }
@@ -772,7 +778,7 @@ fn unit_locomotion_rejects_malformed_movement_state_machines() {
         r#"{"initial":"idle","states":{"idle":{},"act":{"phase":"active"}},"transitions":[{"from":"idle","on":"enter_moving","to":"act"},{"from":"act","on":"leave_moving","to":"idle"}],"combat":{"idle_touch_radius_multiplier":101}}"#,
         r#"{"initial":"idle","states":{"idle":{},"t":{"phase":"transitioning","on_enter":[{"kind":"start_timer","duration":{"param":"d"}}]},"act":{"phase":"active"}},"transitions":[{"from":"idle","on":"enter_moving","to":"t"},{"from":"t","on":"timer_complete","to":"act"},{"from":"act","on":"leave_moving","to":"idle"}]}"#,
     ] {
-        let spec: UnitLocomotionSpec = serde_json::from_str(raw).unwrap();
+        let spec: UnitLocomotionSpec = crate::testing::decode_rule(raw).unwrap();
         assert!(spec.resolve("u", &empty).is_err(), "reject {raw}");
     }
 }
@@ -780,7 +786,7 @@ fn unit_locomotion_rejects_malformed_movement_state_machines() {
 #[test]
 fn unit_locomotion_post_milestone_metadata_and_cross_field_range_validation() {
     let empty = BTreeMap::new();
-    let spec: UnitLocomotionSpec = serde_json::from_str(
+    let spec: UnitLocomotionSpec = crate::testing::decode_rule(
         r#"{"initial":"idle","states":{"idle":{},"enter_a":{"phase":"transitioning","on_enter":[{"kind":"start_timer","duration":0.5,"milestone":0.25},{"kind":"emit_event","event":"enter_go"}]},"enter_b":{"phase":"transitioning"},"act":{"phase":"active","overlays":[{"type":"visibility","visibility":"hide"}]},"exit_a":{"phase":"transitioning","overlays":[{"type":"visibility","visibility":"hide"}],"on_enter":[{"kind":"start_timer","duration":1,"milestone":0.4},{"kind":"emit_event","event":"exit_go"}]},"exit_b":{"phase":"transitioning","overlays":[{"type":"visibility","visibility":"stealth"}]}},"transitions":[{"from":"idle","on":"enter_moving","actions":[{"kind":"emit_event","event":"edge_enter"}],"to":"enter_a"},{"from":"enter_a","on":"timer_milestone","to":"enter_b"},{"from":"enter_a","on":"timer_complete","to":"act"},{"from":"enter_b","on":"timer_complete","actions":[{"kind":"emit_event","event":"entered"}],"to":"act"},{"from":"act","on":"leave_moving","to":"exit_a"},{"from":"exit_a","on":"timer_milestone","to":"exit_b"},{"from":"exit_a","on":"timer_complete","to":"idle"},{"from":"exit_b","on":"timer_complete","actions":[{"kind":"emit_event","event":"exited"}],"to":"idle"}],"exposed_actions":{"scale_enter":{"op":"scale_active_timer","allowed_on_event":"enter_go"},"scale_exit":{"op":"scale_active_timer","allowed_on_event":"exit_go"}}}"#,
     )
     .unwrap();
@@ -809,7 +815,7 @@ fn unit_locomotion_post_milestone_metadata_and_cross_field_range_validation() {
         .min_range = 15.0;
     for bad_exit in [10.0, 15.0] {
         rules.units.get_mut("brawler").unwrap().locomotion = Some(
-            serde_json::from_str(&format!(
+            crate::testing::decode_rule(&format!(
                 r#"{{"initial":"idle","states":{{"idle":{{}},"act":{{"phase":"active"}}}},"transitions":[{{"from":"idle","on":"enter_moving","to":"act"}},{{"from":"act","on":"leave_moving","to":"idle"}}],"arrival":{{"exit_range":{bad_exit}}}}}"#
             ))
             .unwrap(),
@@ -840,7 +846,7 @@ fn unit_locomotion_post_milestone_metadata_and_cross_field_range_validation() {
             .unwrap();
         (t.range, t.min_range) = (range, min_range);
         mb.locomotion = Some(
-            serde_json::from_str(&format!(
+            crate::testing::decode_rule(&format!(
                 r#"{{"initial":"idle","states":{{"idle":{{}},"act":{{"phase":"active"}}}},"transitions":[{{"from":"idle","on":"enter_moving","to":"act"}},{{"from":"act","on":"leave_moving","to":"idle"}}]{arrival}}}"#
             ))
             .unwrap(),
@@ -857,12 +863,12 @@ fn unit_locomotion_post_milestone_metadata_and_cross_field_range_validation() {
 #[test]
 fn production_source_ids_avoid_cross_source_collisions_and_reject_pinned_conflicts() {
     let mut rules = (*reference_pack().rules).clone();
-    let prod_effect: Effect = serde_json::from_str(
+    let prod_effect: Effect = crate::testing::decode_rule(
         r#"{"type":"production","trigger":"periodic","spec":{"unit":"trooper","level":1,"max_batch":1,"max_alive":1,"per_time":1,"interval":5,"appear":"immediate"}}"#,
     )
     .unwrap();
     let gate_slot = |order: i32| -> crate::skills::SkillSlotSpec {
-        serde_json::from_str(&format!(
+        crate::testing::decode_rule(&format!(
             r#"{{"order":{order},"unlock":{{"tech":"prod_tech"}},"scheduling":"transient_preemptive","mounts":[],"targets":"none","range":50,"attack_half_angle":360,"lock_target":false,"quick_switch_target":false,"timing":{{"prepare":0.2}},"delivery":{{"type":"gate_production","line":{{"unit":"trooper","level":1,"max_batch":1,"max_alive":1,"per_time":1,"interval":5,"appear":0.2,"frame":"parent_body","offsets":[{{"x":0,"y":15}}]}}}}}}"#
         ))
         .unwrap()
@@ -943,10 +949,10 @@ fn production_rebirth_schema_cleanup_and_unit_max_level_bounds() {
         r#"{"trigger":"periodic","spec":{"unit":"trooper","level":1,"max_batch":1,"max_alive":1,"per_time":1,"appear":"immediate","start_time":2,"interval":5}}"#,
         r#"{"trigger":"periodic","spec":{"unit":"trooper","level":1,"max_batch":1,"max_alive":1,"per_time":1,"appear":"immediate","inherit_technology":true,"interval":5}}"#,
     ] {
-        assert!(serde_json::from_str::<ProductionEffect>(bad).is_err());
+        assert!(crate::testing::decode_rule::<ProductionEffect>(bad).is_err());
     }
     // Battlefield support power retains `start_time`.
-    let support: TacticSpec = serde_json::from_str(
+    let support: TacticSpec = crate::testing::decode_rule(
         r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":20},"map_rule":"overlap"},"effect":{"category":"support","unit":"trooper","max_count":4,"per_time":1,"appear":"immediate","start_time":3,"create_interval":0.5}}"#,
     )
     .unwrap();
@@ -955,14 +961,14 @@ fn production_rebirth_schema_cleanup_and_unit_max_level_bounds() {
 
     // 36-I & 36-J: RebirthEffect rejects `unit`/`unit_count`, RebirthFollowSpec rejects `follow_rotate_rate`.
     let ok_rebirth: RebirthEffect =
-        serde_json::from_str(r#"{"count":1,"cost_time":3,"rebirthing_time":1.5}"#).unwrap();
+        crate::testing::decode_rule(r#"{"count":1,"cost_time":3,"rebirthing_time":1.5}"#).unwrap();
     ok_rebirth.validate("rebirth").unwrap();
     for bad in [
         r#"{"unit":"guardian","count":1,"cost_time":3,"rebirthing_time":1.5}"#,
         r#"{"unit_count":1,"count":1,"cost_time":3,"rebirthing_time":1.5}"#,
         r#"{"count":1,"cost_time":3,"rebirthing_time":1.5,"follow":{"follow_rate":0.04,"follow_rotate_rate":0.1,"follow_start_offset_range":[5,5,5],"interval_from_center_z":10,"interval_x":5,"interval_z":5,"per_r":0.04,"random_offset_range":[5,5,5],"speed_in_transfer":40,"transfer_distance_min":50}}"#,
     ] {
-        assert!(serde_json::from_str::<RebirthEffect>(bad).is_err());
+        assert!(crate::testing::decode_rule::<RebirthEffect>(bad).is_err());
     }
 
     // 36-I: UnitSpec.max_level >= 1; fixed production level allows 1 or < product.max_level (and "parent").
@@ -981,7 +987,7 @@ fn production_rebirth_schema_cleanup_and_unit_max_level_bounds() {
                 deferred: false,
                 init_order: None,
                 effects: vec![
-                    serde_json::from_str(&format!(
+                    crate::testing::decode_rule(&format!(
                         r#"{{"type":"production","trigger":"periodic","spec":{{"unit":"trooper","level":{level_json},"max_batch":1,"max_alive":1,"per_time":1,"appear":"immediate","interval":1}}}}"#
                     ))
                     .unwrap(),
@@ -1008,7 +1014,7 @@ fn production_rebirth_schema_cleanup_and_unit_max_level_bounds() {
             deferred: false,
             init_order: None,
             effects: vec![
-                serde_json::from_str(
+                crate::testing::decode_rule(
                     r#"{"type":"production","trigger":"on_death","unit":"trooper","count":2,"level":3}"#,
                 )
                 .unwrap(),
@@ -1021,7 +1027,7 @@ fn production_rebirth_schema_cleanup_and_unit_max_level_bounds() {
     bad_gate.units.get_mut("trooper").unwrap().max_level = 3;
     bad_gate.units.get_mut("guardian").unwrap().skill_slots.insert(
         "mine_gate".into(),
-        serde_json::from_str(
+        crate::testing::decode_rule(
             r#"{"order":1,"unlock":"always","scheduling":"independent","mounts":[],"targets":"none","range":50,"attack_half_angle":360,"lock_target":false,"quick_switch_target":false,"timing":{"prepare":0.2},"delivery":{"type":"gate_production","line":{"unit":"trooper","level":3,"max_batch":1,"max_alive":1,"per_time":1,"interval":1,"appear":0.2,"frame":"parent_body","offsets":[{"x":0,"y":10}]}}}"#,
         )
         .unwrap(),
@@ -1136,7 +1142,7 @@ fn unit_wears_equipment_and_equipment_economy_schema_validate_fail_closed() {
     reward_unit.wears_equipment = false;
     let reward_json = serde_json::to_string(&reward_unit).unwrap();
     assert!(reward_json.contains(r#""wears_equipment":false"#));
-    let decoded: UnitSpec = serde_json::from_str(&reward_json).unwrap();
+    let decoded: UnitSpec = crate::testing::decode_rule(&reward_json).unwrap();
     assert!(!decoded.wears_equipment && decoded.price.is_none());
     rules.units.insert("reward_trooper".to_owned(), decoded);
 
@@ -1150,20 +1156,23 @@ fn unit_wears_equipment_and_equipment_economy_schema_validate_fail_closed() {
     );
 
     let eq: EquipmentSpec =
-        serde_json::from_str(r#"{"economy":{"round_supply":50,"upgrade_supply":-100}}"#).unwrap();
+        crate::testing::decode_rule(r#"{"economy":{"round_supply":50,"upgrade_supply":-100}}"#)
+            .unwrap();
     assert_eq!(eq.economy.unwrap().round_supply, 50);
     assert_eq!(eq.economy.unwrap().upgrade_supply, -100);
     assert!(
-        serde_json::from_str::<EquipmentSpec>(r#"{"card":{"supply":50,"round_supply":50}}"#)
+        crate::testing::decode_rule::<EquipmentSpec>(r#"{"card":{"supply":50,"round_supply":50}}"#)
             .unwrap_err()
             .to_string()
             .contains("unknown field `round_supply`")
     );
     assert!(
-        serde_json::from_str::<EquipmentSpec>(r#"{"card":{"supply":200,"upgrade_supply":-100}}"#)
-            .unwrap_err()
-            .to_string()
-            .contains("unknown field `upgrade_supply`")
+        crate::testing::decode_rule::<EquipmentSpec>(
+            r#"{"card":{"supply":200,"upgrade_supply":-100}}"#
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("unknown field `upgrade_supply`")
     );
 
     rules.equipments.insert("grant_only_core".to_owned(), eq);
@@ -1244,10 +1253,10 @@ fn grant_spec_roundtrips_valid_forms_and_rejects_invalid_schemas_and_targets() {
         ),
     ];
     for (raw, expected) in valid_cases {
-        let parsed: GrantSpec = serde_json::from_str(raw).unwrap();
+        let parsed: GrantSpec = crate::testing::decode_rule(raw).unwrap();
         assert_eq!(parsed, expected);
         let serialized = serde_json::to_string(&parsed).unwrap();
-        let reparsed: GrantSpec = serde_json::from_str(&serialized).unwrap();
+        let reparsed: GrantSpec = crate::testing::decode_rule(&serialized).unwrap();
         assert_eq!(reparsed, expected);
     }
 }
@@ -1304,7 +1313,7 @@ fn grant_spec_rejects_missing_or_conflicting_wire_fields() {
         ),
     ];
     for (raw, token) in bad_wire {
-        let err = serde_json::from_str::<GrantSpec>(raw)
+        let err = crate::testing::decode_rule::<GrantSpec>(raw)
             .unwrap_err()
             .to_string();
         assert!(err.contains(token), "case {raw}: got {err}");
@@ -1323,7 +1332,7 @@ fn grant_spec_validate_enforces_targets_bounds_and_executor_coverage() {
     base.units.insert("reward_only".to_owned(), unpriced);
 
     let valid_reward: GrantSpec =
-        serde_json::from_str(r#"{"round":3,"unit":"reward_only","level":2}"#).unwrap();
+        crate::testing::decode_rule(r#"{"round":3,"unit":"reward_only","level":2}"#).unwrap();
     valid_reward.validate(&base, "test", true).unwrap();
 
     let bad_semantic = [
@@ -1380,7 +1389,7 @@ fn grant_spec_validate_enforces_targets_bounds_and_executor_coverage() {
         ),
     ];
     for (raw, allow_on_acquire, token) in bad_semantic {
-        let grant: GrantSpec = serde_json::from_str(raw).unwrap();
+        let grant: GrantSpec = crate::testing::decode_rule(raw).unwrap();
         let err = grant.validate(&base, "test", allow_on_acquire).unwrap_err();
         assert!(err.contains(token), "case {raw}: got {err}");
     }

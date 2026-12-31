@@ -26,15 +26,15 @@ fn configure_grouped_projectile_unit(
         skill.timing.attack_point = attack_point;
         skill.timing.backswing = backswing;
         skill.timing.cooling = 0.0;
-        skill.delivery = serde_json::from_str(&format!(
+        skill.delivery = mechcore_modpack::testing::decode_rule(&format!(
             r#"{{"type":"projectile","speed":300,"count":{burst_count},"release_interval":{release_interval}}}"#
         ))
         .unwrap();
         g.technologies.insert(
             "wing_pod".into(),
-            serde_json::from_str(r#"{"supply":200}"#).unwrap(),
+            mechcore_modpack::testing::decode_rule(r#"{"supply":200}"#).unwrap(),
         );
-        let joined: SkillSlotSpec = serde_json::from_str(
+        let joined: SkillSlotSpec = mechcore_modpack::testing::decode_rule(
             r#"{
                 "order": 10,
                 "unlock": {"tech": "wing_pod"},
@@ -284,13 +284,13 @@ fn alternating_group_handoff_around_main_target_and_mcfr_slot_order() {
         main.skill.as_mut().unwrap().range = 140.0;
         g.technologies.insert(
             "offhand".into(),
-            serde_json::from_str(r#"{"supply":200}"#).unwrap(),
+            mechcore_modpack::testing::decode_rule(r#"{"supply":200}"#).unwrap(),
         );
         g.technologies.insert(
             "early_aux".into(),
-            serde_json::from_str(r#"{"supply":100}"#).unwrap(),
+            mechcore_modpack::testing::decode_rule(r#"{"supply":100}"#).unwrap(),
         );
-        let early: SkillSlotSpec = serde_json::from_str(
+        let early: SkillSlotSpec = mechcore_modpack::testing::decode_rule(
             r#"{
                 "order": 10,
                 "unlock": {"tech": "early_aux"},
@@ -305,7 +305,7 @@ fn alternating_group_handoff_around_main_target_and_mcfr_slot_order() {
             }"#,
         )
         .unwrap();
-        let offhand: SkillSlotSpec = serde_json::from_str(
+        let offhand: SkillSlotSpec = mechcore_modpack::testing::decode_rule(
             r#"{
                 "order": 20,
                 "unlock": {"tech": "offhand"},
@@ -391,9 +391,9 @@ fn alternating_main_group_prepares_tick_start_search_unlike_multi_target_group()
         main.skill.as_mut().unwrap().range = 140.0;
         g.technologies.insert(
             "offhand".into(),
-            serde_json::from_str(r#"{"supply":200}"#).unwrap(),
+            mechcore_modpack::testing::decode_rule(r#"{"supply":200}"#).unwrap(),
         );
-        let offhand: SkillSlotSpec = serde_json::from_str(
+        let offhand: SkillSlotSpec = mechcore_modpack::testing::decode_rule(
             r#"{
                 "order": 20,
                 "unlock": {"tech": "offhand"},
@@ -475,11 +475,11 @@ fn transient_preemptive_composes_base_checks_with_fsm_and_respects_permanent_tak
             ),
         ] {
             g.skill_slots
-                .insert(name.into(), serde_json::from_str(json).unwrap());
+                .insert(name.into(), mechcore_modpack::testing::decode_rule(json).unwrap());
         }
         g.technologies.insert(
             "tp_b".into(),
-            serde_json::from_str(r#"{"supply":100}"#).unwrap(),
+            mechcore_modpack::testing::decode_rule(r#"{"supply":100}"#).unwrap(),
         );
     });
     // FSM unconditionally authorizes tp_a whenever asked, so base preemption checks must still gate it.
@@ -554,12 +554,12 @@ fn build_multiplier_projectile_catalog(
         skill.timing.cooling = 0.0;
         skill.damage_multipliers = vec![0.5, 2.0];
         skill.splash_radius = 0.0;
-        skill.delivery = serde_json::from_str(&format!(
+        skill.delivery = mechcore_modpack::testing::decode_rule(&format!(
             r#"{{"type":"projectile","speed":{speed},"count":{burst_count},"release_interval":{release_interval}}}"#
         ))
         .unwrap();
         skill.on_hit =
-            serde_json::from_str(r#"[{"type":"damage","amount":{"kind":"flat","value":1000}}]"#)
+            mechcore_modpack::testing::decode_rule(r#"[{"type":"damage","amount":{"kind":"flat","value":1000}}]"#)
                 .unwrap();
         rules.units.get_mut("sniper").unwrap().max_life = 50_000;
     });
@@ -703,14 +703,14 @@ fn magazine_turret_catalog() -> crate::SimulationCatalog {
     draft.rules_mut(|rules| {
         rules.behaviors.insert(
             "magazine_reload".into(),
-            serde_json::from_str(
+            mechcore_modpack::testing::decode_rule(
                 r#"{"kind":"skill","params":{"capacity":"integer","reload":"seconds"},"initial":"ready","states":{"ready":{"on_enter":[{"kind":"set_counter","value":{"param":"capacity"}}]},"reloading":{}},"transitions":[{"from":"ready","on":"on_slot_blow_committed","guard":{"kind":"slot_is","slot":"main"},"actions":[{"kind":"add_counter","by":-1}],"to":"ready"},{"from":"ready","on":"on_slot_pre_update","guard":{"kind":"all","guards":[{"kind":"slot_is","slot":"main"},{"kind":"counter","op":"le","value":0}]},"actions":[{"kind":"set_counter_steps","duration":{"param":"reload"}},{"kind":"begin_slot_reload","slot":"main"}],"to":"reloading"},{"from":"reloading","on":"on_slot_pre_update","guard":{"kind":"all","guards":[{"kind":"slot_is","slot":"main"},{"kind":"not","guard":{"kind":"slot_reloading"}}]},"actions":[{"kind":"set_counter_steps","duration":{"param":"reload"}},{"kind":"begin_slot_reload","slot":"main"}],"to":"reloading"},{"from":"reloading","on":"on_slot_pre_update","guard":{"kind":"all","guards":[{"kind":"slot_is","slot":"main"},{"kind":"counter","op":"le","value":1}]},"actions":[{"kind":"finish_slot_reload","slot":"main"}],"to":"ready"},{"from":"reloading","on":"on_slot_pre_update","guard":{"kind":"slot_is","slot":"main"},"actions":[{"kind":"add_counter","by":-1}],"to":"reloading"}]}"#,
             )
             .unwrap(),
         );
         rules.structures.insert(
             "sentry_turret".into(),
-            serde_json::from_str(
+            mechcore_modpack::testing::decode_rule(
                 r#"{"kind":"fortification","footprint":{"width":20,"depth":20},"segment_offsets":[0],"recovers":100,"max_life":3650,"rotate_speed":120,"exp":0,"collider_priority":10,"radius":12,"enable_search_target":true,"main_weapon":{"mounts":{"layout":"standalone","indices":[0],"per_skill":1},"targets":"ground","range":115,"attack_half_angle":20,"timing":{"interval":0.3},"delivery":{"type":"projectile","speed":400},"damage":80},"behaviors":[{"template":"magazine_reload","params":{"capacity":2,"reload":0.5}}]}"#,
             )
             .unwrap(),

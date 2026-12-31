@@ -1000,6 +1000,18 @@ impl PackRules {
         }
 
         for (mode_slug, mode) in &self.modes {
+            if !mode.scripts.contains_key("mode.star") {
+                return Err(format!("mode {mode_slug:?}: missing mode.star"));
+            }
+            for (name, source) in &mode.scripts {
+                if !name.strip_suffix(".star").is_some_and(is_valid_skill_slug)
+                    || source.trim().is_empty()
+                {
+                    return Err(format!(
+                        "mode {mode_slug:?}: invalid or empty script {name:?}"
+                    ));
+                }
+            }
             if !is_valid_skill_slug(mode_slug) {
                 return Err(format!("invalid mode slug {mode_slug:?}"));
             }

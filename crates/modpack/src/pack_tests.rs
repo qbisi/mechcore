@@ -672,7 +672,25 @@ fn root_mode_and_entity_overlays_are_merged_by_slug() {
 }
 
 #[test]
-fn rejects_retired_paths_and_unknown_mode_driver() {
+fn mode_sources_merge_by_filename_and_affect_fingerprint() {
+    let base = ModPack::load(sandbox_dir()).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let source = "def initialize(catalog):\n    catalog.exclude('range_optic')\n";
+    let overlay = write_overlay(
+        tmp.path(),
+        "policy",
+        &ref_overlay_manifest("policy"),
+        &[("modes/standard_1v1/mode.star", source)],
+    );
+    let patched = ModPack::load_with_overlays(sandbox_dir(), &[overlay]).unwrap();
+    assert_ne!(base.fingerprint, patched.fingerprint);
+    let mode = &patched.rules.modes["standard_1v1"];
+    assert_eq!(mode.scripts["mode.star"], source);
+    assert_eq!(mode.opening, base.rules.modes["standard_1v1"].opening);
+}
+
+#[test]
+fn rejects_retired_paths_and_yaml_mode_entry() {
     for (path, body, token) in [
         ("rules/tactics/powers.json", "{}", "obsolete"),
         ("rules/tactics/powers.yaml", "{}", "obsolete"),
@@ -681,11 +699,21 @@ fn rejects_retired_paths_and_unknown_mode_driver() {
             "supply: 0\n",
             "obsolete entities/specialists/",
         ),
+        (
+            "modes/standard_1v1/mode.star",
+            "  ",
+            "invalid or empty script",
+        ),
+        (
+            "modes/standard_1v1/bad-name.star",
+            "x = 0",
+            "unexpected mode rules file",
+        ),
         ("rules/modes/duel/mode.yaml", "{}", "pack root"),
         (
             "modes/standard_1v1/mode.yaml",
             "driver: unknown\n",
-            "unknown variant",
+            "unexpected mode rules file",
         ),
     ] {
         let tmp = tempfile::tempdir().unwrap();
@@ -820,8 +848,8 @@ fn multiple_modes_never_implicitly_select_a_primary_mode() {
         &ref_overlay_manifest("add-mode"),
         &[
             (
-                "modes/blitz_1v1/mode.yaml",
-                &serde_json::to_string(&extra_mode.mode).unwrap(),
+                "modes/blitz_1v1/mode.star",
+                &extra_mode.scripts["mode.star"],
             ),
             (
                 "modes/blitz_1v1/economy.yaml",

@@ -12,10 +12,12 @@ mechabellum-tests = [
 ]
 
 [dependencies]
+anyhow.workspace = true
 mechcore-document.workspace = true
 mechcore-modpack.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+starlark.workspace = true
 yaml_serde.workspace = true
 
 [dev-dependencies]

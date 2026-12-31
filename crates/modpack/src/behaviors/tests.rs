@@ -5,7 +5,7 @@ use super::*;
 const DYNAMIC_RVO_TEMPLATE: &str = r#"{"params":{"move_radius":"meters","near_target_threshold":"meters"},"initial":"spread","states":{"spread":{"overlays":[{"type":"rvo_team_radius","radius":{"param":"move_radius"}}]},"engaged":{}},"transitions":[{"from":"spread","on":"on_post_move","guard":{"kind":"lock_target_edge_distance","op":"le","value":{"param":"near_target_threshold"}},"to":"engaged"},{"from":"engaged","on":"on_post_move","guard":{"kind":"not","guard":{"kind":"lock_target_edge_distance","op":"le","value":{"param":"near_target_threshold"}}},"to":"spread"}]}"#;
 
 fn compile_inline(json: &str) -> Result<CompiledBehavior, String> {
-    serde_json::from_str::<BehaviorEffect>(json)
+    crate::testing::decode_rule::<BehaviorEffect>(json)
         .unwrap_or_else(|e| panic!("invalid JSON {json}: {e}"))
         .compile("test", &BTreeMap::new())
 }
@@ -15,7 +15,7 @@ fn tpl_map(entries: &[(&str, &str)]) -> BTreeMap<String, BehaviorTemplate> {
         .iter()
         .map(|(name, json)| {
             let tpl: BehaviorTemplateSpec =
-                serde_json::from_str(json).unwrap_or_else(|e| panic!("bad tpl {name}: {e}"));
+                crate::testing::decode_rule(json).unwrap_or_else(|e| panic!("bad tpl {name}: {e}"));
             tpl.validate(name).unwrap_or_else(|e| panic!("{name}: {e}"));
             ((*name).to_owned(), tpl.into())
         })
@@ -26,7 +26,7 @@ fn compile_call(
     templates: &BTreeMap<String, BehaviorTemplate>,
     json: &str,
 ) -> Result<CompiledBehavior, String> {
-    serde_json::from_str::<BehaviorEffect>(json)
+    crate::testing::decode_rule::<BehaviorEffect>(json)
         .unwrap_or_else(|e| panic!("invalid call JSON {json}: {e}"))
         .compile("call", templates)
 }
@@ -79,7 +79,7 @@ fn terrain_actions_require_valid_lifetimes_masks_and_hooks() {
         .unwrap_err()
         .contains("rounds")
     );
-    let oil_tpl: BehaviorTemplateSpec = serde_json::from_str(
+    let oil_tpl: BehaviorTemplateSpec = crate::testing::decode_rule(
         r#"{"params":{},"initial":"r","states":{"r":{}},"transitions":[{"from":"r","on":"on_death","actions":[{"kind":"spawn_terrain","terrain":"oil","radius":5,"rounds":1}],"to":"r"}]}"#,
     )
     .unwrap();
@@ -183,18 +183,18 @@ fn template_validation_and_expansion_reject_invalid_schemas_fail_closed() {
         r#"{"params":{},"initial":"a","states":{"a":{"overlays":[{"type":"rvo_team_radius","radius":2},{"type":"rvo_team_radius","radius":3}]}},"transitions":[]}"#,
         r#"{"params":{},"initial":"a","states":{"a":{"on_enter":[{"kind":"heal_self","life_rate":0.1}]}},"transitions":[]}"#,
     ] {
-        let parsed: BehaviorTemplateSpec = serde_json::from_str(bad_tpl).unwrap();
+        let parsed: BehaviorTemplateSpec = crate::testing::decode_rule(bad_tpl).unwrap();
         assert!(parsed.validate("bad").is_err(), "reject {bad_tpl}");
     }
 
     assert!(
-        serde_json::from_str::<BehaviorEffect>(
+        crate::testing::decode_rule::<BehaviorEffect>(
             r#"{"template":"x","initial":"a","states":{"a":{}}}"#
         )
         .is_err()
     );
     assert!(
-        serde_json::from_str::<BehaviorTemplateSpec>(
+        crate::testing::decode_rule::<BehaviorTemplateSpec>(
             r#"{"initial":"a","states":{"a":{}},"machine":{}}"#
         )
         .is_err()
@@ -204,7 +204,7 @@ fn template_validation_and_expansion_reject_invalid_schemas_fail_closed() {
         r#"{"kind":"has_lock_target","extra":1}"#,
         r#"{"kind":"emp_disabled","foo":true}"#,
     ] {
-        assert!(serde_json::from_str::<BehaviorGuardSpec>(bad_guard).is_err());
+        assert!(crate::testing::decode_rule::<BehaviorGuardSpec>(bad_guard).is_err());
     }
 }
 
@@ -332,7 +332,7 @@ fn behavior_primitives_fold_bool_params_compute_hit_windows_and_fail_closed() {
 
 #[test]
 fn inline_and_template_canonical_serialization_and_explicit_null_rejection() {
-    let inline_bool: BehaviorMachineSpec = serde_json::from_str(
+    let inline_bool: BehaviorMachineSpec = crate::testing::decode_rule(
         r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","guard":{"kind":"bool_literal","value":true},"to":"a"}]}"#,
     )
     .unwrap();
@@ -344,7 +344,7 @@ fn inline_and_template_canonical_serialization_and_explicit_null_rejection() {
             .is_ok()
     );
 
-    let inline_hit: BehaviorMachineSpec = serde_json::from_str(
+    let inline_hit: BehaviorMachineSpec = crate::testing::decode_rule(
         r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","guard":{"kind":"hit_context","main_skill":true,"extra_skill":true,"allow_secondary":true},"to":"a"}]}"#,
     )
     .unwrap();
@@ -355,7 +355,7 @@ fn inline_and_template_canonical_serialization_and_explicit_null_rejection() {
             && !ser_hit.contains("allow_secondary")
     );
 
-    let inline_clear: BehaviorMachineSpec = serde_json::from_str(
+    let inline_clear: BehaviorMachineSpec = crate::testing::decode_rule(
         r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_post_collision_tick","actions":[{"kind":"clear_terrain","radius":5,"add_collision_radius":false,"kinds":["fire"]}],"to":"a"}]}"#,
     )
     .unwrap();
@@ -365,7 +365,7 @@ fn inline_and_template_canonical_serialization_and_explicit_null_rejection() {
             .contains("add_collision_radius")
     );
 
-    let tpl_param: BehaviorTemplateSpec = serde_json::from_str(
+    let tpl_param: BehaviorTemplateSpec = crate::testing::decode_rule(
         r#"{"params":{"flag":"boolean"},"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","guard":{"kind":"bool_param","value":{"param":"flag"}},"to":"a"}]}"#,
     )
     .unwrap();
@@ -376,7 +376,7 @@ fn inline_and_template_canonical_serialization_and_explicit_null_rejection() {
     );
     assert!(tpl_param.validate("tpl_param").is_ok());
 
-    let tpl_lit: BehaviorTemplateSpec = serde_json::from_str(
+    let tpl_lit: BehaviorTemplateSpec = crate::testing::decode_rule(
         r#"{"params":{},"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","guard":{"kind":"bool_literal","value":true},"to":"a"}]}"#,
     )
     .unwrap();
@@ -388,7 +388,7 @@ fn inline_and_template_canonical_serialization_and_explicit_null_rejection() {
         r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","guard":{"kind":"hit_context","allow_secondary":null},"to":"a"}]}"#,
         r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_post_collision_tick","actions":[{"kind":"clear_terrain","radius":5,"add_collision_radius":null,"kinds":["fire"]}],"to":"a"}]}"#,
     ] {
-        assert!(serde_json::from_str::<BehaviorMachineSpec>(null_json).is_err());
+        assert!(crate::testing::decode_rule::<BehaviorMachineSpec>(null_json).is_err());
     }
 }
 
@@ -492,13 +492,13 @@ fn machine_event_actions_and_production_triggers_validate_and_compile() {
     ] {
         assert!(compile_inline(bad).is_err(), "reject {bad}");
     }
-    let bad_curve: BehaviorTemplateSpec = serde_json::from_str(
+    let bad_curve: BehaviorTemplateSpec = crate::testing::decode_rule(
         r#"{"params":{"curve":"integer_curve"},"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":{"machine":"movement","event":"emerge_start"},"actions":[{"kind":"machine_action","machine":"movement","action":"scale_transition_time","params":{"rate":{"param":"curve"}}}],"to":"a"}]}"#,
     )
     .unwrap();
     assert!(bad_curve.validate("bad_curve").is_err());
 
-    let periodic: ProductionEffect = serde_json::from_str(
+    let periodic: ProductionEffect = crate::testing::decode_rule(
         r#"{"trigger":"periodic","spec":{"unit":"trooper","level":1,"max_batch":1,"max_alive":2,"per_time":1,"appear":"immediate","interval":5}}"#,
     )
     .unwrap();
@@ -508,7 +508,7 @@ fn machine_event_actions_and_production_triggers_validate_and_compile() {
     );
     periodic.validate("periodic").unwrap();
 
-    let on_event: ProductionEffect = serde_json::from_str(
+    let on_event: ProductionEffect = crate::testing::decode_rule(
         r#"{"trigger":{"machine":"movement","event":"emerge_start"},"spec":{"unit":"larva","level":"parent","max_batch":1,"max_alive":99,"per_time":1,"appear":"underground_emerge","produce_time":1,"summon_time":2}}"#,
     )
     .unwrap();
@@ -518,7 +518,7 @@ fn machine_event_actions_and_production_triggers_validate_and_compile() {
     );
     on_event.validate("on_event").unwrap();
 
-    let bad_event: ProductionEffect = serde_json::from_str(
+    let bad_event: ProductionEffect = crate::testing::decode_rule(
         r#"{"trigger":{"machine":"movement","event":"BAD EVENT"},"spec":{"unit":"larva","level":"parent","max_batch":1,"max_alive":99,"per_time":1,"appear":"underground_emerge","produce_time":1,"summon_time":2}}"#,
     )
     .unwrap();
@@ -573,7 +573,7 @@ fn detonate_target_accepts_integer_curve_and_rejects_legacy_scale_with_modifiers
         } if rows.as_slice() == [100, 200, 300]
     ));
     assert!(
-        serde_json::from_str::<BehaviorMachineSpec>(
+        crate::testing::decode_rule::<BehaviorMachineSpec>(
             r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":100,"range":12,"include_allies":true,"scale_with_modifiers":true}],"to":"a"}]}"#,
         )
         .is_err()
@@ -605,8 +605,9 @@ fn template_validate_and_compile_with_args_both_enforce_declared_param_dimension
         ),
     ];
     for (tpl_json, args_json, expected_err) in cases {
-        let tpl: BehaviorTemplateSpec = serde_json::from_str(tpl_json).unwrap();
-        let args: BTreeMap<String, BehaviorParamValue> = serde_json::from_str(args_json).unwrap();
+        let tpl: BehaviorTemplateSpec = crate::testing::decode_rule(tpl_json).unwrap();
+        let args: BTreeMap<String, BehaviorParamValue> =
+            crate::testing::decode_rule(args_json).unwrap();
         let validate_err = tpl.validate("tpl").unwrap_err();
         let compile_err = tpl.compile_with_args("tpl", &args).unwrap_err();
         assert!(
@@ -622,7 +623,7 @@ fn template_validate_and_compile_with_args_both_enforce_declared_param_dimension
 
 #[test]
 fn slot_reloading_guard_compiles_on_slot_pre_update_and_fails_closed_elsewhere() {
-    let valid: BehaviorMachineSpec = serde_json::from_str(
+    let valid: BehaviorMachineSpec = crate::testing::decode_rule(
         r#"{"initial":"reloading","states":{"reloading":{}},"transitions":[{"from":"reloading","on":"on_slot_pre_update","guard":{"kind":"all","guards":[{"kind":"slot_is","slot":"main"},{"kind":"not","guard":{"kind":"slot_reloading"}}]},"actions":[{"kind":"begin_slot_reload","slot":"main"}],"to":"reloading"}]}"#,
     )
     .unwrap();
@@ -638,7 +639,7 @@ fn slot_reloading_guard_compiles_on_slot_pre_update_and_fails_closed_elsewhere()
     );
 
     for bad_hook in ["on_slot_blow_committed", "on_pre_step"] {
-        let invalid: BehaviorMachineSpec = serde_json::from_str(&format!(
+        let invalid: BehaviorMachineSpec = crate::testing::decode_rule(&format!(
             r#"{{"initial":"reloading","states":{{"reloading":{{}}}},"transitions":[{{"from":"reloading","on":"{bad_hook}","guard":{{"kind":"slot_reloading"}},"to":"reloading"}}]}}"#
         ))
         .unwrap();
@@ -657,7 +658,7 @@ fn scaled_stat_modifiers_reject_conflicting_named_and_legacy_sources() {
         r#"[{"type":"scaled_stat_modifiers","damage_rate_per_counter":0.2},{"type":"scaled_stat_modifiers","source":"kills","damage_rate_per_counter":0.1}]"#,
         r#"[{"type":"scaled_stat_modifiers","source":"kills","damage_rate_per_counter":0.1},{"type":"scaled_stat_modifiers","source":"other","damage_rate_per_counter":0.2}]"#,
     ] {
-        let tpl: BehaviorTemplateSpec = serde_json::from_str(&format!(
+        let tpl: BehaviorTemplateSpec = crate::testing::decode_rule(&format!(
             r#"{{"variables":{{"kills":"integer","other":"integer"}},"initial":"active","states":{{"active":{{"overlays":{overlays}}}}},"transitions":[]}}"#
         ))
         .unwrap();

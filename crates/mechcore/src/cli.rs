@@ -215,8 +215,14 @@ pub(crate) fn emit<T: Serialize>(value: &T, format: Format) -> Result<(), Failur
     let written = match format {
         Format::Json => serde_json::to_string_pretty(value)
             .map_err(|error| Failure::failed(format!("cannot write the result: {error}")))?,
-        Format::Yaml => yaml_serde::to_string(value)
-            .map_err(|error| Failure::failed(format!("cannot write the result: {error}")))?,
+        Format::Yaml => {
+            // Normalize nested JSON numbers before crossing the YAML boundary.
+            let tree = serde_json::to_value(value)
+                .and_then(serde_json::from_value::<yaml_serde::Value>)
+                .map_err(|error| Failure::failed(format!("cannot convert the result: {error}")))?;
+            yaml_serde::to_string(&tree)
+                .map_err(|error| Failure::failed(format!("cannot write the result: {error}")))?
+        }
         Format::Text => {
             return Err(Failure::usage("this operation has no text rendering"));
         }

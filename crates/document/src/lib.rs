@@ -929,7 +929,7 @@ sides:
             }
         }))
         .unwrap();
-        assert!(valid.blue.techs.officers.is_empty());
+        assert_eq!(valid.blue.techs.officers, [] as [i32; 0]);
         assert_eq!(valid.blue.techs.variants, [30602]);
         assert_eq!(valid.blue.techs.units, [10202]);
 

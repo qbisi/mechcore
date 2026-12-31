@@ -42,7 +42,7 @@ fn field() -> Simulation {
                 "structure_order":["south_gate","north_gate","south_post","north_post"]
               }},
               "modes":{"duel":{
-                "mode":{"driver":"standard"},
+                "scripts":{"mode.star":"def initialize(catalog):\n    pass\n"},
                 "economy":{"technology_repeat_step":1,"reinforce_decline":1,
                   "round_supply":{"first":10,"increase":10,"max":100}},
                 "opening":{"default_scenario":"plain","starters":{},
