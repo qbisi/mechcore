@@ -77,7 +77,7 @@ jobs:
 
       - name: Leave the workspace's own crates out of the cache
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
-        run: cargo clean --target ${{ matrix.target }} -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-mode -p mechcore-modpack -p mechcore-simulation
+        run: cargo clean --target ${{ matrix.target }} -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-frame -p mechcore-mcfr -p mechcore-mode -p mechcore-modpack -p mechcore-simulation
 
       - uses: actions/cache/save@v4
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'

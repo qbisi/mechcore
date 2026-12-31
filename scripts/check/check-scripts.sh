@@ -12,7 +12,7 @@
 # process finishes, reports are emitted in fixture-path order and kept with
 # stderr and exit codes.
 #
-#     scripts/check/check-scripts.sh                 against target/release/mechcore
+#     scripts/check/check-scripts.sh                 against target/release-fast/mechcore
 #     scripts/check/check-scripts.sh 'tests/units/centurion/*.yaml'
 #     scripts/check/check-scripts.sh --manifest path/to/manifest.txt
 #     scripts/check/check-scripts.sh --expect-refused path/to/manifest.txt
@@ -36,18 +36,14 @@ Modes:
   -h, --help                        Show this usage text.
 
 Environment:
-  MECHCORE              Path to mechcore binary (default: target/release/mechcore)
+  MECHCORE              Path to mechcore binary (default: target/release-fast/mechcore)
   MECHCORE_PROFILE      Pack profile path (default: packs/mechabellum)
   JOBS / MECHCORE_JOBS  Worker count (default: min(nproc, 48))
-  CARGO_BUILD_JOBS      Defaulted to 24 and exported if unset
-  RUSTFLAGS             Defaulted to '-C linker-features=-lld' and exported if unset
   FIXTURE_REPORT_DIR    Output directory for run reports (default: work/check/fixtures)
 EOF
 }
 
-export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-24}"
-export RUSTFLAGS="${RUSTFLAGS:--C linker-features=-lld}"
-bin=${MECHCORE:-target/release/mechcore}
+bin=${MECHCORE:-target/release-fast/mechcore}
 pack=${MECHCORE_PROFILE:-packs/mechabellum}
 
 mode=verify
@@ -129,6 +125,24 @@ if [ "$mode" = manifest ] && [ "$#" -gt 0 ]; then
     echo '--manifest does not accept additional pathspec arguments' >&2
     exit 2
 fi
+
+case "$bin" in
+    */*)
+        if [ ! -x "$bin" ]; then
+            printf 'mechcore binary not found or not executable: %s\n' "$bin" >&2
+            if [ -z "${MECHCORE:-}" ]; then
+                printf 'Build it first with: cargo build --profile release-fast -p mechcore\n' >&2
+            fi
+            exit 2
+        fi
+        ;;
+    *)
+        if ! command -v "$bin" >/dev/null 2>&1; then
+            printf 'mechcore binary not found in PATH: %s\n' "$bin" >&2
+            exit 2
+        fi
+        ;;
+esac
 
 if [ -n "${JOBS:-}" ]; then
     jobs=$JOBS
