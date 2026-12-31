@@ -129,7 +129,7 @@ jobs:
           cargo check -p mechcore-simulation --no-default-features --features parallel
           cargo check -p mechcore-engine --no-default-features
           cargo check -p mechcore-engine --no-default-features --features timeline
-          cargo check -p mechcore-engine --no-default-features --features archive,parallel,convert
+          cargo check -p mechcore-engine --no-default-features --features archive,parallel,timeline
           cargo clippy -p mechcore --no-default-features -- -D warnings
           cargo test -p mechcore --no-default-features --bins
           cargo check -p mechcore --no-default-features --features query

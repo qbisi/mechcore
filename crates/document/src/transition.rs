@@ -221,33 +221,6 @@ pub(crate) fn step_with_grants(
     Ok(next)
 }
 
-/// Native replay actions resolved against an explicit bound 1v1 `map` and seat
-/// (`red`), preserving per-tower strengthen curves and equipment grant order.
-#[cfg(feature = "convert")]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn step_with_grants_on_map(
-    economy: &Economy,
-    map: &crate::territory::Standard1v1Map,
-    red: bool,
-    state: &SideState,
-    action: &Action,
-    offers: Option<&Offers>,
-    placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
-    granted: &mut dyn FnMut(&[i32]),
-) -> Result<SideState, Unsettled> {
-    let next = step_placing_inner(
-        economy,
-        Some((map, red)),
-        state,
-        action,
-        offers,
-        placement,
-        granted,
-    )?;
-    afford(&next)?;
-    Ok(next)
-}
-
 /// Like [`step_placing_on_map`], except a negative post-step `supply` is clamped
 /// to `0` and returned as the minimum supply deficit for that step while all
 /// other legality and allowance checks remain strict.

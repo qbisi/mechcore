@@ -1,6 +1,6 @@
 //! Single-round `Layout`-driven timeline session preparation and execution.
 //!
-//! Projects playable documents (`layout`, `fight`, `match`, or external replay)
+//! Projects playable documents (`layout`, `fight`, or `match`)
 //! into per-round [`Layout`] [`RoundSpec`]s and runs each round directly
 //! through `mechcore_simulation::simulate_annotated_into_pipelined` into
 //! [`TimelineBuilder`], producing pure `S(0)`-based v3 [`Timeline`]s.
@@ -104,11 +104,8 @@ pub(crate) fn prepare_session_with(
                 prepare_match_session(simulation, title, &file_hash, &stated, round_filter, false)
             }
         }
-        DocumentKind::Grbr => {
-            prepare_replay_session(simulation, title, &file_hash, bytes, round_filter)
-        }
         DocumentKind::Mcfr => Err(Error::refused(
-            "cannot build a playback timeline from an mcfr recording; simulate from layout, fight, match, or external replay",
+            "cannot build a playback timeline from an mcfr recording; simulate from layout, fight, or match",
         )),
         DocumentKind::State | DocumentKind::Action => Err(Error::refused(format!(
             "cannot build a playback timeline from a {} document",
@@ -184,70 +181,6 @@ fn prepare_fight_session(
         }],
         warnings: Vec::new(),
     })
-}
-
-#[cfg(feature = "convert")]
-fn prepare_replay_session(
-    simulation: &Arc<SimulationCatalog>,
-    title: String,
-    file_hash: &str,
-    bytes: &[u8],
-    round_filter: Option<i32>,
-) -> Result<PreparedSession> {
-    use mechcore_document::CompiledCatalog;
-
-    let catalog = &simulation.document;
-    let selected = CompiledCatalog::scope(catalog, || {
-        mechcore_document::record::select_round(bytes, round_filter)
-    })
-    .map_err(Error::refused)?;
-    if selected.synthetic {
-        let layout = CompiledCatalog::scope(catalog, || {
-            mechcore_document::layout_replay::read(bytes, selected.round)
-        })
-        .map_err(Error::refused)?;
-        let round = layout.round;
-        return Ok(PreparedSession {
-            title,
-            producer: "simulator",
-            single_round: true,
-            specs: vec![RoundSpec {
-                round,
-                key: spec_key("replay-layout", file_hash, 0, round, None),
-                simulation: Arc::clone(simulation),
-                layout: Box::new(layout),
-                seed: None,
-                seed_source_override: None,
-                allow_generated_seed: false,
-            }],
-            warnings: Vec::new(),
-        });
-    }
-    let converted = CompiledCatalog::scope(catalog, || {
-        mechcore_document::convert::document(&catalog.economy, bytes)
-    })
-    .map_err(Error::refused)?;
-    prepare_match_session(
-        simulation,
-        title,
-        file_hash,
-        &converted.stated,
-        round_filter,
-        true,
-    )
-}
-
-#[cfg(not(feature = "convert"))]
-fn prepare_replay_session(
-    _simulation: &Arc<SimulationCatalog>,
-    _title: String,
-    _file_hash: &str,
-    _bytes: &[u8],
-    _round_filter: Option<i32>,
-) -> Result<PreparedSession> {
-    Err(Error::refused(
-        "external replay support requires the `convert` Cargo feature",
-    ))
 }
 
 fn prepare_match_session(

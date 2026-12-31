@@ -70,27 +70,6 @@ FILE_CFG_TEST_RE = re.compile(
     r"""#!\[\s*cfg\s*\(\s*(?:test|all\s*\([^)]*\btest\b[^)]*\))\s*\)\s*\]"""
 )
 
-# Optional `#[cfg(feature = "convert")]` external binary wire-format codec
-# modules. Wire-format tokens (`.NET BinaryFormatter`, `GameRiver.Replay`,
-# `GRCore`, `GRBR`) are inherent to the codec itself and excluded from
-# `reverse_engineering_refs` while still strictly enforcing all hard-fail
-# categories, `hardcoded_commercial_ids`, and `docs_rules_refs`.
-CONVERT_WIRE_FORMAT_MODULES = frozenset(
-    {
-        "crates/document/src/convert.rs",
-        "crates/document/src/grbr.rs",
-        "crates/document/src/layout_replay.rs",
-        "crates/document/src/layout_replay/read.rs",
-        "crates/document/src/match_replay.rs",
-        "crates/document/src/record.rs",
-    }
-)
-ALLOWED_GRBR_IDENT_RE = re.compile(
-    r"""(?:\b(?:DocumentKind|Kind|Self)::Grbr(?:\s*=>\s*"grbr")?(?!\w))"""
-    r"""|(?:^\s*Grbr\s*,?\s*$)"""
-    r"""|(?:^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+grbr\s*;\s*$)"""
-)
-
 # Ratchet patterns
 COMMERCIAL_UNIT_SLUGS = (
     "abyss",
@@ -308,13 +287,6 @@ def strip_rust_line_comment(line: str) -> str:
     return lexed[0][1] if lexed else ""
 
 
-def scrub_allowed_grbr_identifiers(raw: str, code: str) -> str:
-    """Remove only narrow `Grbr` enum-variant / `mod grbr` syntax from code,
-    preserving comments and all other reverse-engineering tokens."""
-    comment = raw[len(code) :]
-    return ALLOWED_GRBR_IDENT_RE.sub("", code) + comment
-
-
 def iter_rust_lines_with_scope(text: str) -> Iterable[tuple[int, str, str, bool, bool]]:
     """Yield `(line_no, raw_line, code_line, in_cfg_test, in_mechabellum_opt_in)`.
 
@@ -458,8 +430,6 @@ def scan_repo(root: Path) -> dict[str, list[str]]:
             and rel.parts[2] == "src"
             and not is_test_source_path(rel)
         )
-        rel_posix = rel.as_posix()
-        is_convert_wire_module = rel_posix in CONVERT_WIRE_FORMAT_MODULES
         code_lines: list[str] = []
         for lineno, raw, code, in_test, in_opt_in in iter_rust_lines_with_scope(text):
             code_lines.append(code)
@@ -477,10 +447,8 @@ def scan_repo(root: Path) -> dict[str, list[str]]:
                     findings["hardcoded_commercial_ids"].append(f"{loc}: {raw.strip()}")
                 if DOCS_RULES_REF_RE.search(raw):
                     findings["docs_rules_refs"].append(f"{loc}: {raw.strip()}")
-                if not is_convert_wire_module:
-                    re_text = scrub_allowed_grbr_identifiers(raw, code)
-                    if REVERSE_ENGINEERING_RE.search(re_text):
-                        findings["reverse_engineering_refs"].append(f"{loc}: {raw.strip()}")
+                if REVERSE_ENGINEERING_RE.search(raw):
+                    findings["reverse_engineering_refs"].append(f"{loc}: {raw.strip()}")
 
         full_code = "\n".join(code_lines)
         for match in EMBEDDED_INCLUDE_RE.finditer(full_code):

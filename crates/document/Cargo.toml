@@ -5,9 +5,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [features]
-# Replay and `.mpack` archive consumers opt in; bare document consumers need neither.
+# `.mpack` archive consumers opt in; bare document consumers need no ZIP/tempfile deps.
 default = []
-convert = ["dep:quick-xml"]
 # Pure in-memory `.mpack` ZIP reader (no tempfile/sha2 dependency).
 archive-memory = ["mechcore-modpack/archive-memory"]
 archive = ["archive-memory", "mechcore-modpack/archive"]
@@ -16,7 +15,6 @@ mechabellum-tests = ["mechcore-modpack/mechabellum-tests"]
 
 [dependencies]
 mechcore-modpack.workspace = true
-quick-xml = { version = "0.42", features = ["serialize"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
 yaml_serde.workspace = true

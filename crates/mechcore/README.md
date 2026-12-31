@@ -11,18 +11,17 @@ This binary crate owns
 - document inspection, formatting (with optional SQLite assertion formatting
   behind `sql-format`), structural diffing, verification, and static
   cross-version migration (`format`, `diff`, `verify`, `migrate`),
-- document conversion and combat simulation (`convert`, with optional external
-  replay transcoding behind `convert` and multi-threaded execution behind
-  `parallel`),
+- document conversion and combat simulation (`convert`, with multi-threaded
+  execution behind `parallel`),
 - SQL querying over MCFR Parquet recordings via an embedded SQLite virtual
   table layer behind the `query` Cargo feature (`query`), and
 - headless bot evaluation, playback timeline RPC (`timeline`), and 1v1 self-play
   orchestration over bidirectional JSON-RPC 2.0 behind the `rpc` (and
   `timeline`) Cargo features (`rpc`, `solve`, `arena`).
 
-All seven optional Cargo features (`convert`, `pack-manager`, `query`,
-`sql-format`, `rpc`, `timeline`, `parallel`) are enabled by default and can be
-selectively disabled with `--no-default-features` for slimmer offline builds.
+All six optional Cargo features (`pack-manager`, `query`, `sql-format`, `rpc`,
+`timeline`, `parallel`) are enabled by default and can be selectively disabled
+with `--no-default-features` for slimmer offline builds.
 
 [cli.md](../../docs/spec/mechcore/cli.md),
 [rpc.md](../../docs/spec/mechcore/rpc.md),

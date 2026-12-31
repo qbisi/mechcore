@@ -71,71 +71,53 @@ fn parallel_conversion_preserves_the_recorded_fight() {
 }
 
 #[test]
-fn synthetic_replay_and_recording_share_the_same_layout_and_simulation() {
+fn fight_and_recording_share_the_same_layout_and_simulation() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
         mechcore_document::CompiledCatalog::test_mechabellum(),
     );
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("input.yaml");
-    let grbr = dir.path().join("input.grbr");
     let mcfr = dir.path().join("input.mcfr");
     let fight = dir.path().join("fight.yaml");
     let projected = dir.path().join("projected.yaml");
-    let encoded = dir.path().join("encoded.grbr");
     layout(&input);
-    converted(&input, "grbr", Some(&grbr), &[]);
     let report = converted(&input, "mcfr", Some(&mcfr), &[]);
     converted(&mcfr, "fight", Some(&fight), &[]);
-    for source in [&grbr, &fight, &mcfr] {
+    for source in [&fight, &mcfr] {
         converted(source, "layout", Some(&projected), &["--force"]);
         assert_eq!(fs::read(&input).unwrap(), fs::read(&projected).unwrap());
     }
-    for source in [&fight, &mcfr] {
-        converted(source, "grbr", Some(&encoded), &["--force"]);
-        assert_eq!(fs::read(&grbr).unwrap(), fs::read(&encoded).unwrap());
-    }
-    for source in [&grbr, &fight] {
-        let result = converted(source, "mcfr", None, &[]);
-        assert_eq!(
-            result["hashes"]["result_hash"],
-            report["hashes"]["result_hash"]
-        );
-    }
-    let from_grbr = dir.path().join("grbr-fight.yaml");
-    converted(&grbr, "fight", Some(&from_grbr), &["--round", "3"]);
-    assert_eq!(fs::read(&fight).unwrap(), fs::read(&from_grbr).unwrap());
+    let result = converted(&fight, "mcfr", None, &[]);
+    assert_eq!(
+        result["hashes"]["result_hash"],
+        report["hashes"]["result_hash"]
+    );
     let answer = run(&mcfr, "layout", None, &[]);
     assert!(answer.status.success());
     assert_eq!(answer.stdout, fs::read(&input).unwrap());
 }
 
 #[test]
-fn conversion_options_are_refused() {
+fn conversion_options_and_removed_targets_are_refused() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
         mechcore_document::CompiledCatalog::test_mechabellum(),
     );
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("input.yaml");
-    let grbr = dir.path().join("input.grbr");
     let mcfr = dir.path().join("input.mcfr");
     let fight = dir.path().join("fight.yaml");
     let output = dir.path().join("output");
     layout(&input);
-    converted(&input, "grbr", Some(&grbr), &[]);
     converted(&input, "mcfr", Some(&mcfr), &[]);
     converted(&mcfr, "fight", Some(&fight), &[]);
     for (source, to, flag, value) in [
         (&input, "mcfr", "--parallel", "0"),
         (&mcfr, "fight", "--parallel", "2"),
         (&fight, "layout", "--parallel", "2"),
-        (&input, "grbr", "--parallel", "2"),
         (&fight, "mcfr", "--round", "3"),
         (&mcfr, "layout", "--round", "3"),
-        (&input, "grbr", "--round", "3"),
-        (&grbr, "match", "--round", "3"),
-        (&grbr, "mcfr", "--seed", "7"),
         (&fight, "mcfr", "--seed", "7"),
-        (&mcfr, "grbr", "--seed", "7"),
+        (&mcfr, "layout", "--seed", "7"),
     ] {
         let answer = run(source, to, Some(&output), &[flag, value]);
         assert_eq!(
@@ -152,14 +134,30 @@ fn conversion_options_are_refused() {
             Some(3)
         );
     }
-    assert_eq!(
-        run(&input, "html", Some(&output), &[]).status.code(),
-        Some(2)
-    );
+    for bad_to in ["html", "grbr"] {
+        assert_eq!(
+            run(&input, bad_to, Some(&output), &[]).status.code(),
+            Some(2)
+        );
+        assert!(!output.exists());
+    }
+    // Legacy 17-byte binary serialization header is refused as unrecognized.
+    let legacy = dir.path().join("legacy.bin");
+    fs::write(
+        &legacy,
+        [
+            0x00_u8, 0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x0c, 0x02,
+        ],
+    )
+    .unwrap();
+    let refused = run(&legacy, "layout", Some(&output), &[]);
+    assert_eq!(refused.status.code(), Some(3));
+    assert!(!output.exists());
 }
 
 #[test]
-fn convert_expanded_writes_sub_effects_for_layout_fight_and_match_and_refuses_others() {
+fn convert_expanded_writes_sub_effects_for_layout_and_fight_and_refuses_mcfr() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
         mechcore_document::CompiledCatalog::test_mechabellum(),
     );
@@ -200,28 +198,15 @@ fn convert_expanded_writes_sub_effects_for_layout_fight_and_match_and_refuses_ot
         exp_layout_text
     );
 
-    let match_path = generate_match(dir.path(), 7, 1001, 1);
-    let grbr = dir.path().join("match.grbr");
-    converted(&match_path, "grbr", Some(&grbr), &[]);
-    let exp_match = dir.path().join("match.expanded.yaml");
-    converted(&grbr, "match", Some(&exp_match), &["--expanded"]);
+    let out_path = dir.path().join("bad.mcfr");
+    let refused = run(&input, "mcfr", Some(&out_path), &["--expanded"]);
+    assert_eq!(refused.status.code(), Some(2));
     assert!(
-        fs::read_to_string(&exp_match)
-            .unwrap()
-            .contains("tech_loadout:\n")
+        String::from_utf8_lossy(&refused.stderr).contains("--expanded"),
+        "{}",
+        String::from_utf8_lossy(&refused.stderr)
     );
-
-    for bad_to in ["mcfr", "grbr"] {
-        let out_path = dir.path().join(format!("bad.{bad_to}"));
-        let refused = run(&input, bad_to, Some(&out_path), &["--expanded"]);
-        assert_eq!(refused.status.code(), Some(2));
-        assert!(
-            String::from_utf8_lossy(&refused.stderr).contains("--expanded"),
-            "{}",
-            String::from_utf8_lossy(&refused.stderr)
-        );
-        assert!(!out_path.exists());
-    }
+    assert!(!out_path.exists());
 }
 
 fn generate_match(dir: &Path, seed: i32, map: i32, max_round: i32) -> std::path::PathBuf {
@@ -300,26 +285,9 @@ fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("no round 99"));
 
-    let replay = directory.path().join("match.grbr");
-    converted(&path, "grbr", Some(&replay), &[]);
-    // Verify non-combat layout projection matches across both formats and round selectors.
-    for round in [None, Some("1")] {
-        let yaml_layout = directory.path().join("yaml-round.yaml");
-        let grbr_layout = directory.path().join("grbr-round.yaml");
-        let mut opts = vec!["--force"];
-        if let Some(r) = round {
-            opts.extend(["--round", r]);
-        }
-        converted(&path, "layout", Some(&yaml_layout), &opts);
-        converted(&replay, "layout", Some(&grbr_layout), &opts);
-        assert_eq!(
-            fs::read(&yaml_layout).unwrap(),
-            fs::read(&grbr_layout).unwrap()
-        );
-    }
-    // Verify full combat fight + mcfr parity on yaml (default last round) and grbr (--round 1).
+    // Verify full combat fight + mcfr parity on default last round and explicit --round 1.
     assert_round_conversion(&path, None, directory.path());
-    assert_round_conversion(&replay, Some("1"), directory.path());
+    assert_round_conversion(&path, Some("1"), directory.path());
 
     let direct = directory.path().join("direct.yaml");
     let mut suffix = mechcore_document::r#match::read(&fs::read(&path).unwrap())
@@ -340,7 +308,7 @@ fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
 }
 
 #[test]
-fn repeated_reinforcement_and_paid_upgrade_order_on_grbr_conversion() {
+fn repeated_reinforcement_refused_and_paid_upgrade_order_preserved_on_format() {
     use mechcore_document::r#match::{self as match_doc, Action};
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
         mechcore_document::CompiledCatalog::test_mechabellum(),
@@ -348,7 +316,7 @@ fn repeated_reinforcement_and_paid_upgrade_order_on_grbr_conversion() {
     let directory = tempfile::tempdir().unwrap();
     let path = generate_match(directory.path(), 12345, 1011, 2);
 
-    // Repeated reinforcement choice in round 2 must be refused on GRBR export with no file written.
+    // Repeated reinforcement choice in round 2 must be refused on layout projection with no file written.
     let raw = fs::read_to_string(&path).unwrap();
     let round_hdr = "kind: action\nround: 2\nblue:\n";
     let at = raw.find(round_hdr).unwrap() + round_hdr.len();
@@ -356,13 +324,13 @@ fn repeated_reinforcement_and_paid_upgrade_order_on_grbr_conversion() {
     assert!(answer.contains("refund_"), "{answer}");
     let bad_path = directory.path().join("bad_reinf.yaml");
     fs::write(&bad_path, format!("{}{answer}{}", &raw[..at], &raw[at..])).unwrap();
-    let replay_out = directory.path().join("m.grbr");
-    let refused = run(&bad_path, "grbr", Some(&replay_out), &[]);
+    let layout_out = directory.path().join("m.layout.yaml");
+    let refused = run(&bad_path, "layout", Some(&layout_out), &[]);
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("one answer"));
-    assert!(!replay_out.exists());
+    assert!(!layout_out.exists());
 
-    // Paid UpgradeUnit before UseEquipment survives formatting and match <-> GRBR round trip.
+    // Paid UpgradeUnit before UseEquipment survives formatting idempotently.
     let mut game = match_doc::read(raw.as_bytes()).unwrap().unwrap();
     let turn = &mut game.turns[0];
     let unit = &mut turn.state.blue.units[0];
@@ -406,13 +374,4 @@ fn repeated_reinforcement_and_paid_upgrade_order_on_grbr_conversion() {
     let formatted = fs::read(&path).unwrap();
     format_write(&path);
     assert_eq!(fs::read(&path).unwrap(), formatted);
-
-    let native = directory.path().join("paid.grbr");
-    let converted_back = directory.path().join("converted.yaml");
-    converted(&path, "grbr", Some(&native), &[]);
-    converted(&native, "match", Some(&converted_back), &[]);
-    assert_eq!(actions(&converted_back), historical);
-    let from_replay = fs::read(&converted_back).unwrap();
-    format_write(&converted_back);
-    assert_eq!(fs::read(&converted_back).unwrap(), from_replay);
 }

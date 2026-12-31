@@ -24,7 +24,7 @@ or JSON strings) for
 - optional HTML-free playback `Timeline` v3 projection (`timeline`, gated by
   the `timeline` Cargo feature; projects live simulation `AnnotatedTick`
   streams directly from `S(0)` `Layout` inputs via `AnnotatedFrameSink`, with
-  all optional capabilities—`archive`, `parallel`, `timeline`, and `convert`—
+  all optional capabilities—`archive`, `parallel`, and `timeline`—
   opt-in under `default = []`, and domain types under `assets`, `pack_profile`,
   `rules`, and `timeline` exposed through their submodules rather than
   flattened at the crate root).

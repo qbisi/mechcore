@@ -10,7 +10,7 @@
 - 两种回合时点（**开局态**与**部署态**）的约束与合法字段；
 - 独立状态作为单步部署及跨回合演化 MDP 求解局面的完备性要求；
 - 根级共享字段、第 0 回合开局状态 `state(0)` 与常规回合阵营状态结构；
-- 实体命名规则、到 [layout.md](layout.md) 的投影关系、规范形式、外部回放重建规则及排除字段。
+- 实体命名规则、到 [layout.md](layout.md) 的投影关系、规范形式及排除字段。
 
 主要消费入口与姊妹文档分工：
 
@@ -259,7 +259,7 @@ reinforce_pool: [supply_specialist, laser_sights, extended_range_fortress]
 | 字段 | 要求 | 说明 |
 | --- | --- | --- |
 | `reactor_core` | 必填，正整数 | 第 0 回合选队前的初始核心血量（标准 1v1 地图默认 4500）。选队后按所选 offer 的 `core_modify` 加减并写入 `round: 1` 的 `reactor_core`。 |
-| `seed` | 可选，`i32` | 玩家个人随机流种子。用于第 0 → 第 1 回合初始化玩家 `random_state`（支持经可选 `convert` 特性无损导出外部回放）；省略时无法预测会随机抽取物品的军官交付。 |
+| `seed` | 可选，`i32` | 玩家个人随机流种子。用于第 0 → 第 1 回合初始化玩家 `random_state`；省略时无法预测会随机抽取物品的军官交付。 |
 | `offers` | 必填列表（4 项） | 本局开局发给该阵营的 4 组先遣队与专家组合 `{team, specialist, core_modify}`，详见 [match.md](match.md#1-第-0-回合语义state0-action0)。 |
 | `constructions` | 必填列表 | 地图在第 0 回合发牌前就位的基础建筑（如 `defensive_wall`、`rapid_fire_turret`）。 |
 | `tech_loadout` | 独立状态允许/推荐 | 与 `match` 头文件中的定义相同，声明各单位允许研发的科技集合。 |
@@ -413,7 +413,7 @@ layout = project(state)
 
 任意合法独立状态（包括部署中任意一步的中间态）都可投影为 `layout` 送入训练场或模拟器，从而实现逐动作粒度的检查与诊断。
 
-1. **直接丢弃（战斗不可见）**：`supply`、`unlocked_units`、`reinforce_offers`、`reinforce_choice`、`reinforce_pool`、根级与双方 `random_state`、`next_index`、`shop`、`recovered` 墓碑（非战斗回放溯源另由 `project::replay_context` 提取至 `LayoutReplayContext`）、纯经济专家/经济塔行动与技能类蓝图、以及本回合既无滞留物也未释放在场上的技能槽位（含所有仅作用于部署期的 `field_recovery`、`redeployment`、`intensive_training` 释放与冷却计数值）。
+1. **直接丢弃（战斗不可见）**：`supply`、`unlocked_units`、`reinforce_offers`、`reinforce_choice`、`reinforce_pool`、根级与双方 `random_state`、`next_index`、`shop`、`recovered` 墓碑、纯经济专家/经济塔行动与技能类蓝图、以及本回合既无滞留物也未释放在场上的技能槽位（含所有仅作用于部署期的 `field_recovery`、`redeployment`、`intensive_training` 释放与冷却计数值）。
 2. **映射与透传**：根级 `build`、`seed`、`round` 透传；`map_id` 经模式场景表解析为物理地图 slug 写入 `layout.map`，并按场景席位 `[blue_slot, red_slot]` 将 `blue`/`red` 映射至 `layout.sides.<slot>`（各自携带 `team: blue|red`、`techs`、`constructions`、`contraptions` 与存活编队的位姿、等级、经验条、`source` 及按槽位序穿戴的 `equipments`；若由起止状态投影完整部署，对比开局与终态还会为发生位姿变化的遗留编队生成 `recordPosition`/`recordRotated`）。
 3. **过滤合并转换**：
 
@@ -454,22 +454,6 @@ layout = project(state)
 - `tower_strengthen_levels` 存在时必须对应 2 座基础设施，且每项强化等级在 `0..=4`；
 - `reinforce_choice` 与 `reinforce_offers` 严格一致：无牌面回合不得有 `reinforce_choice`，段内开局不得显式写 `reinforce_choice`，已选下标须落在 `0..offers.len()`；
 - `recovered: true` 的墓碑编队仅限部署态出现，且不得残留位置、朝向、经验、穿戴装备或 `travelling` 标记。
-
----
-
-## 从外部回放重建状态
-
-启用可选 `convert` 特性导入外部回放时，绝大部分回合状态可直接读取，但有两类差异需要导入器结合 [match.md#转换重算项与服务端重建快照差异](match.md#转换重算项与服务端重建快照差异) 重建：
-
-1. **三项不可直接照抄的字段**：外部每回合快照采集于“回合开启重置（发收入、冷却倒计时、清除过回合标志）”**之前**，因此：
-   - `supply` 需在旧结余上叠加当回合收入、军官收益与上一回合 `rapid_resupply` 欠款后再减去本回合已执行动作开销；
-   - `battle_skills[].cooldown` 需依据上一回合槽位释放记录执行重设或减 1；
-   - `energy_tower_skills` 在开局强制清零，仅依据该回合自身动作重新填充（不照抄外部快照延迟记录的旧标志）。
-2. **其他边界重建**：
-   - 第 1、2 回合在部分外部战报之前发生，因此编队花名册一律从逐回合玩家数据读取，而不依赖场次级战报；
-   - 外部快照同样早于当回合军官交付，导入器按军官时间表补齐交付的小队（按地图主部署区中心 10 米对齐网格确定性搜索首个无碰撞空位落点）、技能、装备与商店解锁；
-   - 战场技能滞留物 `standing` 从外部面板槽位的滞留数据提取，再投影归位到对应槽位下；
-   - 外部快照中将未穿戴与已穿戴一并写入的装备全集，在导入时扣除编队佩戴后得到净库存 `equipments`。
 
 ---
 

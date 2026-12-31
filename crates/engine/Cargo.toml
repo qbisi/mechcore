@@ -13,12 +13,10 @@ archive = [
 ]
 parallel = ["mechcore-simulation/parallel"]
 timeline = ["dep:blake3"]
-convert = ["mechcore-document/convert"]
 mechabellum-tests = [
     "archive",
     "parallel",
     "timeline",
-    "convert",
     "mechcore-document/mechabellum-tests",
     "mechcore-modpack/mechabellum-tests",
     "mechcore-simulation/mechabellum-tests",
