@@ -5,10 +5,9 @@
 use std::collections::HashSet;
 
 use super::{
-    AliasesCatalog, AttackKind, Effect, GrantPayload, GrantSpec, GrantTiming, NativeIds,
-    OpeningSpecialistSpec, PackRules, PerkEconomySpec, PerkSpec, ResolvedIds, ScalarOrByLevel,
-    StatModifiersEffect, UnitDomain, UnitFilter, UnitSpec, VariantSpec, format_variant_ref,
-    parse_variant_ref,
+    AliasesCatalog, AttackKind, Effect, GrantPayload, GrantSpec, GrantTiming, NativeIds, PackRules,
+    PerkEconomySpec, PerkSpec, ResolvedIds, ScalarOrByLevel, StatModifiersEffect, UnitDomain,
+    UnitFilter, UnitSpec, VariantSpec, format_variant_ref, parse_variant_ref,
 };
 use crate::behaviors::BehaviorOwnerKey;
 use crate::compiled::CompiledRules;
@@ -343,16 +342,6 @@ fn perks_enforce_xor_zero_values_and_opening_whitelist_boundaries() {
             ..PerkSpec::default()
         },
     );
-    let opening = &mut valid.modes.get_mut("standard_1v1").unwrap().opening;
-    opening
-        .specialists
-        .insert("zero_opening".to_owned(), OpeningSpecialistSpec::default());
-    opening.specialists.insert(
-        "neg_opening".to_owned(),
-        OpeningSpecialistSpec {
-            core_hp_delta: Some(-450),
-        },
-    );
     valid.validate().unwrap();
     let roundtrip: PackRules =
         serde_json::from_value(serde_json::to_value(&valid).unwrap()).unwrap();
@@ -399,59 +388,6 @@ fn perks_enforce_xor_zero_values_and_opening_whitelist_boundaries() {
         r.perks.insert(slug.to_owned(), spec);
         let err = r.validate().unwrap_err();
         assert!(err.contains(token), "case {slug}: got {err}");
-    }
-}
-
-#[test]
-fn mode_references_reject_unknown_or_misclassified_perks_and_variants() {
-    type MutateCase = (&'static str, fn(&mut PackRules), &'static str);
-    let base = sandbox_builder().rules;
-    let cases: [MutateCase; 3] = [
-        (
-            "whitelist_unknown",
-            |r| {
-                r.modes
-                    .get_mut("standard_1v1")
-                    .unwrap()
-                    .opening
-                    .specialists
-                    .insert("ghost_perk".to_owned(), OpeningSpecialistSpec::default());
-            },
-            "unknown perk",
-        ),
-        (
-            "whitelist_supply_perk",
-            |r| {
-                r.modes
-                    .get_mut("standard_1v1")
-                    .unwrap()
-                    .opening
-                    .specialists
-                    .insert(
-                        "tactical_officer".to_owned(),
-                        OpeningSpecialistSpec::default(),
-                    );
-            },
-            "must be an opening perk",
-        ),
-        (
-            "prevented_unknown_variant",
-            |r| {
-                r.modes
-                    .get_mut("standard_1v1")
-                    .unwrap()
-                    .reinforcements
-                    .prevented
-                    .insert("sniper.missing".to_owned(), vec!["sniper".to_owned()]);
-            },
-            "unknown perk or variant",
-        ),
-    ];
-    for (name, mutate, token) in cases {
-        let mut r = base.clone();
-        mutate(&mut r);
-        let err = r.validate().unwrap_err();
-        assert!(err.contains(token), "case {name}: got {err}");
     }
 }
 
@@ -644,11 +580,11 @@ fn variant_groups_preserve_pinned_holes_and_synthesize_deterministically() {
 }
 
 #[test]
-fn ordinary_cards_reject_legacy_table_and_flat_collisions() {
+fn ordinary_cards_reject_legacy_mode_fields_and_flat_collisions() {
     let rules = sandbox_builder().rules;
-    let mut value = serde_json::to_value(&rules.modes["standard_1v1"].reinforcements).unwrap();
-    value["cards"] = serde_json::json!({});
-    assert!(serde_json::from_value::<super::ReinforcementModeSpec>(value).is_err());
+    let mut mode_val = serde_json::to_value(&rules.modes["standard_1v1"]).unwrap();
+    mode_val["reinforcements"] = serde_json::json!({});
+    assert!(serde_json::from_value::<super::ModeRulesSpec>(mode_val).is_err());
 
     let mut flat_collide = rules.clone();
     flat_collide.perks.insert(

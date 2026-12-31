@@ -66,9 +66,7 @@ fn sandbox_with_variants() -> (Arc<CompiledRules>, Arc<ModeReferenceTable>) {
         .perks
         .insert("old_tactical".to_owned(), "tactical_officer".to_owned());
     let compiled = pack.try_compiled_rules().unwrap();
-    let (_, mode) = compiled.rules.single_mode().unwrap().unwrap();
-    let mode_ids = compiled.resolve_single_mode_ids().unwrap().unwrap();
-    let refs = Arc::new(ModeReferenceTable::from_mode(&compiled, mode, &mode_ids).unwrap());
+    let refs = Arc::new(ModeReferenceTable::from_static_rules(&compiled).unwrap());
     (compiled, refs)
 }
 

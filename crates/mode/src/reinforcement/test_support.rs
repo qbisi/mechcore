@@ -14,13 +14,18 @@ use mechcore_document::r#match::{
 };
 use mechcore_modpack::CompiledRules;
 use mechcore_modpack::pack_rules::{
-    CardEconomy, EquipmentSpec, GrantSpec, NativeIds, OpeningSpecialistSpec, PackRules, PerkSpec,
-    StarterSpec, UnitCardSpec, UnitCostSpec, UnitPoolSpec, VariantSpec, format_variant_ref,
+    CardEconomy, EquipmentSpec, GrantSpec, NativeIds, PackRules, PerkSpec, VariantSpec,
+    format_variant_ref,
 };
 
 use super::super::StandardMode;
 use super::super::opening;
 use super::super::transition;
+use crate::config::{
+    EconomySpec, ModeConfig, OpeningSpec, OpeningSpecialistSpec, OpeningStructureSpec,
+    ReinforcementSpec, RoundSupply, ScenarioDefaultsSpec, ScenarioSpec, StarterSpec, UnitCardSpec,
+    UnitCostSpec, UnitPoolSpec,
+};
 
 pub(crate) const MAP_ID: i32 = 1001;
 pub(crate) const POOL_ID: i32 = 1;
@@ -33,15 +38,70 @@ pub(crate) const OPEN_SPEC_IDS: [i32; 8] = [8001, 8002, 8003, 8004, 8005, 8006, 
 pub(crate) struct BaselinePack {
     pub(crate) rules: PackRules,
     pub(crate) native: NativeIds,
+    pub(crate) config: ModeConfig,
+    pub(crate) pool_script: String,
 }
 
 impl BaselinePack {
     pub(crate) fn new() -> Self {
         let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
         let rules = Arc::make_mut(&mut pack.rules).clone();
+        let config = ModeConfig {
+            economy: EconomySpec {
+                technology_repeat_step: 200,
+                reinforce_decline: 50,
+                round_supply: RoundSupply {
+                    first: 200,
+                    increase: 200,
+                    max: 4000,
+                },
+            },
+            opening: OpeningSpec {
+                default_scenario: "arena_default".to_owned(),
+                starters: BTreeMap::new(),
+                specialists: BTreeMap::new(),
+                scenario_defaults: ScenarioDefaultsSpec {
+                    slots: Some(["south".to_owned(), "north".to_owned()]),
+                    structure_groups: vec!["group_71".to_owned()],
+                    centers: Some([Position { x: 0, y: -160 }, Position { x: 0, y: -160 }]),
+                    core_hp: vec![4000],
+                    max_round: Some(40),
+                },
+                scenarios: BTreeMap::from([(
+                    "arena_default".to_owned(),
+                    ScenarioSpec {
+                        map: "arena_default".to_owned(),
+                        slots: None,
+                        structure_groups: None,
+                        centers: None,
+                        core_hp: None,
+                        max_round: None,
+                    },
+                )]),
+                opening_structures: BTreeMap::from([(
+                    "group_71".to_owned(),
+                    vec![OpeningStructureSpec {
+                        structure: "defensive_wall".to_owned(),
+                        position: Position { x: 140, y: 105 },
+                    }],
+                )]),
+            },
+            reinforcements: ReinforcementSpec {
+                ordinary_count: 4,
+                unit_count: 4,
+                unit_cards: Vec::new(),
+                unit_decline_supply: BTreeMap::new(),
+                pools: BTreeMap::new(),
+                weights: BTreeMap::new(),
+                prevented: BTreeMap::new(),
+                unit_cost_overrides: BTreeMap::new(),
+            },
+        };
         let mut builder = Self {
             rules,
             native: NativeIds::default(),
+            config,
+            pool_script: TEST_POLICY.to_owned(),
         };
         builder.init_units_and_openings();
         builder.init_unit_reinforcements();
@@ -77,13 +137,7 @@ impl BaselinePack {
         for tactic in self.rules.tactics.values_mut() {
             tactic.card = None;
         }
-        self.rules
-            .modes
-            .get_mut("standard_1v1")
-            .unwrap()
-            .opening
-            .specialists
-            .clear();
+        self.config.opening.specialists.clear();
         for (idx, id) in OPEN_SPEC_IDS.into_iter().enumerate() {
             let slug = format!("open_spec_{}", idx + 1);
             self.rules.perks.insert(
@@ -99,22 +153,18 @@ impl BaselinePack {
                 },
             );
             self.native.perks.insert(slug.clone(), id);
-            self.rules
-                .modes
-                .get_mut("standard_1v1")
-                .unwrap()
+            self.config
                 .opening
                 .specialists
                 .insert(slug, OpeningSpecialistSpec::default());
         }
 
-        let mode = self.rules.modes.get_mut("standard_1v1").unwrap();
-        mode.opening.starters.clear();
+        self.config.opening.starters.clear();
         let mut idx = 0i32;
         for u1 in ["trooper", "sniper", "scout", "ranger"] {
             for u2 in ["brawler", "tank", "gunship", "striker"] {
                 let slug = format!("starter_{idx}");
-                mode.opening.starters.insert(
+                self.config.opening.starters.insert(
                     slug.clone(),
                     StarterSpec {
                         units: vec![u1.to_owned(), u2.to_owned()],
@@ -125,16 +175,14 @@ impl BaselinePack {
                 idx += 1;
             }
         }
-        mode.scripts.insert("mode.star".into(), TEST_POLICY.into());
-        mode.reinforcements.prevented.clear();
-        mode.reinforcements.unit_cost_overrides.clear();
+        self.config.reinforcements.prevented.clear();
+        self.config.reinforcements.unit_cost_overrides.clear();
     }
 
     fn init_unit_reinforcements(&mut self) {
-        let mode = self.rules.modes.get_mut("standard_1v1").unwrap();
-        mode.reinforcements.unit_count = 4;
-        mode.reinforcements.ordinary_count = 4;
-        mode.reinforcements.unit_cards.clear();
+        self.config.reinforcements.unit_count = 4;
+        self.config.reinforcements.ordinary_count = 4;
+        self.config.reinforcements.unit_cards.clear();
         for (round, base) in [(2, 10200), (5, 10500)] {
             for (unit, offset, supply) in [
                 ("trooper", 1, 50),
@@ -144,7 +192,7 @@ impl BaselinePack {
                 ("gunship", 6, 100),
             ] {
                 let slug = format!("{unit}_1x_lv1@{round}");
-                mode.reinforcements.unit_cards.push(UnitCardSpec {
+                self.config.reinforcements.unit_cards.push(UnitCardSpec {
                     slug: slug.clone(),
                     unit: unit.to_owned(),
                     squads: 1,
@@ -156,8 +204,8 @@ impl BaselinePack {
                 self.native.unit_cards.insert(slug, base + offset);
             }
         }
-        mode.reinforcements.pools.clear();
-        mode.reinforcements.pools.insert(
+        self.config.reinforcements.pools.clear();
+        self.config.reinforcements.pools.insert(
             "pool_1".to_owned(),
             UnitPoolSpec {
                 rounds: vec![2, 5, 8, 11],
@@ -167,9 +215,9 @@ impl BaselinePack {
         self.native
             .unit_round_pools
             .insert("pool_1".to_owned(), POOL_ID);
-        mode.reinforcements.unit_decline_supply =
+        self.config.reinforcements.unit_decline_supply =
             BTreeMap::from([(2, 50), (5, 150), (8, 400), (11, 700)]);
-        mode.reinforcements.weights = BTreeMap::from([
+        self.config.reinforcements.weights = BTreeMap::from([
             (2, [70, 30, 0, 0]),
             (3, [30, 40, 30, 0]),
             (4, [25, 25, 25, 25]),
@@ -177,34 +225,23 @@ impl BaselinePack {
     }
 
     pub(crate) fn ordinary_count(mut self, count: usize) -> Self {
-        self.rules
-            .modes
-            .get_mut("standard_1v1")
-            .unwrap()
-            .reinforcements
-            .ordinary_count = count;
+        self.config.reinforcements.ordinary_count = count;
         self
     }
 
     pub(crate) fn weights(mut self, weights: BTreeMap<i32, [i32; 4]>) -> Self {
-        self.rules
-            .modes
-            .get_mut("standard_1v1")
-            .unwrap()
-            .reinforcements
-            .weights = weights;
+        self.config.reinforcements.weights = weights;
         self
     }
 
     pub(crate) fn unit_rounds(mut self, rounds: Vec<i32>, decline: BTreeMap<i32, i32>) -> Self {
-        let reinf = &mut self
-            .rules
-            .modes
-            .get_mut("standard_1v1")
+        self.config
+            .reinforcements
+            .pools
+            .get_mut("pool_1")
             .unwrap()
-            .reinforcements;
-        reinf.pools.get_mut("pool_1").unwrap().rounds = rounds;
-        reinf.unit_decline_supply = decline;
+            .rounds = rounds;
+        self.config.reinforcements.unit_decline_supply = decline;
         self
     }
 
@@ -324,10 +361,7 @@ impl BaselinePack {
     }
 
     pub(crate) fn unit_cost_override(mut self, unit: &str, cost: UnitCostSpec) -> Self {
-        self.rules
-            .modes
-            .get_mut("standard_1v1")
-            .unwrap()
+        self.config
             .reinforcements
             .unit_cost_overrides
             .insert(unit.to_owned(), cost);
@@ -335,14 +369,6 @@ impl BaselinePack {
     }
 
     fn policy(&mut self, name: &str, policy: TestPolicy) {
-        let script = self
-            .rules
-            .modes
-            .get_mut("standard_1v1")
-            .unwrap()
-            .scripts
-            .get_mut("mode.star")
-            .unwrap();
         let TestPolicy {
             single,
             start,
@@ -351,17 +377,192 @@ impl BaselinePack {
         } = policy;
         let single = u8::from(single);
         writeln!(
-            script,
+            self.pool_script,
             "\n_policy[{name:?}] = ({single}, {start}, {end}, {condition})"
         )
         .unwrap();
     }
 
-    pub(crate) fn build(self) -> Arc<StandardMode> {
+    pub(crate) fn compile_rules(mut self) -> Arc<CompiledRules> {
+        let scripts = &mut self.rules.modes.get_mut("standard_1v1").unwrap().scripts;
+        scripts.clear();
+        scripts.insert("config.star".into(), render_config_star(&self.config));
+        scripts.insert("pool.star".into(), self.pool_script);
+        scripts.insert(
+            "mode.star".into(),
+            concat!(
+                "load(\"config.star\", _init_cfg = \"configure\")\n",
+                "load(\"pool.star\", _init_pool = \"initialize\", _refresh = \"refresh\", _eligible = \"eligible_cards\", _choose = \"on_choose\")\n",
+                "\n",
+                "def initialize(mode):\n",
+                "    _init_cfg(mode)\n",
+                "    _init_pool(mode.catalog)\n",
+                "\n",
+                "refresh = _refresh\n",
+                "eligible_cards = _eligible\n",
+                "on_choose = _choose\n",
+            )
+            .into(),
+        );
         self.rules.validate().expect("baseline pack validates");
-        let compiled = CompiledRules::from_rules(Arc::new(self.rules), Some(&self.native))
-            .expect("baseline pack compiles");
+        CompiledRules::from_rules(Arc::new(self.rules), Some(&self.native))
+            .expect("baseline pack compiles")
+    }
+
+    pub(crate) fn build(self) -> Arc<StandardMode> {
+        let compiled = self.compile_rules();
         Arc::new(StandardMode::from_compiled_rules(compiled).expect("baseline mode compiles"))
+    }
+}
+
+fn render_config_star(cfg: &ModeConfig) -> String {
+    let mut s = String::from("def configure(mode):\n");
+    let e = &cfg.economy;
+    writeln!(
+        s,
+        "    mode.economy.set_technology_repeat_step({})",
+        e.technology_repeat_step
+    )
+    .unwrap();
+    writeln!(
+        s,
+        "    mode.economy.set_reinforce_decline({})",
+        e.reinforce_decline
+    )
+    .unwrap();
+    writeln!(
+        s,
+        "    mode.economy.set_round_supply(first = {}, increase = {}, max = {})",
+        e.round_supply.first, e.round_supply.increase, e.round_supply.max
+    )
+    .unwrap();
+    render_opening_star(&mut s, &cfg.opening);
+    render_reinforcements_star(&mut s, &cfg.reinforcements);
+    s
+}
+
+fn render_opening_star(s: &mut String, op: &OpeningSpec) {
+    writeln!(
+        s,
+        "    mode.opening.set_default_scenario({:?})",
+        op.default_scenario
+    )
+    .unwrap();
+    let sd = &op.scenario_defaults;
+    let slots = sd
+        .slots
+        .as_ref()
+        .map_or_else(|| "None".to_owned(), |[a, b]| format!("[{a:?}, {b:?}]"));
+    let centers = sd.centers.map_or_else(
+        || "None".to_owned(),
+        |[a, b]| format!("[({}, {}), ({}, {})]", a.x, a.y, b.x, b.y),
+    );
+    let max_round = sd
+        .max_round
+        .map_or_else(|| "None".to_owned(), |v| v.to_string());
+    writeln!(
+        s,
+        "    mode.opening.set_scenario_defaults(slots = {slots}, structure_groups = {:?}, centers = {centers}, core_hp = {:?}, max_round = {max_round})",
+        sd.structure_groups, sd.core_hp
+    )
+    .unwrap();
+    for (slug, sc) in &op.scenarios {
+        writeln!(
+            s,
+            "    mode.opening.add_scenario({slug:?}, map = {:?})",
+            sc.map
+        )
+        .unwrap();
+    }
+    for (slug, entries) in &op.opening_structures {
+        let items: Vec<String> = entries
+            .iter()
+            .map(|it| format!("({:?}, {}, {})", it.structure, it.position.x, it.position.y))
+            .collect();
+        writeln!(
+            s,
+            "    mode.opening.add_structure_group({slug:?}, [{}])",
+            items.join(", ")
+        )
+        .unwrap();
+    }
+    for (slug, st) in &op.starters {
+        writeln!(
+            s,
+            "    mode.opening.add_starter({slug:?}, {:?}, core_hp_delta = {})",
+            st.units, st.core_hp_delta
+        )
+        .unwrap();
+    }
+    for (slug, sp) in &op.specialists {
+        match sp.core_hp_delta {
+            Some(delta) => writeln!(
+                s,
+                "    mode.opening.add_specialist({slug:?}, core_hp_delta = {delta})"
+            )
+            .unwrap(),
+            None => writeln!(s, "    mode.opening.add_specialist({slug:?})").unwrap(),
+        }
+    }
+}
+
+fn render_reinforcements_star(s: &mut String, r: &ReinforcementSpec) {
+    writeln!(
+        s,
+        "    mode.reinforcements.set_counts(ordinary = {}, unit = {})",
+        r.ordinary_count, r.unit_count
+    )
+    .unwrap();
+    for c in &r.unit_cards {
+        let ret = if c.retired { "True" } else { "False" };
+        writeln!(
+            s,
+            "    mode.reinforcements.add_unit_card({:?}, {}, {}, {}, {}, slug = {:?}, retired = {ret})",
+            c.unit, c.squads, c.level, c.from_round, c.supply, c.slug
+        )
+        .unwrap();
+    }
+    for (&rnd, &sup) in &r.unit_decline_supply {
+        writeln!(
+            s,
+            "    mode.reinforcements.set_unit_decline_supply({rnd}, {sup})"
+        )
+        .unwrap();
+    }
+    for (slug, pool) in &r.pools {
+        if pool.decline_supply.is_empty() {
+            writeln!(
+                s,
+                "    mode.reinforcements.add_unit_pool({slug:?}, {:?})",
+                pool.rounds
+            )
+            .unwrap();
+        } else {
+            writeln!(
+                s,
+                "    mode.reinforcements.add_unit_pool({slug:?}, {:?}, decline_supply = {:?})",
+                pool.rounds, pool.decline_supply
+            )
+            .unwrap();
+        }
+    }
+    for (&rnd, row) in &r.weights {
+        writeln!(s, "    mode.reinforcements.set_weights({rnd}, {row:?})").unwrap();
+    }
+    for (card, units) in &r.prevented {
+        writeln!(
+            s,
+            "    mode.reinforcements.add_prevented({card:?}, {units:?})"
+        )
+        .unwrap();
+    }
+    for (unit, cost) in &r.unit_cost_overrides {
+        writeln!(
+            s,
+            "    mode.reinforcements.override_unit_cost({unit:?}, supply = {}, upgrade = {}, unlock = {}, tech_step = {}, tech_cap = {})",
+            cost.supply, cost.upgrade, cost.unlock, cost.tech_step, cost.tech_cap
+        )
+        .unwrap();
     }
 }
 

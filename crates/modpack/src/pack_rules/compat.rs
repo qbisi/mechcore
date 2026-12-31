@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    DeploymentActionKind, DeploymentTraitKind, Effect, ModeRulesSpec, PackRules, StructureSpec,
-    TacticEffectSpec, format_variant_ref, parse_variant_ref,
+    DeploymentActionKind, DeploymentTraitKind, Effect, PackRules, StructureSpec, TacticEffectSpec,
+    format_variant_ref, parse_variant_ref,
 };
 
 // ============================================================================
@@ -269,6 +269,18 @@ pub struct ResolvedIds {
     shared_card_next: i32,
 }
 
+/// Mode-declared slug sets submitted by a mode implementation for
+/// deterministic ID resolution against static [`ResolvedIds`] and optional
+/// [`NativeIds`] pins.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModeSlugInventory {
+    pub starters: BTreeSet<String>,
+    pub scenarios: BTreeSet<String>,
+    pub structure_groups: BTreeSet<String>,
+    pub unit_round_pools: BTreeSet<String>,
+    pub unit_cards: BTreeSet<String>,
+}
+
 /// Mode-scoped resolved numeric IDs (`starters`, `scenarios`, opening groups,
 /// unit round pools, and unit cards) built on top of a static [`ResolvedIds`]
 /// while keeping the shared card/officer/starter ID space collision-free.
@@ -283,15 +295,16 @@ pub struct ModeResolvedIds {
 }
 
 impl ModeResolvedIds {
-    /// Resolves mode-scoped IDs for one explicit `mode`, preserving the shared
-    /// card/officer/starter/unit-card ID space established by `static_ids`.
+    /// Resolves mode-scoped IDs for one mode's declared [`ModeSlugInventory`],
+    /// preserving the shared card/officer/starter/unit-card ID space established
+    /// by `static_ids`.
     ///
     /// # Errors
     ///
     /// Returns an error on duplicate IDs within a shared or mode namespace.
     pub fn resolve(
         static_ids: &ResolvedIds,
-        mode: &ModeRulesSpec,
+        slugs: &ModeSlugInventory,
         native: Option<&NativeIds>,
     ) -> Result<Self, String> {
         let mut shared_used = static_ids.shared_card_used.clone();
@@ -299,26 +312,26 @@ impl ModeResolvedIds {
         let mut out = Self {
             starters: resolve_i32_shared(
                 "starters",
-                mode.opening.starters.keys(),
+                slugs.starters.iter(),
                 native.map(|n| &n.starters),
                 &mut shared_used,
                 &mut shared_next,
             )?,
             scenarios: resolve_i32_namespace(
                 "maps",
-                mode.opening.scenarios.keys(),
+                slugs.scenarios.iter(),
                 native.map(|n| &n.maps),
                 1,
             )?,
             structure_groups: resolve_i32_namespace(
                 "opening_groups.structure_groups",
-                mode.opening.opening_structures.keys(),
+                slugs.structure_groups.iter(),
                 native.map(|n| &n.opening_groups.structure_groups),
                 1,
             )?,
             unit_round_pools: resolve_i32_namespace(
                 "unit_round_pools",
-                mode.reinforcements.pools.keys(),
+                slugs.unit_round_pools.iter(),
                 native.map(|n| &n.unit_round_pools),
                 1,
             )?,
@@ -327,38 +340,14 @@ impl ModeResolvedIds {
         for (slug, &id) in &out.scenarios {
             out.scenarios_by_id.insert(id, slug.clone());
         }
-        let unit_card_slugs: BTreeSet<&String> = mode
-            .reinforcements
-            .unit_cards
-            .iter()
-            .map(|c| &c.slug)
-            .collect();
         out.unit_cards = resolve_i32_shared(
             "unit_cards",
-            unit_card_slugs.into_iter(),
+            slugs.unit_cards.iter(),
             native.map(|n| &n.unit_cards),
             &mut shared_used,
             &mut shared_next,
         )?;
         Ok(out)
-    }
-
-    /// Resolves mode-scoped IDs for the sole mode in `rules`, returning
-    /// `Ok(None)` when `rules` defines no modes and failing closed when
-    /// multiple modes are configured.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if multiple modes are configured or ID resolution fails.
-    pub fn resolve_single(
-        static_ids: &ResolvedIds,
-        rules: &PackRules,
-        native: Option<&NativeIds>,
-    ) -> Result<Option<Self>, String> {
-        let Some((_, mode)) = rules.single_mode()? else {
-            return Ok(None);
-        };
-        Self::resolve(static_ids, mode, native).map(Some)
     }
 }
 

@@ -24,12 +24,7 @@ def on_choose(catalog, pool, card):
     fail("do not publish")
 "#
     );
-    bp.rules
-        .modes
-        .get_mut("standard_1v1")
-        .unwrap()
-        .scripts
-        .insert("mode.star".into(), entry);
+    bp.pool_script = entry;
     bp.build()
 }
 

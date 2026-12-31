@@ -1,6 +1,7 @@
 //! Zero-pack unit tests for `perks` + `variants` match policy, projection
 //! filtering, migration splitting, and checkpoint resume semantics.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::opening::Stream;
@@ -13,8 +14,8 @@ use mechcore_document::standalone::{
     StandaloneBody, StandaloneOpening, StandaloneOpeningSide, StandaloneState,
 };
 use mechcore_modpack::pack_rules::{
-    DeploymentTraitKind, Effect, OpeningSpecialistSpec, PerkEconomySpec, PerkSpec, ScalarOrByLevel,
-    StarterSpec, StatModifiersEffect, TechSpec, VariantSpec,
+    DeploymentTraitKind, Effect, PerkEconomySpec, PerkSpec, ScalarOrByLevel, StatModifiersEffect,
+    TechSpec, VariantSpec,
 };
 
 use crate::{StandardMode, codec, migrate, opening, project, transition};
@@ -74,11 +75,36 @@ fn sandbox_mode_with_variants() -> StandardMode {
             },
         );
     }
-    let mode = rules.modes.values_mut().next().unwrap();
+    let scripts = &mut rules.modes.values_mut().next().unwrap().scripts;
+    append_opening_matrix(scripts.get_mut("opening.star").unwrap());
+    let pool = [
+        "tactical_officer",
+        "command_officer",
+        "range_optic",
+        "vital_core",
+    ];
+    scripts.insert(
+        "pool.star".into(),
+        mechcore_modpack::testing::test_pool_script(&["command_officer"], &pool),
+    );
+    pack.aliases.variants.insert(
+        "sniper".into(),
+        [("old_elite".into(), "elite".into())].into(),
+    );
+    pack.aliases
+        .perks
+        .insert("old_tactical".into(), "tactical_officer".into());
+    let compiled = pack.try_compiled_rules().unwrap();
+    StandardMode::from_compiled_rules(compiled).unwrap()
+}
+
+fn append_opening_matrix(opening_star: &mut String) {
     for idx in 1..=7 {
-        mode.opening
-            .specialists
-            .insert(format!("open_spec_{idx}"), OpeningSpecialistSpec::default());
+        writeln!(
+            opening_star,
+            "    mode.opening.add_specialist(\"open_spec_{idx}\")"
+        )
+        .unwrap();
     }
     for (idx, (u1, u2)) in [
         ("trooper", "brawler"),
@@ -94,33 +120,12 @@ fn sandbox_mode_with_variants() -> StandardMode {
     .into_iter()
     .enumerate()
     {
-        mode.opening.starters.insert(
-            format!("starter_{idx}"),
-            StarterSpec {
-                core_hp_delta: 0,
-                units: vec![u1.to_owned(), u2.to_owned()],
-            },
-        );
+        writeln!(
+            opening_star,
+            "    mode.opening.add_starter(\"starter_{idx}\", [{u1:?}, {u2:?}], 0)"
+        )
+        .unwrap();
     }
-    let pool = [
-        "tactical_officer",
-        "command_officer",
-        "range_optic",
-        "vital_core",
-    ];
-    mode.scripts.insert(
-        "mode.star".into(),
-        mechcore_modpack::testing::test_pool_script(&["command_officer"], &pool),
-    );
-    pack.aliases.variants.insert(
-        "sniper".into(),
-        [("old_elite".into(), "elite".into())].into(),
-    );
-    pack.aliases
-        .perks
-        .insert("old_tactical".into(), "tactical_officer".into());
-    let compiled = pack.try_compiled_rules().unwrap();
-    StandardMode::from_compiled_rules(compiled).unwrap()
 }
 
 #[test]

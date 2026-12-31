@@ -8,10 +8,10 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub use mechcore_modpack::RoundSupply;
+use crate::config::ModeConfig;
+pub use crate::config::RoundSupply;
 use mechcore_modpack::pack_rules::{
-    GrantPayload, GrantSpec, GrantTiming, ModeResolvedIds, ModeRulesSpec, PackRules, ResolvedIds,
-    StructureSpec,
+    GrantPayload, GrantSpec, GrantTiming, ModeResolvedIds, PackRules, ResolvedIds, StructureSpec,
 };
 
 /// The prices and payouts of one build.
@@ -245,10 +245,11 @@ pub struct Blueprint {
 
 impl Economy {
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn from_pack_rules(
+    pub(crate) fn from_config(
         rules: &PackRules,
         ids: &ResolvedIds,
-        single_mode: Option<(&ModeRulesSpec, &ModeResolvedIds)>,
+        mode: &ModeConfig,
+        mode_ids: &ModeResolvedIds,
         ordinary_catalog: &super::reinforcement::OrdinaryCatalog,
     ) -> Result<Self, String> {
         let unit_i32 = |slug: &str| -> Result<i32, String> {
@@ -432,65 +433,64 @@ impl Economy {
             }
         }
         let mut unit_reinforcements = BTreeMap::new();
-        if let Some((mode, mode_ids)) = single_mode {
-            for (slug, entry) in &mode.opening.specialists {
-                let perk = rules.perks.get(slug).ok_or_else(|| {
-                    format!("opening.specialists references unknown perk {slug:?}")
-                })?;
-                let &perk_id = ids
-                    .perks
-                    .get(slug)
-                    .ok_or_else(|| format!("missing resolved id for perk {slug:?}"))?;
-                let reactor_core = entry
-                    .core_hp_delta
-                    .or(perk.core_hp_delta)
-                    .ok_or_else(|| format!("opening specialist {slug:?} has no core_hp_delta"))?;
-                advance_teams.insert(
-                    perk_id,
-                    AdvanceTeam {
-                        kind: OpeningKind::Officer,
-                        units: Vec::new(),
-                        reactor_core,
-                    },
-                );
-            }
-            for (slug, starter) in &mode.opening.starters {
-                let &team_id = mode_ids
-                    .starters
-                    .get(slug)
-                    .ok_or_else(|| format!("missing resolved id for starter {slug:?}"))?;
-                let team_units = starter
-                    .units
-                    .iter()
-                    .map(|u| unit_i32(u))
-                    .collect::<Result<Vec<_>, _>>()?;
-                advance_teams.insert(
-                    team_id,
-                    AdvanceTeam {
-                        kind: OpeningKind::Units,
-                        units: team_units,
-                        reactor_core: starter.core_hp_delta,
-                    },
-                );
-            }
+        for (slug, entry) in &mode.opening.specialists {
+            let perk = rules
+                .perks
+                .get(slug)
+                .ok_or_else(|| format!("opening.specialists references unknown perk {slug:?}"))?;
+            let &perk_id = ids
+                .perks
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for perk {slug:?}"))?;
+            let reactor_core = entry
+                .core_hp_delta
+                .or(perk.core_hp_delta)
+                .ok_or_else(|| format!("opening specialist {slug:?} has no core_hp_delta"))?;
+            advance_teams.insert(
+                perk_id,
+                AdvanceTeam {
+                    kind: OpeningKind::Officer,
+                    units: Vec::new(),
+                    reactor_core,
+                },
+            );
+        }
+        for (slug, starter) in &mode.opening.starters {
+            let &team_id = mode_ids
+                .starters
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for starter {slug:?}"))?;
+            let team_units = starter
+                .units
+                .iter()
+                .map(|u| unit_i32(u))
+                .collect::<Result<Vec<_>, _>>()?;
+            advance_teams.insert(
+                team_id,
+                AdvanceTeam {
+                    kind: OpeningKind::Units,
+                    units: team_units,
+                    reactor_core: starter.core_hp_delta,
+                },
+            );
+        }
 
-            for card in &mode.reinforcements.unit_cards {
-                let &card_id = mode_ids
-                    .unit_cards
-                    .get(&card.slug)
-                    .ok_or_else(|| format!("missing resolved id for unit card {:?}", card.slug))?;
-                let uid = unit_i32(&card.unit)?;
-                unit_reinforcements.insert(
-                    card_id,
-                    UnitReinforcement {
-                        supply: card.supply,
-                        unit: uid,
-                        squads: card.squads,
-                        level: card.level,
-                        from_round: card.from_round,
-                    },
-                );
-            }
+        for card in &mode.reinforcements.unit_cards {
+            let &card_id = mode_ids
+                .unit_cards
+                .get(&card.slug)
+                .ok_or_else(|| format!("missing resolved id for unit card {:?}", card.slug))?;
+            let uid = unit_i32(&card.unit)?;
+            unit_reinforcements.insert(
+                card_id,
+                UnitReinforcement {
+                    supply: card.supply,
+                    unit: uid,
+                    squads: card.squads,
+                    level: card.level,
+                    from_round: card.from_round,
+                },
+            );
         }
 
         let mut blueprints = BTreeMap::new();
@@ -584,22 +584,9 @@ impl Economy {
             contraptions.insert(cid, spec.supply());
         }
 
-        let (technology_repeat_step, reinforce_decline, round_supply) = match single_mode {
-            Some((mode, _)) => (
-                mode.economy.technology_repeat_step,
-                mode.economy.reinforce_decline,
-                mode.economy.round_supply,
-            ),
-            None => (
-                0,
-                0,
-                RoundSupply {
-                    first: 0,
-                    increase: 0,
-                    max: 0,
-                },
-            ),
-        };
+        let technology_repeat_step = mode.economy.technology_repeat_step;
+        let reinforce_decline = mode.economy.reinforce_decline;
+        let round_supply = mode.economy.round_supply;
         Ok(Self {
             units,
             unit_wears_equipment,

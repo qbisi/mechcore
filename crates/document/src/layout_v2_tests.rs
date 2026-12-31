@@ -91,13 +91,7 @@ fn layout_v2_rules(with_modes: bool) -> Arc<CompiledRules> {
         domain: Some(UnitDomain::Ground),
         ..UnitFilter::default()
     });
-    if with_modes {
-        let mode = rules.modes.values_mut().next().unwrap();
-        let first_scenario = mode.opening.scenarios.values().next().unwrap().clone();
-        mode.opening
-            .scenarios
-            .insert("variant_b".to_owned(), first_scenario);
-    } else {
+    if !with_modes {
         rules.modes.clear();
     }
     let mut pack = mechcore_modpack::testing::sandbox_pack().clone();

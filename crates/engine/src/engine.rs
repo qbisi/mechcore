@@ -1108,7 +1108,9 @@ mod rules_sharing_tests {
                 .contains("multiple modes")
         );
 
-        extra.opening.scenario_defaults.centers = None;
+        let broken_opening = extra.scripts["opening.star"]
+            .replace("        centers = [(0, -160), (0, -160)],\n", "");
+        extra.scripts.insert("opening.star".into(), broken_opening);
         Arc::make_mut(&mut pack.rules)
             .modes
             .insert("second".into(), extra);

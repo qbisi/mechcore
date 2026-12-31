@@ -23,8 +23,8 @@ use crate::compiled_catalog::{
     active_mode_refs, active_rules, try_with_active_mode_refs, try_with_active_rules,
     with_active_rules,
 };
+use mechcore_modpack::CompiledRules;
 pub use mechcore_modpack::compiled::Named;
-use mechcore_modpack::{CompiledRules, ModeResolvedIds, ModeRulesSpec};
 
 /// Passive resolved card metadata used by [`card::offers`] wire codecs without
 /// consulting dynamic economy or reinforcement policy.
@@ -68,21 +68,15 @@ pub struct ModeReferenceTable {
 }
 
 impl ModeReferenceTable {
-    /// Builds a passive [`ModeReferenceTable`] from static [`CompiledRules`]
-    /// and a single resolved mode (`(mode, mode_ids)`).
+    /// Seeds a passive [`ModeReferenceTable`] with static ordinary-card offer
+    /// metadata (`perks`, `variants`, `equipments`, `tactics`) derived purely
+    /// from [`CompiledRules`]. Mode implementations (`mechcore-mode`) populate
+    /// mode-scoped opening teams, specialists, and unit cards on top.
     ///
     /// # Errors
     ///
-    /// Returns an error if any mode starter or unit card references an unknown
-    /// or non-deployable entity or collides in `(name, from_round)`.
-    #[allow(clippy::too_many_lines)]
-    pub fn from_mode(
-        static_rules: &CompiledRules,
-        mode: &ModeRulesSpec,
-        mode_ids: &ModeResolvedIds,
-    ) -> Result<Self, String> {
-        let mut unit_cards = BTreeMap::new();
-        let mut unit_card_ids = BTreeMap::new();
+    /// Returns an error if any static entity is missing its resolved ID.
+    pub fn from_static_rules(static_rules: &CompiledRules) -> Result<Self, String> {
         let mut offer_cards = BTreeMap::new();
 
         for (slug, perk) in &static_rules.rules.perks {
@@ -130,87 +124,9 @@ impl ModeReferenceTable {
             }
         }
 
-        // Register active unit cards first so active entries always take precedence.
-        for retired_pass in [false, true] {
-            for card in mode
-                .reinforcements
-                .unit_cards
-                .iter()
-                .filter(|card| card.retired == retired_pass)
-            {
-                let &card_id = mode_ids
-                    .unit_cards
-                    .get(&card.slug)
-                    .ok_or_else(|| format!("missing resolved id for unit card {:?}", card.slug))?;
-                if static_rules.unit_id_from_type(&card.unit).is_none() {
-                    return Err(format!(
-                        "unit card {} holds non-deployable unit {:?}",
-                        card_id, card.unit
-                    ));
-                }
-                let name = format!("{}_{}x_lv{}", card.unit, card.squads, card.level);
-                if retired_pass {
-                    unit_card_ids
-                        .entry((name.clone(), card.from_round))
-                        .or_insert(card_id);
-                } else if unit_card_ids
-                    .insert((name.clone(), card.from_round), card_id)
-                    .is_some()
-                {
-                    return Err(format!(
-                        "two unit cards are {name} in round {}",
-                        card.from_round
-                    ));
-                }
-                unit_cards.insert(card_id, name);
-                offer_cards.insert(
-                    card_id,
-                    OfferCardRef::Unit {
-                        unit: card.unit.clone(),
-                        level: card.level,
-                        squads: card.squads,
-                        cost: card.supply,
-                    },
-                );
-            }
-        }
-
-        let mut teams = Named::default();
-        let mut team_core_deltas = BTreeMap::new();
-        for (name, starter) in &mode.opening.starters {
-            let &id = mode_ids
-                .starters
-                .get(name)
-                .ok_or_else(|| format!("missing resolved id for starter {name:?}"))?;
-            teams.insert(id, name.clone());
-            team_core_deltas.insert(id, starter.core_hp_delta);
-        }
-
-        let mut specialist_core_deltas = BTreeMap::new();
-        for (slug, entry) in &mode.opening.specialists {
-            let perk =
-                static_rules.rules.perks.get(slug).ok_or_else(|| {
-                    format!("opening.specialists references unknown perk {slug:?}")
-                })?;
-            let &id = static_rules
-                .ids
-                .perks
-                .get(slug)
-                .ok_or_else(|| format!("missing resolved id for perk {slug:?}"))?;
-            let delta = entry
-                .core_hp_delta
-                .or(perk.core_hp_delta)
-                .ok_or_else(|| format!("opening specialist {slug:?} has no core_hp_delta"))?;
-            specialist_core_deltas.insert(id, delta);
-        }
-
         Ok(Self {
-            teams,
-            team_core_deltas,
-            specialist_core_deltas,
-            unit_cards,
-            unit_card_ids,
             offer_cards,
+            ..Self::default()
         })
     }
 

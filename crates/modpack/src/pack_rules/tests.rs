@@ -1047,56 +1047,9 @@ fn unit_max_level_upper_bound_and_unit_cards_bounds_fail_closed() {
             "max_level={bad_max}"
         );
     }
-    let mut high_max = rules.clone();
+    let mut high_max = rules;
     high_max.units.get_mut("trooper").unwrap().max_level = i32::MAX as u32;
     high_max.validate().unwrap();
-
-    for (mutate, expected) in [
-        (
-            Box::new(|r: &mut PackRules| {
-                r.units.get_mut("trooper").unwrap().max_level = 1;
-                r.modes
-                    .get_mut("standard_1v1")
-                    .unwrap()
-                    .reinforcements
-                    .unit_cards[0]
-                    .level = 2;
-            }) as Box<dyn FnOnce(&mut PackRules)>,
-            "1..=1",
-        ),
-        (
-            Box::new(|r: &mut PackRules| {
-                r.modes
-                    .get_mut("standard_1v1")
-                    .unwrap()
-                    .reinforcements
-                    .unit_cards[0]
-                    .level = 0;
-            }),
-            "1..=",
-        ),
-        (
-            Box::new(|r: &mut PackRules| {
-                r.modes
-                    .get_mut("standard_1v1")
-                    .unwrap()
-                    .reinforcements
-                    .unit_cards[0]
-                    .squads = 0;
-            }),
-            "squads",
-        ),
-        (
-            Box::new(|r: &mut PackRules| {
-                r.units.get_mut("trooper").unwrap().deployable = false;
-            }),
-            "non-deployable",
-        ),
-    ] {
-        let mut bad_card = rules.clone();
-        mutate(&mut bad_card);
-        assert!(bad_card.validate().unwrap_err().contains(expected));
-    }
 }
 
 #[test]

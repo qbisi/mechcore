@@ -11,11 +11,12 @@
 //! constructions use a separate stream seeded with the same match seed.
 
 use super::StandardMode;
+use super::config::ModeConfig;
 use super::economy::{Economy, OpeningKind};
 use super::reinforcement::OrdinaryCatalog;
 use mechcore_document::layout::{Position, StaticPlacement};
 use mechcore_document::r#match::OpeningOffer;
-use mechcore_modpack::{ModeResolvedIds, ModeRulesSpec, ResolvedIds};
+use mechcore_modpack::{ModeResolvedIds, ResolvedIds};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -335,14 +336,12 @@ impl Setup {
         clippy::too_many_lines,
         reason = "resolves all opening tables from pack rules in one constructor"
     )]
-    pub(crate) fn from_mode(
+    pub(crate) fn from_config(
         ids: &ResolvedIds,
-        single_mode: Option<(&ModeRulesSpec, &ModeResolvedIds)>,
+        mode: &ModeConfig,
+        mode_ids: &ModeResolvedIds,
         ordinary_catalog: &OrdinaryCatalog,
     ) -> Result<Self, String> {
-        let Some((mode, mode_ids)) = single_mode else {
-            return Ok(Self::default());
-        };
         let opening = &mode.opening;
 
         // Share the exact static unit-owned variant group catalog with

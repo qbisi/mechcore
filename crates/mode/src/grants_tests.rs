@@ -1,5 +1,6 @@
 //! Zero-pack in-memory tests for economy attributes and typed grants.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use mechcore_document::layout::{Position, UnitSource};
@@ -9,7 +10,7 @@ use mechcore_document::r#match::{
 use mechcore_modpack::CompiledRules;
 use mechcore_modpack::pack_rules::{
     CardEconomy, EquipmentEconomySpec, EquipmentSpec, GrantPayload, GrantSpec, GrantTiming,
-    OpeningSpecialistSpec, PerkEconomySpec, PerkSpec,
+    PerkEconomySpec, PerkSpec,
 };
 
 use super::StandardMode;
@@ -17,7 +18,7 @@ use super::landing;
 use super::opening::Stream;
 use super::rules;
 use super::transition::{
-    Unsettled, open_allowances, open_round, player_draws, step, step_placing, step_with_grants,
+    Unsettled, open_allowances, open_round, player_draws, step, step_with_grants,
 };
 
 fn perk_spec(core_hp_delta: Option<i32>, supply: Option<i32>, grants: Vec<GrantSpec>) -> PerkSpec {
@@ -117,15 +118,19 @@ fn insert_grants_perks(rules: &mut mechcore_modpack::PackRules) {
             }],
         ),
     );
-    let opening = &mut rules.modes.get_mut("standard_1v1").unwrap().opening;
+    let opening_star = rules
+        .modes
+        .get_mut("standard_1v1")
+        .unwrap()
+        .scripts
+        .get_mut("opening.star")
+        .unwrap();
     for slug in [
         "multi_unit_spec",
         "every_round_equip_spec",
         "round_tactic_spec",
     ] {
-        opening
-            .specialists
-            .insert(slug.to_owned(), OpeningSpecialistSpec::default());
+        writeln!(opening_star, "    mode.opening.add_specialist({slug:?})").unwrap();
     }
 }
 
@@ -462,26 +467,29 @@ fn transition_place_and_shop_price_enforce_unit_max_level() {
         .validate()
         .expect("max_level=1 shop officer pack validates");
 
-    // Mutate trooper's unit_card to level 2 after validate() to cover both
-    // PackRules::validate() rejection and transition::place defense-in-depth.
-    let trooper_card = rules
-        .modes
-        .get_mut("standard_1v1")
-        .unwrap()
-        .reinforcements
-        .unit_cards
-        .iter_mut()
-        .find(|card| card.unit == "trooper")
-        .unwrap();
-    trooper_card.level = 2;
-    let trooper_card_slug = trooper_card.slug.clone();
-    assert!(rules.validate().unwrap_err().contains("1..=1"));
+    // Reject a level-2 trooper unit card when trooper.max_level == 1 at mode compile time.
+    let mut bad_pack = pack.clone();
+    {
+        let bad_reinf = Arc::make_mut(&mut bad_pack.rules)
+            .modes
+            .get_mut("standard_1v1")
+            .unwrap()
+            .scripts
+            .get_mut("reinforcements.star")
+            .unwrap();
+        bad_reinf.push_str("    mode.reinforcements.add_unit_card(\"trooper\", 1, 2, 2, 50)\n");
+    }
+    let bad_compiled = bad_pack.try_compiled_rules().unwrap();
+    assert!(
+        StandardMode::from_compiled_rules(bad_compiled)
+            .unwrap_err()
+            .contains("1..=1")
+    );
 
     let compiled = pack.try_compiled_rules().unwrap();
     let mode = Arc::new(StandardMode::from_compiled_rules(compiled).unwrap());
     let trooper_id = i32::try_from(mode.rules.ids.units["trooper"]).unwrap();
     let officer_id = mode.rules.ids.perks["elite_recruiter"];
-    let card_id = mode.mode_ids.unit_cards[&trooper_card_slug];
 
     let mut base = SideState {
         supply: 1000,
@@ -505,34 +513,13 @@ fn transition_place_and_shop_price_enforce_unit_max_level() {
     assert_eq!(bought.units.len(), 1);
     assert_eq!(bought.units[0].level, None);
 
-    let mut raised = base.clone();
+    let mut raised = base;
     raised.perks.push(officer_id);
     assert_eq!(rules::unit_shop_price(&mode, &raised, trooper_id), None);
     let expected_err = Err(Unsettled::Refused(
         "placing a unit outside its allowed levels",
     ));
     assert_eq!(step(&mode, &raised, &buy_trooper, None), expected_err);
-
-    let mut card_state = base;
-    card_state.reinforce_choice = Some(Offers::UNANSWERED);
-    let offers = Offers {
-        dealt: vec![card_id],
-        refund: 50,
-    };
-    let mut placement = |_: &SideState, _: &str| Some(Position { x: 0, y: -150 });
-    assert_eq!(
-        step_placing(
-            &mode,
-            &card_state,
-            &Action::ChooseReinforceItem {
-                index: 0,
-                id: ReinforceChoice::Card(card_id),
-            },
-            Some(&offers),
-            &mut placement,
-        ),
-        expected_err
-    );
 }
 
 #[test]
@@ -563,21 +550,17 @@ fn opening_whitelist_override_and_owner_scoped_variant_economy() {
             ..VariantSpec::default()
         },
     );
-    let opening = &mut rules.modes.get_mut("standard_1v1").unwrap().opening;
-    opening
-        .starters
-        .get_mut("vanguard_squad")
+    let opening_star = rules
+        .modes
+        .get_mut("standard_1v1")
         .unwrap()
-        .core_hp_delta = -100;
-    opening
-        .specialists
-        .insert("default_open".to_owned(), OpeningSpecialistSpec::default());
-    opening.specialists.insert(
-        "overridden_open".to_owned(),
-        OpeningSpecialistSpec {
-            core_hp_delta: Some(150),
-        },
-    );
+        .scripts
+        .get_mut("opening.star")
+        .unwrap();
+    *opening_star = opening_star.replace("core_hp_delta = 0", "core_hp_delta = -100");
+    opening_star.push_str("    mode.opening.add_specialist(\"default_open\")\n");
+    opening_star
+        .push_str("    mode.opening.add_specialist(\"overridden_open\", core_hp_delta = 150)\n");
     rules.validate().unwrap();
     let compiled = pack.try_compiled_rules().unwrap();
     let mode = Arc::new(StandardMode::from_compiled_rules(compiled).unwrap());

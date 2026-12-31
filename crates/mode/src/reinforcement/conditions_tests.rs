@@ -7,8 +7,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::config::UnitCostSpec;
 use mechcore_document::r#match::{Offers, PoolDelta, SideState, Turn, TurnActions};
-use mechcore_modpack::pack_rules::{GrantPayload, GrantSpec, GrantTiming, UnitCostSpec};
+use mechcore_modpack::pack_rules::{GrantPayload, GrantSpec, GrantTiming};
 
 use super::test_support::{
     BaselinePack, MAP_ID, UNIT_GUARDIAN, UNIT_TANK, card_absent, card_share, card_spec, formation,

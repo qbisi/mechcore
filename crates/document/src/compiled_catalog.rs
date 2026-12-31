@@ -504,20 +504,19 @@ sides:
         let mut modeless_rules = base_rules.clone();
         modeless_rules.modes.clear();
         let modeless = CompiledRules::from_rules(Arc::new(modeless_rules), None).unwrap();
-        assert!(modeless.resolve_single_mode_ids().unwrap().is_none());
+        assert!(modeless.rules.single_mode().unwrap().is_none());
         let layout = parse_layout_yaml_with(&modeless, layout_yaml.as_bytes()).unwrap();
         let plan = compile_layout_with(&modeless, layout).unwrap();
         assert_eq!(plan.map, default_map);
 
         let mut multi_rules = base_rules;
         let standard = multi_rules.modes["standard_1v1"].clone();
-        let mut blitz = standard;
-        blitz.economy.reinforce_decline = 80;
-        multi_rules.modes.insert("blitz_1v1".to_owned(), blitz);
+        multi_rules.modes.insert("blitz_1v1".to_owned(), standard);
         let multi = CompiledRules::from_rules(Arc::new(multi_rules), None).unwrap();
         assert!(
             multi
-                .resolve_single_mode_ids()
+                .rules
+                .single_mode()
                 .unwrap_err()
                 .contains("multiple modes")
         );
@@ -1134,16 +1133,17 @@ mod tests {
         assert_eq!(parsed.facility_upgrades().len(), 7);
         assert_eq!(parsed.facility_actions().len(), 5);
         let mode = parsed.primary_mode().unwrap();
-        assert_eq!(mode.opening.starters.len(), 29);
         assert_eq!(
-            mode.reinforcements
-                .unit_cards
-                .iter()
-                .filter(|card| !card.retired)
-                .count(),
-            491
+            mode.scripts.keys().map(String::as_str).collect::<Vec<_>>(),
+            vec![
+                "economy.star",
+                "mode.star",
+                "opening.star",
+                "pool.star",
+                "reinforcements.star",
+                "unit_cards.star",
+            ]
         );
-        assert_eq!(mode.reinforcements.unit_cards.len(), 537);
         assert!(catalog_json(Some("0.0.0.0.1")).is_err());
     }
 }

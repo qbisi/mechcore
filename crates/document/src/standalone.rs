@@ -668,11 +668,8 @@ mod structural_tests {
     fn raw_standalone_preserves_omitted_empty_zero_delta_and_member_carriers_without_policy() {
         let pack = mechcore_modpack::testing::sandbox_pack();
         let rules = pack.compiled_rules();
-        let (_, mode) = rules.rules.single_mode().unwrap().unwrap();
-        let mode_ids = rules.resolve_single_mode_ids().unwrap().unwrap();
         let refs = Arc::new(
-            crate::ModeReferenceTable::from_mode(&rules, mode, &mode_ids)
-                .expect("build passive mode refs"),
+            crate::ModeReferenceTable::from_static_rules(&rules).expect("build passive mode refs"),
         );
 
         // Round 1: omitted seed, omitted max_round, omitted reinforce_pool,

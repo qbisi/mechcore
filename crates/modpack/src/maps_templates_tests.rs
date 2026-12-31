@@ -228,17 +228,6 @@ fn map_validation_rejects_bad_regions_and_slots() {
         },
         "duplicates region \"south_main\"",
     );
-    check_err(
-        |r| {
-            r.modes
-                .get_mut("standard_1v1")
-                .unwrap()
-                .opening
-                .scenario_defaults
-                .slots = Some(["south".into(), "missing".into()]);
-        },
-        "unknown slot \"missing\"",
-    );
 }
 
 #[test]

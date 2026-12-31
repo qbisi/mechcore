@@ -2234,10 +2234,8 @@ mod unit_tests {
     fn parse_raw_match_with_segments_json_preserves_header_and_actions_without_policy() {
         let pack = mechcore_modpack::testing::sandbox_pack();
         let rules = pack.compiled_rules();
-        let (_, mode) = rules.rules.single_mode().unwrap().unwrap();
-        let mode_ids = rules.resolve_single_mode_ids().unwrap().unwrap();
         let refs = Arc::new(
-            crate::ModeReferenceTable::from_mode(&rules, mode, &mode_ids)
+            crate::ModeReferenceTable::from_static_rules(&rules)
                 .expect("build passive mode reference table"),
         );
         let sniper_id = rules.units["sniper"].id;
@@ -2331,10 +2329,8 @@ mod unit_tests {
     fn raw_match_codec_runs_with_passive_refs_without_compiled_catalog_or_policy() {
         let pack = mechcore_modpack::testing::sandbox_pack();
         let rules = pack.compiled_rules();
-        let (_, mode) = rules.rules.single_mode().unwrap().unwrap();
-        let mode_ids = rules.resolve_single_mode_ids().unwrap().unwrap();
         let refs = Arc::new(
-            crate::ModeReferenceTable::from_mode(&rules, mode, &mode_ids)
+            crate::ModeReferenceTable::from_static_rules(&rules)
                 .expect("build passive mode reference table"),
         );
 
