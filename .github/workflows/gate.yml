@@ -59,10 +59,10 @@ jobs:
             exit 0
           fi
 
-          # Required checks that run on every PR: ci's Linux Rust and fixture
-          # jobs, plus docs'. Nix packages run only on master and do not gate
-          # PRs. Only each name's latest run counts.
-          expected='["test", "scripts", "docs"]'
+          # Required checks that run on every PR: ci's Linux Rust, feature
+          # matrix, and fixture jobs, plus docs'. Nix packages run only on
+          # master and do not gate PRs. Only each name's latest run counts.
+          expected='["test", "features", "scripts", "docs"]'
           checks=$(gh api "repos/$REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" \
             --jq '[.check_runs[]] | group_by(.name) | map(max_by(.id))')
           failed=$(jq -r --argjson expected "$expected" \
