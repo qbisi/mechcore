@@ -571,7 +571,7 @@ fn golden_post_deal_resume_matches_across_compact_expanded_and_standalone() {
     let expanded_yaml =
         canonical_match_yaml_with(&mode, &suffix_match, MatchFormat::Expanded).unwrap();
     assert!(compact_yaml.contains("removed:"));
-    assert!(expanded_yaml.contains("reinforce_pool: ["));
+    assert!(expanded_yaml.contains("pool: ["));
 
     for (label, yaml) in [("compact", compact_yaml), ("expanded", expanded_yaml)] {
         let stated = stated_match(&mode, yaml.as_bytes()).unwrap().unwrap();

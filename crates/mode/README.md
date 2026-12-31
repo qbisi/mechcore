@@ -7,6 +7,8 @@ economy, scenarios, opening setup and reinforcement tables.
 - `script` compiles the pack-local `mode.star` import graph, freezes each
   module once per mode and runs `initialize(catalog)` in an isolated evaluator
   on a private draft. A failed initialization never publishes a catalog.
+- `private_state` owns the standard reinforcement wire format shared by match
+  openings and standalone checkpoints. Only snapshots carry player choices.
 - `codec`, `normalize` and `migrate` apply mode-dependent document semantics.
   Preserve omitted values, compact and expanded representations, and the
   distinction between round openings and deployment snapshots.

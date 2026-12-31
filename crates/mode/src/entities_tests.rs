@@ -354,7 +354,6 @@ fn zero_pack_opening_single_side_choice_resumes_without_double_apply() {
                 supply: None,
                 perks: Vec::new(),
                 shop: None,
-                reinforce_chosen: None,
             },
             red: StandaloneOpeningSide {
                 tech_loadout: None,
@@ -365,7 +364,6 @@ fn zero_pack_opening_single_side_choice_resumes_without_double_apply() {
                 supply: None,
                 perks: Vec::new(),
                 shop: None,
-                reinforce_chosen: None,
             },
         })),
     };
@@ -387,7 +385,6 @@ fn zero_pack_opening_single_side_choice_resumes_without_double_apply() {
         op.blue.supply = Some(blue_after.supply);
         op.blue.perks = blue_after.perks.clone();
         op.blue.shop = Some(blue_after.shop.clone());
-        op.blue.reinforce_chosen = Some(false);
     }
     assert!(!codec::standalone_is_round_opening(&mode, &r0));
     let json = codec::standalone_to_json_value(&mode, &r0, MatchFormat::Expanded, false).unwrap();
@@ -546,4 +543,91 @@ fn zero_pack_compact_expanded_truncated_and_mid_deploy_refund_resume_match() {
     assert_eq!(resumed_round.state.blue.supply, 450);
     assert_eq!(resumed_round.state.blue.reinforce_choice, Some(2));
     assert_eq!(resumed_round.state.blue.variants, vec![elite_id]);
+}
+
+#[test]
+fn private_snapshot_preserves_zero_choice_empty_pool_and_random_streams() {
+    let mode = sandbox_mode_with_variants();
+    let (game, _) = build_truncated_round2_match(&mode, 77, mode.default_map_id());
+    let start = codec::standalone_from_match_round(&mode, &game, 2).unwrap();
+    let mut json =
+        codec::standalone_to_json_value(&mode, &start, MatchFormat::Compact, false).unwrap();
+    assert!(json["mode_state"]["reinforce"].get("pool").is_none());
+    assert!(json["blue"].get("reinforce").is_none());
+    json["mode_state"]["reinforce"]["pool"] = serde_json::json!([]);
+    json["blue"]["reinforce"] = serde_json::json!({"choice":0});
+    let snapshot = codec::parse_standalone_json_value(&mode, &json).unwrap();
+    let StandaloneBody::Round(r) = &snapshot.body else {
+        panic!()
+    };
+    assert!(!r.state.reinforce_pool.is_empty());
+    assert_eq!(r.state.blue.reinforce_choice, Some(0));
+    assert_eq!(r.state.red.reinforce_choice, Some(Offers::UNANSWERED));
+    assert_eq!(r.state.random_state, game.turns[0].state.random_state);
+    assert_eq!(r.state.blue.supply, game.turns[0].state.blue.supply);
+    for format in [MatchFormat::Compact, MatchFormat::Expanded] {
+        let out = codec::standalone_to_json_value(&mode, &snapshot, format, false).unwrap();
+        let pool = &out["mode_state"]["reinforce"]["pool"];
+        if format == MatchFormat::Expanded {
+            assert_eq!(pool, &serde_json::json!([]));
+        } else {
+            assert!(pool["removed"].is_array());
+        }
+        assert_eq!(out["blue"]["reinforce"]["choice"], 0);
+        assert_eq!(out["red"]["reinforce"]["choice"], -1);
+        assert_eq!(
+            codec::parse_standalone_json_value(&mode, &out).unwrap(),
+            snapshot
+        );
+    }
+}
+
+#[test]
+fn private_fields_are_strict_and_match_answers_only_belong_in_actions() {
+    let mode = sandbox_mode_with_variants();
+    let (game, _) = build_truncated_round2_match(&mode, 77, mode.default_map_id());
+    let yaml = codec::canonical_match_yaml(&mode, &game).unwrap();
+    let explicit = yaml.replace("  supply: 400", "  reinforce: {choice: -1}\n  supply: 400");
+    assert_ne!(explicit, yaml);
+    assert!(
+        codec::read_match(&mode, explicit.as_bytes())
+            .unwrap_err()
+            .contains("deployment snapshots")
+    );
+    let start = codec::standalone_from_match_round(&mode, &game, 2).unwrap();
+    let json = codec::standalone_to_json_value(&mode, &start, MatchFormat::Compact, false).unwrap();
+    for (path, bad) in [
+        ("/mode_state", serde_json::Value::Null),
+        ("/mode_state", serde_json::json!({"other":1})),
+        ("/mode_state/reinforce", serde_json::json!({"extra":true})),
+        ("/mode_state/reinforce", serde_json::json!({"pool":null})),
+        ("/mode_state/reinforce", serde_json::json!({"offers":null})),
+        (
+            "/mode_state/reinforce",
+            serde_json::json!({"pool":{"added":["bogus"]}}),
+        ),
+        ("/reinforce", serde_json::json!(false)),
+    ] {
+        let mut copy = json.clone();
+        *copy.pointer_mut(path).unwrap() = bad;
+        assert!(
+            codec::parse_standalone_json_value(&mode, &copy).is_err(),
+            "{copy}"
+        );
+    }
+    for bad in [
+        serde_json::json!({"choice":3}),
+        serde_json::json!({"choice":-2}),
+        serde_json::json!({"choice":null}),
+        serde_json::json!({"choice":0,"other":1}),
+    ] {
+        let mut copy = json.clone();
+        copy["blue"]["reinforce"] = bad;
+        assert!(codec::parse_standalone_json_value(&mode, &copy).is_err());
+    }
+    for old in ["reinforce_chosen", "reinforce_choice", "unknown"] {
+        let mut copy = json.clone();
+        copy["red"][old] = serde_json::json!(0);
+        assert!(codec::parse_standalone_json_value(&mode, &copy).is_err());
+    }
 }

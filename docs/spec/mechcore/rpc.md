@@ -70,7 +70,7 @@ mechcore --profile <target> rpc [--parallel <N>]
 
 | 形态 | 写法 | 适用方法 | 语义与约束 |
 | --- | --- | --- | --- |
-| 独立状态 | `{"state": <JSON object>}` | `act`、`simulate`、`timeline` | 独立 `kind: state` JSON 对象（**仅接受 JSON 对象，不接受 YAML 字符串**），同时覆盖 `round: 0` 与 `round >= 1`；兼容紧凑与展开形态的 `tech_loadout` 与 `reinforce_pool`（见 [state.md](../document/state.md#两种载体形态与两种回合时点)）。 |
+| 独立状态 | `{"state": <JSON object>}` | `act`、`simulate`、`timeline` | 独立 `kind: state` JSON 对象（**仅接受 JSON 对象，不接受 YAML 字符串**），同时覆盖 `round: 0` 与 `round >= 1`；兼容紧凑与展开形态的 `tech_loadout` 与 `mode_state.reinforce.pool`（见 [state.md](../document/state.md#两种载体形态与两种回合时点)）。 |
 | 不可变引用 | `{"ref": "<string>"}` | `act`、`simulate`、`timeline` | 指向服务端内存中已预解析的只读不可变状态句柄（例如宿主在 `solve` 中提供的 `problem.ref`）。语义上与内联传入对应 `state` JSON 对象完全等价；引用不存在或已失效时按 `refused` 拒绝。 |
 | 战斗布局 | `{"layout": <JSON object>}` | `simulate`、`timeline` | 独立 `kind: layout` JSON 对象（**仅接受 JSON 对象，不接受 YAML 字符串**），跳过经济与部署合法性规则直接模拟孤立盘面；与 `actions` 互斥（传入 `actions` 返回 `-32602` `usage`）。`act` 不接受 `layout`（返回 `-32602` `usage`）。 |
 
@@ -161,13 +161,13 @@ mechcore --profile <target> rpc [--parallel <N>]
     - `to: "layout"`：将对局第 `round`（须 `>= 1` 且已包含该回合决策与对应增援前提）部署终态投影为独立布局；省略时选取流中最后一个正回合的完整回合。
   - `apply_actions`（可选布尔值，默认 `false`）：仅当 `input` 为 `kind: match` 且 `to: "state"` 时合法（其他组合按 `-32602` `usage` 拒绝）。`false` 导出所选回合的**开局态**；`true` 将所选回合已记录的 `action` 序列应用于该回合开局态，导出**部署终态**（若所选回合尚无 `action` 段或决策不合法按 `refused` 拒绝）；
   - `expanded`（可选布尔值，默认 `true`）：适用于所有 `to` 目标（`"state"`、`"layout"`、`"fight"` 与 `"match"`）。
-    - `to: "state"`：`true` 输出展开 `tech_loadout`、完整 `reinforce_pool` 并为可展开的 `battle_skills` 附带 `sub_effects`（见 [state.md](../document/state.md#4-展开态战场技能与-sub_effects-字段)）；`false` 输出规范紧凑形态（省略 `sub_effects`）；
+    - `to: "state"`：`true` 输出展开 `tech_loadout`、完整 `mode_state.reinforce.pool` 并为可展开的 `battle_skills` 附带 `sub_effects`（见 [state.md](../document/state.md#4-展开态战场技能与-sub_effects-字段)）；`false` 输出规范紧凑形态（省略 `sub_effects`）；
     - `to: "layout"`：`true` 为可展开的随机圆 `tactics` 附带 `sub_effects`（见 [layout.md](../document/layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded)）；`false` 省略 `sub_effects`；
     - `to: "fight"`：`true` 输出展开战前 `tactics`/`sub_effects` 与完整展开 `outcome`；`false` 裁剪 `sub_effects` 与展开战损统计，输出紧凑形态；
     - `to: "match"`：控制输出的 `opening_state` 与每个 `rounds[].state` 独立状态对象的展开/紧凑形态（规则同 `to: "state"`）。
 - **转换与展开规则**：
-  - **`match` → `state`**：将对局头文件中的规则不变量（`build`、`reinforce`、`max_round`、`map_id`、`seed`、双边 `tech_loadout`）并入所选回合的 `state`，丢弃展示溯源字段（`source`、`name`、`elo_score`）。当 `round == 0` 且 `apply_actions == false` 时产出第 0 回合独立开局态；当 `reinforce == true` 且 `expanded == true` 时，`round == 0` 导出由 `seed` 初始化的初始普通增援池，`round >= 1` 依据初始池与当回合 `reinforce_pool` 差值展开完整活跃列表 `initial \ removed ∪ added`；当 `reinforce == false` 时省略 `reinforce_pool`。允许导出流内任意合法存在的回合（包括末回合核心已归零的终局状态）。
-  - **`state` → `state`**：解析并校验独立 `kind: state`。`expanded == true` 时若存在 `tech_loadout` 则完整展开（原文档省略时保持省略）；当 `reinforce == true` 时，若源文档已有展开数组 `reinforce_pool` 则校验排序后输出，若为紧凑差值映射或省略则依据 `state.seed` 展开全量列表（缺失 `seed` 时无法推算初始池，按 `-32001` `refused` 拒绝）。
+  - **`match` → `state`**：将对局头文件中的规则不变量（`build`、`reinforce`、`max_round`、`map_id`、`seed`、双边 `tech_loadout`）并入所选回合的 `state`，丢弃展示溯源字段（`source`、`name`、`elo_score`）。当 `round == 0` 且 `apply_actions == false` 时产出第 0 回合独立开局态；当 `reinforce == true` 且 `expanded == true` 时，`round == 0` 导出由 `seed` 初始化的初始普通增援池，`round >= 1` 依据初始池与当回合 `mode_state.reinforce.pool` 差值展开完整活跃列表 `initial \ removed ∪ added`；当 `reinforce == false` 时省略 `mode_state.reinforce.pool`。允许导出流内任意合法存在的回合（包括末回合核心已归零的终局状态）。
+  - **`state` → `state`**：解析并校验独立 `kind: state`。`expanded == true` 时若存在 `tech_loadout` 则完整展开（原文档省略时保持省略）；当 `reinforce == true` 时，若源文档已有展开数组 `mode_state.reinforce.pool` 则校验排序后输出，若为紧凑差值映射或省略则依据 `state.seed` 展开全量列表（独立状态省略 `seed` 时取 `1`，显式空池 `[]` 保持为空）。
   - **`layout` / `fight` / `match` → `layout`**：`layout` 原样规范化；`fight` 剥离 `outcome` 投影为布局；`match` 在验证开局与增援一致性后将目标回合决策投影为部署后布局。
   - **`fight` → `fight`**：解析并校验独立 `kind: fight`，按 `expanded` 输出规范化展开态或紧凑态战斗文档。
   - **`match` → `match`**：按多段对局流契约（见 [match.md](../document/match.md)）校验并拆分为结构化段对象，并将头文件规则不变量并入每回合状态，使 `opening_state` 与各 `rounds[].state` 均为可直接传入 `act`/`simulate`/`timeline` 的独立 `kind: state` 对象：
@@ -190,7 +190,7 @@ mechcore --profile <target> rpc [--parallel <N>]
       "seed": 2038621361,
       "round": 3,
       "random_state": [1, 2, 3, 4],
-      "reinforce_pool": ["supply_specialist", "laser_sights"],
+      "mode_state": {"reinforce": {"pool": ["supply_specialist", "laser_sights"]}},
       "blue": {
         "tech_loadout": { "arclight": ["armor_enhancement", "range_enhancement"] },
         "reactor_core": 3800,
@@ -209,7 +209,7 @@ mechcore --profile <target> rpc [--parallel <N>]
   ```
 - **拒绝与错误**：
   - 未知 `to` 目标、在不支持的目标/源组合上显式传入 `round`/`apply_actions`、对 `to: "match"` 传入非字符串 `input` 或参数类型错误：返回 `-32602`（`usage`）；
-  - 源文档类型与目标不兼容（如 `layout` 转 `state`、`state` 转 `layout`、`layout` 转 `fight` 等）、YAML/结构解析失败、构建版本与当前加载规则包不一致、指定 `round` 不存在、`apply_actions: true` 但目标回合缺少 `action` 段或决策非法、以及 `expanded: true` 下紧凑 `reinforce_pool` 缺少 `seed`：返回 `-32001`（`refused`）。
+  - 源文档类型与目标不兼容（如 `layout` 转 `state`、`state` 转 `layout`、`layout` 转 `fight` 等）、YAML/结构解析失败、构建版本与当前加载规则包不一致、指定 `round` 不存在、`apply_actions: true` 但目标回合缺少 `action` 段或决策非法、私有字段未知或增援池与种子不符：返回 `-32001`（`refused`）。
 
 ### `act`（请求）
 
@@ -218,10 +218,10 @@ mechcore --profile <target> rpc [--parallel <N>]
 - **Params**：
   - `context`（必填）：`{"state": <JSON object>}` 或 `{"ref": "<string>"}`；
   - `actions`（可选，默认 `{}`）：`{"blue"?: [Action, ...], "red"?: [Action, ...]}`。
-    - 对 `actions` 中**显式出现**的阵营键，从 `context` 对应回合状态出发依次应用该阵营的每条决策并执行回合末序列完备性检查（如 `round: 0` 必须恰好包含一条匹配的 `choose_advance_team`，存在 `reinforce_offers` 时除非 `concede` 首条必须选择增援项或退款项，详见 [action.md](../document/action.md)）；
+    - 对 `actions` 中**显式出现**的阵营键，从 `context` 对应回合状态出发依次应用该阵营的每条决策并执行回合末序列完备性检查（如 `round: 0` 必须恰好包含一条匹配的 `choose_advance_team`，存在 `mode_state.reinforce.offers` 时除非 `concede` 首条必须选择增援项或退款项，详见 [action.md](../document/action.md)）；
     - 对**省略**的阵营键，保持 `context` 中的原有状态不变且不对其执行空序列末检；若显式传入 `"red": []` 则按空序列校验红方（例如在有增援牌面回合传入空数组会被拒绝）；
     - 当双边同时出现且双方均包含 `concede` 时返回 `refused`（一回合在首个认输处终止）；
-  - `expanded`（可选布尔值，默认 `true`）：控制返回的 `result.state` 形态；`true` 输出展开 `tech_loadout`、完整 `reinforce_pool` 并为可展开的 `battle_skills` 附带 `sub_effects`（见 [state.md](../document/state.md#4-展开态战场技能与-sub_effects-字段)）；`false` 输出规范紧凑编码（省略 `sub_effects`）。
+  - `expanded`（可选布尔值，默认 `true`）：控制返回的 `result.state` 形态；`true` 输出展开 `tech_loadout`、完整 `mode_state.reinforce.pool` 并为可展开的 `battle_skills` 附带 `sub_effects`（见 [state.md](../document/state.md#4-展开态战场技能与-sub_effects-字段)）；`false` 输出规范紧凑编码（省略 `sub_effects`）。
 - **Result**：
   ```json
   {
@@ -231,7 +231,6 @@ mechcore --profile <target> rpc [--parallel <N>]
       "round": 1,
       "blue": {
         "supply": 50,
-        "reinforce_chosen": false,
         "shop": { "buys_remaining": 1, "unlocks_remaining": 1, "contraptions_remaining": 8 },
         "units": [...]
       },
@@ -239,7 +238,7 @@ mechcore --profile <target> rpc [--parallel <N>]
     }
   }
   ```
-  `result.state` 为完整独立 `kind: state` 对象，已按 `actions` 更新各阵营的资源态、战斗态、`shop` 剩余限额（`buys_remaining`、`unlocks_remaining`、`contraptions_remaining`）、`reinforce_chosen` 布尔标识以及部署期字段（`units[].travelling`、`units[].recovered`、`energy_tower_skills`、`battle_skills[].release`）。
+  `result.state` 为完整独立 `kind: state` 对象，已按 `actions` 更新各阵营的资源态、战斗态、`shop` 剩余限额（`buys_remaining`、`unlocks_remaining`、`contraptions_remaining`）、有牌面时的 `reinforce.choice`（`-1` 未选，非负值含下标 0 和退款）以及部署期字段（`units[].travelling`、`units[].recovered`、`energy_tower_skills`、`battle_skills[].release`）。
 - **拒绝与错误**：
   - 决策 JSON 格式或操作数类型错误：返回 `-32602`（`usage`），`data.details` 携带 `{"side": "blue"|"red", "action_index": <usize>}`；
   - 单步规则拒绝（补给不足、越界、碰撞、未解锁、缺少移动权限等）：返回 `-32001`（`refused`），`data.details` 携带 `{"side": "blue"|"red", "action_index": <usize>}`；

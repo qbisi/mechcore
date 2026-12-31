@@ -95,7 +95,7 @@ fn state_and_layout_roundtrip_perks_variants_and_same_named_techs() {
     let state_yaml = format!(
         "\
 random_state: [1, 2, 3, 4]
-reinforce_offers:
+offers:
 - {{type: perk, name: tactical_officer, cost: {tactical_cost}}}
 - {{type: variant, name: sniper.elite, cost: {elite_cost}}}
 - {{type: supply, name: refund_50, cost: -50}}
@@ -123,9 +123,16 @@ red:
 "
     );
     let parsed: State = scope_document(&rules, Some(&refs), || {
-        let state: State = yaml_serde::from_str(&state_yaml).unwrap();
+        let mut raw: yaml_serde::Value = yaml_serde::from_str(&state_yaml).unwrap();
+        let offers = crate::r#match::decode_offers(
+            raw.as_mapping_mut().unwrap().remove("offers").unwrap(),
+            2,
+        )
+        .unwrap();
+        let mut state: State = yaml_serde::from_value(raw).unwrap();
         let written = yaml_serde::to_string(&state).unwrap();
         assert_eq!(yaml_serde::from_str::<State>(&written).unwrap(), state);
+        state.reinforce_offers = Some(offers);
         state
     });
     assert_eq!(parsed.blue.perks, vec![tactical_id, tactical_id]);
@@ -243,33 +250,40 @@ fn rejects_illegal_variant_owners_duplicates_legacy_officers_and_offer_mismatche
                 "not a variant of unit trooper",
             ),
             (
-                "reinforce_offers:\n- {type: officer, name: tactical_officer, cost: 0}\n- {type: supply, name: refund_50, cost: -50}\n",
+                "offers:\n- {type: officer, name: tactical_officer, cost: 0}\n- {type: supply, name: refund_50, cost: -50}\n",
                 "",
                 "unknown variant `officer`",
             ),
             (
-                "reinforce_offers:\n- {type: perk, name: sniper.elite, cost: 0}\n- {type: supply, name: refund_50, cost: -50}\n",
+                "offers:\n- {type: perk, name: sniper.elite, cost: 0}\n- {type: supply, name: refund_50, cost: -50}\n",
                 "",
                 "wrong card kind",
             ),
             (
-                "reinforce_offers:\n- {type: variant, name: tactical_officer, cost: 0}\n- {type: supply, name: refund_50, cost: -50}\n",
+                "offers:\n- {type: variant, name: tactical_officer, cost: 0}\n- {type: supply, name: refund_50, cost: -50}\n",
                 "",
                 "wrong card kind",
             ),
         ] {
-            let err = yaml_serde::from_str::<State>(&state_with(offers, blue_extra))
-                .unwrap_err()
-                .to_string();
+            let err = if offers.is_empty() {
+                yaml_serde::from_str::<State>(&state_with(offers, blue_extra))
+                    .unwrap_err()
+                    .to_string()
+            } else {
+                let raw: yaml_serde::Value = yaml_serde::from_str(offers).unwrap();
+                crate::r#match::decode_offers(raw["offers"].clone(), 2).unwrap_err()
+            };
             assert!(err.contains(expected), "got={err:?}");
         }
 
-        // Round-0 standalone opening rejects legacy `officers` and variant in `specialist`.
+        // Unknown player fields reach Mode intact for strict validation.
         let legacy_r0 = b"kind: state\nround: 0\nblue:\n  reactor_core: 3000\n  officers: [supply_officer]\n  offers: []\n  constructions: []\nred:\n  reactor_core: 3000\n  offers: []\n  constructions: []\n";
         assert!(
             parse_raw_standalone_yaml_bytes(legacy_r0)
-                .unwrap_err()
-                .contains("unknown field `officers`")
+                .unwrap()
+                .mode_state
+                .players[0]
+                .contains_key("officers")
         );
     });
 }
@@ -331,4 +345,16 @@ sides:
         let err = migrate_layout_with_report_in(&rules, bad.as_bytes()).unwrap_err();
         assert!(err.contains(expected_path), "err={err:?}");
     }
+}
+
+#[test]
+fn private_fields_cannot_shadow_reserved_or_existing_side_fields() {
+    use crate::r#match::insert_private_side;
+    let mut side = serde_json::json!({"supply":400});
+    for key in ["supply", "shop", "tech_loadout", "offers", "units"] {
+        assert!(insert_private_side(&mut side, key, serde_json::json!(0)).is_err());
+    }
+    insert_private_side(&mut side, "custom", serde_json::json!(1)).unwrap();
+    assert!(insert_private_side(&mut side, "custom", serde_json::json!(2)).is_err());
+    assert_eq!(side, serde_json::json!({"supply":400,"custom":1}));
 }

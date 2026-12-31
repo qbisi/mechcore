@@ -14,7 +14,7 @@
 
 - [`rpc.md`](rpc.md)：定义底层双向 JSON-RPC 2.0 帧协议、并发队列、取消通知（`$/cancel`）、无状态引擎反向方法（`rules`、`convert`、`act`、`simulate`）以及 JSON-RPC 错误码分类；
 - [`arena.md`](arena.md)：将本契约的 `solve` 请求连续分发到整场对局的两个常驻 Bot，并规定对局级超时/违规裁决与终局文档输出；
-- [`state.md`](../document/state.md)、[`action.md`](../document/action.md) 与 [`match.md`](../document/match.md)：定义状态文档、14 种决策、对局多段流及完整展开格式（`tech_loadout` 与 `reinforce_pool`）；
+- [`state.md`](../document/state.md)、[`action.md`](../document/action.md) 与 [`match.md`](../document/match.md)：定义状态文档、14 种决策、对局多段流及完整展开格式（`tech_loadout` 与 `mode_state.reinforce.pool`）；
 - [`cli.md`](cli.md)：定义通用错误分类、退出码与其余命令表面。
 
 明确边界：
@@ -140,13 +140,17 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
     "seed": 2038621361,
     "round": 2,
     "random_state": [12917254667871916365, 9250091961005733138, 14288931841979358149, 16091592835658840205],
-    "reinforce_pool": ["advanced_power_system", "laser_sights", "marksman.extended_range"],
-    "reinforce_offers": [
-      { "type": "perk", "name": "advanced_power_system", "cost": 0 },
-      { "type": "variant", "name": "phoenix.mass_produced", "cost": 0 },
-      { "type": "equipment", "name": "photon_coating", "cost": 50 },
-      { "type": "supply", "name": "refund_50", "cost": -50 }
-    ],
+    "mode_state": {
+      "reinforce": {
+        "pool": ["advanced_power_system", "laser_sights", "marksman.extended_range"],
+        "offers": [
+          { "type": "perk", "name": "advanced_power_system", "cost": 0 },
+          { "type": "variant", "name": "phoenix.mass_produced", "cost": 0 },
+          { "type": "equipment", "name": "photon_coating", "cost": 50 },
+          { "type": "supply", "name": "refund_50", "cost": -50 }
+        ]
+      }
+    },
     "blue": {
       "tech_loadout": {
         "arclight": ["armor_enhancement", "electromagnetic_shot", "elite_marksman", "range_enhancement"],
@@ -182,7 +186,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
     },
     {
       "round": 1,
-      "state": { "kind": "state", "round": 1, "reinforce_pool": [...], "blue": { ... }, "red": { ... } },
+      "state": { "kind": "state", "round": 1, "mode_state": {"reinforce": {"pool": [...]}}, "blue": { ... }, "red": { ... } },
       "actions": { "blue": [...], "red": [...] }
     }
   ],
@@ -201,7 +205,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 **完整展开格式约束**：
 
 - **`tech_loadout` 恒展开**：`problem.state.blue.tech_loadout` 与 `problem.state.red.tech_loadout` 一律写为 `{unit: [tech, ...]}` 映射（外层按单位 ID 升序、内层按科技 ID 升序），即使属于全科技配置也完整展开，不使用 `"full"`；
-- **`reinforce_pool` 恒展开**：当 `reinforce: true` 时，`problem.state.reinforce_pool`（含 `round: 0` 开局态的初始普通增援池与 `round >= 1` 常规回合的当前活跃池）以及 `problem.history` 中各回合 `state.reinforce_pool` 一律写为完整卡牌名数组 `[card_name, ...]`（按卡牌 ID 升序，对应 [state.md](../document/state.md#2-共享随机流与普通增援池) 定义的展开形态），不使用 `{removed, added}` 差值；当 `reinforce: false` 时省略；
+- **`mode_state.reinforce.pool` 恒展开**：当 `reinforce: true` 时，`problem.state.mode_state.reinforce.pool`（含 `round: 0` 开局态的初始普通增援池与 `round >= 1` 常规回合的当前活跃池）以及 `problem.history` 中各回合 `state.mode_state.reinforce.pool` 一律写为完整卡牌名数组 `[card_name, ...]`（按卡牌 ID 升序，对应 [state.md](../document/state.md#2-共享随机流与普通增援池) 定义的展开形态），不使用 `{removed, added}` 差值；当 `reinforce: false` 时省略；
 - **随机圆技能 `sub_effects` 恒展开**：`problem.state` 中经 `act`/`convert` 展开的随机圆战场技能释放条目（`orbital_bombardment`、`lightning_storm`）附带 `sub_effects` 子效果坐标与半径（参见 [state.md](../document/state.md#4-展开态战场技能与-sub_effects-字段)），塔强化等级统一使用 `tower_strengthen_levels`；静态实体 `footprint`、塔固定局部坐标与其余技能的几何/时序参数（如 `deployment.shape`、`start_time`、`interval` 等，静态落地帧与 5 米油田圆格模板均可由其确定性推导）通过反向 [`rules`](rpc.md#rules请求) 方法读取。
 - **信息隔离不变量**：`problem` 仅包含当前回合开局态与已完成的历史回合，绝不暴露对手在本回合的任何未结算或已提交决策。
 
@@ -304,4 +308,4 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 ## 待决问题
 
 1. **带限制与动作前缀的部署中间态 `problem` 定义**：当需要从已执行部分本回合决策的部署中间态 $s_1$ 继续求解时，如何定义 `problem` 中的既有动作前缀、约束条件（如禁止撤回或锁定已定编队）与期望返回语义（增量动作序列抑或全回合序列），以及任意中间态 $s_1$ 到终态 $s_2$ 的净决策规范化如何与 [action.md#2-标准-12-阶段规范化](../document/action.md#2-标准-12-阶段规范化) 衔接。
-2. **随机流信息隐藏边界**：`problem.state` 完整携带 `seed`、`random_state` 与展开态 `reinforce_pool`，与独立 `state` 的 MDP 完备性一致；在严格隐藏未来抽牌随机源的竞技场景下，是否提供裁剪随机流状态字的受限视图模式尚未决定。
+2. **随机流信息隐藏边界**：`problem.state` 完整携带 `seed`、`random_state` 与展开态 `mode_state.reinforce.pool`，与独立 `state` 的 MDP 完备性一致；在严格隐藏未来抽牌随机源的竞技场景下，是否提供裁剪随机流状态字的受限视图模式尚未决定。

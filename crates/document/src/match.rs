@@ -42,7 +42,7 @@ pub struct Match {
     pub result: Option<MatchResult>,
 }
 
-/// How compactable fields (`tech_loadout` and `reinforce_pool`) are written in a match.
+/// How compactable fields (`tech_loadout` and `mode_state.reinforce.pool`) are written in a match.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MatchFormat {
     #[default]
@@ -271,15 +271,11 @@ pub struct State {
     /// The shared reinforcement stream after this round's deal.
     pub random_state: [u64; 4],
     /// Effective changes to the ordinary pool initialized by the header seed.
-    #[serde(default, skip_serializing_if = "PoolDelta::is_empty")]
+    #[serde(skip)]
     pub reinforce_pool: PoolDelta,
     /// Absent in rounds 0 and 1, which are dealt no reinforcement offer.
     /// Written as structured offer entries, ending with the supply decline.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        with = "crate::names::card::offers"
-    )]
+    #[serde(skip)]
     pub reinforce_offers: Option<Offers>,
     pub blue: SideState,
     pub red: SideState,
@@ -297,31 +293,6 @@ impl State {
         let choice = self.reinforce_offers.as_ref().map(|_| Offers::UNANSWERED);
         self.blue.reinforce_choice = choice;
         self.red.reinforce_choice = choice;
-    }
-
-    /// Checks structural consistency between `reinforce_offers` and each side's
-    /// `reinforce_choice`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `reinforce_choice` disagrees with the round's offers or phase.
-    pub fn check_reinforcement(&self, opening: bool) -> Result<(), String> {
-        let offers = self.reinforce_offers.as_ref();
-        for (name, side) in [("blue", &self.blue), ("red", &self.red)] {
-            let valid = match (offers, side.reinforce_choice) {
-                (_, Some(_)) if opening => false,
-                (_, None) if opening => true,
-                (None, None) | (Some(_), None | Some(Offers::UNANSWERED)) => true,
-                (Some(offers), Some(index)) => offers.choice(index).is_some(),
-                _ => false,
-            };
-            if !valid {
-                return Err(format!(
-                    "{name} reinforce_choice disagrees with the round's offers or phase"
-                ));
-            }
-        }
-        Ok(())
     }
 
     /// Validates both sides' `tower_strengthen_levels` against an optional bound
@@ -403,6 +374,30 @@ impl Serialize for Offers {
     }
 }
 
+/// Resolves structured card references using the round for unit cards.
+///
+/// # Errors
+/// Rejects unknown cards, invalid metadata or a missing final refund.
+pub fn decode_offers(mut value: Value, round: i32) -> Result<Offers, String> {
+    let offers = value
+        .as_sequence_mut()
+        .ok_or("expected an offers sequence")?;
+    for offer in offers {
+        if let Some(name) = offer.get_mut("name") {
+            qualify_card(name, i64::from(round));
+        }
+    }
+    crate::names::card::offers::deserialize(value).map_err(|error| error.to_string())
+}
+
+/// Decodes ordinary card names using the active mode catalog.
+///
+/// # Errors
+/// Rejects unknown names and malformed lists.
+pub fn decode_cards(value: Value) -> Result<Vec<i32>, String> {
+    crate::names::card::many::deserialize(value).map_err(|error| error.to_string())
+}
+
 impl Offers {
     /// A side has been dealt an offer and has yet to answer it.
     pub const UNANSWERED: i32 = -1;
@@ -449,7 +444,7 @@ pub struct SideState {
     pub reactor_core: i32,
     pub supply: i32,
     /// The round's selected offer, or -1 while the offer is unanswered.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip)]
     pub reinforce_choice: Option<i32>,
     /// Unit IDs, written as their type names in ID order.
     #[serde(with = "unit_names::units")]
@@ -770,7 +765,7 @@ pub const DEFAULT_DEPLOY_TIME: i32 = 100;
 pub enum Action {
     /// The round's reinforcement answer, which declining is one of.
     ///
-    /// `index` is the position of what is taken in `reinforce_offers`: a
+    /// `index` is the position of what is taken in `mode_state.reinforce.offers`: a
     /// card dealt, or the decline after them, which the round always offers.
     /// `id` names the card or `refund_<amount>`. A refund must equal the
     /// amount this round offers; it cannot choose how much supply to receive.
@@ -1004,8 +999,7 @@ fn name_technology(mut value: Value) -> Result<Value, String> {
 /// reject unknown fields after removing those two framing keys.
 ///
 /// A unit reinforcement card is named without its round, which the segment
-/// states, so each such name in a state's offers or a reinforcement choice is
-/// read as `name@round` before the fields are.
+/// states. Qualify choices here and offers in [`decode_offers`].
 ///
 /// # Errors
 ///
@@ -1025,13 +1019,6 @@ pub fn payload<T: serde::de::DeserializeOwned>(mut value: Value) -> Result<T, ya
 
 /// Appends `@round` to every unit card name a segment holds.
 fn within_round(fields: &mut yaml_serde::Mapping, round: i64) {
-    if let Some(Value::Sequence(offers)) = fields.get_mut("reinforce_offers") {
-        for offer in offers {
-            if let Some(name) = offer.get_mut("name") {
-                qualify_card(name, round);
-            }
-        }
-    }
     for side in ["blue", "red"] {
         let Some(Value::Sequence(actions)) = fields.get_mut(side) else {
             continue;
@@ -1195,11 +1182,8 @@ impl<'a> HeaderSide<'a> {
 #[derive(Serialize)]
 struct OpeningStateSegment<'a> {
     round: i32,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        with = "crate::names::card::many_opt"
-    )]
-    reinforce_pool: Option<Vec<i32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode_state: Option<Value>,
     blue: OpeningStateSide<'a>,
     red: OpeningStateSide<'a>,
 }
@@ -1213,32 +1197,6 @@ struct OpeningStateSide<'a> {
     constructions: &'a [StaticPlacement],
 }
 
-enum StatePool<'a> {
-    Compact(&'a PoolDelta),
-    Expanded(Option<Vec<i32>>),
-}
-
-impl StatePool<'_> {
-    fn is_omitted(&self) -> bool {
-        match self {
-            Self::Compact(delta) => delta.is_empty(),
-            Self::Expanded(members) => members.is_none(),
-        }
-    }
-}
-
-impl Serialize for StatePool<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Self::Compact(delta) => delta.serialize(serializer),
-            Self::Expanded(Some(members)) => {
-                crate::names::card::many::serialize(members, serializer)
-            }
-            Self::Expanded(None) => serializer.serialize_none(),
-        }
-    }
-}
-
 struct MatchRoundSide<'a> {
     side: &'a SideState,
     round: i32,
@@ -1250,10 +1208,8 @@ struct MatchRoundSide<'a> {
 struct StateSegment<'a> {
     round: i32,
     random_state: [u64; 4],
-    #[serde(skip_serializing_if = "StatePool::is_omitted")]
-    reinforce_pool: StatePool<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    reinforce_offers: Option<&'a Offers>,
+    mode_state: Option<Value>,
     #[serde(serialize_with = "serialize_opening_side")]
     blue: MatchRoundSide<'a>,
     #[serde(serialize_with = "serialize_opening_side")]
@@ -1264,12 +1220,11 @@ fn serialize_opening_side<S: serde::Serializer>(
     wrapped: &MatchRoundSide<'_>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
-    let mut opening = wrapped.side.clone();
-    opening.reinforce_choice = None;
+    let opening = wrapped.side;
     match wrapped.format {
         MatchFormat::Compact => opening.serialize(serializer),
         MatchFormat::Expanded => crate::board::serialize_expanded_round_side(
-            &opening,
+            opening,
             wrapped.round,
             wrapped.team,
             serializer,
@@ -1371,15 +1326,81 @@ impl StatedOpening {
     }
 }
 
-/// Raw wire carrier for `reinforce_pool`, preserving the distinction between
-/// omitted, compact delta mapping, and expanded full member sequence without
-/// running reinforcement policy.
+/// Opaque private input. Only the selected mode knows the contents.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum RawReinforcePool {
-    #[default]
-    Omitted,
-    Delta(PoolDelta),
-    Members(Vec<i32>),
+pub struct RawModeState {
+    pub shared: Option<yaml_serde::Mapping>,
+    pub players: [yaml_serde::Mapping; 2],
+}
+
+fn public_side_field(key: &str) -> bool {
+    matches!(
+        key,
+        "random_state"
+            | "reactor_core"
+            | "supply"
+            | "unlocked_units"
+            | "shop"
+            | "blueprints"
+            | "energy_tower_skills"
+            | "tower_strengthen_levels"
+            | "equipments"
+            | "battle_skills"
+            | "next_index"
+            | "perks"
+            | "variants"
+            | "techs"
+            | "units"
+            | "constructions"
+            | "contraptions"
+            | "tech_loadout"
+            | "seed"
+            | "offers"
+    )
+}
+
+impl RawModeState {
+    pub(crate) fn take(fields: &mut yaml_serde::Mapping) -> Result<Self, String> {
+        let mut raw = Self::default();
+        if let Some(value) = fields.remove("mode_state") {
+            let Value::Mapping(shared) = value else {
+                return Err("mode_state must be a mapping".into());
+            };
+            raw.shared = Some(shared);
+        }
+        for (name, extra) in ["blue", "red"].into_iter().zip(&mut raw.players) {
+            if let Some(side) = fields.get_mut(name).and_then(Value::as_mapping_mut) {
+                for (key, value) in std::mem::take(side) {
+                    let field = key
+                        .as_str()
+                        .ok_or_else(|| format!("{name} keys must be strings"))?;
+                    if public_side_field(field) {
+                        side.insert(key, value);
+                    } else {
+                        extra.insert(key, value);
+                    }
+                }
+            }
+        }
+        Ok(raw)
+    }
+}
+
+/// Adds private fields without allowing a mode to shadow even omitted public fields.
+///
+/// # Errors
+/// Rejects reserved names, collisions and non-object sides.
+pub fn insert_private_side(
+    side: &mut serde_json::Value,
+    key: &str,
+    value: serde_json::Value,
+) -> Result<(), String> {
+    let fields = side.as_object_mut().ok_or("expected a side object")?;
+    if public_side_field(key) || fields.contains_key(key) {
+        return Err(format!("reserved side field {key}"));
+    }
+    fields.insert(key.into(), value);
+    Ok(())
 }
 
 /// Structurally parsed match header side (preserving omitted optional fields).
@@ -1428,24 +1449,23 @@ pub struct RawOpeningStateSide {
     pub constructions: Vec<StaticPlacement>,
 }
 
-/// Structurally parsed round-0 opening state segment (preserving explicit
-/// expanded `reinforce_pool` member list if present).
+/// Structurally parsed round-0 opening state segment.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct RawOpeningState {
-    #[serde(default, with = "crate::names::card::many_opt")]
-    pub reinforce_pool: Option<Vec<i32>>,
+    #[serde(skip)]
+    pub mode_state: RawModeState,
     pub blue: RawOpeningStateSide,
     pub red: RawOpeningStateSide,
 }
 
 /// Structurally parsed deployment round (`state` + optional `actions`) with
-/// its raw `reinforce_pool` carrier preserved untouched.
+/// opaque private data.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RawRoundSegment {
     pub round: i32,
     pub state: State,
-    pub raw_reinforce_pool: RawReinforcePool,
+    pub mode_state: RawModeState,
     pub actions: Option<TurnActions>,
 }
 
@@ -1560,7 +1580,13 @@ pub fn parse_raw_match_stream_from_segments(
     }
     let opening_state: Option<RawOpeningState> = stream
         .opening_state
-        .map(|value| payload(value).map_err(|error| error.to_string()))
+        .map(|mut value| {
+            let private =
+                RawModeState::take(value.as_mapping_mut().ok_or("expected opening mapping")?)?;
+            let mut opening: RawOpeningState = payload(value).map_err(|error| error.to_string())?;
+            opening.mode_state = private;
+            Ok::<_, String>(opening)
+        })
         .transpose()
         .map_err(|error| format!("round 0 state segment is not readable: {error}"))?;
     let opening_actions: Option<TurnActions> = stream
@@ -1570,7 +1596,7 @@ pub fn parse_raw_match_stream_from_segments(
         .map_err(|error| format!("round 0 action segment is not readable: {error}"))?;
     let mut rounds = Vec::with_capacity(stream.rounds.len());
     for round in stream.rounds {
-        let (state, raw_reinforce_pool) = parse_raw_round_state(round.state, header.reinforce)
+        let (state, mode_state) = parse_raw_round_state(round.state)
             .map_err(|error| format!("round {} state is not readable: {error}", round.round))?;
         let actions = match round.actions {
             Some(actions) => Some(payload(actions).map_err(|error| {
@@ -1581,7 +1607,7 @@ pub fn parse_raw_match_stream_from_segments(
         rounds.push(RawRoundSegment {
             round: round.round,
             state,
-            raw_reinforce_pool,
+            mode_state,
             actions,
         });
     }
@@ -1595,45 +1621,43 @@ pub fn parse_raw_match_stream_from_segments(
     })
 }
 
-/// Serializes a match as canonical YAML using caller-supplied expanded
-/// `reinforce_pool` member lists when `format == MatchFormat::Expanded`
-/// (zero reinforcement policy execution inside `document`).
+/// Serializes canonical match YAML with mode-supplied private state.
 ///
 /// # Errors
 ///
 /// Returns an error on build mismatch or serialization failure.
-pub fn canonical_yaml_with_pools(
+pub fn canonical_yaml_with_mode_state(
     game: &Match,
     format: MatchFormat,
-    opening_pool: Option<Vec<i32>>,
-    round_pools: &[Option<Vec<i32>>],
+    opening_private: Option<Value>,
+    round_private: &[Option<Value>],
 ) -> Result<String, String> {
-    write_values(&segment_values_with_pools(
+    write_values(&segment_values_with_mode_state(
         game,
         format,
-        opening_pool,
-        round_pools,
+        opening_private,
+        round_private,
     )?)
 }
 
 /// Serializes a match's YAML documents as values using caller-supplied
-/// expanded `reinforce_pool` member lists.
+/// mode state.
 ///
 /// # Errors
 ///
 /// Returns an error on build mismatch or serialization failure.
-pub fn segment_values_with_pools(
+pub fn segment_values_with_mode_state(
     game: &Match,
     format: MatchFormat,
-    opening_pool: Option<Vec<i32>>,
-    round_pools: &[Option<Vec<i32>>],
+    opening_private: Option<Value>,
+    round_private: &[Option<Value>],
 ) -> Result<Vec<Value>, String> {
     crate::compiled_catalog::require_current_build(Some(&game.game_build))?;
-    values_of(&segments_of_with_pools(
+    values_of(&segments_of_with_mode_state(
         game,
         format,
-        opening_pool,
-        round_pools,
+        opening_private,
+        round_private,
     )?)
 }
 
@@ -1759,18 +1783,18 @@ fn opening_side_of<'a>(side: &'a MatchSide, name: &str) -> Result<OpeningStateSi
 }
 
 /// A match's segments, in stream order, using caller-supplied expanded pools.
-fn segments_of_with_pools<'a>(
+fn segments_of_with_mode_state<'a>(
     r#match: &'a Match,
     format: MatchFormat,
-    opening_pool: Option<Vec<i32>>,
-    round_pools: &[Option<Vec<i32>>],
+    opening_private: Option<Value>,
+    round_private: &[Option<Value>],
 ) -> Result<Vec<Segment<'a>>, String> {
     let mut segments = vec![Segment::Match(header_of(r#match, format))];
     if r#match.has_opening {
         segments.push(Segment::State(StateKindSegment::Opening(
             OpeningStateSegment {
                 round: 0,
-                reinforce_pool: opening_pool,
+                mode_state: opening_private,
                 blue: opening_side_of(&r#match.blue, "blue")?,
                 red: opening_side_of(&r#match.red, "red")?,
             },
@@ -1782,15 +1806,13 @@ fn segments_of_with_pools<'a>(
         }));
     }
     for (idx, turn) in r#match.turns.iter().enumerate() {
-        let reinforce_pool = match format {
-            MatchFormat::Compact => StatePool::Compact(&turn.state.reinforce_pool),
-            MatchFormat::Expanded => StatePool::Expanded(round_pools.get(idx).cloned().flatten()),
-        };
         segments.push(Segment::State(StateKindSegment::Round(StateSegment {
             round: turn.round,
             random_state: turn.state.random_state,
-            reinforce_pool,
-            reinforce_offers: turn.state.reinforce_offers.as_ref(),
+            mode_state: round_private
+                .get(idx)
+                .ok_or("missing round mode state")?
+                .clone(),
             blue: MatchRoundSide {
                 side: &turn.state.blue,
                 round: turn.round,
@@ -1821,17 +1843,12 @@ fn segments_of_with_pools<'a>(
     Ok(segments)
 }
 
-/// Structurally deserializes a round `state` segment, preserving whether
-/// `reinforce_pool` was omitted, a compact delta mapping, or an expanded card
-/// member sequence — without running reinforcement compaction policy.
+/// Separates public state and opaque mode fields.
 ///
 /// # Errors
 ///
 /// Returns an error if `sub_effects`, card names, or `State` fields fail parsing.
-pub fn parse_raw_round_state(
-    mut value: Value,
-    reinforce: bool,
-) -> Result<(State, RawReinforcePool), String> {
+pub fn parse_raw_round_state(mut value: Value) -> Result<(State, RawModeState), String> {
     if let Some(fields) = value.as_mapping_mut() {
         let round = fields
             .get(Value::String("round".into()))
@@ -1852,35 +1869,8 @@ pub fn parse_raw_round_state(
             }
         }
     }
-    let pool_key = Value::String("reinforce_pool".into());
-    let had_pool_mapping = value
-        .as_mapping()
-        .and_then(|fields| fields.get(&pool_key))
-        .is_some_and(|val| !val.is_sequence());
-    let expanded = value.as_mapping_mut().and_then(|fields| {
-        fields
-            .get(&pool_key)?
-            .is_sequence()
-            .then(|| fields.remove(&pool_key))?
-    });
-    let raw_members = match expanded {
-        Some(seq) => {
-            if !reinforce {
-                return Err("states reinforce_pool while reinforcements are disabled".into());
-            }
-            let members = crate::names::card::many::deserialize(seq)
-                .map_err(|error| format!("reinforce_pool: {error}"))?;
-            Some(members)
-        }
-        None => None,
-    };
-    let state: State = payload(value).map_err(|error| error.to_string())?;
-    let raw_pool = match raw_members {
-        Some(members) => RawReinforcePool::Members(members),
-        None if had_pool_mapping => RawReinforcePool::Delta(state.reinforce_pool.clone()),
-        None => RawReinforcePool::Omitted,
-    };
-    Ok((state, raw_pool))
+    let private = RawModeState::take(value.as_mapping_mut().ok_or("expected round mapping")?)?;
+    Ok((payload(value).map_err(|error| error.to_string())?, private))
 }
 
 /// A match stream read as the segments it is made of, each checked for its
@@ -2298,7 +2288,7 @@ mod unit_tests {
             result: None,
         };
         let yaml = crate::scope_document(&rules, Some(&refs), || {
-            canonical_yaml_with_pools(&game, MatchFormat::Compact, None, &[None])
+            canonical_yaml_with_mode_state(&game, MatchFormat::Compact, None, &[None])
         })
         .expect("serialize structural match");
 
@@ -2363,7 +2353,7 @@ red:
 kind: state
 round: 1
 random_state: [1, 2, 3, 4]
-reinforce_pool: [tactical_officer, range_optic]
+mode_state: {reinforce: {pool: [tactical_officer, range_optic]}}
 blue:
   random_state: [1, 2, 3, 4]
   reactor_core: 3000
@@ -2393,10 +2383,8 @@ red:
         assert_eq!(raw.header.max_round, None);
         assert!(!raw.header.blue.tech_loadout.is_empty());
         assert!(raw.header.red.tech_loadout.is_empty());
-        // Expanded member list stays RawReinforcePool::Members (no compact_pool run).
-        assert!(matches!(
-            &raw.rounds[0].raw_reinforce_pool,
-            RawReinforcePool::Members(members) if members.len() == 2
-        ));
+        assert!(
+            raw.rounds[0].mode_state.shared.as_ref().unwrap()["reinforce"]["pool"].is_sequence()
+        );
     }
 }

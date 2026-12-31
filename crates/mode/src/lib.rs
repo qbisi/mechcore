@@ -10,6 +10,7 @@ pub mod migrate;
 pub(crate) mod mobility;
 pub mod normalize;
 pub mod opening;
+mod private_state;
 pub mod project;
 pub mod reinforcement;
 pub mod rules;

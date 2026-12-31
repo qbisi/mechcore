@@ -8,7 +8,7 @@ use mechcore_document::layout::{Experience, OilArea, Position, Standing, UnitSou
 use mechcore_document::r#match::{
     Action, Allowances, Match, MatchFormat, MatchSide, NextIndex, Offers, Opening, OpeningOffer,
     PanelSkill, PoolDelta, ReinforceChoice, Release, SideState, SkillTarget, Source, State,
-    StateUnit, Turn, TurnActions, header_value, payload, segments, validate_raw_match_result,
+    StateUnit, Turn, TurnActions, header_value, segments, validate_raw_match_result,
 };
 use mechcore_document::standalone::{DEFAULT_SEED, StandaloneBody};
 use mechcore_document::{names, spelling};
@@ -280,72 +280,89 @@ fn every_action_reads_back_what_it_writes() {
 }
 
 #[test]
-fn offers_pool_changes_and_equipments_validate_and_roundtrip() {
+fn structured_offers_validate_and_roundtrip() {
     let mode = mode();
-    mode.scope(|| {
-        let state_str = |offers: &str| {
-            format!(
-                "random_state: [1, 2, 3, 4]\nreinforce_offers: {offers}\nblue: {{random_state: [1, 2, 3, 4], reactor_core: 0, supply: 0, unlocked_units: [], \
+
+    let state_str = |offers: &str| {
+        format!(
+            "random_state: [1, 2, 3, 4]\nmode_state: {{reinforce: {{offers: {offers}}}}}\nblue: {{random_state: [1, 2, 3, 4], reactor_core: 0, supply: 0, unlocked_units: [], \
                  tower_strengthen_levels: [], next_index: {{unit: 0, contraption: 0}}, units: []}}\n\
                  red: {{random_state: [1, 2, 3, 4], reactor_core: 0, supply: 0, unlocked_units: [], tower_strengthen_levels: [], \
                  next_index: {{unit: 0, contraption: 0}}, units: []}}\n"
-            )
-        };
-        let read: State = yaml_serde::from_str(&state_str(
+        )
+    };
+    let parse = |text: &str| {
+        super::codec::read_round_state(mode, yaml_serde::from_str(text).unwrap(), 42, true)
+    };
+    let read: State = parse(&format!(
+        "round: 2\n{}",
+        state_str(
             "[{type: equipment, name: photon_coating, cost: 0}, \
               {type: commander_skill, name: missile_strike, cost: 50}, \
               {type: supply, name: refund_150, cost: -150}]",
-        ))
+        )
+    ))
+    .unwrap();
+    assert_eq!(
+        read.reinforce_offers,
+        Some(Offers {
+            dealt: vec![1_305_003, 300_001],
+            refund: 150
+        })
+    );
+    let written = mode
+        .scope(|| yaml_serde::to_value(read.reinforce_offers.as_ref().unwrap()))
         .unwrap();
-        assert_eq!(
-            read.reinforce_offers,
-            Some(Offers {
-                dealt: vec![1_305_003, 300_001],
-                refund: 150
-            })
-        );
-        let written = yaml_serde::to_string(&read).unwrap();
-        assert_eq!(yaml_serde::from_str::<State>(&written).unwrap(), read);
+    assert_eq!(
+        mode.scope(|| mechcore_document::r#match::decode_offers(written, 2))
+            .unwrap(),
+        read.reinforce_offers.unwrap()
+    );
 
-        let unit_yaml = format!(
-            "kind: state\nround: 2\n{}",
-            state_str(
-                "[{type: perk, name: super_supply_enhancement, cost: 250}, \
+    let unit_yaml = format!(
+        "kind: state\nround: 2\n{}",
+        state_str(
+            "[{type: perk, name: super_supply_enhancement, cost: 250}, \
                   {type: variant, name: phoenix.mass_produced, cost: 0}, \
                   {type: unit, name: rhino_1x_lv1, unit: rhino, level: 1, squads: 1, cost: 50}, \
                   {type: supply, name: refund_200, cost: -200}]"
-            )
-        );
-        let unit_state: State = payload(yaml_serde::from_str(&unit_yaml).unwrap()).unwrap();
-        let phoenix_mp = mode
-            .rules
-            .ids
-            .variant_id("phoenix", "mass_produced")
-            .unwrap();
-        assert_eq!(
-            unit_state.reinforce_offers,
-            Some(Offers {
-                dealt: vec![10_003, phoenix_mp, 102_115],
-                refund: 200
-            })
-        );
+        )
+    );
+    let unit_state: State = parse(&unit_yaml).unwrap();
+    let phoenix_mp = mode
+        .rules
+        .ids
+        .variant_id("phoenix", "mass_produced")
+        .unwrap();
+    assert_eq!(
+        unit_state.reinforce_offers,
+        Some(Offers {
+            dealt: vec![10_003, phoenix_mp, 102_115],
+            refund: 200
+        })
+    );
 
-        for refused in [
-            "[]",
-            "[{type: supply, name: refund_-1, cost: 1}]",
-            "[{type: supply, name: refund_50, cost: 50}]",
-            "[{type: equipment, name: photon_coating, cost: 0}]",
-            "[{type: equipment, name: photon_coating, cost: 50}, {type: supply, name: refund_50, cost: -50}]",
-            "[{type: officer, name: super_supply_enhancement, cost: 250}, {type: supply, name: refund_50, cost: -50}]",
-            "[{type: perk, name: phoenix.mass_produced, cost: 0}, {type: supply, name: refund_50, cost: -50}]",
-            "[{type: variant, name: super_supply_enhancement, cost: 250}, {type: supply, name: refund_50, cost: -50}]",
-        ] {
-            assert!(
-                yaml_serde::from_str::<State>(&state_str(refused)).is_err(),
-                "{refused}"
-            );
-        }
+    for refused in [
+        "[]",
+        "[{type: supply, name: refund_-1, cost: 1}]",
+        "[{type: supply, name: refund_50, cost: 50}]",
+        "[{type: equipment, name: photon_coating, cost: 0}]",
+        "[{type: equipment, name: photon_coating, cost: 50}, {type: supply, name: refund_50, cost: -50}]",
+        "[{type: officer, name: super_supply_enhancement, cost: 250}, {type: supply, name: refund_50, cost: -50}]",
+        "[{type: perk, name: phoenix.mass_produced, cost: 0}, {type: supply, name: refund_50, cost: -50}]",
+        "[{type: variant, name: super_supply_enhancement, cost: 250}, {type: supply, name: refund_50, cost: -50}]",
+    ] {
+        assert!(
+            parse(&format!("round: 2\n{}", state_str(refused))).is_err(),
+            "{refused}"
+        );
+    }
+}
 
+#[test]
+fn equipment_slots_reject_recovery_tombstones() {
+    let mode = mode();
+    mode.scope(||{
         let unit: StateUnit = yaml_serde::from_str(
             "{name: crawler, index: 0, position: {x: 0, y: -160}, equipments: [heavy_armor, laser_sights]}",
         )
@@ -586,7 +603,7 @@ fn loadouts_and_expanded_reinforce_pool_roundtrip() {
     assert!(compact.contains("tech_loadout: full"));
     assert_eq!(read_match(mode, compact.as_bytes()).unwrap().unwrap(), game);
     let expanded = canonical_match_yaml_with(mode, &game, MatchFormat::Expanded).unwrap();
-    assert_eq!(expanded.matches("reinforce_pool: [").count(), 3);
+    assert_eq!(expanded.matches("pool: [").count(), 3);
     assert_eq!(
         read_match(mode, expanded.as_bytes()).unwrap().unwrap(),
         game
@@ -750,7 +767,7 @@ fn match_problem_json_normalizes_history_and_round_zero() {
     let p0 = match_problem_json(mode, &r#match, 0, Some("solve:r0")).unwrap();
     assert_eq!(p0["ref"], "solve:r0");
     assert!(p0.get("history").is_none());
-    assert!(p0["state"]["reinforce_pool"].is_array());
+    assert!(p0["state"]["mode_state"]["reinforce"]["pool"].is_array());
     let reparsed_r0 = parse_standalone_json_value(mode, &p0["state"]).unwrap();
     assert!(standalone_is_round_opening(mode, &reparsed_r0));
 

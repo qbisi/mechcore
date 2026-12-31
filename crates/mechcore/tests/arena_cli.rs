@@ -111,12 +111,12 @@ for raw in sys.stdin:
     if limits_file.exists():
         assert [limits["timeout"], limits["parallel"]] == json.loads(limits_file.read_text()), limits
 
-    # Problem invariants: expanded tech_loadout & reinforce_pool, pure JSON, neutral across sides.
+    # Problem invariants: expanded tech_loadout & mode_state.reinforce.pool, pure JSON, neutral across sides.
     assert isinstance(st["blue"]["tech_loadout"], dict) and isinstance(st["red"]["tech_loadout"], dict)
     if st.get("reinforce", True):
-        assert isinstance(st["reinforce_pool"], list)
+        assert isinstance(st["mode_state"]["reinforce"]["pool"], list)
     else:
-        assert "reinforce_pool" not in st
+        assert "mode_state" not in st
     assert "name" not in st["blue"] and "elo_score" not in st["blue"]
     pathlib.Path(f"{side}-{n}.json").write_text(json.dumps(prob, sort_keys=True))
 
@@ -185,14 +185,14 @@ for raw in sys.stdin:
             assert bought["red"] == fresh["red"]
             pathlib.Path("trial.json").write_text(json.dumps(full["collect"]))
     else:
-        assert n == 2 and "reinforce_offers" in st
-        offers = st["reinforce_offers"]
+        assert n == 2 and "offers" in st["mode_state"]["reinforce"]
+        offers = st["mode_state"]["reinforce"]["offers"]
         decline = {"type": "choose_reinforce_item", "index": len(offers) - 1, "name": offers[-1]["name"]}
         assert "error" in ask("act", {"context": {"ref": ref}, "actions": {"blue": []}})
         assert "error" in ask("simulate", {"context": {"ref": ref}, "actions": {side: [decline]}})
         both = {s: [decline] for s in ["blue", "red"]}
         handled = ask("act", {"context": {"ref": ref}, "actions": both})["result"]["state"]
-        assert all(handled[s]["reinforce_chosen"] for s in both)
+        assert all(handled[s]["reinforce"]["choice"] == len(offers) - 1 for s in both)
         wrong = {"blue": [{"type": "buy_unit", "name": "crawler"}, decline], "red": [decline]}
         err = ask("act", {"context": {"ref": ref}, "actions": wrong})["error"]
         assert err["data"]["details"] == {"side": "blue", "action_index": 0}
@@ -708,7 +708,7 @@ while True:
             off = st[side]["offers"][0]
             acts = [{"type": "choose_advance_team", "index": 0, "name": off["team"], "specialist": off["specialist"]}]
         else:
-            offers = st.get("reinforce_offers") or []
+            offers = st.get("mode_state", {}).get("reinforce", {}).get("offers") or []
             acts = [{"type": "choose_reinforce_item", "index": len(offers) - 1, "name": offers[-1]["name"]}] if offers else []
         print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"actions": acts}}), flush=True)
 "#;
@@ -811,7 +811,7 @@ while True:
             off = st[side]["offers"][0]
             acts = [{"type": "choose_advance_team", "index": 0, "name": off["team"], "specialist": off["specialist"]}]
         else:
-            offers = st.get("reinforce_offers") or []
+            offers = st.get("mode_state", {}).get("reinforce", {}).get("offers") or []
             acts = [{"type": "choose_reinforce_item", "index": len(offers) - 1, "name": offers[-1]["name"]}] if offers else []
             if r == 3 and side == "red":
                 acts.extend([

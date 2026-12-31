@@ -1049,7 +1049,6 @@ impl StateContext {
                         dst.perks = s.perks;
                         dst.constructions = s.constructions;
                         dst.shop = Some(s.shop);
-                        dst.reinforce_chosen = Some(false);
                     }
                 }
             }
@@ -1905,7 +1904,6 @@ mod tests {
                         constructions: Vec::new(),
                         perks: vec![blue_spec],
                         shop: None,
-                        reinforce_chosen: Some(false),
                         tech_loadout: None,
                     },
                     red: StandaloneOpeningSide {
@@ -1919,7 +1917,6 @@ mod tests {
                         constructions: Vec::new(),
                         perks: vec![red_spec],
                         shop: None,
-                        reinforce_chosen: Some(false),
                         tech_loadout: None,
                     },
                 },

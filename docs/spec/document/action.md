@@ -102,9 +102,9 @@ red: []
 - {type: choose_reinforce_item, index: 4, name: refund_50}
 ```
 
-- 仅在头文件 `reinforce: true` 且该回合存在 `reinforce_offers`（普通回合第 2 回合起）时合法；当 `reinforce: false` 或第 1 回合出现此动作时直接拒绝。
-- 必须在除 `concede` 外的首条决策执行，每回合最多一次；`index` 与 `name` 必须同时匹配 `reinforce_offers` 对应槽位（卡牌名或末尾的 `refund_<amount>` 拒绝项）。
-- 效果：写入 `reinforce_choice`；拿取卡牌时按卡牌价格扣补给（叠加 Perk / 改型即时返利），分别向 `perks`、`variants`、`battle_skills`、`equipments` 发放对象或向棋盘与 `unlocked_units` 发放小队；选择末尾拒绝项则按该回合发牌给出的退款额（由规则包地图或单位增援配置决定，负 `cost` 计为补给收入）增加 `supply`。
+- 仅在头文件 `reinforce: true` 且该回合存在 `mode_state.reinforce.offers`（普通回合第 2 回合起）时合法；当 `reinforce: false` 或第 1 回合出现此动作时直接拒绝。
+- 必须在除 `concede` 外的首条决策执行，每回合最多一次；`index` 与 `name` 必须同时匹配 `mode_state.reinforce.offers` 对应槽位（卡牌名或末尾的 `refund_<amount>` 拒绝项）。
+- 效果：写入 `reinforce.choice`；拿取卡牌时按卡牌价格扣补给（叠加 Perk / 改型即时返利），分别向 `perks`、`variants`、`battle_skills`、`equipments` 发放对象或向棋盘与 `unlocked_units` 发放小队；选择末尾拒绝项则按该回合发牌给出的退款额（由规则包地图或单位增援配置决定，负 `cost` 计为补给收入）增加 `supply`。
 
 ### 2. 商店、编队与科技
 
@@ -254,7 +254,7 @@ stock(R+1) = stock(R) + 本回合增援卡获得 + 本回合军官交付 + 回�
 
 基于起止状态重构常规部署序列时，规范化生成器按以下 12 个固定阶段排出确定性决策序列，同阶段内依次以编队索引、科技 ID、面板槽位索引破平局：
 
-1. 选择部署终态 `reinforce_choice` 对应的增援条目；
+1. 选择部署终态 `reinforce.choice` 对应的增援条目；
 2. 若本回合启用了 `rapid_resupply`，最先激活以固定预算基线；
 3. 回收目标在开局即存在且终态为恢复墓碑的编队/建筑（若升级价格能因库存增强模块降低，回收/升级前先行装配可用模块，回收后模块退回库存）；
 4. 按分配器顺序执行购买（默认落点），并按分配器位置就地处理“购买后即刻回收”的新建编队（每个已分配索引须以存活编队或墓碑收尾）；

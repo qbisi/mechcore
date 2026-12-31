@@ -1229,7 +1229,7 @@ mod tests {
         });
         let expanded_state = yaml.replace("reinforce: false", "reinforce: true").replace(
             "round: 3\n",
-            &format!("round: 3\nreinforce_pool: [{first_card}]\n"),
+            &format!("round: 3\nmode_state: {{reinforce: {{pool: [{first_card}]}}}}\n"),
         );
         assert_eq!(
             super::read_state(mode, expanded_state.as_bytes())
@@ -1251,7 +1251,7 @@ mod tests {
             yaml.replace("buys_remaining: 2", "buys_remaining: -1"),
             yaml.replace(
                 "round: 3\n",
-                &format!("round: 3\nreinforce_pool: [{first_card}]\n"),
+                &format!("round: 3\nmode_state: {{reinforce: {{pool: [{first_card}]}}}}\n"),
             ),
             expanded_state.replace(
                 &format!("[{first_card}]"),

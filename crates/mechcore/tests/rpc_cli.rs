@@ -311,17 +311,17 @@ fn rpc_convert_variants() {
     let s0_exp = &by_id(1)["result"]["state"];
     assert_eq!(by_id(1)["result"]["source_kind"], "match");
     assert_eq!(s0_exp["round"], 0);
-    assert!(s0_exp["reinforce_pool"].is_array());
+    assert!(s0_exp["mode_state"]["reinforce"]["pool"].is_array());
     assert!(s0_exp["blue"]["tech_loadout"].is_object());
     assert!(s0_exp["blue"].get("name").is_none());
 
     let s0_cmp = &by_id(2)["result"]["state"];
-    assert!(s0_cmp.get("reinforce_pool").is_none());
+    assert!(s0_cmp.get("mode_state").is_none());
     assert!(s0_cmp["blue"]["tech_loadout"].is_object());
 
     let s_last = &by_id(3)["result"]["state"];
     assert_eq!(s_last["round"], 2);
-    assert!(s_last["reinforce_offers"].is_array());
+    assert!(s_last["mode_state"]["reinforce"]["offers"].is_array());
     assert!(s_last["blue"]["tower_strengthen_levels"].is_array());
     assert!(s_last["blue"].get("towers").is_none());
     assert!(s_last["blue"]["units"][0].get("size").is_none());
@@ -587,7 +587,7 @@ fn rpc_act_and_chained_simulate() {
         "method": "act",
         "params": {
             "context": {"state": s_last},
-            "actions": {"blue": [{"type": "choose_reinforce_item", "index": s_last["reinforce_offers"].as_array().unwrap().len() - 1, "name": s_last["reinforce_offers"].as_array().unwrap().last().unwrap()["name"]}]}
+            "actions": {"blue": [{"type": "choose_reinforce_item", "index": s_last["mode_state"]["reinforce"]["offers"].as_array().unwrap().len() - 1, "name": s_last["mode_state"]["reinforce"]["offers"].as_array().unwrap().last().unwrap()["name"]}]}
         }
     });
     let act_explicit_empty = json!({
@@ -629,12 +629,16 @@ fn rpc_act_and_chained_simulate() {
     assert!(st2.success());
     let find2 = |id: i64| r2.iter().find(|r| r["id"] == id).unwrap().clone();
     assert_eq!(
-        find2(20)["result"]["state"]["blue"]["reinforce_chosen"],
-        true
+        find2(20)["result"]["state"]["blue"]["reinforce"]["choice"],
+        s_last["mode_state"]["reinforce"]["offers"]
+            .as_array()
+            .unwrap()
+            .len()
+            - 1
     );
     assert_eq!(
-        find2(20)["result"]["state"]["red"]["reinforce_chosen"],
-        false
+        find2(20)["result"]["state"]["red"]["reinforce"]["choice"],
+        -1
     );
     assert_eq!(find2(21)["error"]["code"], -32001);
     assert_eq!(find2(22)["error"]["code"], -32602);
@@ -658,8 +662,8 @@ fn rpc_act_and_chained_simulate() {
     assert!(st3.success());
     let find3 = |id: i64| r3.iter().find(|r| r["id"] == id).unwrap().clone();
     assert_eq!(
-        find3(30)["result"]["state"]["blue"]["reinforce_chosen"],
-        true
+        find3(30)["result"]["state"]["blue"]["reinforce"]["choice"],
+        find2(20)["result"]["state"]["blue"]["reinforce"]["choice"]
     );
 }
 

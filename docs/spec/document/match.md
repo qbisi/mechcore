@@ -145,7 +145,7 @@ red: {reactor_core: -240}
 - **规范紧凑编码**：当本构建支持的标准 1v1 全科技均开启时写为字面量 `"full"`；任意真子集（含空集 `{}`）直接写为按单位 ID 升序、每单位内部按科技 ID 升序的嵌套 YAML 映射 `{unit: [tech, ...]}`（不再使用 Base64url 位图编码）。
 - **展开形态（`mechcore format --expanded`）**：将对局文档中两项可折叠字段同时完整展开，且与紧凑形态可无损往返互转（塔强化维持统一的 `tower_strengthen_levels`；静态实体 `footprint`、塔固定局部坐标与非随机战场技能静态规则参数由 [`rules`](../mechcore/rpc.md#rules请求) 提供）：
   1. 双方 `tech_loadout` 全部按单位 ID 升序、每单位内部按科技 ID 升序写为嵌套 YAML 映射 `{unit: [tech, ...]}`（全科技配置同样完整展开而非写为 `"full"`）；
-  2. 当 `reinforce: true` 时，各回合（含 `round: 0` 开局与 `round >= 1` 常规回合）`state` 中的 `reinforce_pool` 展开为当前活跃普通增援池的完整有序卡牌名列表 `[card_name, ...]`（`round: 0` 为由 `seed` 初始化的初始普通增援池，详见 [state.md](state.md#2-共享随机流与普通增援池)）。
+  2. 当 `reinforce: true` 时，各回合（含 `round: 0` 开局与 `round >= 1` 常规回合）`state` 中的 `mode_state.reinforce.pool` 展开为当前活跃普通增援池的完整有序卡牌名列表 `[card_name, ...]`（`round: 0` 为由 `seed` 初始化的初始普通增援池，详见 [state.md](state.md#2-共享随机流与普通增援池)）。
   由于 `match` 段内开局态不含本回合技能 `release`，`sticky_oil_bomb` 等滞留技能亦属于静态几何，因此 `match` 展开态不再展开任何 `battle_skills[].sub_effects`（详见 [state.md](state.md#4-展开态战场技能与-sub_effects-字段)）。读取器无歧义兼容紧凑与展开两种形态；[`solve.md`](../mechcore/solve.md#问题表达problem) 传递问题时统一采用完整展开形态。原生记录中不属于标准 1v1 赛制的单位（如 Death Knell `2001`、Experimental Death Knell `4001`）在导入时过滤丢弃。
 
 ### 4. 标准 1v1 赛制前提
@@ -178,8 +178,8 @@ mechcore verify <match.yaml>
 1. **全量结构预读**：首先用完整文档类型解析每一段的全部状态字段与动作操作数（包含发牌不直接使用的字段）；缺失必填键、类型错位、未知动作/状态字段、未知技能目标形式均拒绝。
 2. **第 0 回合开局核验**：基于 `seed` 与 `map_id` 直接推算开局（含地图建筑分组与翻转标志），逐项核对 `state(0)` 中双方 4 组 `offers` 顺序及 `constructions` 坐标，并核对 `action(0)` 所选索引与组合一致（不搜寻替代流偏移，支持半途仅单方选队场景）。
 3. **增援发牌核验**：
-   - 当 `reinforce: true` 时：完整对局从第 1 回合起沿共享随机流逐回合连续前进（第 1 回合不发牌），比对后续每回合根级 `random_state`、净池变化 `reinforce_pool`、有序 `reinforce_offers` 及末尾 `refund` 数额；截断对局从首个捕获状态 `state(N)` 携带的检查点开始向后校验（不计入首段 `N` 本身从头派发的偏移，其相对偏移以该检查点为基准）。除流末尾尚无动作的回合外，凡存在发牌的已完成回合均须在对应 `action` 中存在双方的合法 `choose_reinforce_item` 选择（下标与卡名/退款名一致）。
-   - 当 `reinforce: false` 时：校验全流不存在任何 `reinforce_offers`、非空 `reinforce_pool` 与 `choose_reinforce_item`，且共享 `random_state` 保持在开局初始断点不变（报告 0 增援回合、0 检查项）；开局选队与玩家自身随机流校验仍照常执行。
+   - 当 `reinforce: true` 时：完整对局从第 1 回合起沿共享随机流逐回合连续前进（第 1 回合不发牌），比对后续每回合根级 `random_state`、净池变化 `mode_state.reinforce.pool`、有序 `mode_state.reinforce.offers` 及末尾 `refund` 数额；截断对局从首个捕获状态 `state(N)` 携带的检查点开始向后校验（不计入首段 `N` 本身从头派发的偏移，其相对偏移以该检查点为基准）。除流末尾尚无动作的回合外，凡存在发牌的已完成回合均须在对应 `action` 中存在双方的合法 `choose_reinforce_item` 选择（下标与卡名/退款名一致）。
+   - 当 `reinforce: false` 时：校验全流不存在任何 `mode_state.reinforce.offers`、非空 `mode_state.reinforce.pool` 与 `choose_reinforce_item`，且共享 `random_state` 保持在开局初始断点不变（报告 0 增援回合、0 检查项）；开局选队与玩家自身随机流校验仍照常执行。
 
 > 种子发牌校验属于条件一致性检查：在给定每回合前序场面与玩家选择下，确认对局未篡改发牌流与池结果，并不等价于验证回合内部署操作合法性或战斗过程。
 
@@ -252,7 +252,7 @@ $$\text{supply}(R + 1) = \text{supply}(R) - \text{spent}(R) + \text{income}(R + 
 | `offers` | 保持发牌原始顺序（`choose_advance_team.index` 直接对其 0-based 寻址） |
 | `constructions` | 按 `index` 升序 |
 | `tech_loadout` | 紧凑形态在全科技时写 `"full"`，非全科技写按单位 ID 与科技 ID 升序排列的 `{unit: [tech, ...]}` 映射；`--expanded` 恒写为 `{unit: [tech, ...]}` 映射（含全科技） |
-| `reinforce_pool`（各回合 `state`） | 紧凑形态为 `round >= 1` 的 `{removed, added}` 净差值映射（`round: 0` 省略）；`--expanded` 在 `reinforce: true` 时于 `round: 0` 与常规回合均展开为完整卡牌 ID 升序列表 |
+| `mode_state.reinforce.pool`（各回合 `state`） | 紧凑形态为 `round >= 1` 的 `{removed, added}` 净差值映射（`round: 0` 省略）；`--expanded` 在 `reinforce: true` 时于 `round: 0` 与常规回合均展开为完整卡牌 ID 升序列表 |
 
 ### 2. 统一 YAML 拼写规则（三条）
 
@@ -277,7 +277,7 @@ $$\text{supply}(R + 1) = \text{supply}(R) - \text{spent}(R) + \text{income}(R + 
 | 皮肤外观数据 | 仅影响视觉表现，不影响任何规则 |
 | 冗余阵营与领队标志 | 阵营已由 `blue`/`red` 键与列表位置唯一确定 |
 | 局内回合基础补给参数 | 所有标准对战地图共用同一套规则包基础回合收入表 |
-| 顶层空增援占位列表 | 实际牌面已记录于逐回合 `state.reinforce_offers` 中 |
+| 顶层空增援占位列表 | 实际牌面已记录于逐回合 `state.mode_state.reinforce.offers` 中 |
 | 动作与认输时间戳 | 执行顺序已由所处段与列表决定，无规则读取时间戳 |
 | 外部回放文件创建墙上时间 | 对局级语义事实由 `build` 与 `source` 表达 |
 | 撤回、重做与取消技能释放历史 | 文档只保留折叠后的净决策，导出不再回填撤回操作历史 |
