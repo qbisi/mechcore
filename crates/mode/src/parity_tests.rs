@@ -1,4 +1,4 @@
-//! Zero-pack in-memory parity and fail-closed boundary tests for `engine::mode`.
+//! Zero-pack in-memory parity and fail-closed boundary tests for `mechcore-mode`.
 //!
 //! Runs strictly on `mechcore_modpack::testing::sandbox_pack()` and mutated
 //! in-memory `ModPack` fixtures with ZERO disk pack reads and ZERO mode TLS.

@@ -33,10 +33,10 @@
 
 | 模块 | 核心类型 / 入口 | 职责 |
 | :--- | :--- | :--- |
-| 根模块（`engine`） | `MechEngine`、`PackInfo` | 持有共享 `Arc<CompiledRules>` 之上构造的 `Arc<SimulationCatalog>` 与按需绑定的 `StandardMode`：`load_pack`、`load_pack_with_overlays`、`load_resolved_profile`、`from_pack`、`from_pack_json`、`from_pack_json_with_compat`、`from_simulation_catalog`，并将静态规则导出、资产读取、文档解析、模式编排、战斗模拟、战果提取与时间轴计算绑定到显式注入的数据包 |
+| 根模块（`engine`） | `MechEngine`、`PackInfo` | 持有共享 `Arc<CompiledRules>` 之上构造的 `Arc<SimulationCatalog>` 与单模式时复用的 `StandardMode`：`load_pack`、`load_pack_with_overlays`、`load_resolved_profile`、`from_pack`、`from_pack_json`、`from_pack_json_with_compat`、`from_simulation_catalog`，并将静态规则导出、资产读取、文档解析、模式编排、战斗模拟、战果提取与时间轴计算绑定到显式注入的数据包 |
 | `document` | `DocumentKind`、`identify`、`read_file` | 纯数据包无关的文档内容识别（委托 `mechcore-document::identify`）与流式文件读取 |
 | `assets` / `pack_profile` | 子模块重导出（`mechcore_modpack::{assets, pack_profile}`） | `ModPack` 视觉/本地化资产清单与声明式 Profile 解析，保持在子模块命名空间下不向根模块平铺 |
-| `mode` / `rules` / `coverage` | `StandardMode`、`mode::*`、`rules::*`、`coverage` | 严格隔离的标准 1v1 对局策略模块（仅依赖 `mechcore-modpack` 与 `mechcore-document`，不持有引擎会话、仿真或录制依赖，作为未来独立 `mechcore-mode` crate 的提取入口）：经济、开局、增援、落点、单步/统一部署转移（`ShopPrice`、`BoardGeometry`、`SideDeployer`、终局判定）、状态投影与历史对局迁移；`coverage` 提供对局回放覆盖率诊断 |
+| `mode` / `rules` / `coverage` | `StandardMode`、`mode::*`、`rules::*`、`coverage` | 通过 `mode` 重导出 `mechcore-mode` 的标准 1v1 对局策略。该 crate 仅依赖 `mechcore-modpack` 与 `mechcore-document` 两个工作区成员，负责经济、开局、增援、落点、单步/统一部署转移（`ShopPrice`、`BoardGeometry`、`SideDeployer`、终局判定）、状态投影与历史对局迁移；`coverage` 提供对局回放覆盖率诊断 |
 | `side` | `Side` | 1v1 双方阵营枚举（`Blue` / `Red`），统一席位索引与镜像部署标记 |
 | `state` | `StateContext`、`ActActions`、`RawActActions`、`ActResult`、`PreparedFight`、`PreparedCombat`、`AdvanceOptions`、`StatelessAdvance`、`MatchGame`、`MatchOptions`、`AdvanceResult` | 单回合无状态部署上下文（单边校验委托 `SideDeployer`，支持类型化与原始 JSON 动作步进/战前准备）、无状态跨回合战斗结算推进（`StateContext::advance` / `MechEngine::advance`）与整场对局开局发牌/推进 |
 | `simulate` | `ObservationOutput`、`ObservationPlan`、`SimulationOptions`、`SimulationResult`、`SimulationComparison`、`Parallelism`、`Record` | 全路径支持协作式取消（`&AtomicBool`）的战斗模拟选项与输出类型；模拟、录制比对与观测计划执行统一经由 `MechEngine` 门面调用 |
@@ -48,7 +48,7 @@
 
 ## 显式数据包门面（`MechEngine`）
 
-`MechEngine` 统一编译单份不可变静态规则 `Arc<CompiledRules>`，并以此共享构造 `Arc<SimulationCatalog>` 与按需绑定的 `StandardMode`（独立 `Layout`/`Fight` 入口不依赖模式即可运行），是所有上层宿主（`mechcore` CLI、外部 Rust 集成方）的统一入口：
+`MechEngine` 统一编译单份不可变静态规则 `Arc<CompiledRules>`，并以此共享构造 `Arc<SimulationCatalog>` 与单模式时复用的 `StandardMode`（独立 `Layout`/`Fight` 入口不依赖模式即可运行），是所有上层宿主（`mechcore` CLI、外部 Rust 集成方）的统一入口：
 
 - **构造与叠加**：
   - `MechEngine::load_pack(path)`：从磁盘 `ModPack` 目录或 `.mpack` 归档（见 [`pack.md`](../modpack/pack.md)）加载并编译；

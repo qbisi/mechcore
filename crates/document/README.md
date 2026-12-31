@@ -21,7 +21,7 @@ This crate owns
 
 Standard-match policy (`economy`, `opening`, `reinforcement`, `landing`,
 `mobility`, `transition`, `rules`, `project`, `normalize`, match migration)
-lives in `mechcore-engine::mode` (`crates/engine/src/mode/`), not here.
+lives in [mechcore-mode](../mode/README.md).
 
 [layout.md](../../docs/spec/document/layout.md),
 [fight.md](../../docs/spec/document/fight.md),

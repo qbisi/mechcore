@@ -3,7 +3,7 @@
 //! [`CompiledRules`] owns every mode-independent static index, physical map,
 //! entity catalog entry, skill/tactic table, experience/reactor-damage table,
 //! resolved movement state machine, and compiled behavior IR set. Consumers
-//! (`document`, `simulation`, `mcfr`, and `engine::mode`) share a single
+//! (`document`, `simulation`, `mcfr`, and `mechcore-mode`) share a single
 //! `Arc<CompiledRules>` without re-compiling behaviors or selecting a mode.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};

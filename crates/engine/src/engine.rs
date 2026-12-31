@@ -75,12 +75,14 @@ struct ExportedAssetsRef<'a> {
     i18n: &'a BTreeMap<String, Value>,
 }
 
+type ModeSelection = std::result::Result<Arc<StandardMode>, String>;
+
 /// Top-level pack-bound engine facade holding a compiled [`SimulationCatalog`]
 /// and optional single-mode [`StandardMode`] context.
 #[derive(Clone, Debug)]
 pub struct MechEngine {
     simulation: Arc<SimulationCatalog>,
-    mode: std::result::Result<Arc<StandardMode>, String>,
+    mode: ModeSelection,
     assets: AssetSource,
 }
 
@@ -137,20 +139,13 @@ impl MechEngine {
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] if compilation fails.
     pub fn from_pack(pack: &ModPack) -> Result<Self> {
-        let rules = pack.try_compiled_rules().map_err(Error::refused)?;
-        StandardMode::validate_all_modes(&rules).map_err(Error::refused)?;
-        let simulation = SimulationCatalog::from_compiled_rules(Arc::clone(&rules))
-            .map(Arc::new)
-            .map_err(|error| Error::refused(error.to_string()))?;
-        let mode = StandardMode::from_compiled_rules(rules).map(Arc::new);
-        Ok(Self {
-            simulation,
-            mode,
-            assets: AssetSource::Pack {
+        Self::compile_pack(
+            pack,
+            AssetSource::Pack {
                 pack: Arc::new(pack.clone()),
                 loaded: Arc::new(OnceLock::new()),
             },
-        })
+        )
     }
 
     /// Compiles a [`MechEngine`] from in-memory `ModPack` v2 JSON strings
@@ -190,26 +185,38 @@ impl MechEngine {
             aliases_json,
         )
         .map_err(Error::refused)?;
+        Self::compile_pack(&pack, AssetSource::Inline(None))
+    }
+
+    fn compile_pack(pack: &ModPack, assets: AssetSource) -> Result<Self> {
         let rules = pack.try_compiled_rules().map_err(Error::refused)?;
-        StandardMode::validate_all_modes(&rules).map_err(Error::refused)?;
-        let simulation = SimulationCatalog::from_compiled_rules(Arc::clone(&rules))
+        let mode = Self::bind_modes(&rules).map_err(Error::refused)?;
+        let simulation = SimulationCatalog::from_compiled_rules(rules)
             .map(Arc::new)
             .map_err(|error| Error::refused(error.to_string()))?;
-        let mode = StandardMode::from_compiled_rules(rules).map(Arc::new);
         Ok(Self {
             simulation,
             mode,
-            assets: AssetSource::Inline(None),
+            assets,
         })
+    }
+
+    // Reject invalid declarations at load time. Defer missing/ambiguous selection
+    // errors until a match operation actually needs a mode.
+    fn bind_modes(rules: &Arc<CompiledRules>) -> std::result::Result<ModeSelection, String> {
+        if let Ok(Some((slug, _))) = rules.rules.single_mode() {
+            let mode = StandardMode::from_mode(Arc::clone(rules), slug)
+                .map_err(|error| format!("mode {slug:?}: {error}"))?;
+            return Ok(Ok(Arc::new(mode)));
+        }
+        StandardMode::validate_all_modes(rules)?;
+        Ok(StandardMode::from_compiled_rules(Arc::clone(rules)).map(Arc::new))
     }
 
     /// Wraps an already-compiled [`SimulationCatalog`].
     #[must_use]
     pub fn from_simulation_catalog(simulation: Arc<SimulationCatalog>) -> Self {
-        let rules = &simulation.rules;
-        let mode = StandardMode::validate_all_modes(rules)
-            .and_then(|()| StandardMode::from_compiled_rules(Arc::clone(rules)))
-            .map(Arc::new);
+        let mode = Self::bind_modes(&simulation.rules).unwrap_or_else(Err);
         Self {
             simulation,
             mode,
@@ -1084,6 +1091,38 @@ pub fn bundle_pack_dir(
 #[cfg(test)]
 mod rules_sharing_tests {
     use super::*;
+
+    #[test]
+    fn ambiguous_selection_defers_only_valid_modes() {
+        let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
+        let mut extra = pack.rules.modes["standard_1v1"].clone();
+        Arc::make_mut(&mut pack.rules)
+            .modes
+            .insert("second".into(), extra.clone());
+        let engine = MechEngine::from_pack(&pack).unwrap();
+        assert!(
+            engine
+                .mode()
+                .unwrap_err()
+                .to_string()
+                .contains("multiple modes")
+        );
+
+        extra.opening.scenario_defaults.centers = None;
+        Arc::make_mut(&mut pack.rules)
+            .modes
+            .insert("second".into(), extra);
+        for multiple in [true, false] {
+            if !multiple {
+                Arc::make_mut(&mut pack.rules).modes.remove("standard_1v1");
+            }
+            let error = MechEngine::from_pack(&pack).unwrap_err().to_string();
+            assert!(
+                error.contains("second") && error.contains("centers"),
+                "{error}"
+            );
+        }
+    }
 
     #[test]
     fn engine_shares_one_compiled_rules_arc_and_isolates_parallel_packs() {

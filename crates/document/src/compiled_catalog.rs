@@ -6,7 +6,7 @@
 //! live in [`mechcore_modpack::CompiledRules`]. Pure static `Layout` and
 //! `Fight` entry points run under [`scope_rules`] without selecting any mode.
 //! Match-mode policy (`economy`, `opening`, `reinforcement`, `transition`,
-//! `rules`, `project`, `normalize`, match migration) lives in `mechcore-engine::mode`.
+//! `rules`, `project`, `normalize`, match migration) lives in `mechcore-mode`.
 
 use std::cell::RefCell;
 use std::sync::Arc;

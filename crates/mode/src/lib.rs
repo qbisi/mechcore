@@ -1,13 +1,5 @@
-//! Standard 1v1 match mode policy (future `mechcore-mode` extraction boundary).
-//!
-//! This module is intentionally isolated from the rest of `mechcore-engine`:
-//! it depends ONLY on `mechcore-modpack` static rules, `mechcore-document`
-//! structural types/codecs, and its own submodules — never on `MechEngine`,
-//! `SimulationCatalog`, `FrameSink`, `mechcore-mcfr`, `mechcore-simulation`,
-//! timeline, RPC, or CLI code.
-//!
-//! Every policy operation receives an explicit `&StandardMode` (or its static
-//! `&CompiledRules`) rather than reading mode state from thread-local storage.
+//! Standard 1v1 match policy. Each operation receives an explicit mode or
+//! shared static rules. The host runs combat and supplies its outcome.
 
 pub mod codec;
 pub mod economy;
