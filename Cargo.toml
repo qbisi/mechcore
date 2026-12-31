@@ -42,16 +42,32 @@ yaml-rust2 = { version = "0.13.2", default-features = false }
 yaml_serde = "0.10"
 zip = { version = "9", default-features = false }
 
-# Daily development and `cargo test` profile: keep assertions, overflow checks,
-# incremental compilation, and line-table backtraces, while applying light
-# optimization to workspace crates and full optimization to third-party
-# dependencies so simulation tests stay fast.
+# Daily development and `cargo test` profile: keep workspace compilation fast
+# (`opt-level = 0`, `debug = "line-tables-only"`) while optimizing only small,
+# fast-to-compile hashing and compression crates so tests stay quick without
+# forcing `-O3` LLVM codegen across heavy dependencies (`starlark`, `parquet`,
+# proc-macros) on cold CI builds.
 [profile.dev]
-opt-level = 1
+opt-level = 0
 debug = "line-tables-only"
 
-[profile.dev.package."*"]
-opt-level = 3
+[profile.dev.package.blake3]
+opt-level = 2
+
+[profile.dev.package.crc32fast]
+opt-level = 2
+
+[profile.dev.package.flate2]
+opt-level = 2
+
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+
+[profile.dev.package.sha2]
+opt-level = 2
+
+[profile.dev.package.zlib-rs]
+opt-level = 2
 
 [profile.release]
 codegen-units = 1

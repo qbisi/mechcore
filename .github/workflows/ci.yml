@@ -113,33 +113,12 @@ jobs:
       - name: Lints
         run: cargo clippy --workspace --all-targets --features mechcore-engine/timeline -- -D warnings
 
-      - name: Feature matrix
-        run: |
-          cargo check -p mechcore-modpack --no-default-features
-          cargo check -p mechcore-modpack --no-default-features --features archive-memory
-          cargo check -p mechcore-modpack --no-default-features --features archive
-          cargo check -p mechcore-document --no-default-features
-          cargo check -p mechcore-mode --no-default-features
-          cargo check -p mechcore-mcfr --no-default-features
-          cargo check -p mechcore-mcfr --no-default-features --features archive
-          cargo check -p mechcore-simulation --no-default-features
-          cargo check -p mechcore-simulation --no-default-features --features parallel
-          cargo check -p mechcore-engine --no-default-features
-          cargo check -p mechcore-engine --no-default-features --features timeline
-          cargo check -p mechcore-engine --no-default-features --features archive,parallel,timeline
-          cargo clippy -p mechcore --no-default-features -- -D warnings
-          cargo test -p mechcore --no-default-features --bins
-          cargo check -p mechcore --no-default-features --features query
-          cargo check -p mechcore --no-default-features --features rpc
-          cargo check -p mechcore --no-default-features --features sql-format
-          cargo check -p mechcore --no-default-features --features parallel
-
       - name: Tests (workspace)
         run: cargo test --workspace --features mechcore-engine/timeline
 
       - name: Pack conformance (default Mechabellum pack)
         if: hashFiles('packs/mechabellum/pack.yaml') != ''
-        run: MECHCORE_CONFORMANCE_PACK=packs/mechabellum cargo test -p mechcore-engine --features archive,timeline --test pack_conformance
+        run: MECHCORE_CONFORMANCE_PACK=packs/mechabellum cargo test --workspace --features mechcore-engine/timeline -p mechcore-engine --test pack_conformance
 
       # What the next run builds again anyway is not worth storing: the cache
       # keeps the dependencies alone.
@@ -158,6 +137,47 @@ jobs:
             ~/.cargo/git/db
             target
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  # Does every optional Cargo feature combination check cleanly without forcing
+  # a second full codegen pass inside `test`. Reads `test`'s master cache
+  # without writing a duplicate cache entry.
+  features:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-test-lean-v2-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-test-lean-v2-${{ runner.os }}-
+
+      - name: Feature matrix
+        run: |
+          cargo check -p mechcore-modpack --no-default-features
+          cargo check -p mechcore-modpack --no-default-features --features archive-memory
+          cargo check -p mechcore-modpack --no-default-features --features archive
+          cargo check -p mechcore-document --no-default-features
+          cargo check -p mechcore-mode --no-default-features
+          cargo check -p mechcore-mcfr --no-default-features
+          cargo check -p mechcore-mcfr --no-default-features --features archive
+          cargo check -p mechcore-simulation --no-default-features
+          cargo check -p mechcore-simulation --no-default-features --features parallel
+          cargo check -p mechcore-engine --no-default-features
+          cargo check -p mechcore-engine --no-default-features --features timeline
+          cargo check -p mechcore-engine --no-default-features --features archive,parallel,timeline
+          cargo clippy -p mechcore --no-default-features --bins -- -D warnings
+          cargo check -p mechcore --no-default-features --bins --profile test
+          cargo check -p mechcore --no-default-features --features query
+          cargo check -p mechcore --no-default-features --features rpc
+          cargo check -p mechcore --no-default-features --features sql-format
+          cargo check -p mechcore --no-default-features --features parallel
 
   # Does the release binary still answer what the repository claims: every
   # fixture and every gameless script. A different question from the test
