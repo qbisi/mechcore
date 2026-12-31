@@ -1,0 +1,18 @@
+skill
+param damage_rate_per_kill: rate
+var kills: integer
+initial active
+emp_policy explicit
+
+state active {
+    overlay scaled_stat_modifiers(damage_rate_per_counter: damage_rate_per_kill, source: kills)
+    on hit_target_killed -> active {
+        kills += 1
+    }
+    on slot_reset if guard.slot_is(slot: main) -> active {
+        kills = 0
+    }
+    on fight_end -> active {
+        kills = 0
+    }
+}

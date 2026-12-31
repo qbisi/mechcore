@@ -1,0 +1,11 @@
+skill
+param clear_radius: meters
+param add_collision_radius: boolean
+initial active
+emp_policy suspend
+
+state active {
+    on post_collision_tick if guard.odd_tick() -> active {
+        clear_terrain(radius: clear_radius, add_collision_radius, kinds: [fire, fog, acid])
+    }
+}

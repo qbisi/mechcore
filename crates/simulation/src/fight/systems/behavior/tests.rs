@@ -313,11 +313,26 @@ fn charged_damage_reduction_depletes_same_tick_and_emp_preserves_charges() {
 #[test]
 fn hit_counter_spawns_temporary_shields_on_linear_schedule() {
     let mut draft = PackDraft::sandbox();
-    draft.behavior_tech(
-        "guardian",
-        "accum_dome",
-        r#"{"initial":"charging","states":{"charging":{"on_enter":[{"kind":"set_counter","value":2}]},"exhausted":{}},"transitions":[{"from":"charging","on":"on_primary_hit","guard":{"kind":"all","guards":[{"kind":"counter","op":"le","value":1},{"kind":"cycles","op":"lt","value":2}]},"actions":[{"kind":"spawn_temporary_shield","radius":40,"energy":[1000,2000,3000,4000,5000,6000,7000,8000,9000]},{"kind":"add_cycles","by":1},{"kind":"set_counter_linear","base":2,"step":3}],"to":"charging"},{"from":"charging","on":"on_primary_hit","guard":{"kind":"all","guards":[{"kind":"counter","op":"gt","value":1},{"kind":"cycles","op":"lt","value":2}]},"actions":[{"kind":"add_counter","by":-1}],"to":"charging"},{"from":"charging","on":"on_primary_hit","guard":{"kind":"cycles","op":"ge","value":2},"to":"exhausted"}]}"#,
-    );
+    let template=mechcore_modpack::testing::parse_fsm("skill
+        var remaining: integer
+        var spawns: integer
+        initial charging
+        state charging {
+            enter remaining = 2
+            on primary_hit if remaining <= 1 && spawns < 2 -> charging {
+                spawn_temporary_shield(radius: 40, energy: [1000,2000,3000,4000,5000,6000,7000,8000,9000])
+                spawns += 1
+                remaining = 2 + spawns * 3
+            }
+            on primary_hit if remaining > 1 && spawns < 2 -> charging {remaining -= 1}
+            on primary_hit if spawns >= 2 -> exhausted
+        }
+        state exhausted {}
+    ");
+    draft.rules_mut(|rules| {
+        rules.behaviors.insert("dome".into(), template);
+    });
+    draft.behavior_tech("guardian", "accum_dome", r#"{"template":"dome"}"#);
     let catalog = draft.compile();
     let mut sim = LayoutDraft::new()
         .blue_tech("guardian", &["accum_dome"])
@@ -339,7 +354,7 @@ fn hit_counter_spawns_temporary_shields_on_linear_schedule() {
         (snaps[0].energy.maximum, snaps[0].radius, snaps[0].owner),
         (2_000, 40_i64 << 32, None)
     );
-    assert_eq!(sim.behaviors.instances[&id][0].counter, 5);
+    assert_eq!(sim.behaviors.instances[&id][0].locals.get(0), 5);
 
     for _ in 0..4 {
         sim.on_behaviors_primary_hit(id).unwrap();
@@ -1605,4 +1620,30 @@ fn reborn_equipment_behavior_withdraws_preserved_death_stats_without_doubling_or
     leak_sim.actors.get_mut(&lid).unwrap().life = 25_000;
     leak_sim.on_behaviors_unit_reborn(lid).unwrap();
     assert_eq!(stats_of(&leak_sim, lid), (25_000, 2_500, 0));
+}
+
+#[test]
+fn named_locals_have_independent_storage_saturate_and_preview_without_advancing() {
+    use mechcore_modpack::behaviors::{Arithmetic, LocalType, Operand};
+    for width in [3, 7] {
+        let mut locals = super::Locals::new(width);
+        let last = width - 1;
+        locals.assign(last, &Operand::Constant(i64::from(i32::MAX)));
+        let add = Operand::Binary(
+            Arithmetic::Add,
+            LocalType::Integer,
+            Box::new(Operand::Slot(last)),
+            Box::new(Operand::Constant(1)),
+        );
+        assert_eq!(locals.eval(&add), i64::from(i32::MAX));
+        assert_eq!(
+            locals.eval(&Operand::Next(0)),
+            super::NATIVE_LOGIC_DELTA_Q32
+        );
+        assert_eq!(locals.get(0), 0);
+        locals.assign(0, &Operand::Next(0));
+        assert_eq!(locals.get(0), super::NATIVE_LOGIC_DELTA_Q32);
+        locals.clear();
+        assert_eq!((locals.get(0), locals.get(last)), (0, 0));
+    }
 }

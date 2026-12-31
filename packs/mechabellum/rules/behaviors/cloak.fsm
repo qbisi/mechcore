@@ -1,0 +1,90 @@
+skill
+param enter_delay: seconds
+param exit_delay: seconds
+timer entering_time
+timer leaving_time
+initial uninit
+emp_policy explicit
+
+let can_hide = guard.main_searcher_active()
+    && !guard.target_distance(target: nearest, metric: edge2d, op: le, to_main_range: true)
+
+rule unit_joined {
+    on unit_joined if guard.from_travel() -> none {
+        entering_time = enter_delay
+        leaving_time = 0s
+    }
+    on unit_joined -> none {
+        entering_time = 0s
+        leaving_time = 0s
+    }
+}
+
+rule emp_enabled {
+    on emp_enabled -> none
+}
+
+state uninit {
+    on fight_start -> entering {
+        entering_time = enter_delay
+        leaving_time = 0s
+    }
+    use unit_joined
+}
+
+state none {
+    use unit_joined
+    on pre_step if !guard.emp_disabled() && can_hide -> entering
+    use emp_enabled
+}
+
+state entering {
+    use unit_joined
+    on pre_step if !guard.emp_disabled() && can_hide && entering_time.next >= enter_delay -> cloaked {
+        entering_time = 0s
+    }
+    on pre_step if !guard.emp_disabled() && can_hide -> entering {
+        advance entering_time
+    }
+    on pre_step if !guard.emp_disabled() -> entering {
+        entering_time = 0s
+    }
+    on slot_blow_committed -> entering {
+        entering_time = 0s
+    }
+    on emp_disabled -> entering {
+        entering_time = 0s
+    }
+    use emp_enabled
+    on death -> entering {
+        entering_time = 0s
+    }
+}
+
+state cloaked {
+    overlay visibility(visibility: disappear)
+    use unit_joined
+    on pre_step if !guard.emp_disabled() && !can_hide -> leaving {
+        leaving_time = 0s
+    }
+    on slot_blow_committed -> leaving {
+        leaving_time = 0s
+    }
+    on emp_disabled -> leaving {
+        leaving_time = 0s
+    }
+    use emp_enabled
+    on death -> none
+}
+
+state leaving {
+    overlay visibility(visibility: disappear)
+    use unit_joined
+    on pre_step if leaving_time.next >= exit_delay -> none {
+        leaving_time = 0s
+    }
+    on pre_step -> leaving {
+        advance leaving_time
+    }
+    use emp_enabled
+}

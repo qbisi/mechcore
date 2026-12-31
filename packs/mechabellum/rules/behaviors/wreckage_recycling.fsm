@@ -1,0 +1,14 @@
+skill
+param window: seconds
+param distance: meters
+param main_skill: boolean
+param extra_skill: boolean
+initial tracking
+emp_policy suspend
+
+state tracking {
+    on hit_target_died if guard.life_below_max()
+        && guard.hit_context(main_skill, extra_skill, max_window: window, max_distance: distance) -> tracking {
+        recycle_wreckage_heal()
+    }
+}

@@ -110,7 +110,10 @@ struct CompiledCommonEffects {
     rvo_team_group: bool,
     damage_rules: Vec<CompiledDamageRule>,
     squad_links: Vec<CompiledSquadLink>,
-    behaviors: Vec<(Option<std::sync::Arc<str>>, CompiledBehavior)>,
+    behaviors: Vec<(
+        Option<std::sync::Arc<str>>,
+        std::sync::Arc<CompiledBehavior>,
+    )>,
     shields: Vec<CompiledShieldEffect>,
     buff_triggers: Vec<CompiledBuffTrigger>,
     buff_immunities: Vec<CompiledBuffImmunity>,
@@ -303,7 +306,10 @@ struct CompiledEquipment {
 #[derive(Debug, Clone, Default)]
 struct CompiledSpecialistBody {
     unit_modifiers: Vec<CompiledStatModifier>,
-    behaviors: Vec<(Option<std::sync::Arc<str>>, CompiledBehavior)>,
+    behaviors: Vec<(
+        Option<std::sync::Arc<str>>,
+        std::sync::Arc<CompiledBehavior>,
+    )>,
     flank_travel_time_rate: i64,
     mine_damage_rate: i64,
     shield_energy_rate: i64,
@@ -1348,7 +1354,13 @@ fn compile_behavior_effect(
     beh: &BehaviorEffect,
     compiled: Option<&CompiledBehavior>,
     doc: &CompiledCatalog,
-) -> std::result::Result<(Option<std::sync::Arc<str>>, CompiledBehavior), String> {
+) -> std::result::Result<
+    (
+        Option<std::sync::Arc<str>>,
+        std::sync::Arc<CompiledBehavior>,
+    ),
+    String,
+> {
     let compiled =
         compiled.ok_or_else(|| format!("{who} effect[{idx}]: missing pre-compiled behavior IR"))?;
     validate_behavior_terrain_buffs(who, compiled, doc)?;
@@ -1356,7 +1368,7 @@ fn compile_behavior_effect(
         BehaviorEffect::Template(t) => Some(std::sync::Arc::<str>::from(t.template.as_str())),
         BehaviorEffect::Inline(_) => None,
     };
-    Ok((template, compiled.clone()))
+    Ok((template, std::sync::Arc::new(compiled.clone())))
 }
 
 fn compile_specialist_effects(

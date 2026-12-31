@@ -71,35 +71,7 @@
       "effects": [
         {
           "type": "behavior",
-          "initial": "armed",
-          "emp_policy": "suspend",
-          "states": {
-            "armed": {}
-          },
-          "transitions": [
-            {
-              "from": "armed",
-              "on": "on_death",
-              "actions": [
-                {
-                  "kind": "spawn_terrain",
-                  "terrain": "acid",
-                  "radius": 9,
-                  "rounds": 1,
-                  "buff": {
-                    "slug": "acid_pool_debuff",
-                    "duration": 1,
-                    "step_time": 0.5,
-                    "debuff": true,
-                    "amplify_damage_rate": 1.5,
-                    "life_change_rate": -0.015,
-                    "clear_on_emp": true
-                  }
-                }
-              ],
-              "to": "armed"
-            }
-          ]
+          "template": "acidic_explosion"
         }
       ]
     },

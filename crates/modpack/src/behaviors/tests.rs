@@ -217,7 +217,21 @@ fn charged_damage_reduction_and_hit_counter_shield_templates_compile_and_reject_
         ),
         (
             "hit_counter_spawn_shield",
-            r#"{"params":{"first_hits":"integer","hits_step":"integer","max_spawns":"integer","radius":"meters","energy":"integer_curve"},"initial":"counting","emp_policy":"suspend","states":{"counting":{"on_enter":[{"kind":"set_counter","value":{"param":"first_hits"}}]},"exhausted":{}},"transitions":[{"from":"counting","on":"on_primary_hit","guard":{"kind":"all","guards":[{"kind":"counter","op":"le","value":1},{"kind":"cycles","op":"lt","value":{"param":"max_spawns"}}]},"actions":[{"kind":"spawn_temporary_shield","radius":{"param":"radius"},"energy":{"param":"energy"}},{"kind":"add_cycles","by":1},{"kind":"set_counter_linear","base":{"param":"first_hits"},"step":{"param":"hits_step"}}],"to":"counting"},{"from":"counting","on":"on_primary_hit","guard":{"kind":"counter","op":"gt","value":1},"actions":[{"kind":"add_counter","by":-1}],"to":"counting"}]}"#,
+            &dsl::parse(
+                "skill param first_hits: integer param hits_step: integer param max_spawns: integer
+                param radius: meters param energy: integer_curve
+                var hits: integer var spawns: integer initial counting
+                state counting {
+                    enter hits = first_hits
+                    on primary_hit if hits <= 1 && spawns < max_spawns -> counting {
+                        spawn_temporary_shield(radius, energy)
+                        spawns += 1
+                        hits = first_hits + spawns * hits_step
+                    }
+                }",
+            )
+            .unwrap()
+            .to_string(),
         ),
     ]);
 
@@ -633,5 +647,21 @@ fn slot_reloading_guard_compiles_on_slot_pre_update_and_fails_closed_elsewhere()
             err.contains("slot_reloading guard is only valid on on_slot_pre_update"),
             "{bad_hook}: {err}"
         );
+    }
+}
+
+#[test]
+fn scaled_stat_modifiers_reject_conflicting_named_and_legacy_sources() {
+    for overlays in [
+        r#"[{"type":"scaled_stat_modifiers","source":"kills","damage_rate_per_counter":0.1},{"type":"scaled_stat_modifiers","damage_rate_per_counter":0.2}]"#,
+        r#"[{"type":"scaled_stat_modifiers","damage_rate_per_counter":0.2},{"type":"scaled_stat_modifiers","source":"kills","damage_rate_per_counter":0.1}]"#,
+        r#"[{"type":"scaled_stat_modifiers","source":"kills","damage_rate_per_counter":0.1},{"type":"scaled_stat_modifiers","source":"other","damage_rate_per_counter":0.2}]"#,
+    ] {
+        let tpl: BehaviorTemplateSpec = serde_json::from_str(&format!(
+            r#"{{"variables":{{"kills":"integer","other":"integer"}},"initial":"active","states":{{"active":{{"overlays":{overlays}}}}},"transitions":[]}}"#
+        ))
+        .unwrap();
+        let err = tpl.validate("conflict_scaled").unwrap_err();
+        assert!(err.contains("conflicting scaled sources"), "{err}");
     }
 }

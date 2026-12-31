@@ -1,0 +1,27 @@
+skill
+initial dormant
+emp_policy explicit
+
+state dormant {
+    on preemptive_check if !guard.has_permanent_preemption()
+        && !guard.emp_disabled()
+        && guard.life_ratio(op: le, value: 0.5) -> active {
+        try_preempt(slot: scorching_charge, mode: permanent)
+        clear_command()
+        set_motion_driver(slot: scorching_charge)
+        reset_slot(slot: scorching_charge)
+        enter_motion_idle()
+        apply_self_buff(
+            buff: {
+                slug: scorching_charge_rush,
+                duration: permanent,
+                step_time: 0.5,
+                invincible: true,
+                move_speed_value: 60,
+            }
+        )
+    }
+}
+
+state active {
+}

@@ -18,7 +18,7 @@
 
 - [`unit.md`](unit.md)：定义 `rules/entities/{units,structures,contraptions}/` 中单位、建筑与装置的静态战斗与经济配置，以及内联 `skill_slots` 与 `technologies`；
 - [`skills.md`](skills.md)：定义内联技能管线（`SkillSpec`）、槽位挂载契约（`SkillSlotSpec`）、统一效果原语（`effects: Effect[]`）与共享结构（`UnitFilter`、`BuffSpec`、`TerrainKind`）；
-- [`fsm.md`](fsm.md)：定义编译期类型化行为模板（`rules/behaviors/*.json`）与 L3 声明式战斗状态机（`Effect::Behavior`）契约；
+- [`fsm.md`](fsm.md)：定义编译期类型化行为模板（`rules/behaviors/*.fsm`）与 L3 声明式战斗状态机（`Effect::Behavior`）契约；
 - [`architecture.md`](../simulation/architecture.md)：定义仿真单帧推进序、三通道属性求值、确定性不变量与保真边界；
 - [`layout.md`](../document/layout.md)、[`state.md`](../document/state.md)、[`match.md`](../document/match.md)、[`fight.md`](../document/fight.md)、[`action.md`](../document/action.md)：定义消费 `ModPack` 实体名称与规则的文档格式；
 - [`timeline.md`](../engine/timeline.md)：定义前端回放时间轴如何以语义键关联本规范中的 `assets/` 视觉与本地化清单；
@@ -51,8 +51,8 @@
 │   │   ├── equipments/<slug>.json
 │   │   ├── specialists/<slug>.json
 │   │   └── tactics/<slug>.json
-│   ├── behaviors/                    # 可选：编译期类型化状态机模板（参与 RFC 7396 合并与规则指纹）
-│   │   └── <template>.json           # 技能行为模板（kind: "skill"，可省略）或运动状态机模板（kind: "movement"）
+│   ├── behaviors/                    # 可选：编译期类型化状态机模板（整体替换，规范树参与规则指纹）
+│   │   └── <template>.fsm            # skill 或 movement 状态机源文件
 │   └── maps/                         # 物理地图及可选单层模板
 │       ├── templates/<tpl>.json      # 可选：单层地图模板（如 standard_1v1.json）
 │       └── <map>.json
@@ -282,7 +282,8 @@
 2. **规则树合并（JSON Merge Patch，RFC 7396）**：
    - 将基础包 `rules/` 装配为规范逻辑规则对象（按实体/目录路径归并）后，按传入顺序逐个对每个携带规则数据的叠层包执行递归合并（纯资产叠层包跳过此步）；
    - **根版本保护**：禁止叠层规则补丁覆盖或删除（设为 `null`）根对象 `schema_version`，否则立即 fail-closed 拒绝；
-   - 同为 JSON 对象时按键递归合并，补丁值为 `null` 表示删除目标键（支持单单位、单技能槽、单科技、单行为模板或可选字段移除；叠层实体目录下的单文件允许内容为 `null` 作为墓碑删除）；
+   - `behaviors.<slug>` 按模板整体替换，不保留被替换模板的参数、状态和迁移。目录和 ZIP 仅接受平铺的 `.fsm` 源文件，叠层文件内容可为单独的 `delete`。规范 JSON 叠层使用 `null` 删除。指纹基于编译后的完整规则树，忽略源码注释与排版。
+   - 其他同为 JSON 对象时按键递归合并，补丁值为 `null` 表示删除目标键（支持单单位、单技能槽、单科技或可选字段移除；叠层实体目录下的单文件允许内容为 `null` 作为墓碑删除）；
    - 补丁为数组或标量时整体替换目标值；
    - 若叠层包提供 `compat/native_ids.json` 或 `compat/aliases.json`，同样按 RFC 7396 合并后再执行编译。
 3. **资产与本地化清单合并**：按基础包 → 叠层包顺序对 `assets/manifest.json` 与同 `locale` 的 `i18n` 执行 RFC 7396 合并，所有相对资源路径重定基至其声明源包 `(pack_id, normalized_rel_path)` 并校验存在性（目录与 `.mpack` 归档均生效）与防逃逸安全。

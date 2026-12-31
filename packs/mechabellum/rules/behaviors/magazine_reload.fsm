@@ -1,0 +1,29 @@
+skill
+param capacity: integer
+param reload: seconds
+var remaining: integer
+initial ready
+
+state ready {
+    enter remaining = capacity
+    on slot_blow_committed if guard.slot_is(slot: main) -> ready {
+        remaining -= 1
+    }
+    on slot_pre_update if guard.slot_is(slot: main) && remaining <= 0 -> reloading {
+        remaining = steps(reload)
+        begin_slot_reload(slot: main)
+    }
+}
+
+state reloading {
+    on slot_pre_update if guard.slot_is(slot: main) && !guard.slot_reloading() -> reloading {
+        remaining = steps(reload)
+        begin_slot_reload(slot: main)
+    }
+    on slot_pre_update if guard.slot_is(slot: main) && remaining <= 1 -> ready {
+        finish_slot_reload(slot: main)
+    }
+    on slot_pre_update if guard.slot_is(slot: main) -> reloading {
+        remaining -= 1
+    }
+}

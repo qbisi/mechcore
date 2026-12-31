@@ -1,5 +1,5 @@
 //! Compile-time typed movement state-machine templates
-//! (`rules/behaviors/<slug>.json`, with explicit `"kind": "movement"`),
+//! (`rules/behaviors/<slug>.fsm`, with explicit `"kind": "movement"`),
 //! inline unit movement machines (`UnitSpec.locomotion`), and canonical
 //! [`CompiledMovementMachine`] IR.
 //!
@@ -256,7 +256,7 @@ impl MovementCombatSpec {
 }
 
 /// Compile-time typed movement state-machine template loaded from
-/// `rules/behaviors/<slug>.json` with explicit `"kind": "movement"`.
+/// `rules/behaviors/<slug>.fsm` with explicit `"kind": "movement"`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MovementBehaviorTemplateSpec {
@@ -264,6 +264,9 @@ pub struct MovementBehaviorTemplateSpec {
     pub kind: BehaviorTemplateKind,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, BehaviorParamType>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub defaults: BTreeMap<String, BehaviorParamValue>,
+
     pub initial: String,
     pub states: BTreeMap<String, MovementStateSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1612,6 +1615,7 @@ impl MovementBehaviorTemplateSpec {
             return Err(format!("invalid movement behavior template slug {slug:?}"));
         }
         let who = format!("movement behavior template {slug:?}");
+        super::locals::check_defaults(&who, &self.params, &self.defaults)?;
         if self.kind != BehaviorTemplateKind::Movement {
             return Err(format!("{who}: kind must be \"movement\""));
         }
@@ -1663,6 +1667,15 @@ impl MovementBehaviorTemplateSpec {
                 "{who}.locomotion: referenced movement template has non-movement kind"
             ));
         }
+        super::locals::check_defaults(who, &self.params, &self.defaults)?;
+        let mut merged;
+        let args = if self.defaults.is_empty() {
+            args
+        } else {
+            merged = self.defaults.clone();
+            merged.extend(args.clone());
+            &merged
+        };
         for (name, &expected_ty) in &self.params {
             let Some(val) = args.get(name) else {
                 return Err(format!(

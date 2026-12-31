@@ -280,7 +280,7 @@ pub struct PackRules {
     pub specialists: BTreeMap<String, SpecialistSpec>,
     #[serde(default)]
     pub tactics: BTreeMap<String, TacticSpec>,
-    /// Optional compile-time typed behavior templates (`rules/behaviors/*.json`),
+    /// Optional compile-time typed behavior templates (`rules/behaviors/*.fsm`),
     /// discriminated by `"kind": "skill"` (default) vs `"kind": "movement"`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub behaviors: BTreeMap<String, BehaviorTemplate>,

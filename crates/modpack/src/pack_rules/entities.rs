@@ -131,7 +131,7 @@ pub(crate) fn validate_locomotion_grid_value(
 /// Controlled declarative special locomotion specification on a [`UnitSpec`].
 ///
 /// Mirrors [`crate::behaviors::BehaviorEffect`]: supports either a compile-time
-/// movement state-machine template call (`rules/behaviors/<slug>.json`, with
+/// movement state-machine template call (`rules/behaviors/<slug>.fsm`, with
 /// `"kind": "movement"`) or an inline declarative movement state machine
 /// (`{"initial": ..., "states": ..., "transitions": ...}`). Both compile in
 /// one pass into identical [`crate::behaviors::CompiledMovementMachine`] IR at

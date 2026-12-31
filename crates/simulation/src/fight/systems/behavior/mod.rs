@@ -15,6 +15,8 @@
 //!   [`Simulation::set_tech_disabled`].
 
 mod actions;
+mod locals;
+pub(in crate::fight) use locals::Locals;
 mod hit_history;
 mod overlays;
 #[cfg(test)]
@@ -70,9 +72,7 @@ enum InstanceLifecycle {
 
 /// One live behavior state-machine instance attached to a unit.
 ///
-/// Holds only fixed minimal runtime state (`current_state`, `counter`,
-/// `cycles`, `timer_q32`, `delay_timer_q32`, `emp_disabled`) plus lifecycle
-/// state—no arbitrary variable map.
+/// Immutable IR is shared. Only indexed locals and lifecycle state vary by actor.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct BehaviorInstance {
     source_kind: RuleSourceKind,
@@ -80,11 +80,11 @@ pub(in crate::fight) struct BehaviorInstance {
     template: Option<std::sync::Arc<str>>,
     emp_immune: bool,
     level: i64,
-    machine: CompiledBehavior,
+    machine: std::sync::Arc<CompiledBehavior>,
+    locals: Locals,
     movement_bindings: Option<Box<BehaviorMovementBindings>>,
     current_state: usize,
     counter: i32,
-    cycles: i32,
     timer_q32: i64,
     delay_timer_q32: i64,
     active_timer: Option<(u64, u64, bool)>,
@@ -105,9 +105,9 @@ impl BehaviorInstance {
             level: bound.level,
             current_state: bound.machine.initial_state,
             machine: bound.machine.clone(),
+            locals: Locals::new(bound.machine.local_count),
             movement_bindings: movement_bindings.map(Box::new),
             counter: 0,
-            cycles: 0,
             timer_q32: 0,
             delay_timer_q32: 0,
             active_timer: None,
@@ -133,7 +133,14 @@ impl BehaviorInstance {
         matches!(self.source_kind, RuleSourceKind::Technology) && !self.emp_immune
     }
 
-    const fn is_paused(&self) -> bool {
+    fn scaled_count(&self, state: usize) -> i32 {
+        self.machine.states[state]
+            .scaled_source
+            .map_or(self.counter, |i| {
+                i32::try_from(self.locals.get(i)).expect("integer slot")
+            })
+    }
+    fn is_paused(&self) -> bool {
         !self.is_active()
             || (self.emp_disabled
                 && matches!(
@@ -521,7 +528,12 @@ impl BehaviorSystem {
             return None;
         }
         let &idx = self.active_siege_elapsed.get(&unit_id)?;
-        Some(self.instances.get(&unit_id)?.get(idx)?.timer_q32)
+        let inst = self.instances.get(&unit_id)?.get(idx)?;
+        Some(
+            inst.machine.states[inst.current_state]
+                .elapsed_source
+                .map_or(inst.timer_q32, |i| inst.locals.get(i)),
+        )
     }
 
     /// Clears any residual death-follow events at the end of a tick.
@@ -740,8 +752,8 @@ impl Simulation {
         if let Some(insts) = self.behaviors.instances.get_mut(&unit_id) {
             for inst in insts {
                 inst.current_state = inst.machine.initial_state;
+                inst.locals.clear();
                 inst.counter = 0;
-                inst.cycles = 0;
                 inst.timer_q32 = 0;
                 inst.delay_timer_q32 = 0;
                 inst.emp_disabled = false;
@@ -797,7 +809,7 @@ impl Simulation {
         if self.behaviors.instances[&unit_id][idx].is_active() {
             return Ok(false);
         }
-        let (should_apply, fire_emp_disabled, initial_on_enter) = {
+        let (should_apply, fire_emp_disabled, machine, initial) = {
             let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
             inst.lifecycle = InstanceLifecycle::Active {
                 overlays_applied: false,
@@ -806,18 +818,13 @@ impl Simulation {
             let paused = inst.is_paused();
             let fire_emp =
                 inst.emp_disabled && inst.machine.emp_policy == BehaviorEmpPolicy::Explicit;
-            let on_enter = if paused {
-                Vec::new()
-            } else {
-                inst.machine.states[inst.current_state].on_enter.clone()
-            };
-            (!paused, fire_emp, on_enter)
+            (!paused, fire_emp, inst.machine.clone(), inst.current_state)
         };
         if should_apply {
             self.execute_behavior_actions(
                 unit_id,
                 idx,
-                &initial_on_enter,
+                &machine.states[initial].on_enter,
                 BehaviorHookContext::None,
                 None,
                 None,
@@ -2212,8 +2219,8 @@ impl Simulation {
                 let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
                 let prev = inst.current_state;
                 inst.current_state = initial_state;
+                inst.locals.clear();
                 inst.counter = 0;
-                inst.cycles = 0;
                 inst.timer_q32 = 0;
                 inst.delay_timer_q32 = 0;
                 prev != initial_state
@@ -2223,18 +2230,14 @@ impl Simulation {
             }
             return Ok(());
         }
-        let (prev_state, prev_timer, on_enter) = {
+        let (prev_state, prev_timer, machine) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
-            (
-                inst.current_state,
-                inst.active_timer,
-                inst.machine.states[initial_state].on_enter.clone(),
-            )
+            (inst.current_state, inst.active_timer, inst.machine.clone())
         };
         self.execute_behavior_actions(
             unit_id,
             idx,
-            &on_enter,
+            &machine.states[initial_state].on_enter,
             BehaviorHookContext::None,
             None,
             None,
@@ -2350,14 +2353,19 @@ impl Simulation {
             } else {
                 inst.is_paused()
             };
-            (paused, inst.current_state, inst.counter)
+            (
+                paused,
+                inst.current_state,
+                inst.scaled_count(inst.current_state),
+            )
         };
         if paused {
             return Ok(false);
         }
+        let machine = self.behaviors.instances[&unit_id][idx].machine.clone();
         let matched = {
             let inst = &self.behaviors.instances[&unit_id][idx];
-            inst.machine.transitions.iter().find_map(|tr| {
+            machine.transitions.iter().find_map(|tr| {
                 let trigger_matches = match (trigger, tr.on) {
                     (DispatchTrigger::Hook(expected), CompiledTrigger::Hook(actual)) => {
                         expected == actual
@@ -2375,7 +2383,7 @@ impl Simulation {
                 (trigger_matches
                     && tr.from.matches(current_state)
                     && self.eval_behavior_guard(unit_id, inst, ctx, &tr.guard))
-                .then(|| (tr.to, tr.actions.clone()))
+                .then_some((tr.to, &tr.actions))
             })
         };
         let Some((next_state, actions)) = matched else {
@@ -2384,7 +2392,7 @@ impl Simulation {
         self.execute_behavior_actions(
             unit_id,
             idx,
-            &actions,
+            actions,
             ctx,
             events.as_deref_mut(),
             struck.as_deref_mut(),
@@ -2414,14 +2422,12 @@ impl Simulation {
             self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].current_state = next_state;
             false
         };
-        let pre_enter_counter = self.behaviors.instances[&unit_id][idx].counter;
-        let on_enter = self.behaviors.instances[&unit_id][idx].machine.states[next_state]
-            .on_enter
-            .clone();
+        let pre_enter_counter = self.behaviors.instances[&unit_id][idx].scaled_count(next_state);
+        let on_enter = &machine.states[next_state].on_enter;
         self.execute_behavior_actions(
             unit_id,
             idx,
-            &on_enter,
+            on_enter,
             ctx,
             events,
             struck,
@@ -2450,7 +2456,7 @@ impl Simulation {
         let (counter_changed, has_scaled, applied) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
             (
-                inst.counter != prev_counter,
+                inst.scaled_count(inst.current_state) != prev_counter,
                 state_has_scaled_stats(&inst.machine.states[state].overlays),
                 inst.overlays_applied(),
             )
@@ -2646,8 +2652,20 @@ impl Simulation {
                         compare_q32(*op, dist_q32, *value_q32)
                     })
             }
+            CompiledGuard::Compare {
+                op,
+                left,
+                right,
+                approx,
+            } => {
+                let (a, b) = (inst.locals.eval(left), inst.locals.eval(right));
+                if *approx {
+                    compare_q32(*op, a, b)
+                } else {
+                    compare_i64(*op, a, b)
+                }
+            }
             CompiledGuard::Counter { op, value } => compare_i32(*op, inst.counter, *value),
-            CompiledGuard::Cycles { op, value } => compare_i32(*op, inst.cycles, *value),
             CompiledGuard::EmpDisabled => inst.emp_disabled,
             CompiledGuard::LifeBelowMax => {
                 let actor = &self.actors[&unit_id];

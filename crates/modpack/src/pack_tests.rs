@@ -205,7 +205,7 @@ fn rejects_legacy_behaviors_capability_fields_and_subdirectories() {
     assert!(
         ModPack::load_with_overlays(sandbox_dir(), &[&legacy_beh])
             .unwrap_err()
-            .contains("unknown field `machine`")
+            .contains("<slug>.fsm")
     );
 
     let legacy_unit = write_overlay(
@@ -244,17 +244,56 @@ fn rejects_legacy_behaviors_capability_fields_and_subdirectories() {
     );
 }
 
+const LEAP: &str = r"movement
+param enter: seconds
+param exit: seconds
+param range: meters
+initial grounded
+exposed_actions {scale_leap: {op: scale_active_timer, allowed_on_event: leap_start}}
+arrival {exit_range: range}
+
+state grounded {
+    on enter_moving -> leaping
+}
+
+state leaping {
+    phase transitioning
+    overlay lock_agent()
+    overlay suspend_skills()
+    enter start_timer(duration: enter)
+    enter emit_event(event: leap_start)
+    on timer_complete -> airborne
+}
+
+state airborne {
+    phase active
+    export_states [airborne]
+    overlay rvo_channel(channel: {kind: isolated, channel: leap})
+    overlay suppress_main_attack()
+    on leave_moving -> landing
+}
+
+state landing {
+    phase transitioning
+    overlay lock_agent()
+    overlay suspend_skills()
+    enter start_timer(duration: exit)
+    enter emit_event(event: land_start)
+    on timer_complete -> grounded
+}
+";
+
 #[test]
-fn movement_behavior_template_overlays_merge_delete_and_bind_units() {
+fn movement_behavior_template_overlays_replace_delete_and_bind_units() {
     let tmp = tempfile::tempdir().unwrap();
-    let leap_tpl = r#"{"kind":"movement","params":{"enter":"seconds","exit":"seconds","range":"meters"},"initial":"grounded","states":{"grounded":{},"leaping":{"phase":"transitioning","overlays":[{"type":"lock_agent"},{"type":"suspend_skills"}],"on_enter":[{"kind":"start_timer","duration":{"param":"enter"}},{"kind":"emit_event","event":"leap_start"}]},"airborne":{"phase":"active","export_states":["airborne"],"overlays":[{"type":"rvo_channel","channel":{"kind":"isolated","channel":"leap"}},{"type":"suppress_main_attack"}]},"landing":{"phase":"transitioning","overlays":[{"type":"lock_agent"},{"type":"suspend_skills"}],"on_enter":[{"kind":"start_timer","duration":{"param":"exit"}},{"kind":"emit_event","event":"land_start"}]}},"transitions":[{"from":"grounded","on":"enter_moving","to":"leaping"},{"from":"leaping","on":"timer_complete","to":"airborne"},{"from":"airborne","on":"leave_moving","to":"landing"},{"from":"landing","on":"timer_complete","to":"grounded"}],"exposed_actions":{"scale_leap":{"op":"scale_active_timer","allowed_on_event":"leap_start"}},"arrival":{"exit_range":{"param":"range"}}}"#;
+    let leap_tpl = LEAP;
 
     let add_move = write_overlay(
         tmp.path(),
         "add_move",
         &ref_overlay_manifest("add-move"),
         &[
-            ("rules/behaviors/leap.json", leap_tpl),
+            ("rules/behaviors/leap.fsm", leap_tpl),
             (
                 "rules/entities/units/brawler.json",
                 r#"{"locomotion":{"template":"leap","params":{"enter":0.5,"exit":1,"range":15}}}"#,
@@ -266,15 +305,18 @@ fn movement_behavior_template_overlays_merge_delete_and_bind_units() {
         "patch_move",
         &ref_overlay_manifest("patch-move"),
         &[(
-            "rules/behaviors/leap.json",
-            r#"{"states":{"airborne":{"overlays":[{"type":"rvo_channel","channel":{"kind":"isolated","channel":"leap"}},{"type":"visibility","visibility":"stealth"},{"type":"suppress_main_attack"}]}}}"#,
+            "rules/behaviors/leap.fsm",
+            &leap_tpl.replace(
+                "overlay suppress_main_attack()",
+                "overlay visibility(visibility: stealth) overlay suppress_main_attack()",
+            ),
         )],
     );
     let delete_move = write_overlay(
         tmp.path(),
         "delete_move",
         &ref_overlay_manifest("delete-move"),
-        &[("rules/behaviors/leap.json", "null")],
+        &[("rules/behaviors/leap.fsm", "delete")],
     );
 
     let base = ModPack::load(sandbox_dir()).unwrap();
@@ -323,15 +365,15 @@ fn movement_behavior_template_overlays_merge_delete_and_bind_units() {
 }
 
 #[test]
-fn typed_behavior_template_overlays_merge_delete_and_affect_fingerprint() {
+fn typed_behavior_template_overlays_replace_delete_and_affect_fingerprint() {
     let tmp = tempfile::tempdir().unwrap();
     let add_tpl = write_overlay(
         tmp.path(),
         "add_tpl",
         &ref_overlay_manifest("add-tpl"),
         &[(
-            "rules/behaviors/custom_stance.json",
-            r#"{"params":{"bonus":"rate"},"initial":"ready","states":{"ready":{"overlays":[{"type":"stat_modifiers","damage_rate":{"param":"bonus"}}]}},"transitions":[]}"#,
+            "rules/behaviors/custom_stance.fsm",
+            "skill param bonus: rate initial ready state ready {overlay stat_modifiers(damage_rate: bonus)}",
         )],
     );
     let patch_tpl = write_overlay(
@@ -339,21 +381,21 @@ fn typed_behavior_template_overlays_merge_delete_and_affect_fingerprint() {
         "patch_tpl",
         &ref_overlay_manifest("patch-tpl"),
         &[(
-            "rules/behaviors/custom_stance.json",
-            r#"{"emp_policy":"reset"}"#,
+            "rules/behaviors/custom_stance.fsm",
+            "skill emp_policy reset initial fresh state fresh {}",
         )],
     );
     let delete_tpl = write_overlay(
         tmp.path(),
         "delete_tpl",
         &ref_overlay_manifest("delete-tpl"),
-        &[("rules/behaviors/custom_stance.json", "null")],
+        &[("rules/behaviors/custom_stance.fsm", "delete")],
     );
     let delete_used = write_overlay(
         tmp.path(),
         "delete_used",
         &ref_overlay_manifest("delete-used"),
-        &[("rules/behaviors/dynamic_rvo_spacing.json", "null")],
+        &[("rules/behaviors/dynamic_rvo_spacing.fsm", "delete")],
     );
 
     let base = ModPack::load(sandbox_dir()).unwrap();
@@ -372,6 +414,13 @@ fn typed_behavior_template_overlays_merge_delete_and_affect_fingerprint() {
         crate::behaviors::BehaviorEmpPolicy::Reset
     );
     assert_ne!(with_tpl.fingerprint, patched.fingerprint);
+    assert!(
+        patched.rules.behaviors["custom_stance"]
+            .as_skill()
+            .unwrap()
+            .params
+            .is_empty()
+    );
 
     let deleted = ModPack::load_with_overlays(sandbox_dir(), &[&add_tpl, &delete_tpl]).unwrap();
     assert!(
@@ -882,5 +931,66 @@ fn standalone_json_dir_mpack_and_pure_modes_overlay_are_equivalent() {
         }
         let err = ModPack::load_mpack_bytes(&base_bytes, &[buf.as_slice()]).unwrap_err();
         assert!(err.contains(token), "case {entry_path}: got {err}");
+    }
+}
+
+#[test]
+fn source_templates_preserve_fingerprint_across_formatting_and_json_roundtrip() {
+    let tmp = tempfile::tempdir().unwrap();
+    let load = |source: &str| {
+        let dir = write_overlay(
+            tmp.path(),
+            "source",
+            &ref_overlay_manifest("source"),
+            &[("rules/behaviors/pulse.fsm", source)],
+        );
+        ModPack::load_with_overlays(sandbox_dir(), &[dir]).unwrap()
+    };
+    let source = "skill param delay: seconds = 1s timer t initial idle
+        rule reset { on death -> idle { t = 0s } }
+        state idle {
+            on pre_step if t.next >= delay -> active
+            on pre_step -> idle {advance t}
+            use reset
+        }
+        state active {use reset}";
+    let pack = load(source);
+    assert_eq!(
+        pack.fingerprint,
+        load(&format!("# source\n{source} // EOF")).fingerprint
+    );
+    let tree = serde_json::to_string(&*pack.rules).unwrap();
+    let restored = ModPack::from_json(None, &tree, None).unwrap();
+    assert_eq!(restored.fingerprint, pack.fingerprint);
+    assert_eq!(restored.rules, pack.rules);
+    assert_ne!(
+        load(&source.replace("1s", "2s")).fingerprint,
+        pack.fingerprint
+    );
+}
+
+#[test]
+fn directory_rejects_inline_machines_and_reports_bad_source_locations() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (file, text, error) in [
+        (
+            "rules/entities/equipments/core.json",
+            r#"{"effects":[{"type":"behavior","initial":"idle","states":{"idle":{}}}]}"#,
+            "inline behavior",
+        ),
+        (
+            "rules/behaviors/broken.fsm",
+            "skill initial idle\nstate idle { use missing }",
+            "line 2",
+        ),
+    ] {
+        let dir = write_overlay(
+            tmp.path(),
+            error,
+            &ref_overlay_manifest("source"),
+            &[(file, text)],
+        );
+        let err = ModPack::load_with_overlays(sandbox_dir(), &[dir]).unwrap_err();
+        assert!(err.contains(file) && err.contains(error), "{err}");
     }
 }

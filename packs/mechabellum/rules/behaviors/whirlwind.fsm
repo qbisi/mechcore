@@ -1,0 +1,10 @@
+skill
+initial ready
+
+let crowded = guard.slot_enemies_in_radius(slot: whirlwind, radius: 25, min_count: 2)
+
+state ready {
+    on slot_start_check if guard.slot_is(slot: whirlwind) && crowded -> ready {
+        authorize_slot_start()
+    }
+}

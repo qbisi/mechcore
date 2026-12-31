@@ -1,0 +1,25 @@
+skill
+param range: meters
+param interval: seconds
+param flat_heal: integer_curve
+param max_life_rate: rate
+param units_only: boolean
+param include_air: boolean
+param include_enemies: boolean
+timer elapsed
+initial active
+emp_policy reset
+
+state active {
+    enter elapsed = 0.0s
+    on late_healing_tick if exact(elapsed.next) >= interval -> active {
+        elapsed = 0.0s
+        heal_area(range, flat_heal, max_life_rate, units_only, include_air, include_enemies)
+    }
+    on late_healing_tick -> active {
+        advance elapsed
+    }
+    on death -> active {
+        elapsed = 0.0s
+    }
+}

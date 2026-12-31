@@ -20,7 +20,8 @@ use mechcore_modpack::{
 /// Live behavior state-machine instance owned by an armed [`Construction`].
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct ConstructionBehavior {
-    machine: CompiledBehavior,
+    machine: std::sync::Arc<CompiledBehavior>,
+    pub(in crate::fight) locals: behavior::Locals,
     current_state: usize,
     pub(in crate::fight) counter: i32,
     timer_q32: i64,
@@ -28,17 +29,17 @@ pub(in crate::fight) struct ConstructionBehavior {
 }
 
 impl ConstructionBehavior {
-    fn new(machine: CompiledBehavior) -> Self {
+    fn new(machine: &std::sync::Arc<CompiledBehavior>) -> Self {
         let current_state = machine.initial_state;
         let mut inst = Self {
-            machine,
+            locals: behavior::Locals::new(machine.local_count),
+            machine: machine.clone(),
             current_state,
             counter: 0,
             timer_q32: 0,
             delay_timer_q32: 0,
         };
-        let on_enter = inst.machine.states[current_state].on_enter.clone();
-        inst.apply_local_actions(&on_enter);
+        inst.apply_local_actions(&machine.states[current_state].on_enter);
         inst
     }
 
@@ -65,6 +66,17 @@ impl ConstructionBehavior {
             CompiledGuard::SlotIs { slot } => slot == "main",
             CompiledGuard::SlotReloading => slot_reloading,
             CompiledGuard::Counter { op, value } => compare_i32(self.counter, *op, *value),
+            CompiledGuard::Compare {
+                left,
+                right,
+                op,
+                approx,
+            } => compare_q32(
+                self.locals.eval(left),
+                *op,
+                self.locals.eval(right),
+                !*approx,
+            ),
             CompiledGuard::Timer {
                 slot,
                 op,
@@ -86,6 +98,7 @@ impl ConstructionBehavior {
     fn apply_local_actions(&mut self, actions: &[CompiledBehaviorAction]) {
         for action in actions {
             match action {
+                CompiledBehaviorAction::Assign { slot, value } => self.locals.assign(*slot, value),
                 CompiledBehaviorAction::SetCounter { value } => self.counter = *value,
                 CompiledBehaviorAction::SetCounterSteps { duration_q32 } => {
                     self.counter =
@@ -169,7 +182,7 @@ impl Construction {
         attack: AttackConfig,
         rotate_speed_mdeg: i64,
         searches: bool,
-        behaviors: Vec<CompiledBehavior>,
+        behaviors: &[std::sync::Arc<CompiledBehavior>],
     ) -> Self {
         let kind = SkillKind::of(&attack.path);
         Self {
@@ -196,10 +209,7 @@ impl Construction {
                 None,
                 kind,
             )),
-            behaviors: behaviors
-                .into_iter()
-                .map(ConstructionBehavior::new)
-                .collect(),
+            behaviors: behaviors.iter().map(ConstructionBehavior::new).collect(),
         }
     }
 }
@@ -245,7 +255,7 @@ pub(in crate::fight) fn initialize_constructions(
                 attack.clone(),
                 block.rotate_speed_mdeg,
                 block.searchable,
-                block.behaviors.clone(),
+                &block.behaviors,
             ),
         );
     }
@@ -376,20 +386,20 @@ impl Simulation {
             return;
         };
         for beh in &mut construction.behaviors {
-            let matched = beh.machine.transitions.iter().find_map(|tr| {
+            let machine = beh.machine.clone();
+            let matched = machine.transitions.iter().find_map(|tr| {
                 (tr.on == CompiledTrigger::Hook(BehaviorHook::OnSlotBlowCommitted)
                     && tr.from.matches(beh.current_state)
                     && beh.eval_guard(&tr.guard, false))
-                .then(|| (tr.to, tr.actions.clone()))
+                .then_some((tr.to, &tr.actions))
             });
             let Some((next_state, actions)) = matched else {
                 continue;
             };
-            beh.apply_local_actions(&actions);
+            beh.apply_local_actions(actions);
             if next_state != beh.current_state {
                 beh.current_state = next_state;
-                let on_enter = beh.machine.states[next_state].on_enter.clone();
-                beh.apply_local_actions(&on_enter);
+                beh.apply_local_actions(&machine.states[next_state].on_enter);
             }
         }
     }
@@ -405,17 +415,18 @@ impl Simulation {
         for beh in &mut construction.behaviors {
             let slot_reloading =
                 matches!(construction.skills.main.state, skill::SkillState::Reloading);
-            let matched = beh.machine.transitions.iter().find_map(|tr| {
+            let machine = beh.machine.clone();
+            let matched = machine.transitions.iter().find_map(|tr| {
                 (tr.on == CompiledTrigger::Hook(BehaviorHook::OnSlotPreUpdate)
                     && tr.from.matches(beh.current_state)
                     && beh.eval_guard(&tr.guard, slot_reloading))
-                .then(|| (tr.to, tr.actions.clone()))
+                .then_some((tr.to, &tr.actions))
             });
             let Some((next_state, actions)) = matched else {
                 continue;
             };
-            beh.apply_local_actions(&actions);
-            for action in &actions {
+            beh.apply_local_actions(actions);
+            for action in actions {
                 match action {
                     CompiledBehaviorAction::BeginSlotReload { slot } if slot == "main" => {
                         construction.skills.main.enter(skill::SkillState::Reloading);
@@ -435,8 +446,7 @@ impl Simulation {
             }
             if next_state != beh.current_state {
                 beh.current_state = next_state;
-                let on_enter = beh.machine.states[next_state].on_enter.clone();
-                beh.apply_local_actions(&on_enter);
+                beh.apply_local_actions(&machine.states[next_state].on_enter);
             }
         }
         if consumed || matches!(construction.skills.main.state, skill::SkillState::Reloading) {

@@ -1,0 +1,50 @@
+skill
+param start_time: seconds
+param interval: seconds
+param life_rate: rate
+param underground_only: boolean
+timer pulse
+timer warmup_time
+initial warmup
+emp_policy suspend
+
+let can_heal = guard.life_below_max()
+    && (!underground_only || guard.in_state(machine: movement, state: underground))
+
+rule death {
+    on death -> warmup {
+        warmup_time = -1.0s
+        pulse = 0.0s
+    }
+}
+
+state warmup {
+    enter warmup_time = -1.0s
+    enter pulse = 0.0s
+    on post_deployment_tick if can_heal && warmup_time.next >= start_time && pulse.next >= interval -> ready {
+        advance warmup_time
+        pulse = 0.0s
+        heal_self(life_rate)
+    }
+    on post_deployment_tick if can_heal && warmup_time.next >= start_time -> ready {
+        advance warmup_time
+        advance pulse
+    }
+    on post_deployment_tick if can_heal -> warmup {
+        advance warmup_time
+    }
+    use death
+}
+
+state ready {
+    on post_deployment_tick if can_heal && pulse.next >= interval -> ready {
+        advance warmup_time
+        pulse = 0.0s
+        heal_self(life_rate)
+    }
+    on post_deployment_tick if can_heal -> ready {
+        advance warmup_time
+        advance pulse
+    }
+    use death
+}

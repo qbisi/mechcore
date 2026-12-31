@@ -1,0 +1,78 @@
+skill
+param max_life_rate: rate
+param attack_interval_rate: rate
+param attack_range_add: meters
+param duration: seconds
+param animation_delay: seconds
+var forced: boolean
+timer elapsed
+timer animation
+initial unlisted
+emp_policy explicit
+
+let leaving = forced == true || elapsed >= duration
+
+rule death {
+    on death -> unlisted
+}
+
+rule fight_end {
+    on fight_end -> mobile
+}
+
+state unlisted {
+    on fight_start -> entrenched {
+        elapsed = 0s
+        animation = 0s
+        forced = false
+    }
+    on unit_joined if guard.emp_disabled() -> mobile
+    on unit_joined -> entrenched {
+        elapsed = 0s
+        animation = 0s
+        forced = false
+    }
+}
+
+state entrenched {
+    overlay stat_modifiers(max_life_rate, attack_interval_rate, attack_range_add)
+    overlay motion_stop()
+    overlay export_siege_elapsed(source: elapsed)
+    on post_terrain_tick if leaving && exact(animation) >= animation_delay -> mobile
+    on post_terrain_tick if leaving -> unpacking {
+        animation = 0s
+    }
+    on post_terrain_tick if guard.has_enemy_in_main_range() -> entrenched {
+        elapsed = 0s
+    }
+    on post_terrain_tick -> entrenched {
+        advance elapsed
+    }
+    on slot_blow_committed if guard.slot_is(slot: main)
+        && forced == false
+        && !guard.emp_disabled() -> entrenched {
+        elapsed = 0s
+    }
+    on emp_disabled -> entrenched {
+        elapsed = duration
+        forced = true
+    }
+    use death
+    use fight_end
+}
+
+state unpacking {
+    overlay motion_stop()
+    on pre_step if guard.combat_active() && animation.next >= animation_delay -> mobile {
+        advance animation
+    }
+    on pre_step if guard.combat_active() -> unpacking {
+        advance animation
+    }
+    use death
+    use fight_end
+}
+
+state mobile {
+    use death
+}

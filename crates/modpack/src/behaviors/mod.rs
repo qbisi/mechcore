@@ -1,7 +1,7 @@
 //! Clean-room L3 declarative combat behavior state machines and compile-time
 //! typed templates (`docs/spec/modpack/fsm.md`).
 //!
-//! Behavior templates live under `rules/behaviors/<template>.json` and declare
+//! Behavior templates live under `rules/behaviors/<template>.fsm` and declare
 //! strongly typed parameters (`meters`, `seconds`, `rate`, `integer`,
 //! `integer_curve`, `boolean`). Call sites reference a template via
 //! `{"type": "behavior", "template": ..., "params": ...}` or embed an inline
@@ -13,6 +13,11 @@
 //! and never interprets scripts or string reflection paths.
 
 mod compile;
+mod locals;
+pub use locals::{Arithmetic, Expr, LocalType, Operand};
+pub(crate) mod dsl;
+#[cfg(test)]
+mod dsl_tests;
 mod movement;
 mod schema;
 #[cfg(test)]
@@ -107,7 +112,7 @@ impl BehaviorOwnerKey {
 }
 
 /// Validated behavior template registry attached to a loaded [`crate::ModPack`],
-/// partitioning `rules/behaviors/*.json` by `"kind"` into strictly separated
+/// partitioning `rules/behaviors/*.fsm` by `"kind"` into strictly separated
 /// skill/combat templates (`"skill"`) and movement state-machine templates
 /// (`"movement"`).
 #[derive(Clone, Debug, Default, PartialEq)]

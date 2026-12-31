@@ -1,0 +1,72 @@
+skill
+param landing_duration: seconds
+initial idle
+emp_policy explicit
+start_phase early
+
+rule initialize {
+    on fight_start -> idle {
+        set_modifier_domain(domain: opposite)
+        set_physical_domain(domain: opposite)
+    }
+    on unit_joined -> idle {
+        set_modifier_domain(domain: opposite)
+        set_physical_domain(domain: opposite)
+    }
+}
+
+rule sync_domain {
+    on death -> stay {
+        set_modifier_domain(domain: base)
+        set_physical_domain(domain: base)
+    }
+    on before_tech_apply -> stay {
+        set_modifier_domain(domain: opposite)
+    }
+    on after_tech_remove -> stay {
+        set_modifier_domain(domain: base)
+    }
+}
+
+rule emp_disabled {
+    on emp_disabled if guard.domain_is(domain: opposite) -> pending_base {
+        schedule_timer(delay: landing_duration, allow_dead: true)
+    }
+}
+
+rule emp_enabled {
+    on emp_enabled if guard.domain_is(domain: base) -> pending_opposite {
+        set_physical_domain(domain: opposite)
+        schedule_timer(delay: landing_duration, allow_dead: true)
+    }
+}
+
+state idle {
+    use initialize
+    use sync_domain
+    use emp_disabled
+    use emp_enabled
+}
+
+state pending_base {
+    use initialize
+    use sync_domain
+    use emp_disabled
+    on emp_enabled -> idle {
+        cancel_timers()
+    }
+    use emp_enabled
+    on timer_fired -> idle {
+        set_physical_domain(domain: base)
+    }
+}
+
+state pending_opposite {
+    use initialize
+    use sync_domain
+    use emp_disabled
+    use emp_enabled
+    on timer_fired -> idle {
+        set_physical_domain(domain: opposite)
+    }
+}
