@@ -1,26 +1,24 @@
 //! What a fight's survivors take off the other side's reactor core, backed by
 //! [`mechcore_modpack::reactor_damage`].
 
-use crate::CompiledCatalog;
+use crate::compiled_catalog::with_active_rules;
 
 pub use mechcore_modpack::reactor_damage::{ReactorDamageTable as Table, Survivor, damage};
 
 /// The Lv1..Lv9 per-member reactor damage scores for a unit type ID.
 #[must_use]
 pub fn scores(unit_id: u32) -> Option<Vec<i32>> {
-    CompiledCatalog::with_current(|catalog| {
-        catalog.reactor_damage.scores(unit_id).map(<[i32]>::to_vec)
-    })
+    with_active_rules(|rules| rules.reactor_damage.scores(unit_id).map(<[i32]>::to_vec))
 }
 
-/// Evaluates one surviving unit's reactor score against the scoped catalog.
+/// Evaluates one surviving unit's reactor score against the scoped rules.
 ///
 /// # Errors
 ///
 /// Returns why a score cannot be answered: the type has no row, or the row
 /// scores levels differently and the unit's level is not known.
 pub fn score(unit: Survivor) -> Result<i64, String> {
-    CompiledCatalog::with_current(|catalog| catalog.reactor_damage.score(unit))
+    with_active_rules(|rules| rules.reactor_damage.score(unit))
 }
 
 /// A side's score: the sum of its survivors' scores.

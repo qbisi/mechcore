@@ -20,185 +20,80 @@
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
-use mechcore_modpack::{PackRules, ResolvedIds};
+use crate::compiled_catalog::{active_rules, try_with_active_rules, with_active_rules};
+use mechcore_modpack::compiled::Named;
+use mechcore_modpack::{CompiledRules, ModeResolvedIds, ModeRulesSpec};
 
-/// One kind of row, named both ways.
+/// Mode-scoped bidirectional name tables (opening teams and unit cards).
+///
+/// Static entity names (`officers`, `blueprints`, `energy_tower_skills`,
+/// `commander_skills`, `equipment`, `technologies`, `owners`) live on
+/// [`CompiledRules::names`].
 #[derive(Default)]
-pub(crate) struct Named {
-    pub(crate) names: BTreeMap<i32, String>,
-    ids: BTreeMap<String, i32>,
-}
-
-impl Named {
-    fn insert(&mut self, id: i32, name: String) {
-        self.ids.insert(name.clone(), id);
-        self.names.insert(id, name);
-    }
-
-    pub(crate) fn name(&self, id: i32) -> Option<&str> {
-        self.names.get(&id).map(String::as_str)
-    }
-
-    pub(crate) fn id(&self, name: &str) -> Option<i32> {
-        self.ids.get(name).copied()
-    }
-}
-
-pub(crate) struct Names {
-    pub(crate) officers: Named,
+pub(crate) struct ModeNames {
     pub(crate) teams: Named,
-    pub(crate) blueprints: Named,
-    pub(crate) energy_tower_skills: Named,
-    pub(crate) commander_skills: Named,
-    pub(crate) equipment: Named,
     /// A unit card's name by ID, and its ID by name and round.
     pub(crate) unit_cards: BTreeMap<i32, String>,
     pub(crate) unit_card_ids: BTreeMap<(String, i32), i32>,
-    /// A unit's technologies by unit ID: a name is only unique within one.
-    pub(crate) technologies: BTreeMap<i32, Named>,
-    /// Which unit each technology belongs to.
-    owners: BTreeMap<i32, i32>,
 }
 
-impl Names {
-    #[allow(clippy::too_many_lines)]
-    pub(crate) fn from_pack_rules(
-        rules: &PackRules,
-        ids: &ResolvedIds,
-        units_by_name: &BTreeMap<String, i32>,
+impl ModeNames {
+    pub(crate) fn from_mode(
+        static_rules: &CompiledRules,
+        single_mode: Option<(&ModeRulesSpec, &ModeResolvedIds)>,
     ) -> Result<Self, String> {
-        let single_mode = rules.single_mode()?.map(|(_, mode)| mode);
-
-        let mut officers = Named::default();
-        for name in rules.specialists.keys() {
-            let &id = ids
-                .specialists
-                .get(name)
-                .ok_or_else(|| format!("missing resolved id for specialist {name:?}"))?;
-            officers.insert(id, name.clone());
-        }
-        let mut technologies = BTreeMap::new();
-        let mut owners = BTreeMap::new();
-        for (unit_slug, unit) in &rules.units {
-            if unit.technologies.is_empty() {
-                continue;
-            }
-            let unit_id = units_by_name
-                .get(unit_slug)
-                .copied()
-                .ok_or_else(|| format!("{unit_slug} is not a deployable unit type"))?;
-            let mut named = Named::default();
-            for tech_slug in unit.technologies.keys() {
-                let tech_id = ids.technology_id(unit_slug, tech_slug).ok_or_else(|| {
-                    format!("missing resolved id for technology {unit_slug}.{tech_slug}")
-                })?;
-                owners.insert(tech_id, unit_id);
-                named.insert(tech_id, tech_slug.clone());
-            }
-            technologies.insert(unit_id, named);
-        }
-        let mut blueprints = Named::default();
-        for name in rules.facility_upgrades().keys() {
-            let &id = ids
-                .facility_upgrades
-                .get(*name)
-                .ok_or_else(|| format!("missing resolved id for facility upgrade {name:?}"))?;
-            blueprints.insert(id, (*name).to_owned());
-        }
-        let mut energy_tower_skills = Named::default();
-        for name in rules.facility_actions().keys() {
-            let &id = ids
-                .facility_actions
-                .get(*name)
-                .ok_or_else(|| format!("missing resolved id for facility action {name:?}"))?;
-            energy_tower_skills.insert(id, (*name).to_owned());
-        }
-        let mut commander_skills = Named::default();
-        for name in rules.tactics.keys() {
-            let &id = ids
-                .tactics
-                .get(name)
-                .ok_or_else(|| format!("missing resolved id for power {name:?}"))?;
-            commander_skills.insert(id, name.clone());
-        }
-        let mut equipment = Named::default();
-        for name in rules.equipments.keys() {
-            let &id = ids
-                .equipments
-                .get(name)
-                .ok_or_else(|| format!("missing resolved id for equipment {name:?}"))?;
-            equipment.insert(id, name.clone());
-        }
+        let Some((mode, mode_ids)) = single_mode else {
+            return Ok(Self::default());
+        };
         let mut unit_cards = BTreeMap::new();
         let mut unit_card_ids = BTreeMap::new();
-        if let Some(mode) = single_mode {
-            // Register active unit cards first so active entries always take precedence.
-            for retired_pass in [false, true] {
-                for card in mode
-                    .reinforcements
+        // Register active unit cards first so active entries always take precedence.
+        for retired_pass in [false, true] {
+            for card in mode
+                .reinforcements
+                .unit_cards
+                .iter()
+                .filter(|card| card.retired == retired_pass)
+            {
+                let &card_id = mode_ids
                     .unit_cards
-                    .iter()
-                    .filter(|card| card.retired == retired_pass)
-                {
-                    let &card_id = ids.unit_cards.get(&card.slug).ok_or_else(|| {
-                        format!("missing resolved id for unit card {:?}", card.slug)
-                    })?;
-                    if !units_by_name.contains_key(&card.unit) {
-                        return Err(format!(
-                            "unit card {} holds non-deployable unit {:?}",
-                            card_id, card.unit
-                        ));
-                    }
-                    let name = format!("{}_{}x_lv{}", card.unit, card.squads, card.level);
-                    if retired_pass {
-                        unit_card_ids
-                            .entry((name.clone(), card.from_round))
-                            .or_insert(card_id);
-                    } else if unit_card_ids
-                        .insert((name.clone(), card.from_round), card_id)
-                        .is_some()
-                    {
-                        return Err(format!(
-                            "two unit cards are {name} in round {}",
-                            card.from_round
-                        ));
-                    }
-                    unit_cards.insert(card_id, name);
+                    .get(&card.slug)
+                    .ok_or_else(|| format!("missing resolved id for unit card {:?}", card.slug))?;
+                if static_rules.unit_id_from_type(&card.unit).is_none() {
+                    return Err(format!(
+                        "unit card {} holds non-deployable unit {:?}",
+                        card_id, card.unit
+                    ));
                 }
-            }
-        }
-        let mut card_names = BTreeMap::new();
-        for (id, name) in officers
-            .names
-            .iter()
-            .chain(&commander_skills.names)
-            .chain(&equipment.names)
-        {
-            if card_names.insert(name.clone(), *id).is_some() {
-                return Err(format!("{name} names two reinforcement cards"));
+                let name = format!("{}_{}x_lv{}", card.unit, card.squads, card.level);
+                if retired_pass {
+                    unit_card_ids
+                        .entry((name.clone(), card.from_round))
+                        .or_insert(card_id);
+                } else if unit_card_ids
+                    .insert((name.clone(), card.from_round), card_id)
+                    .is_some()
+                {
+                    return Err(format!(
+                        "two unit cards are {name} in round {}",
+                        card.from_round
+                    ));
+                }
+                unit_cards.insert(card_id, name);
             }
         }
         let mut teams = Named::default();
-        if let Some(mode) = single_mode {
-            for name in mode.opening.starters.keys() {
-                let &id = ids
-                    .starters
-                    .get(name)
-                    .ok_or_else(|| format!("missing resolved id for starter {name:?}"))?;
-                teams.insert(id, name.clone());
-            }
+        for name in mode.opening.starters.keys() {
+            let &id = mode_ids
+                .starters
+                .get(name)
+                .ok_or_else(|| format!("missing resolved id for starter {name:?}"))?;
+            teams.insert(id, name.clone());
         }
         Ok(Self {
-            officers,
             teams,
-            blueprints,
-            energy_tower_skills,
-            commander_skills,
-            equipment,
             unit_cards,
             unit_card_ids,
-            technologies,
-            owners,
         })
     }
 }
@@ -206,56 +101,66 @@ impl Names {
 /// The unit a technology belongs to.
 #[must_use]
 pub fn technology_owner(technology: i32) -> Option<i32> {
-    CompiledCatalog::with_current(|catalog| catalog.names.owners.get(&technology).copied())
+    with_active_rules(|rules| rules.technology_owner(technology))
 }
 
 /// An officer's name, which a report quotes.
 #[must_use]
 pub fn officer_name(id: i32) -> Option<String> {
-    CompiledCatalog::with_current(|catalog| catalog.names.officers.name(id).map(str::to_owned))
+    with_active_rules(|rules| rules.specialist_key(id).map(str::to_owned))
 }
 
-/// A kind of named row, as the serde helpers below use it.
+/// A kind of named row, resolved against either static [`CompiledRules`] or a
+/// mode-bearing [`CompiledCatalog`].
 pub(crate) trait Kind {
     const WHAT: &'static str;
-    fn name(catalog: &CompiledCatalog, id: i32) -> Option<&str>;
-    fn id(catalog: &CompiledCatalog, name: &str) -> Option<i32>;
+    fn resolve_name(id: i32) -> Result<Option<String>, String>;
+    fn resolve_id(name: &str) -> Result<Option<i32>, String>;
 }
 
-macro_rules! kind {
+macro_rules! static_kind {
     ($kind:ident, $field:ident, $what:literal) => {
         pub(crate) struct $kind;
         impl Kind for $kind {
             const WHAT: &'static str = $what;
-            fn name(catalog: &CompiledCatalog, id: i32) -> Option<&str> {
-                catalog.names.$field.name(id)
+            fn resolve_name(id: i32) -> Result<Option<String>, String> {
+                try_with_active_rules(|rules| Ok(rules.names.$field.name(id).map(str::to_owned)))
             }
-            fn id(catalog: &CompiledCatalog, name: &str) -> Option<i32> {
-                catalog.names.$field.id(name)
+            fn resolve_id(name: &str) -> Result<Option<i32>, String> {
+                try_with_active_rules(|rules| Ok(rules.names.$field.id(name)))
             }
         }
     };
 }
 
-kind!(Officer, officers, "officer");
-kind!(AdvanceTeam, teams, "opening team");
-kind!(Blueprint, blueprints, "blueprint");
-kind!(EnergyTowerSkill, energy_tower_skills, "energy tower skill");
-kind!(CommanderSkill, commander_skills, "commander skill");
-kind!(Equipment, equipment, "equipment item");
+static_kind!(Officer, officers, "officer");
+static_kind!(Blueprint, blueprints, "blueprint");
+static_kind!(EnergyTowerSkill, energy_tower_skills, "energy tower skill");
+static_kind!(CommanderSkill, commander_skills, "commander skill");
+static_kind!(Equipment, equipment, "equipment item");
+
+pub(crate) struct AdvanceTeam;
+impl Kind for AdvanceTeam {
+    const WHAT: &'static str = "opening team";
+    fn resolve_name(id: i32) -> Result<Option<String>, String> {
+        CompiledCatalog::try_with_current(|catalog| {
+            Ok(catalog.mode_names.teams.name(id).map(str::to_owned))
+        })
+    }
+    fn resolve_id(name: &str) -> Result<Option<i32>, String> {
+        CompiledCatalog::try_with_current(|catalog| Ok(catalog.mode_names.teams.id(name)))
+    }
+}
 
 /// A contraption, by the name a layout gives it.
 pub(crate) struct Contraption;
 impl Kind for Contraption {
     const WHAT: &'static str = "contraption";
-    fn name(catalog: &CompiledCatalog, id: i32) -> Option<&str> {
-        catalog.contraption_type_from_id(id)
+    fn resolve_name(id: i32) -> Result<Option<String>, String> {
+        try_with_active_rules(|rules| Ok(rules.contraption_type_from_id(id).map(str::to_owned)))
     }
-    fn id(catalog: &CompiledCatalog, name: &str) -> Option<i32> {
-        match catalog.resolve_contraption_type(name)?.native {
-            crate::catalog::NativeFormation::Contraption(id) => Some(id),
-            _ => None,
-        }
+    fn resolve_id(name: &str) -> Result<Option<i32>, String> {
+        try_with_active_rules(|rules| Ok(rules.contraptions.get(name).map(|entry| entry.id)))
     }
 }
 
@@ -264,22 +169,27 @@ impl Kind for Contraption {
 pub(crate) struct Card;
 impl Kind for Card {
     const WHAT: &'static str = "reinforcement card";
-    fn name(catalog: &CompiledCatalog, id: i32) -> Option<&str> {
-        let names = &catalog.names;
-        names
-            .officers
-            .name(id)
-            .or_else(|| names.commander_skills.name(id))
-            .or_else(|| names.equipment.name(id))
-            .or_else(|| names.unit_cards.get(&id).map(String::as_str))
+    fn resolve_name(id: i32) -> Result<Option<String>, String> {
+        CompiledCatalog::try_with_current(|catalog| {
+            let static_names = &catalog.static_rules.names;
+            Ok(static_names
+                .officers
+                .name(id)
+                .or_else(|| static_names.commander_skills.name(id))
+                .or_else(|| static_names.equipment.name(id))
+                .or_else(|| catalog.mode_names.unit_cards.get(&id).map(String::as_str))
+                .map(str::to_owned))
+        })
     }
-    fn id(catalog: &CompiledCatalog, name: &str) -> Option<i32> {
-        let names = &catalog.names;
-        names
-            .officers
-            .id(name)
-            .or_else(|| names.commander_skills.id(name))
-            .or_else(|| names.equipment.id(name))
+    fn resolve_id(name: &str) -> Result<Option<i32>, String> {
+        try_with_active_rules(|rules| {
+            let names = &rules.names;
+            Ok(names
+                .officers
+                .id(name)
+                .or_else(|| names.commander_skills.id(name))
+                .or_else(|| names.equipment.id(name)))
+        })
     }
 }
 
@@ -298,39 +208,36 @@ pub(crate) fn is_unit_card(name: &str) -> bool {
 
 /// A card's ID from its name, a unit card's as `name@round`.
 fn card_id(name: &str) -> Result<i32, String> {
-    CompiledCatalog::with_current(|catalog| {
-        if let Some((card, round)) = name.split_once('@') {
-            let round: i32 = round
-                .parse()
-                .map_err(|_| format!("{name} names no round"))?;
-            return catalog
-                .names
+    if let Some((card, round)) = name.split_once('@') {
+        let round: i32 = round
+            .parse()
+            .map_err(|_| format!("{name} names no round"))?;
+        return CompiledCatalog::try_with_current(|catalog| {
+            catalog
+                .mode_names
                 .unit_card_ids
                 .get(&(card.to_owned(), round))
                 .copied()
-                .ok_or_else(|| format!("no unit card is {card} in round {round}"));
-        }
-        if is_unit_card(name) {
-            return Err(format!("unit card {name} is only read within its round"));
-        }
-        Card::id(catalog, name)
-            .ok_or_else(|| format!("{name} is not a reinforcement card of this build"))
-    })
+                .ok_or_else(|| format!("no unit card is {card} in round {round}"))
+        });
+    }
+    if is_unit_card(name) {
+        return Err(format!("unit card {name} is only read within its round"));
+    }
+    Card::resolve_id(name)?
+        .ok_or_else(|| format!("{name} is not a reinforcement card of this build"))
 }
 
 pub(crate) fn name_of<K: Kind, E: serde::ser::Error>(id: i32) -> Result<String, E> {
-    CompiledCatalog::with_current(|catalog| {
-        K::name(catalog, id)
-            .map(str::to_owned)
-            .ok_or_else(|| E::custom(format!("{} {id} has no name in this build", K::WHAT)))
-    })
+    K::resolve_name(id)
+        .map_err(E::custom)?
+        .ok_or_else(|| E::custom(format!("{} {id} has no name in this build", K::WHAT)))
 }
 
 pub(crate) fn id_of<K: Kind, E: serde::de::Error>(name: &str) -> Result<i32, E> {
-    CompiledCatalog::with_current(|catalog| {
-        K::id(catalog, name)
-            .ok_or_else(|| E::custom(format!("no {} of this build is named {name}", K::WHAT)))
-    })
+    K::resolve_id(name)
+        .map_err(E::custom)?
+        .ok_or_else(|| E::custom(format!("no {} of this build is named {name}", K::WHAT)))
 }
 
 /// A technology's name, within its unit.
@@ -338,31 +245,26 @@ pub(crate) fn technology_name<E: serde::ser::Error>(
     unit: i32,
     technology: i32,
 ) -> Result<String, E> {
-    CompiledCatalog::with_current(|catalog| {
-        catalog
-            .names
-            .technologies
-            .get(&unit)
-            .and_then(|named| named.name(technology))
+    try_with_active_rules(|rules| {
+        rules
+            .technology_key(unit, technology)
             .map(str::to_owned)
-            .ok_or_else(|| {
-                E::custom(format!(
-                    "technology {technology} is not one of unit {unit}'s"
-                ))
-            })
+            .ok_or_else(|| format!("technology {technology} is not one of unit {unit}'s"))
     })
+    .map_err(E::custom)
 }
 
 /// A technology's ID, from its name within its unit.
 pub(crate) fn technology_id<E: serde::de::Error>(unit: i32, name: &str) -> Result<i32, E> {
-    CompiledCatalog::with_current(|catalog| {
-        catalog
+    try_with_active_rules(|rules| {
+        rules
             .names
             .technologies
             .get(&unit)
             .and_then(|named| named.id(name))
-            .ok_or_else(|| E::custom(format!("{name} is not a technology of unit {unit}")))
+            .ok_or_else(|| format!("{name} is not a technology of unit {unit}"))
     })
+    .map_err(E::custom)
 }
 
 /// A technology written by its name. Its ID says which unit it belongs to, so
@@ -843,8 +745,8 @@ pub mod loadout {
         M: Borrow<BTreeMap<i32, Vec<i32>>>,
     {
         use serde::ser::Error;
-        let compiled = crate::CompiledCatalog::active().map_err(S::Error::custom)?;
-        let full = compiled.economy.unit_technologies();
+        let rules = super::active_rules().map_err(S::Error::custom)?;
+        let full = rules.unit_technologies();
         if is_full_loadout(map.borrow(), &full) {
             serializer.serialize_str("full")
         } else {
@@ -863,10 +765,10 @@ pub mod loadout {
         M: Borrow<BTreeMap<i32, Vec<i32>>>,
     {
         use serde::ser::Error;
-        let compiled = crate::CompiledCatalog::active().map_err(S::Error::custom)?;
+        let rules = super::active_rules().map_err(S::Error::custom)?;
         let mut rows = Vec::new();
         for (unit, technologies) in map.borrow() {
-            let name = compiled
+            let name = rules
                 .unit_type_from_id(*unit)
                 .map(|(name, _)| name.to_owned())
                 .ok_or_else(|| {
@@ -901,10 +803,8 @@ pub mod loadout {
 
             fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
                 if value == "full" {
-                    crate::CompiledCatalog::try_with_current(|compiled| {
-                        Ok(compiled.economy.unit_technologies())
-                    })
-                    .map_err(E::custom)
+                    super::try_with_active_rules(|rules| Ok(rules.unit_technologies()))
+                        .map_err(E::custom)
                 } else {
                     Err(E::custom(format!(
                         "tech_loadout must be \"full\" or a {{unit: [tech, ...]}} mapping, got {value:?}"

@@ -8,10 +8,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use crate::CompiledCatalog;
+use crate::compiled_catalog::{try_with_active_rules, with_active_rules};
 pub use mechcore_modpack::RoundSupply;
 use mechcore_modpack::pack_rules::{
-    GrantPayload, GrantSpec, GrantTiming, PackRules, ResolvedIds, StructureSpec,
+    GrantPayload, GrantSpec, GrantTiming, ModeResolvedIds, ModeRulesSpec, PackRules, ResolvedIds,
+    StructureSpec,
 };
 
 /// Binary build version formatted as `<pkg_version>-<rev>`.
@@ -22,23 +23,23 @@ pub const fn version() -> &'static str {
 
 /// Default build version when a document omits `build`/`game_build`.
 pub(crate) fn this_build() -> String {
-    CompiledCatalog::with_current(|catalog| catalog.build.clone())
+    with_active_rules(|rules| rules.build.clone())
 }
 
 /// Whether a layout or fight writer leaves the build out: when it matches the
-/// active catalog's build, so a version is written only where it differs.
+/// active pack's build, so a version is written only where it differs.
 pub(crate) fn is_this_build(stated: &str) -> bool {
-    CompiledCatalog::with_current(|catalog| stated == catalog.build)
+    with_active_rules(|rules| stated == rules.build)
 }
 
 /// Validates that an optional document `build` / `game_build` targets the
-/// active catalog's build.
+/// active pack's build.
 ///
 /// # Errors
 ///
-/// Rejects empty strings and builds other than the active catalog's build.
+/// Rejects empty strings and builds other than the active pack's build.
 pub fn require_current_build(stated: Option<&str>) -> Result<String, String> {
-    CompiledCatalog::try_with_current(|catalog| catalog.require_build(stated))
+    try_with_active_rules(|rules| rules.require_build(stated))
 }
 
 /// The prices and payouts of one build.
@@ -64,7 +65,6 @@ pub struct Economy {
     contraptions: BTreeMap<i32, i32>,
     reinforce_decline: i32,
     cooldowns: BTreeMap<i32, Cooldown>,
-    pub(crate) init_order: crate::compiled_catalog::InitOrderMetadata,
 }
 
 /// A commander skill's two cooldowns, in rounds.
@@ -271,9 +271,11 @@ pub struct Blueprint {
 
 impl Economy {
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
-        let single_mode = rules.single_mode()?.map(|(_, mode)| mode);
-
+    pub(crate) fn from_pack_rules(
+        rules: &PackRules,
+        ids: &ResolvedIds,
+        single_mode: Option<(&ModeRulesSpec, &ModeResolvedIds)>,
+    ) -> Result<Self, String> {
         let unit_i32 = |slug: &str| -> Result<i32, String> {
             let raw_id = ids
                 .unit_id(slug)
@@ -426,9 +428,9 @@ impl Economy {
             }
         }
         let mut unit_reinforcements = BTreeMap::new();
-        if let Some(mode) = single_mode {
+        if let Some((mode, mode_ids)) = single_mode {
             for (slug, starter) in &mode.opening.starters {
-                let &team_id = ids
+                let &team_id = mode_ids
                     .starters
                     .get(slug)
                     .ok_or_else(|| format!("missing resolved id for starter {slug:?}"))?;
@@ -448,7 +450,7 @@ impl Economy {
             }
 
             for card in &mode.reinforcements.unit_cards {
-                let &card_id = ids
+                let &card_id = mode_ids
                     .unit_cards
                     .get(&card.slug)
                     .ok_or_else(|| format!("missing resolved id for unit card {:?}", card.slug))?;
@@ -558,7 +560,7 @@ impl Economy {
         }
 
         let (technology_repeat_step, reinforce_decline, round_supply) = match single_mode {
-            Some(mode) => (
+            Some((mode, _)) => (
                 mode.economy.technology_repeat_step,
                 mode.economy.reinforce_decline,
                 mode.economy.round_supply,
@@ -593,7 +595,6 @@ impl Economy {
             contraptions,
             reinforce_decline,
             cooldowns,
-            init_order: crate::compiled_catalog::build_init_order_metadata(rules, ids),
         })
     }
 

@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    DeploymentActionKind, DeploymentTraitKind, Effect, PackRules, StructureSpec, TacticEffectSpec,
+    DeploymentActionKind, DeploymentTraitKind, Effect, ModeRulesSpec, PackRules, StructureSpec,
+    TacticEffectSpec,
 };
 
 // ============================================================================
@@ -220,7 +221,8 @@ pub struct SemanticBindings {
     pub default_research_limit: usize,
 }
 
-/// Complete resolved numeric IDs for every entity namespace of a compiled pack.
+/// Complete resolved numeric IDs for every static entity and map namespace of
+/// a compiled pack (independent of game modes).
 ///
 /// Uses explicit IDs from `compat/native_ids.yaml` when provided, or synthesizes
 /// deterministic, collision-free positive integer IDs in sorted slug order when
@@ -243,20 +245,113 @@ pub struct ResolvedIds {
     pub tactics: BTreeMap<String, i32>,
     pub facility_actions: BTreeMap<String, i32>,
     pub facility_upgrades: BTreeMap<String, i32>,
-    pub starters: BTreeMap<String, i32>,
     /// Physical map IDs synthesized deterministically from `rules.maps`
     /// independently of game modes.
     pub maps: BTreeMap<String, i32>,
     pub maps_by_id: BTreeMap<i32, String>,
-    /// Mode scenario IDs (`modes.<mode>.opening.scenarios`), populated only
-    /// when a mode is configured.
+    pub legacy: LegacyCompatIds,
+    shared_card_used: BTreeSet<i32>,
+    shared_card_next: i32,
+}
+
+/// Mode-scoped resolved numeric IDs (`starters`, `scenarios`, opening groups,
+/// unit round pools, and unit cards) built on top of a static [`ResolvedIds`]
+/// while keeping the shared card/officer/starter ID space collision-free.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModeResolvedIds {
+    pub starters: BTreeMap<String, i32>,
     pub scenarios: BTreeMap<String, i32>,
     pub scenarios_by_id: BTreeMap<i32, String>,
     pub specialist_groups: BTreeMap<String, i32>,
     pub structure_groups: BTreeMap<String, i32>,
     pub unit_round_pools: BTreeMap<String, i32>,
     pub unit_cards: BTreeMap<String, i32>,
-    pub legacy: LegacyCompatIds,
+}
+
+impl ModeResolvedIds {
+    /// Resolves mode-scoped IDs for one explicit `mode`, preserving the shared
+    /// card/officer/starter/unit-card ID space established by `static_ids`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error on duplicate IDs within a shared or mode namespace.
+    pub fn resolve(
+        static_ids: &ResolvedIds,
+        mode: &ModeRulesSpec,
+        native: Option<&NativeIds>,
+    ) -> Result<Self, String> {
+        let mut shared_used = static_ids.shared_card_used.clone();
+        let mut shared_next = static_ids.shared_card_next.max(1);
+        let mut out = Self {
+            starters: resolve_i32_shared(
+                "starters",
+                mode.opening.starters.keys(),
+                native.map(|n| &n.starters),
+                &mut shared_used,
+                &mut shared_next,
+            )?,
+            scenarios: resolve_i32_namespace(
+                "maps",
+                mode.opening.scenarios.keys(),
+                native.map(|n| &n.maps),
+                1,
+            )?,
+            specialist_groups: resolve_i32_namespace(
+                "opening_groups.specialist_groups",
+                mode.opening.specialist_groups.keys(),
+                native.map(|n| &n.opening_groups.specialist_groups),
+                1,
+            )?,
+            structure_groups: resolve_i32_namespace(
+                "opening_groups.structure_groups",
+                mode.opening.opening_structures.keys(),
+                native.map(|n| &n.opening_groups.structure_groups),
+                1,
+            )?,
+            unit_round_pools: resolve_i32_namespace(
+                "unit_round_pools",
+                mode.reinforcements.pools.keys(),
+                native.map(|n| &n.unit_round_pools),
+                1,
+            )?,
+            ..Self::default()
+        };
+        for (slug, &id) in &out.scenarios {
+            out.scenarios_by_id.insert(id, slug.clone());
+        }
+        let unit_card_slugs: BTreeSet<&String> = mode
+            .reinforcements
+            .unit_cards
+            .iter()
+            .map(|c| &c.slug)
+            .collect();
+        out.unit_cards = resolve_i32_shared(
+            "unit_cards",
+            unit_card_slugs.into_iter(),
+            native.map(|n| &n.unit_cards),
+            &mut shared_used,
+            &mut shared_next,
+        )?;
+        Ok(out)
+    }
+
+    /// Resolves mode-scoped IDs for the sole mode in `rules`, returning
+    /// `Ok(None)` when `rules` defines no modes and failing closed when
+    /// multiple modes are configured.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if multiple modes are configured or ID resolution fails.
+    pub fn resolve_single(
+        static_ids: &ResolvedIds,
+        rules: &PackRules,
+        native: Option<&NativeIds>,
+    ) -> Result<Option<Self>, String> {
+        let Some((_, mode)) = rules.single_mode()? else {
+            return Ok(None);
+        };
+        Self::resolve(static_ids, mode, native).map(Some)
+    }
 }
 
 impl ResolvedIds {
@@ -486,56 +581,8 @@ impl ResolvedIds {
         for (slug, &id) in &out.maps {
             out.maps_by_id.insert(id, slug.clone());
         }
-
-        if let Some((_, mode)) = rules.single_mode()? {
-            out.starters = resolve_i32_shared(
-                "starters",
-                mode.opening.starters.keys(),
-                native.map(|n| &n.starters),
-                &mut shared_used,
-                &mut shared_next,
-            )?;
-            out.scenarios = resolve_i32_namespace(
-                "maps",
-                mode.opening.scenarios.keys(),
-                native.map(|n| &n.maps),
-                1,
-            )?;
-            for (slug, &id) in &out.scenarios {
-                out.scenarios_by_id.insert(id, slug.clone());
-            }
-            out.specialist_groups = resolve_i32_namespace(
-                "opening_groups.specialist_groups",
-                mode.opening.specialist_groups.keys(),
-                native.map(|n| &n.opening_groups.specialist_groups),
-                1,
-            )?;
-            out.structure_groups = resolve_i32_namespace(
-                "opening_groups.structure_groups",
-                mode.opening.opening_structures.keys(),
-                native.map(|n| &n.opening_groups.structure_groups),
-                1,
-            )?;
-            out.unit_round_pools = resolve_i32_namespace(
-                "unit_round_pools",
-                mode.reinforcements.pools.keys(),
-                native.map(|n| &n.unit_round_pools),
-                1,
-            )?;
-            let unit_card_slugs: BTreeSet<&String> = mode
-                .reinforcements
-                .unit_cards
-                .iter()
-                .map(|c| &c.slug)
-                .collect();
-            out.unit_cards = resolve_i32_shared(
-                "unit_cards",
-                unit_card_slugs.into_iter(),
-                native.map(|n| &n.unit_cards),
-                &mut shared_used,
-                &mut shared_next,
-            )?;
-        }
+        out.shared_card_used = shared_used;
+        out.shared_card_next = shared_next;
 
         Ok(out)
     }

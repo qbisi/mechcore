@@ -731,3 +731,76 @@ impl MechEngine {
         timeline::timeline_from_layout_with(&self.simulation, layout, seed, parallelism, cancel)
     }
 }
+
+/// Validates a base pack or overlay (directory or `.mpack` archive),
+/// including full static [`mechcore_modpack::CompiledRules`] and mode
+/// cross-table compilation for base packs.
+///
+/// # Errors
+///
+/// Returns an error if the manifest, shards, compatibility files, cross-table
+/// rule/mode compilation, or declared asset manifest fail validation.
+#[cfg(feature = "archive")]
+pub fn inspect_pack(
+    path: impl AsRef<Path>,
+) -> std::result::Result<mechcore_modpack::PackInspection, String> {
+    mechcore_modpack::inspect_pack_with(path, |pack| CompiledCatalog::from_pack(pack).map(|_| ()))
+}
+
+/// Validates a `ModPack` directory (including full static and mode cross-table
+/// compilation for base packs) and deterministically bundles it into a `.mpack`
+/// ZIP archive at `out_path`.
+///
+/// # Errors
+///
+/// Returns an error if `dir` is not a valid pack directory, `out_path` already
+/// exists without `force`, pack/asset/mode validation fails, or writing fails.
+#[cfg(feature = "archive")]
+pub fn bundle_pack_dir(
+    dir: impl AsRef<Path>,
+    out_path: impl AsRef<Path>,
+    force: bool,
+) -> std::result::Result<mechcore_modpack::BundleReport, String> {
+    mechcore_modpack::bundle_pack_dir_with(dir, out_path, force, |pack| {
+        CompiledCatalog::from_pack(pack).map(|_| ())
+    })
+}
+
+#[cfg(all(test, feature = "archive"))]
+mod archive_pack_tests {
+    use super::*;
+    use mechcore_modpack::testing::write_sandbox_dir;
+
+    #[test]
+    fn compiles_reference_pack_from_mpack_archive() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let src_dir = tmp.path().join("sandbox");
+        write_sandbox_dir(&src_dir).expect("write sandbox dir");
+        let mpack = tmp.path().join("reference.mpack");
+        bundle_pack_dir(&src_dir, &mpack, false).expect("bundle sandbox pack");
+        let engine = MechEngine::load_pack(&mpack).expect("compile .mpack");
+        assert!(engine.simulation.document.is_known_unit_name("trooper"));
+        assert!(engine.simulation.document.is_known_unit_name("sniper"));
+    }
+
+    #[test]
+    fn inspect_and_bundle_reject_base_pack_with_uncompilable_native_unit_id() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bad_pack = tmp.path().join("bad_reference");
+        write_sandbox_dir(&bad_pack).expect("write sandbox dir");
+        std::fs::create_dir_all(bad_pack.join("compat")).expect("mkdir compat");
+        std::fs::write(
+            bad_pack.join("compat/native_ids.yaml"),
+            "units:\n  trooper: 2147483648\n",
+        )
+        .expect("write native_ids");
+
+        let inspect_err = inspect_pack(&bad_pack).unwrap_err();
+        assert!(inspect_err.contains("overflows i32"), "{inspect_err}");
+
+        let out_mpack = tmp.path().join("bad.mpack");
+        let bundle_err = bundle_pack_dir(&bad_pack, &out_mpack, false).unwrap_err();
+        assert!(bundle_err.contains("overflows i32"), "{bundle_err}");
+        assert!(!out_mpack.exists());
+    }
+}

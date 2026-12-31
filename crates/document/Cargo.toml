@@ -5,11 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [features]
-# `.mpack` archive consumers opt in; bare document consumers need no ZIP/tempfile deps.
 default = []
-# Pure in-memory `.mpack` ZIP reader (no tempfile/sha2 dependency).
-archive-memory = ["mechcore-modpack/archive-memory"]
-archive = ["archive-memory", "mechcore-modpack/archive"]
 # Opt-in tests that load the external `packs/mechabellum/` ModPack.
 mechabellum-tests = ["mechcore-modpack/mechabellum-tests"]
 
@@ -21,7 +17,6 @@ yaml_serde.workspace = true
 
 [dev-dependencies]
 mechcore-modpack = { workspace = true, features = ["test-support"] }
-tempfile.workspace = true
 
 [lints]
 workspace = true

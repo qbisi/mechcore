@@ -27,13 +27,15 @@ impl DeploymentHistory {
     /// Observe an action after it has been stepped in its historical order.
     pub(crate) fn record(
         &mut self,
-        economy: &Economy,
+        _economy: &Economy,
         before: &SideState,
         position: &SideState,
         action: &Action,
     ) {
-        self.initialization
-            .record_with(&economy.init_order, before, position, action);
+        crate::compiled_catalog::with_active_rules(|rules| {
+            self.initialization
+                .record_with(rules.init_order(), before, position, action);
+        });
         if !matches!(action, Action::Concede) {
             self.actions.push(action.clone());
         }
@@ -50,11 +52,13 @@ pub(crate) fn deployment_with_history(
     red: bool,
     history: &DeploymentHistory,
 ) -> Result<Vec<Action>, String> {
-    if !history
-        .initialization
-        .warnings_with(&economy.init_order, opened, ended)
-        .is_empty()
-    {
+    let has_warnings = crate::compiled_catalog::with_active_rules(|rules| {
+        !history
+            .initialization
+            .warnings_with(rules.init_order(), opened, ended)
+            .is_empty()
+    });
+    if has_warnings {
         return historical_deployment(economy, map, opened, ended, red, offers, &history.actions);
     }
     match deployment(economy, map, opened, ended, offers, red) {

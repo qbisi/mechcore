@@ -1323,9 +1323,9 @@ fn normalize_outcome_side(
             .tactics
             .get(oil.ordinal)
             .and_then(|entry| match entry {
-                BattleSkillEntry::Release(r) => crate::CompiledCatalog::active()
+                BattleSkillEntry::Release(r) => crate::compiled_catalog::active_rules()
                     .ok()
-                    .and_then(|c| c.oil_power_spec(&r.type_name).ok().flatten())
+                    .and_then(|rules| rules.oil_power_spec(&r.type_name).ok().flatten())
                     .map(|spec| spec.count),
                 BattleSkillEntry::Standing(_) => None,
             })
@@ -2087,7 +2087,7 @@ fn expected_shield_count(layout_side: &Side) -> usize {
         .iter()
         .filter(|c| crate::catalog::contraption_kind(&c.type_name) == Some(ContraptionKind::Shield))
         .count();
-    let skills = crate::CompiledCatalog::with_current(|catalog| {
+    let skills = crate::compiled_catalog::with_active_rules(|rules| {
         layout_side
             .tactics
             .iter()
@@ -2097,7 +2097,7 @@ fn expected_shield_count(layout_side: &Side) -> usize {
                     BattleSkillEntry::Standing(s) if matches!(s.standing, Standing::Shield { .. })
                 ) || matches!(
                     entry,
-                    BattleSkillEntry::Release(r) if catalog.is_standing_shield_skill_name(&r.type_name)
+                    BattleSkillEntry::Release(r) if rules.is_standing_shield_skill_name(&r.type_name)
                 )
             })
             .count()
@@ -2156,8 +2156,8 @@ fn validate_outcome_shields(
                         true
                     }
                     Some(BattleSkillEntry::Release(r))
-                        if crate::CompiledCatalog::with_current(|catalog| {
-                            catalog.is_standing_shield_skill_name(&r.type_name)
+                        if crate::compiled_catalog::with_active_rules(|rules| {
+                            rules.is_standing_shield_skill_name(&r.type_name)
                         }) =>
                     {
                         false
@@ -2440,8 +2440,8 @@ fn validate_outcome_oils(
                 ));
             }
         };
-        let oil_spec = crate::CompiledCatalog::try_with_current(|catalog| {
-            catalog.oil_power_spec(release_name)
+        let oil_spec = crate::compiled_catalog::try_with_active_rules(|rules| {
+            rules.oil_power_spec(release_name)
         })?
         .filter(|spec| spec.recoverable)
         .ok_or_else(|| {
@@ -2463,14 +2463,14 @@ fn validate_outcome_oils(
         )?;
     }
     if expanded {
-        let expected = crate::CompiledCatalog::with_current(|catalog| {
+        let expected = crate::compiled_catalog::with_active_rules(|rules| {
             layout_side
                 .tactics
                 .iter()
                 .filter(|entry| {
                     matches!(
                         entry,
-                        BattleSkillEntry::Release(r) if catalog.is_standing_oil_skill_name(&r.type_name)
+                        BattleSkillEntry::Release(r) if rules.is_standing_oil_skill_name(&r.type_name)
                     )
                 })
                 .count()

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::CompiledCatalog;
+use crate::compiled_catalog::try_with_active_rules;
 use crate::layout::Position;
 use crate::r#match::{PanelSkill, SkillTarget};
 use crate::random::GrRandom;
@@ -20,9 +20,7 @@ pub use mechcore_modpack::tactics::{
 const FLOAT_TOLERANCE: f64 = 1e-3;
 
 fn expandable_skill_spec(skill_id: i32) -> Result<Option<ExpandableSkillSpec>, String> {
-    CompiledCatalog::try_with_current(|catalog| {
-        Ok(catalog.skill_effects.expandable_skill_spec(skill_id))
-    })
+    try_with_active_rules(|rules| Ok(rules.skill_effects.expandable_skill_spec(skill_id)))
 }
 
 /// Returns whether a released commander skill expands into `sub_effects`
@@ -30,7 +28,7 @@ fn expandable_skill_spec(skill_id: i32) -> Result<Option<ExpandableSkillSpec>, S
 ///
 /// # Errors
 ///
-/// Returns an error if no active catalog is scoped.
+/// Returns an error if no active pack rules are scoped.
 pub fn is_expandable_release_skill(skill_id: i32) -> Result<bool, String> {
     Ok(expandable_skill_spec(skill_id)?.is_some())
 }
@@ -39,9 +37,9 @@ pub fn is_expandable_release_skill(skill_id: i32) -> Result<bool, String> {
 ///
 /// # Errors
 ///
-/// Returns an error if no active catalog is scoped or landing ticks fail validation.
+/// Returns an error if no active pack rules are scoped or landing ticks fail validation.
 pub fn summon_skill_info(skill_id: i32) -> Result<Option<SummonSkillInfo>, String> {
-    CompiledCatalog::try_with_current(|catalog| catalog.summon_skill_info(skill_id))
+    try_with_active_rules(|rules| rules.summon_skill_info(skill_id))
 }
 
 /// Local-frame 2D coordinate for an expanded battle-skill sub-effect.
@@ -257,6 +255,7 @@ pub fn validate_sub_effects(
 #[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
+    use crate::CompiledCatalog;
     use crate::r#match::Release;
 
     fn panel_area(index: i32, id: i32, order: Option<i32>, positions: Vec<Position>) -> PanelSkill {

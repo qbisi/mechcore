@@ -1815,7 +1815,7 @@ mod tests {
     fn reference_round_zero_ctx() -> StateContext {
         let sim = Arc::clone(reference_simulation());
         let doc = &sim.document;
-        let team = doc.ids.starters["vanguard_squad"];
+        let team = doc.mode_ids().unwrap().starters["vanguard_squad"];
         let blue_spec = doc.ids.specialists["supply_officer"];
         let red_spec = doc.ids.specialists["elite_sniper_officer"];
         let state = StandaloneState {

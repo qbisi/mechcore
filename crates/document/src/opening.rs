@@ -13,7 +13,7 @@
 use crate::economy::{Economy, OpeningKind};
 use crate::layout::{Position, StaticPlacement};
 use crate::r#match::{Action, OpeningOffer, Turn, TurnActions};
-use mechcore_modpack::{PackRules, ResolvedIds};
+use mechcore_modpack::{ModeResolvedIds, ModeRulesSpec, ResolvedIds};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -331,15 +331,18 @@ impl Setup {
         clippy::too_many_lines,
         reason = "resolves all opening tables from pack rules in one constructor"
     )]
-    pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
-        let Some((_, mode)) = rules.single_mode()? else {
+    pub(crate) fn from_mode(
+        ids: &ResolvedIds,
+        single_mode: Option<(&ModeRulesSpec, &ModeResolvedIds)>,
+    ) -> Result<Self, String> {
+        let Some((mode, mode_ids)) = single_mode else {
             return Ok(Self::default());
         };
         let opening = &mode.opening;
 
         let mut officer_groups = BTreeMap::new();
         for (group_slug, members) in &opening.specialist_groups {
-            let &group_id = ids.specialist_groups.get(group_slug).ok_or_else(|| {
+            let &group_id = mode_ids.specialist_groups.get(group_slug).ok_or_else(|| {
                 format!("missing resolved id for specialist group {group_slug:?}")
             })?;
             let member_ids = members
@@ -355,22 +358,24 @@ impl Setup {
 
         // Derive the ordered pool ID list from `reinforcements.pools` sorted by
         // resolved pool ID (matches native ascending pool-ID selection order).
-        let mut unit_round_pools: Vec<i32> =
-            mode.reinforcements
-                .pools
-                .keys()
-                .map(|pool_slug| {
-                    ids.unit_round_pools.get(pool_slug).copied().ok_or_else(|| {
-                        format!("missing resolved id for unit_round_pool {pool_slug:?}")
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+        let mut unit_round_pools: Vec<i32> = mode
+            .reinforcements
+            .pools
+            .keys()
+            .map(|pool_slug| {
+                mode_ids
+                    .unit_round_pools
+                    .get(pool_slug)
+                    .copied()
+                    .ok_or_else(|| format!("missing resolved id for unit_round_pool {pool_slug:?}"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         unit_round_pools.sort_unstable();
 
         let defaults = &opening.scenario_defaults;
         let mut maps = BTreeMap::new();
         for (scenario_slug, scenario) in &opening.scenarios {
-            let &map_id = ids
+            let &map_id = mode_ids
                 .scenarios
                 .get(scenario_slug)
                 .ok_or_else(|| format!("missing resolved id for scenario {scenario_slug:?}"))?;
@@ -381,7 +386,7 @@ impl Setup {
             let groups = structure_groups
                 .iter()
                 .map(|g| {
-                    ids.structure_groups.get(g).copied().ok_or_else(|| {
+                    mode_ids.structure_groups.get(g).copied().ok_or_else(|| {
                         format!("scenario {scenario_slug} references unknown structure group {g:?}")
                     })
                 })
@@ -414,7 +419,7 @@ impl Setup {
 
         let mut constructions = BTreeMap::new();
         for (group_slug, list) in &opening.opening_structures {
-            let &group_id = ids
+            let &group_id = mode_ids
                 .structure_groups
                 .get(group_slug)
                 .ok_or_else(|| format!("missing resolved id for structure group {group_slug:?}"))?;
@@ -484,7 +489,13 @@ pub struct Initialization {
 /// # Errors
 /// Returns an error if the embedded initialization inputs cannot be read.
 pub fn initialize(seed: i32) -> Result<Initialization, String> {
-    crate::CompiledCatalog::try_with_current(|catalog| Ok(catalog.opening.initialize(seed)))
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        catalog.require_single_mode()?;
+        if catalog.opening.unit_round_pools.is_empty() {
+            return Err("active mode defines no unit reinforcement round pools".to_owned());
+        }
+        Ok(catalog.opening.initialize(seed))
+    })
 }
 
 /// Both initial construction lists in the match document's side-local frame.
@@ -545,7 +556,10 @@ impl Setup {
 /// # Errors
 /// Returns an error when the embedded initialization cannot be read.
 pub fn maps() -> Result<Vec<i32>, String> {
-    crate::CompiledCatalog::try_with_current(|catalog| Ok(catalog.opening.map_ids()))
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        catalog.require_single_mode()?;
+        Ok(catalog.opening.map_ids())
+    })
 }
 
 /// The reactor core a seat starts a match on `map_id` with, before its
@@ -558,17 +572,8 @@ pub fn maps() -> Result<Vec<i32>, String> {
 /// Refuses a map without a supported opening, or a seat the list cannot name.
 pub fn reactor_core(map_id: i32, seat: usize) -> Result<i32, String> {
     crate::CompiledCatalog::try_with_current(|catalog| {
-        let cores = &catalog
-            .opening
-            .maps
-            .get(&map_id)
-            .ok_or_else(|| format!("map {map_id} has no supported opening initialization"))?
-            .reactor_cores;
-        let at = if cores.len() < 2 { 0 } else { seat };
-        cores
-            .get(at)
-            .copied()
-            .ok_or_else(|| format!("map {map_id} states no reactor core for seat {seat}"))
+        catalog.require_single_mode()?;
+        catalog.opening.reactor_core_for(map_id, seat)
     })
 }
 
@@ -578,12 +583,8 @@ pub fn reactor_core(map_id: i32, seat: usize) -> Result<i32, String> {
 /// Refuses a map without a supported initialization preset.
 pub fn max_round(map_id: i32) -> Result<i32, String> {
     crate::CompiledCatalog::try_with_current(|catalog| {
-        catalog
-            .opening
-            .maps
-            .get(&map_id)
-            .map(|map| map.max_round)
-            .ok_or_else(|| format!("map {map_id} has no supported opening initialization"))
+        catalog.require_single_mode()?;
+        catalog.opening.max_round_for(map_id)
     })
 }
 
@@ -598,6 +599,7 @@ pub fn predict(economy: &Economy, seed: i32, map_id: i32) -> Result<Prediction, 
         return Err("negative match seeds are outside the verified opening scope".into());
     }
     crate::CompiledCatalog::try_with_current(|catalog| {
+        catalog.require_single_mode()?;
         let setup = &catalog.opening;
         let map = setup
             .maps

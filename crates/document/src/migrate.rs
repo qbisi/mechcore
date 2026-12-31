@@ -97,7 +97,7 @@ impl ReportCollector {
 
     fn check_retired_unit_card(&mut self, catalog: &CompiledCatalog, card_name: &str, round: i32) {
         if let Some(&id) = catalog
-            .names
+            .mode_names
             .unit_card_ids
             .get(&(card_name.to_owned(), round))
             && catalog.is_retired_unit_card(id)
@@ -962,7 +962,7 @@ fn parse_migrated_opening_side(
         let team_name = resolve_advance_team_alias(team_raw, aliases, catalog, collector);
         let specialist_name = aliases.officer(specialist_raw);
         collector.record_alias("officers", specialist_raw, specialist_name);
-        let team = catalog.names.teams.id(&team_name).ok_or_else(|| {
+        let team = catalog.mode_names.teams.id(&team_name).ok_or_else(|| {
             format!("round 0 `{side_name}.offers[{idx}]`: unknown opening team {team_name:?}")
         })?;
         let specialist = catalog.names.officers.id(specialist_name).ok_or_else(|| {
@@ -1522,7 +1522,10 @@ fn rewrite_offer_entry(
                     Value::String("name".into()),
                     Value::String(canonical_name.clone()),
                 );
-                if let Some(&id) = catalog.names.unit_card_ids.get(&(canonical_name, round))
+                if let Some(&id) = catalog
+                    .mode_names
+                    .unit_card_ids
+                    .get(&(canonical_name, round))
                     && let Some(cost) = catalog.economy.card(id)
                 {
                     offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
@@ -1880,14 +1883,14 @@ fn resolve_advance_team_alias(
         collector.record_alias("advance_teams", name, direct);
         return direct.to_owned();
     }
-    if catalog.names.teams.id(direct).is_some() {
+    if catalog.mode_names.teams.id(direct).is_some() {
         return direct.to_owned();
     }
     if let Some((a, b)) = name.split_once('-') {
         let mapped_a = aliases.unit(a);
         let mapped_b = aliases.unit(b);
         let candidate = format!("{mapped_a}-{mapped_b}");
-        if catalog.names.teams.id(&candidate).is_some() {
+        if catalog.mode_names.teams.id(&candidate).is_some() {
             collector.record_alias("units", a, mapped_a);
             collector.record_alias("units", b, mapped_b);
             return candidate;

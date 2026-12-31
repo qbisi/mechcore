@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use crate::assets::LoadedAssets;
 use crate::behaviors::BehaviorSet;
+use crate::compiled::CompiledRules;
 #[cfg(feature = "archive-memory")]
 use crate::pack_archive::PackArchive;
 #[cfg(feature = "archive")]
@@ -380,7 +381,7 @@ struct PackSourceBytes {
 }
 
 /// A loaded, merged, and schema-validated runtime `ModPack` v2.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct ModPack {
     pub manifest: PackManifest,
     pub overlays: Vec<PackManifest>,
@@ -389,9 +390,33 @@ pub struct ModPack {
     pub aliases: AliasesCatalog,
     pub behaviors: Arc<BehaviorSet>,
     pub fingerprint: String,
+    compiled: Arc<CompiledRules>,
     source_dirs: Option<PackSourceDirs>,
     #[cfg(feature = "archive-memory")]
     source_bytes: Option<PackSourceBytes>,
+}
+
+impl PartialEq for ModPack {
+    fn eq(&self, other: &Self) -> bool {
+        self.manifest == other.manifest
+            && self.overlays == other.overlays
+            && self.rules == other.rules
+            && self.native_ids == other.native_ids
+            && self.aliases == other.aliases
+            && self.behaviors == other.behaviors
+            && self.fingerprint == other.fingerprint
+            && self.source_dirs == other.source_dirs
+            && {
+                #[cfg(feature = "archive-memory")]
+                {
+                    self.source_bytes == other.source_bytes
+                }
+                #[cfg(not(feature = "archive-memory"))]
+                {
+                    true
+                }
+            }
+    }
 }
 
 impl ModPack {
@@ -513,8 +538,6 @@ impl ModPack {
         let rules: PackRules = serde_json::from_value(merged_rules)
             .map_err(|error| format!("invalid merged pack rules: {error}"))?;
         rules.validate()?;
-        let behaviors = BehaviorSet::from_rules(&rules)?;
-        let _ = behaviors.compile_for_rules(&rules)?;
 
         let native_ids: Option<Arc<NativeIds>> = match merged_native_ids {
             Some(value) => {
@@ -530,19 +553,7 @@ impl ModPack {
             None => AliasesCatalog::default(),
         };
 
-        let fingerprint = compute_fingerprint(&rules, native_ids.as_deref(), &behaviors)?;
-        Ok(Self {
-            manifest,
-            overlays,
-            rules: Arc::new(rules),
-            native_ids,
-            aliases,
-            behaviors: Arc::new(behaviors),
-            fingerprint,
-            source_dirs: None,
-            #[cfg(feature = "archive-memory")]
-            source_bytes: None,
-        })
+        Self::finalize(manifest, overlays, rules, native_ids, aliases)
     }
 
     /// Builds a `ModPack` from in-memory JSON strings.
@@ -657,21 +668,103 @@ impl ModPack {
         native_ids: Option<Arc<NativeIds>>,
         aliases: AliasesCatalog,
     ) -> Result<Self, String> {
+        Self::finalize(manifest, Vec::new(), rules, native_ids, aliases)
+    }
+
+    /// Single shared compilation path across directory, overlay, `.mpack`
+    /// archive, `rules_file`, and in-memory JSON construction.
+    fn finalize(
+        manifest: PackManifest,
+        overlays: Vec<PackManifest>,
+        rules: PackRules,
+        native_ids: Option<Arc<NativeIds>>,
+        aliases: AliasesCatalog,
+    ) -> Result<Self, String> {
         let behaviors = BehaviorSet::from_rules(&rules)?;
-        let _ = behaviors.compile_for_rules(&rules)?;
+        let compiled_behaviors = Arc::new(behaviors.compile_for_rules(&rules)?);
         let fingerprint = compute_fingerprint(&rules, native_ids.as_deref(), &behaviors)?;
+        let rules = Arc::new(rules);
+        let build = manifest.effective_compat_build().to_owned();
+        let compiled = Arc::new(CompiledRules::from_validated_parts(
+            Arc::clone(&rules),
+            native_ids.clone(),
+            manifest.id.clone(),
+            manifest.version.clone(),
+            build,
+            fingerprint.clone(),
+            aliases.clone(),
+            compiled_behaviors,
+        )?);
         Ok(Self {
             manifest,
-            overlays: Vec::new(),
-            rules: Arc::new(rules),
+            overlays,
+            rules,
             native_ids,
             aliases,
             behaviors: Arc::new(behaviors),
             fingerprint,
+            compiled,
             source_dirs: None,
             #[cfg(feature = "archive-memory")]
             source_bytes: None,
         })
+    }
+
+    fn compiled_cache_matches(&self) -> bool {
+        let native_matches = match (&self.compiled.native_ids, &self.native_ids) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        Arc::ptr_eq(&self.compiled.rules, &self.rules)
+            && native_matches
+            && self.compiled.pack_id == self.manifest.id
+            && self.compiled.pack_version == self.manifest.version
+            && self.compiled.build == self.manifest.effective_compat_build()
+            && self.compiled.aliases == self.aliases
+    }
+
+    /// Returns the shared immutable [`CompiledRules`] built once for this pack.
+    ///
+    /// Unmutated packs return the cached `Arc<CompiledRules>` in O(1) without
+    /// recompilation. If public fields (`rules`, `native_ids`, `manifest`, or
+    /// `aliases`) were mutated after loading, recompiles and validates the
+    /// updated state so callers never observe stale tables.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if mutated pack fields fail validation or compilation.
+    pub fn try_compiled_rules(&self) -> Result<Arc<CompiledRules>, String> {
+        if self.compiled_cache_matches() {
+            return Ok(Arc::clone(&self.compiled));
+        }
+        let behaviors = BehaviorSet::from_rules(&self.rules)?;
+        let compiled_behaviors = Arc::new(behaviors.compile_for_rules(&self.rules)?);
+        let fingerprint = compute_fingerprint(&self.rules, self.native_ids.as_deref(), &behaviors)?;
+        let build = self.manifest.effective_compat_build().to_owned();
+        CompiledRules::from_validated_parts(
+            Arc::clone(&self.rules),
+            self.native_ids.clone(),
+            self.manifest.id.clone(),
+            self.manifest.version.clone(),
+            build,
+            fingerprint,
+            self.aliases.clone(),
+            compiled_behaviors,
+        )
+        .map(Arc::new)
+    }
+
+    /// Returns the shared immutable [`CompiledRules`] built once for this pack.
+    ///
+    /// # Panics
+    ///
+    /// Panics if public fields were mutated into an invalid state after loading;
+    /// use [`Self::try_compiled_rules`] when handling potentially mutated packs.
+    #[must_use]
+    pub fn compiled_rules(&self) -> Arc<CompiledRules> {
+        self.try_compiled_rules()
+            .expect("mutated ModPack failed CompiledRules compilation")
     }
 
     /// Returns `true` if the base pack or any loaded overlay declares an

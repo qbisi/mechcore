@@ -210,8 +210,8 @@ fn compile_layout_scoped(layout: Layout, allow_empty: bool) -> Result<Plan, Stri
     }
     let ((blue_slot, _), (red_slot, _)) = layout.blue_red_slots()?;
     let slots = [blue_slot.to_owned(), red_slot.to_owned()];
-    let map = crate::CompiledCatalog::try_with_current(|c| {
-        c.resolve_1v1_physical_map(layout.map.as_deref(), Some(&slots))
+    let map = crate::compiled_catalog::try_with_active_rules(|rules| {
+        crate::territory::resolve_1v1_physical(rules, layout.map.as_deref(), Some(&slots))
     })?;
     let structure_levels = map.validate_structure_levels(&layout.structure_levels)?;
     let mut sides = layout.sides;
@@ -359,9 +359,6 @@ fn validate_sources(side_name: &str, units: &[Placement]) -> Result<(), String> 
 pub(crate) use mechcore_modpack::grid_center_remainder;
 pub(crate) use mechcore_modpack::tactics::project_battle_skill_positions;
 pub use mechcore_modpack::tactics::project_line_endpoints;
-pub(crate) use mechcore_modpack::tactics::{
-    EquipmentTargetRow as EquipmentRow, equipment_rows_from_rules,
-};
 use mechcore_modpack::tactics::{
     battle_skill_margin, battle_skill_overlaps_map, is_within_line_truncation_cell,
     validate_battle_skill_path_for_shape,
@@ -376,28 +373,8 @@ use mechcore_modpack::{position_within, rect_within};
 ///
 /// Returns why the unit may not wear it.
 pub fn wears(type_name: &str, unit_id: i32, equipment: i32) -> Result<(), String> {
-    crate::CompiledCatalog::try_with_current(|catalog| {
-        if !catalog.economy.unit_wears_equipment(unit_id) {
-            return Err(format!("the {type_name} card wears no equipment"));
-        }
-        let row = catalog
-            .equipment_targets
-            .iter()
-            .find(|row| row.id == equipment)
-            .ok_or_else(|| format!("equipment {equipment} is not in the equipment table"))?;
-        let category = catalog
-            .unit_category(type_name)
-            .ok_or_else(|| format!("unit type {type_name:?} has no unit file"))?;
-        let who = format!("equipment {} ({})", row.id, row.name);
-        if row
-            .filter
-            .as_ref()
-            .is_none_or(|filter| filter.matches(&category))
-        {
-            Ok(())
-        } else {
-            Err(format!("{who} does not reach a {type_name}"))
-        }
+    crate::compiled_catalog::try_with_active_rules(|rules| {
+        rules.check_unit_wears_equipment(type_name, unit_id, equipment)
     })
 }
 
@@ -448,10 +425,9 @@ fn compile_units(
             let level = level.unwrap_or(1);
             let rotated = rotated.unwrap_or(false);
             let travelling = travelling.unwrap_or(false);
-            let max_level = crate::CompiledCatalog::with_current(|catalog| {
-                catalog.unit_max_level(&type_name)
-            })
-            .unwrap_or(crate::experience::MAX_LEVEL);
+            let max_level =
+                crate::compiled_catalog::with_active_rules(|rules| rules.unit_max_level(&type_name))
+                    .unwrap_or(crate::experience::MAX_LEVEL);
             if !(1..=max_level).contains(&level) {
                 return Err(format!(
                     "side {side_name} unit type {type_name:?} at ({}, {}) level must be 1..={max_level}",
@@ -576,14 +552,12 @@ fn compile_constructions(
                 index,
                 position,
             } = definition;
-            let spec =
-                crate::CompiledCatalog::with_current(|c| c.resolve_construction_type(&type_name))
-                    .ok_or_else(|| {
-                    format!(
-                        "side {side_name} construction type {type_name:?} at ({}, {}) is unknown",
-                        position.x, position.y
-                    )
-                })?;
+            let spec = resolve_construction_type(&type_name).ok_or_else(|| {
+                format!(
+                    "side {side_name} construction type {type_name:?} at ({}, {}) is unknown",
+                    position.x, position.y
+                )
+            })?;
             Ok(Placement {
                 type_name,
                 native: spec.native,
@@ -682,8 +656,8 @@ fn compile_standing_entries(
             }
             Standing::Oil(area) => {
                 let at = format!("side {side_name} standing {skill_name}[{oil_index}]");
-                let oil_spec = crate::CompiledCatalog::try_with_current(|catalog| {
-                    catalog.oil_power_spec(skill_name)
+                let oil_spec = crate::compiled_catalog::try_with_active_rules(|rules| {
+                    rules.oil_power_spec(skill_name)
                 })?
                 .ok_or_else(|| format!("{at} is not an oil terrain power"))?;
                 if !oil_spec.recoverable {
@@ -824,10 +798,10 @@ pub(crate) fn project_battle_skill_positions_by_id(
     skill_id: i32,
     positions: &[Position],
 ) -> Vec<Position> {
-    let shape = crate::CompiledCatalog::with_current(|catalog| {
-        catalog
+    let shape = crate::compiled_catalog::with_active_rules(|rules| {
+        rules
             .battle_skill_type_from_id(skill_id)
-            .and_then(|name| catalog.resolve_battle_skill_type(name))
+            .and_then(|name| rules.battle_skill_spec(name))
             .map(|spec| spec.shape)
     });
     match shape {
@@ -868,7 +842,13 @@ pub(crate) fn validate_battle_skill_area_by_name(
         positions.len(),
         spec,
     )?;
-    let map = crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(None))?;
+    let map = if let Ok(catalog) = crate::CompiledCatalog::active() {
+        catalog.resolve_1v1_map(None)?
+    } else {
+        crate::compiled_catalog::try_with_active_rules(|rules| {
+            crate::territory::resolve_1v1_physical(rules, None, None)
+        })?
+    };
     let projected = project_battle_skill_positions(positions, spec.shape);
     validate_battle_skill_positions("side", type_name, &projected, spec, &map, false)
 }
@@ -1060,10 +1040,10 @@ fn validate_shield_position(
     contraption_id: i32,
     deployment: Rect,
 ) -> Result<(), String> {
-    let shield_radius = crate::CompiledCatalog::with_current(|catalog| {
-        catalog
+    let shield_radius = crate::compiled_catalog::with_active_rules(|rules| {
+        rules
             .contraption_shield_radius(contraption_id)
-            .unwrap_or_else(|| catalog.default_shield_radius())
+            .unwrap_or_else(|| rules.default_shield_radius())
     });
     let min_x = deployment.min_x + shield_radius;
     let max_x = deployment.max_x - shield_radius;
@@ -1244,12 +1224,15 @@ pub fn placement_footprint(placement: &Placement) -> Option<(i64, i64)> {
 /// as [`placement_footprint`] gives it for the unit's placement.
 #[must_use]
 pub fn unit_footprint(type_name: &str, position: Position, rotated: bool) -> Option<(i64, i64)> {
-    crate::CompiledCatalog::with_current(|catalog| {
-        unit_footprint_with(catalog, type_name, position, rotated)
+    let (width, height) = resolve_unit_type(type_name)?.footprint?;
+    Some(if turned(rotated, position) {
+        (height, width)
+    } else {
+        (width, height)
     })
 }
 
-/// Resolves the same occupied extents against a recording's explicit catalog.
+/// Resolves the same occupied extents against an explicit catalog.
 #[must_use]
 pub fn unit_footprint_with(
     catalog: &crate::CompiledCatalog,
@@ -1257,7 +1240,8 @@ pub fn unit_footprint_with(
     position: Position,
     rotated: bool,
 ) -> Option<(i64, i64)> {
-    let (width, height) = catalog.resolve_unit_type(type_name)?.footprint?;
+    let (width, height) =
+        crate::catalog::resolve_unit_type_in(&catalog.static_rules, type_name)?.footprint?;
     Some(if rotated ^ catalog.region_of(position).is_flank() {
         (height, width)
     } else {
@@ -1300,7 +1284,7 @@ fn compile_side_modifiers(
     slot_name: &str,
     modifiers: &[String],
 ) -> Result<(Vec<i32>, Vec<i32>), String> {
-    crate::CompiledCatalog::try_with_current(|catalog| {
+    crate::compiled_catalog::try_with_active_rules(|rules| {
         let mut officers = Vec::new();
         let mut facility_actions = Vec::new();
         let mut seen_upgrades: BTreeSet<&str> = BTreeSet::new();
@@ -1308,8 +1292,8 @@ fn compile_side_modifiers(
         let mut upgrade_ids: Vec<i32> = Vec::new();
 
         for slug in modifiers {
-            let Some(entry) = catalog.side_modifier(slug) else {
-                if catalog.is_economy_only_side_entity(slug) {
+            let Some(entry) = rules.side_modifier(slug) else {
+                if rules.is_economy_only_side_entity(slug) {
                     return Err(format!(
                         "side {slot_name} modifier {slug:?} is economy-only and has no combat effects"
                     ));
@@ -1342,11 +1326,10 @@ fn compile_side_modifiers(
             }
         }
 
-        if upgrade_ids.iter().any(|&upg| {
-            catalog
-                .economy
-                .blueprint_has_held_successor(upg, &upgrade_ids)
-        }) {
+        if upgrade_ids
+            .iter()
+            .any(|&upg| rules.blueprint_has_held_successor(upg, &upgrade_ids))
+        {
             return Err(format!(
                 "side {slot_name} modifiers holds a superseded facility upgrade alongside its successor"
             ));

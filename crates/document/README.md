@@ -5,9 +5,10 @@ non-combat deterministic rules for `mechcore`.
 
 This crate owns
 
-- compiled runtime catalog assembly (`CompiledCatalog`, `catalog`) from a
-  `mechcore-modpack` `ModPack` (forwarding optional `archive-memory`, `archive`,
-  and `mechabellum-tests` features to `mechcore-modpack`),
+- static `Layout` and `Fight` codecs, canonical serialization, content
+  identification, structural diffing, and static layout compilation backed by
+  shared `Arc<mechcore_modpack::CompiledRules>`, plus the transitional
+  mode-table wrapper (`CompiledCatalog`, `catalog`) pending task 06,
 - the five document formats—`layout`, `fight`, `state`, `action`, and
   `match`—with canonical serialization, content identification, structural
   diffing, and static cross-version migration (`layout`, `fight`, `state`,
