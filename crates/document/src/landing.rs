@@ -67,16 +67,6 @@ impl Rect {
     }
 }
 
-impl Region {
-    /// The region's rectangle in its side's own frame, in metres: its least
-    /// corner and its greatest, `x` across and `y` toward the other side.
-    #[must_use]
-    pub fn bounds(self) -> ((i64, i64), (i64, i64)) {
-        let rect = bounds(self);
-        (rect.min, rect.max)
-    }
-}
-
 /// A region's rectangle in the side's own frame from a specific [`Territory`].
 pub(crate) const fn bounds_in(territory: Territory, region: Region) -> Rect {
     let rect = match region {
@@ -88,11 +78,6 @@ pub(crate) const fn bounds_in(territory: Territory, region: Region) -> Rect {
         min: (rect.min_x, rect.min_y),
         max: (rect.max_x, rect.max_y),
     }
-}
-
-/// A region's rectangle in the side's own frame on the default 1v1 map.
-pub(crate) fn bounds(region: Region) -> Rect {
-    bounds_in(crate::territory::territory(), region)
 }
 
 /// Rounds half to even (banker's rounding).
@@ -291,7 +276,7 @@ pub(crate) fn contraption_fits(state: &SideState, type_name: &str, position: Pos
 /// side's own frame, for a caller to keep clear.
 #[must_use]
 pub(crate) fn unit_rect(type_name: &str, position: Position, rotated: bool) -> Option<Rect> {
-    let size = unit_size(type_name, rotated, Region::of(position))?;
+    let size = unit_size(type_name, rotated, crate::territory::region_of(position))?;
     Some(Rect::around(local(position), size))
 }
 

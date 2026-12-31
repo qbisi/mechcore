@@ -787,7 +787,10 @@ mod tests {
 
         let r1 = geom.legal_unit_positions(1, marksman_id, false, None);
         assert_ne!(r1.as_slice(), []);
-        assert!(r1.iter().all(|&p| !Region::of(p).is_flank()));
+        assert!(
+            r1.iter()
+                .all(|&p| !crate::territory::region_of(p).is_flank())
+        );
         assert!(
             r1.iter()
                 .all(|&p| geom.unit_position_legal(1, marksman_id, p, false, None))
@@ -813,7 +816,10 @@ mod tests {
         ));
 
         let r2 = geom.legal_unit_positions(2, marksman_id, false, None);
-        assert!(r2.iter().any(|&p| Region::of(p).is_flank()));
+        assert!(
+            r2.iter()
+                .any(|&p| crate::territory::region_of(p).is_flank())
+        );
 
         let shield_id = catalog.contraptions["shield"].id;
         assert!(geom.contraption_position_legal(1, shield_id, Position { x: -37, y: -89 }));

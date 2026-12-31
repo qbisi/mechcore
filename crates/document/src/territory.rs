@@ -7,7 +7,7 @@
 //!
 //! Maps declare player- and team-agnostic named `slots` (including 4+ slots
 //! with shared regions). The current 1v1 executor binds two opposing
-//! north/south slots via [`CompiledMap::bind_1v1`] and fails closed on
+//! north/south slots via [`bind_1v1`] and fails closed on
 //! unsupported slot counts or orientations without blocking other maps in the
 //! same pack.
 
@@ -15,557 +15,93 @@ use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
 use crate::layout::{Position, Region, TOWER_COUNT};
-use mechcore_modpack::pack_rules::{
-    MapRegionSpec, MapRegionType, MapSpec, PackRules, ResolvedIds, SlotFacing, StructureSpec,
+pub use mechcore_modpack::maps::{
+    CompiledMap, CompiledMapStructure, CompiledSlot, CompiledSlotRegion, CompiledWorldTower,
+    LocalTowerFootprint, PhysicalMapRegistry,
 };
+use mechcore_modpack::maps::{enemy_towers_in_local, order_side_structures, protection_range};
+use mechcore_modpack::pack_rules::{PackRules, ResolvedIds, SlotFacing};
+pub use mechcore_modpack::{Rect, Territory};
 
-/// An axis-aligned rectangle in metres: least corner to greatest corner.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rect {
-    pub min_x: i64,
-    pub min_y: i64,
-    pub max_x: i64,
-    pub max_y: i64,
-}
-
-impl Rect {
-    /// Converts a world-space rectangle into `facing`'s local frame using exact
-    /// integer arithmetic.
-    #[must_use]
-    pub const fn world_to_local(self, facing: SlotFacing) -> Self {
-        let (ax, ay) = facing.world_to_local(self.min_x, self.min_y);
-        let (bx, by) = facing.world_to_local(self.max_x, self.max_y);
-        Self {
-            min_x: if ax < bx { ax } else { bx },
-            min_y: if ay < by { ay } else { by },
-            max_x: if ax > bx { ax } else { bx },
-            max_y: if ay > by { ay } else { by },
-        }
+/// Binds a compiled physical map to the standard 2-side 1v1 executor.
+///
+/// When `seats` is `Some([blue_slot, red_slot])`, those explicit slot slugs
+/// are used (e.g. from a layout or mode scenario). Otherwise, standalone 1v1
+/// binding requires exactly two slots with unambiguous opposing `north`/`south`
+/// facings.
+///
+/// # Errors
+///
+/// Returns a descriptive error if the map cannot be executed by the current
+/// standard 1v1 executor.
+pub fn bind_1v1(map: &CompiledMap, seats: Option<&[String; 2]>) -> Result<Standard1v1Map, String> {
+    let (blue_slot_slug, red_slot_slug) = map.resolve_1v1_slot_slugs(seats)?;
+    let blue_slot = &map.slots[blue_slot_slug];
+    let red_slot = &map.slots[red_slot_slug];
+    if blue_slot.facing != SlotFacing::North || red_slot.facing != SlotFacing::South {
+        return Err(format!(
+            "map {:?} binds slots ({:?} facing {:?}, {:?} facing {:?}); the standard 1v1 executor requires blue facing `north` and red facing `south`",
+            map.slug, blue_slot_slug, blue_slot.facing, red_slot_slug, red_slot.facing
+        ));
+    }
+    if blue_slot.structures.len() != TOWER_COUNT || red_slot.structures.len() != TOWER_COUNT {
+        return Err(format!(
+            "map {:?} binds slots with ({}, {}) structures; the standard 1v1 executor requires {TOWER_COUNT} towers per side",
+            map.slug,
+            blue_slot.structures.len(),
+            red_slot.structures.len(),
+        ));
     }
 
-    /// Converts a slot-local rectangle back into world space using exact
-    /// integer arithmetic.
-    #[must_use]
-    pub const fn local_to_world(self, facing: SlotFacing) -> Self {
-        let (ax, ay) = facing.local_to_world(self.min_x, self.min_y);
-        let (bx, by) = facing.local_to_world(self.max_x, self.max_y);
-        Self {
-            min_x: if ax < bx { ax } else { bx },
-            min_y: if ay < by { ay } else { by },
-            max_x: if ax > bx { ax } else { bx },
-            max_y: if ay > by { ay } else { by },
-        }
-    }
+    let blue_territory = map.build_slot_territory(blue_slot)?;
+    let red_territory = map.build_slot_territory(red_slot)?;
+    let (blue_native, blue_doc, blue_order) = order_side_structures(blue_slot);
+    let (red_native, red_doc, red_order) = order_side_structures(red_slot);
 
-    #[must_use]
-    pub const fn contains(self, x: i64, y: i64) -> bool {
-        x >= self.min_x && x <= self.max_x && y >= self.min_y && y <= self.max_y
-    }
+    let blue_own: Vec<LocalTowerFootprint> =
+        blue_doc.iter().map(|s| (s.local, s.footprint)).collect();
+    let red_own: Vec<LocalTowerFootprint> =
+        red_doc.iter().map(|s| (s.local, s.footprint)).collect();
 
-    #[must_use]
-    pub const fn overlaps_interior(self, other: Self) -> bool {
-        self.min_x < other.max_x
-            && other.min_x < self.max_x
-            && self.min_y < other.max_y
-            && other.min_y < self.max_y
-    }
+    let blue_enemy = enemy_towers_in_local(blue_slot.facing, &red_doc);
+    let red_enemy = enemy_towers_in_local(red_slot.facing, &blue_doc);
 
-    #[must_use]
-    pub const fn union(self, other: Self) -> Self {
-        Self {
-            min_x: if self.min_x < other.min_x {
-                self.min_x
-            } else {
-                other.min_x
-            },
-            min_y: if self.min_y < other.min_y {
-                self.min_y
-            } else {
-                other.min_y
-            },
-            max_x: if self.max_x > other.max_x {
-                self.max_x
-            } else {
-                other.max_x
-            },
-            max_y: if self.max_y > other.max_y {
-                self.max_y
-            } else {
-                other.max_y
-            },
-        }
-    }
-}
+    let blue_protection = protection_range(blue_territory.bound, &blue_enemy);
+    let red_protection = protection_range(red_territory.bound, &red_enemy);
 
-const fn region_rect(region: &MapRegionSpec) -> Rect {
-    Rect {
-        min_x: region.x,
-        min_y: region.y,
-        max_x: region.x + region.width,
-        max_y: region.y + region.height,
-    }
-}
-
-/// A side's regions in its own frame, and the map's bound.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Territory {
-    /// The main deployment region.
-    pub main: Rect,
-    /// The flank whose local `x` is negative (or an empty rect if the map has no flanks).
-    pub left_flank: Rect,
-    /// The flank whose local `x` is positive (or an empty rect if the map has no flanks).
-    pub right_flank: Rect,
-    /// The least rectangle holding every region on the map, in the side's frame.
-    pub bound: Rect,
-}
-
-impl Territory {
-    /// Whether this territory includes flank deployment regions.
-    #[must_use]
-    pub const fn has_flanks(self) -> bool {
-        self.left_flank.max_x > self.left_flank.min_x
-            && self.right_flank.max_x > self.right_flank.min_x
-    }
-
-    /// Classifies a side-local `position` into its deployment [`Region`] using
-    /// actual region rectangle membership first, falling back to spatial zones
-    /// only for out-of-bounds positions.
-    #[must_use]
-    pub const fn region_of(self, position: Position) -> Region {
-        if !self.has_flanks() {
-            return Region::Main;
-        }
-        let x = position.x as i64;
-        let y = position.y as i64;
-        if self.main.contains(x, y) {
-            return Region::Main;
-        }
-        if self.left_flank.contains(x, y) {
-            return Region::LeftFlank;
-        }
-        if self.right_flank.contains(x, y) {
-            return Region::RightFlank;
-        }
-        let flank_min_y = if self.left_flank.min_y < self.right_flank.min_y {
-            self.left_flank.min_y
+    let mut world_towers = Vec::with_capacity(map.structures.len());
+    for s in &map.structures {
+        let seat = if s.slot == blue_slot_slug {
+            0
+        } else if s.slot == red_slot_slug {
+            1
         } else {
-            self.right_flank.min_y
+            continue;
         };
-        if y < flank_min_y {
-            return Region::Main;
-        }
-        let split_x = i64::midpoint(self.left_flank.max_x, self.right_flank.min_x);
-        if x < split_x {
-            Region::LeftFlank
-        } else {
-            Region::RightFlank
-        }
-    }
-}
-
-/// A compiled deployment region bound to one slot, in both world and slot-local frames.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CompiledSlotRegion {
-    pub slug: String,
-    pub kind: MapRegionType,
-    pub world: Rect,
-    pub local: Rect,
-}
-
-/// A compiled map-owned structure instance in both world and slot-local frames.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CompiledMapStructure {
-    /// Unique structure instance ID on this map (e.g. `"south_energy"`).
-    pub id: String,
-    /// Structure type slug in `rules.structures` (e.g. `"energy_tower"`).
-    pub structure_type: String,
-    /// Owning slot slug (e.g. `"south"`).
-    pub slot: String,
-    /// World horizontal `(x, y)` coordinates in whole metres.
-    pub world: (i64, i64),
-    /// Slot-local `(x, y)` coordinates in whole metres.
-    pub local: (i64, i64),
-    /// Deployment footprint `(width, depth)` in whole metres from `rules.structures`.
-    pub footprint: (i64, i64),
-    /// Maximum strengthen level supported by this tower structure (`levels.len() - 1`).
-    pub max_level: i32,
-    /// Map-wide registration ordinal (`0..structures.len()`), independent of JSON key sorting.
-    pub order: usize,
-}
-
-/// A compiled map slot holding its facing, referenced regions, and owned structures.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CompiledSlot {
-    pub slug: String,
-    pub facing: SlotFacing,
-    pub regions: Vec<CompiledSlotRegion>,
-    /// Structures belonging to this slot in the map's explicit registration order.
-    pub structures: Vec<CompiledMapStructure>,
-}
-
-/// Independently compiled physical map geometry, slots, and structures.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CompiledMap {
-    pub slug: String,
-    pub regions: BTreeMap<String, (MapRegionType, Rect)>,
-    pub bound: Rect,
-    pub slots: BTreeMap<String, CompiledSlot>,
-    /// All map structures in explicit map registration order.
-    pub structures: Vec<CompiledMapStructure>,
-    pub crystal_count: usize,
-}
-
-impl CompiledMap {
-    pub(crate) fn from_spec(
-        slug: &str,
-        map: &MapSpec,
-        structure_defs: &BTreeMap<String, StructureSpec>,
-    ) -> Result<Self, String> {
-        let mut regions = BTreeMap::new();
-        let mut bound: Option<Rect> = None;
-        for (region_slug, spec) in &map.regions {
-            let rect = region_rect(spec);
-            bound = Some(match bound {
-                Some(acc) => acc.union(rect),
-                None => rect,
-            });
-            regions.insert(region_slug.clone(), (spec.kind, rect));
-        }
-        let bound = bound.ok_or_else(|| format!("map {slug:?} defines no regions"))?;
-
-        let mut structures = Vec::with_capacity(map.structures.len());
-        let mut slot_structures: BTreeMap<&str, Vec<CompiledMapStructure>> = BTreeMap::new();
-        for (order, (id, placed)) in map.ordered_structures().into_iter().enumerate() {
-            let slot_spec = map.slots.get(&placed.slot).ok_or_else(|| {
-                format!(
-                    "map {slug:?} structure {id:?} references unknown slot {:?}",
-                    placed.slot
-                )
-            })?;
-            let Some(StructureSpec::Tower {
-                footprint, levels, ..
-            }) = structure_defs.get(&placed.structure_type)
-            else {
-                return Err(format!(
-                    "map {slug:?} structure {id:?} references non-tower structure {:?}",
-                    placed.structure_type
-                ));
-            };
-            let max_level = i32::try_from(levels.len().saturating_sub(1)).map_err(|_| {
-                format!(
-                    "map {slug:?} structure {id:?} levels count {} overflows i32",
-                    levels.len()
-                )
-            })?;
-            let local = slot_spec.facing.world_to_local(placed.x, placed.y);
-            let compiled = CompiledMapStructure {
-                id: id.to_owned(),
-                structure_type: placed.structure_type.clone(),
-                slot: placed.slot.clone(),
-                world: (placed.x, placed.y),
-                local,
-                footprint: (footprint.width, footprint.depth),
-                max_level,
-                order,
-            };
-            slot_structures
-                .entry(placed.slot.as_str())
-                .or_default()
-                .push(compiled.clone());
-            structures.push(compiled);
-        }
-
-        let mut slots = BTreeMap::new();
-        for (slot_slug, slot_spec) in &map.slots {
-            let mut slot_regions = Vec::with_capacity(slot_spec.regions.len());
-            for region_slug in &slot_spec.regions {
-                let &(kind, world) = regions.get(region_slug).ok_or_else(|| {
-                    format!(
-                        "map {slug:?} slot {slot_slug:?} references unknown region {region_slug:?}"
-                    )
-                })?;
-                let local = world.world_to_local(slot_spec.facing);
-                slot_regions.push(CompiledSlotRegion {
-                    slug: region_slug.clone(),
-                    kind,
-                    world,
-                    local,
-                });
-            }
-            slots.insert(
-                slot_slug.clone(),
-                CompiledSlot {
-                    slug: slot_slug.clone(),
-                    facing: slot_spec.facing,
-                    regions: slot_regions,
-                    structures: slot_structures
-                        .remove(slot_slug.as_str())
-                        .unwrap_or_default(),
-                },
-            );
-        }
-
-        Ok(Self {
-            slug: slug.to_owned(),
-            regions,
-            bound,
-            slots,
-            structures,
-            crystal_count: map.crystals.len(),
-        })
+        world_towers.push(CompiledWorldTower {
+            id: s.id.clone(),
+            structure_type: s.structure_type.clone(),
+            slot: s.slot.clone(),
+            seat,
+            world: s.world,
+            footprint: s.footprint,
+        });
     }
 
-    /// Binds this physical map to the standard 2-side 1v1 executor.
-    ///
-    /// When `seats` is `Some([blue_slot, red_slot])`, those explicit slot slugs
-    /// are used (e.g. from a mode scenario). Otherwise, standalone 1v1 binding
-    /// requires exactly two slots with unambiguous opposing `north`/`south`
-    /// facings. Any unsupported slot count (such as a 4-slot map with shared
-    /// regions) or unsupported facing fails closed here.
-    ///
-    /// # Errors
-    ///
-    /// Returns a descriptive error if the map cannot be executed by the current
-    /// standard 1v1 executor.
-    pub fn bind_1v1(&self, seats: Option<&[String; 2]>) -> Result<Standard1v1Map, String> {
-        let (blue_slot_slug, red_slot_slug) = self.resolve_1v1_slot_slugs(seats)?;
-        let blue_slot = &self.slots[blue_slot_slug];
-        let red_slot = &self.slots[red_slot_slug];
-        if blue_slot.facing != SlotFacing::North || red_slot.facing != SlotFacing::South {
-            return Err(format!(
-                "map {:?} binds slots ({:?} facing {:?}, {:?} facing {:?}); the standard 1v1 executor requires blue facing `north` and red facing `south`",
-                self.slug, blue_slot_slug, blue_slot.facing, red_slot_slug, red_slot.facing
-            ));
-        }
-        if blue_slot.structures.len() != TOWER_COUNT || red_slot.structures.len() != TOWER_COUNT {
-            return Err(format!(
-                "map {:?} binds slots with ({}, {}) structures; the standard 1v1 executor requires {TOWER_COUNT} towers per side",
-                self.slug,
-                blue_slot.structures.len(),
-                red_slot.structures.len(),
-            ));
-        }
-
-        let blue_territory = self.build_slot_territory(blue_slot)?;
-        let red_territory = self.build_slot_territory(red_slot)?;
-        let (blue_native, blue_doc, blue_order) = order_side_structures(blue_slot);
-        let (red_native, red_doc, red_order) = order_side_structures(red_slot);
-
-        let blue_own: Vec<((i64, i64), (i64, i64))> =
-            blue_doc.iter().map(|s| (s.local, s.footprint)).collect();
-        let red_own: Vec<((i64, i64), (i64, i64))> =
-            red_doc.iter().map(|s| (s.local, s.footprint)).collect();
-
-        let blue_enemy = enemy_towers_in_local(blue_slot.facing, &red_doc);
-        let red_enemy = enemy_towers_in_local(red_slot.facing, &blue_doc);
-
-        let blue_protection = protection_range(blue_territory.bound, &blue_enemy);
-        let red_protection = protection_range(red_territory.bound, &red_enemy);
-
-        let mut world_towers = Vec::with_capacity(self.structures.len());
-        for s in &self.structures {
-            let seat = if s.slot == blue_slot_slug {
-                0
-            } else if s.slot == red_slot_slug {
-                1
-            } else {
-                continue;
-            };
-            world_towers.push(CompiledWorldTower {
-                id: s.id.clone(),
-                structure_type: s.structure_type.clone(),
-                slot: s.slot.clone(),
-                seat,
-                world: s.world,
-                footprint: s.footprint,
-            });
-        }
-
-        Ok(Standard1v1Map {
-            map_slug: self.slug.clone(),
-            slots: [blue_slot_slug.to_owned(), red_slot_slug.to_owned()],
-            world_bound: self.bound,
-            side_territories: [blue_territory, red_territory],
-            native_structures: [blue_native, red_native],
-            doc_structures: [blue_doc, red_doc],
-            tower_order: [blue_order, red_order],
-            own_towers: [blue_own, red_own],
-            enemy_towers: [blue_enemy, red_enemy],
-            world_towers,
-            enemy_tower_protection_range: [blue_protection, red_protection],
-        })
-    }
-
-    fn resolve_1v1_slot_slugs<'a>(
-        &'a self,
-        seats: Option<&'a [String; 2]>,
-    ) -> Result<(&'a str, &'a str), String> {
-        if self.slots.len() != 2 {
-            let names: Vec<&str> = self.slots.keys().map(String::as_str).collect();
-            return Err(format!(
-                "map {:?} defines {} slots ({}); the standard 1v1 executor requires exactly 2 slots",
-                self.slug,
-                self.slots.len(),
-                names.join(", ")
-            ));
-        }
-        if let Some([s0, s1]) = seats {
-            if s0 == s1 {
-                return Err(format!(
-                    "map {:?} 1v1 binding assigns duplicate slot {s0:?}",
-                    self.slug
-                ));
-            }
-            if !self.slots.contains_key(s0) {
-                return Err(format!(
-                    "map {:?} 1v1 binding references unknown blue slot {s0:?}",
-                    self.slug
-                ));
-            }
-            if !self.slots.contains_key(s1) {
-                return Err(format!(
-                    "map {:?} 1v1 binding references unknown red slot {s1:?}",
-                    self.slug
-                ));
-            }
-            return Ok((s0.as_str(), s1.as_str()));
-        }
-        let north_facing: Vec<&str> = self
-            .slots
-            .values()
-            .filter(|s| s.facing == SlotFacing::North)
-            .map(|s| s.slug.as_str())
-            .collect();
-        let south_facing: Vec<&str> = self
-            .slots
-            .values()
-            .filter(|s| s.facing == SlotFacing::South)
-            .map(|s| s.slug.as_str())
-            .collect();
-        match (north_facing.as_slice(), south_facing.as_slice()) {
-            ([blue], [red]) => Ok((*blue, *red)),
-            _ => Err(format!(
-                "map {:?} cannot bind standalone 1v1 slots: expected one `north`-facing and one `south`-facing slot",
-                self.slug
-            )),
-        }
-    }
-
-    fn build_slot_territory(&self, slot: &CompiledSlot) -> Result<Territory, String> {
-        let mains: Vec<Rect> = slot
-            .regions
-            .iter()
-            .filter(|r| r.kind == MapRegionType::Main)
-            .map(|r| r.local)
-            .collect();
-        let [main] = mains[..] else {
-            return Err(format!(
-                "map {:?} slot {:?} defines {} main regions, expected 1",
-                self.slug,
-                slot.slug,
-                mains.len()
-            ));
-        };
-        let mut flanks: Vec<Rect> = slot
-            .regions
-            .iter()
-            .filter(|r| r.kind == MapRegionType::Flank)
-            .map(|r| r.local)
-            .collect();
-        flanks.sort_by_key(|rect| (rect.min_x, rect.min_y));
-        let (left_flank, right_flank) = match flanks.as_slice() {
-            [] => {
-                let empty = Rect {
-                    min_x: 0,
-                    min_y: 0,
-                    max_x: 0,
-                    max_y: 0,
-                };
-                (empty, empty)
-            }
-            [left, right] => {
-                if main.overlaps_interior(*left)
-                    || main.overlaps_interior(*right)
-                    || left.overlaps_interior(*right)
-                {
-                    return Err(format!(
-                        "map {:?} slot {:?} has overlapping main/flank region interiors",
-                        self.slug, slot.slug
-                    ));
-                }
-                (*left, *right)
-            }
-            _ => {
-                return Err(format!(
-                    "map {:?} slot {:?} defines {} flank regions; standard 1v1 supports 0 or 2 flanks",
-                    self.slug,
-                    slot.slug,
-                    flanks.len()
-                ));
-            }
-        };
-        let bound = self.bound.world_to_local(slot.facing);
-        Ok(Territory {
-            main,
-            left_flank,
-            right_flank,
-            bound,
-        })
-    }
+    Ok(Standard1v1Map {
+        map_slug: map.slug.clone(),
+        slots: [blue_slot_slug.to_owned(), red_slot_slug.to_owned()],
+        world_bound: map.bound,
+        side_territories: [blue_territory, red_territory],
+        native_structures: [blue_native, red_native],
+        doc_structures: [blue_doc, red_doc],
+        tower_order: [blue_order, red_order],
+        own_towers: [blue_own, red_own],
+        enemy_towers: [blue_enemy, red_enemy],
+        world_towers,
+        enemy_tower_protection_range: [blue_protection, red_protection],
+    })
 }
-
-fn order_side_structures(
-    slot: &CompiledSlot,
-) -> (
-    Vec<CompiledMapStructure>,
-    Vec<CompiledMapStructure>,
-    Vec<usize>,
-) {
-    let native = slot.structures.clone();
-    let mut indexed: Vec<(usize, CompiledMapStructure)> =
-        native.iter().cloned().enumerate().collect();
-    // Side-local document ordering sorts by slot-local `(x, y)` — never by
-    // structure type name or JSON key — so same-type towers and red reversal
-    // remain unambiguous and key-order-independent.
-    indexed.sort_by_key(|(_, s)| (s.local.0, s.local.1));
-    let tower_order: Vec<usize> = indexed.iter().map(|(native_idx, _)| *native_idx).collect();
-    let doc: Vec<CompiledMapStructure> = indexed.into_iter().map(|(_, s)| s).collect();
-    (native, doc, tower_order)
-}
-
-fn enemy_towers_in_local(
-    seat_facing: SlotFacing,
-    enemy: &[CompiledMapStructure],
-) -> Vec<(i64, i64)> {
-    let mut positions: Vec<(i64, i64)> = enemy
-        .iter()
-        .map(|s| seat_facing.world_to_local(s.world.0, s.world.1))
-        .collect();
-    positions.sort_unstable();
-    positions
-}
-
-fn protection_range(bound: Rect, enemy_towers: &[(i64, i64)]) -> i64 {
-    enemy_towers
-        .iter()
-        .map(|&(_, y)| (bound.max_y - y).max(0))
-        .min()
-        .unwrap_or(0)
-}
-
-/// One fixed map tower in world coordinates for collision and diagnostic reporting.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CompiledWorldTower {
-    pub id: String,
-    pub structure_type: String,
-    pub slot: String,
-    pub seat: usize,
-    pub world: (i64, i64),
-    pub footprint: (i64, i64),
-}
-
-/// Local-frame `(center, footprint)` pair for one fixed map tower.
-pub type LocalTowerFootprint = ((i64, i64), (i64, i64));
 
 /// A physical map bound to the standard 2-side 1v1 executor (`seat 0 = blue`, `seat 1 = red`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1019,7 +555,7 @@ impl MapRegistry {
 
     pub(crate) fn resolve_1v1(&self, map_id: Option<i32>) -> Result<Standard1v1Map, String> {
         let (map, slots) = self.resolve_map_for_id(map_id)?;
-        map.bind_1v1(slots)
+        bind_1v1(map, slots)
     }
 
     pub(crate) fn resolve_1v1_by_slug(
@@ -1031,7 +567,7 @@ impl MapRegistry {
             .maps
             .get(map_slug)
             .ok_or_else(|| format!("unknown physical map {map_slug:?}"))?;
-        map.bind_1v1(slots)
+        bind_1v1(map, slots)
     }
 
     pub(crate) fn resolve_1v1_physical(
@@ -1074,6 +610,12 @@ impl MapRegistry {
 #[must_use]
 pub fn territory() -> Territory {
     CompiledCatalog::with_current(|catalog| *catalog.territory())
+}
+
+/// Which deployment region holds `position` on the default 1v1 map.
+#[must_use]
+pub fn region_of(position: Position) -> Region {
+    territory().region_of(position)
 }
 
 /// Resolves the active catalog's default 1v1 map binding, if available.

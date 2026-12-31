@@ -13,7 +13,7 @@
 
 use crate::catalog::{contraption_type_from_id, unit_id_from_type, unit_type_from_id};
 use crate::economy::{CardKind, CompiledGrantPayload, CompiledGrantTiming, Economy, OpeningKind};
-use crate::layout::{ContraptionPlacement, Experience, Position, Region, StaticPlacement};
+use crate::layout::{ContraptionPlacement, Experience, Position, StaticPlacement};
 use crate::ledger::Purse;
 use crate::r#match::{
     Action, Offers, PanelSkill, ReinforceChoice, Release, SideState, SkillTarget, StateUnit,
@@ -377,7 +377,7 @@ fn step_placing_inner(
             formation.rotated = Some(*rotated).filter(|rotated| *rotated);
             formation.travelling = formation
                 .position
-                .filter(|position| Region::of(*position).is_flank())
+                .filter(|position| crate::territory::region_of(*position).is_flank())
                 .map(|_| true);
         }
         Action::UpgradeUnit { index } => {
@@ -543,12 +543,12 @@ fn step_placing_inner(
                 return Err(Unsettled::Refused("moving a unit fixed in place"));
             }
             let formation = formation_mut(&mut next, *index)?;
-            let left = Region::of(
+            let left = crate::territory::region_of(
                 formation
                     .position
                     .ok_or(Unsettled::Missing("formation position"))?,
             );
-            let arrived = Region::of(*position);
+            let arrived = crate::territory::region_of(*position);
             formation.position = Some(*position);
             formation.rotated = Some(*rotated).filter(|rotated| *rotated);
             if left != arrived {

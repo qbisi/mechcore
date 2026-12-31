@@ -7,7 +7,9 @@
 
 pub mod assets;
 pub mod behaviors;
+pub mod experience;
 pub mod fixed;
+pub mod maps;
 #[cfg(test)]
 mod maps_templates_tests;
 pub(crate) mod pack;
@@ -15,9 +17,13 @@ pub(crate) mod pack;
 pub(crate) mod pack_archive;
 pub mod pack_profile;
 pub mod pack_rules;
+pub mod random;
+pub mod reactor_damage;
 pub mod skills;
 #[cfg(test)]
 mod structures_tests;
+pub mod tactics;
+pub mod targets;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod testing;
@@ -66,4 +72,7 @@ pub use pack_rules::{
     AliasesCatalog, BuffDuration, ContraptionKind, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules,
     ResolvedIds, SemanticBindings, SideModifierOrigin, SideModifierRef,
 };
-pub use types::{Category, Position, RoundSupply, UnitSize};
+pub use types::{
+    Category, Position, Rect, Region, RoundSupply, Territory, UnitSize, grid_center_remainder,
+    position_within, rect_within,
+};

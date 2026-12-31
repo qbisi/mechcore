@@ -17,29 +17,7 @@ pub(crate) struct FormationSpec {
     pub(crate) footprint: Option<(i64, i64)>,
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum BattleSkillShape {
-    Circle { radius: i64 },
-    RandomCircle { outer_radius: i64, radius: i64 },
-    Line { width: i64, length: i64 },
-    Path { width: i64, max_segment: i64 },
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum BattleSkillMapRule {
-    Overlap,
-    Center,
-    Contained,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct BattleSkillSpec {
-    pub(crate) commander_skill_id: i32,
-    pub(crate) positions: usize,
-    pub(crate) shape: BattleSkillShape,
-    pub(crate) map_rule: BattleSkillMapRule,
-    pub(crate) tower_exclusion_radius: Option<i64>,
-}
+pub use mechcore_modpack::tactics::{BattleSkillMapRule, BattleSkillShape, BattleSkillSpec};
 
 /// Resolves a build-pinned native unit type ID to the public layout name and footprint.
 #[must_use]

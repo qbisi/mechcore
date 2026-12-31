@@ -13,25 +13,7 @@ use std::collections::BTreeMap;
 pub(crate) const LAYOUT_KIND: &str = "layout";
 pub(crate) const OIL_TERRAIN_POINT_COUNT: u32 = 7;
 
-/// Rotates a standing oil point's recorded grid rows (`rows[x]` holding bits
-/// `0..grid_size_y`) by 180 degrees between world space and red's local frame.
-#[must_use]
-pub fn rotate_oil_grid_rows_sized(rows: &[u32], grid_size_y: u32) -> Vec<u32> {
-    if grid_size_y == 0 {
-        return vec![0; rows.len()];
-    }
-    let width = grid_size_y.min(32);
-    let mask = if width == 32 {
-        u32::MAX
-    } else {
-        (1_u32 << width) - 1
-    };
-    let shift = 32 - width;
-    rows.iter()
-        .rev()
-        .map(|row| (row & mask).reverse_bits() >> shift)
-        .collect()
-}
+pub use mechcore_modpack::tactics::rotate_oil_grid_rows_sized;
 
 /// How many fixed towers a side's building list holds.
 ///
@@ -696,68 +678,7 @@ impl From<Standing> for StandingFields {
     }
 }
 
-pub use mechcore_modpack::Position;
-
-/// The two flank rectangles, in the side's own local frame.
-///
-/// They share their `y` span and differ only in `x`, and each is a deployment
-/// region of its own rather than two halves of one ambush zone. [`Region`] is
-/// what reads them.
-/// Which of a side's three deployment regions a position lies in.
-///
-/// The game does not read a coordinate where it decides a flank deployment. It
-/// asks its territory which region holds a position, and the main deployment
-/// half and the two flank rectangles are three separate regions. That is the
-/// distinction [`crate::transition::step`] turns on when it moves a formation, and it is why the
-/// two flanks are told apart here rather than lumped together as "ambush":
-/// crossing from one flank to the other is a change of region like any other.
-///
-/// The three regions do not cover the plane. A position outside all of them is
-/// refused by [`crate::compile()`] before it can reach a plan, so this
-/// classification is defined over positions a layout may state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Region {
-    /// The side's own deployment half, `x=[-300,300], y=[-310,-10]`.
-    Main,
-    /// `x=[-360,-300], y=[10,310]`.
-    LeftFlank,
-    /// `x=[300,360], y=[10,310]`.
-    RightFlank,
-}
-
-impl Region {
-    /// A side's three regions, its main half first.
-    pub const ALL: [Self; 3] = [Self::Main, Self::LeftFlank, Self::RightFlank];
-
-    /// Which region holds a position, using `flank_min_y` from a [`crate::CompiledCatalog`]'s territory.
-    #[must_use]
-    pub const fn of_with_flank_min_y(position: Position, flank_min_y: i64) -> Self {
-        if (position.y as i64) < flank_min_y {
-            Self::Main
-        } else if position.x < 0 {
-            Self::LeftFlank
-        } else {
-            Self::RightFlank
-        }
-    }
-
-    /// Which region holds a position on the default 1v1 map.
-    #[must_use]
-    pub fn of(position: Position) -> Self {
-        crate::territory::territory().region_of(position)
-    }
-
-    /// Whether this region is one of the two flanks.
-    ///
-    /// Arriving in one is what puts a formation in the travelling set; the
-    /// main half is where a formation is when it is not. The game reaches the
-    /// same answer by asking whether the region is the side's own main one,
-    /// and the two agree because a side's territory holds no other region.
-    #[must_use]
-    pub fn is_flank(self) -> bool {
-        !matches!(self, Self::Main)
-    }
-}
+pub use mechcore_modpack::{Position, Region};
 
 impl Layout {
     /// Returns the sole `(slot, side)` assigned to `team` if unambiguous.
