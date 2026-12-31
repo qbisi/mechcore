@@ -6,7 +6,7 @@ no document repeats a paragraph unintentionally, no redundant version pins appea
 ModPack v2 manifest and zero-ID rules/ contract, and no tracked file carries
 stray 5-part version pins. When the optional commercial alignment directory
 (`packs/mechabellum/`) is present, this script also validates Mechabellum pack
-v2 structure and alignment to GAME_VERSION; when absent (such as in a clean
+v2 structure; when absent (such as in a clean
 reference-pack-only core export), the commercial check auto-skips cleanly.
 
 Run from the repository root: python3 scripts/check/check-docs.py
@@ -46,7 +46,6 @@ SKIP_WALK_DIRS = {"target", ".git", ".venv", "work", "node_modules"}
 OPTIONAL_COMMERCIAL_ROOTS = (
     Path("packs") / "mechabellum",
     Path("tests"),
-    Path("GAME_VERSION"),
 )
 
 LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
@@ -166,11 +165,11 @@ def check_repeated_paragraphs(paths, fail, root=REPO):
             seen.add(block)
 
 
-# The game version is written once, in GAME_VERSION; everything else reads it.
+# The game version is written once, in packs/mechabellum/pack.yaml; everything else reads it.
 # A five-part version string, or a build named by number, anywhere else is a
 # second pin that nothing keeps in step.
 VERSION_PIN = re.compile(r"\b[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\b|\b[Bb]uild[- ][0-9]{3,}\b")
-VERSION_WRITERS = {"GAME_VERSION", "packs/mechabellum/pack.yaml"}
+VERSION_WRITERS = {"packs/mechabellum/pack.yaml"}
 
 
 def check_version_pins(fail, root=REPO):
@@ -199,7 +198,7 @@ def check_version_pins(fail, root=REPO):
         for number, line in enumerate(text.splitlines(), 1):
             match = VERSION_PIN.search(line)
             if match and not match.group(0).startswith("0.0.0.0."):
-                fail(f"{name}:{number}: names a game version ({match.group(0)}); GAME_VERSION is the only place")
+                fail(f"{name}:{number}: names a game version ({match.group(0)}); packs/mechabellum/pack.yaml is the only place")
 
 
 _YAML_INT_RE = re.compile(r"^-?(?:0|[1-9][0-9]*)$")
@@ -1126,14 +1125,13 @@ def _check_modpack_v2(
 
 
 def check_mechabellum_pack(fail, root=REPO, skipped=None):
-    """Verify packs/mechabellum/ ModPack v2 structure & alignment to GAME_VERSION."""
+    """Verify packs/mechabellum/ ModPack v2 structure."""
     mech_dir = root / "packs" / "mechabellum"
-    if not (mech_dir.is_dir() and (root / "GAME_VERSION").is_file()):
+    if not mech_dir.is_dir():
         if skipped is not None:
             skipped.append("mechabellum-pack")
         return
 
-    version = (root / "GAME_VERSION").read_text(encoding="utf-8").strip()
     manifest = _check_modpack_v2(
         mech_dir,
         "packs/mechabellum",
@@ -1145,14 +1143,11 @@ def check_mechabellum_pack(fail, root=REPO, skipped=None):
     if manifest is None:
         return
 
-    if manifest.get("version") != version:
+    version = manifest.get("version")
+    if isinstance(version, str) and manifest.get("compat_build", version) != version:
         fail(
-            f"packs/mechabellum/pack.yaml: version is {manifest.get('version')!r}, "
-            f"expected GAME_VERSION {version!r}"
-        )
-    if manifest.get("compat_build", manifest.get("version")) != version:
-        fail(
-            f"packs/mechabellum/pack.yaml: compat_build does not match GAME_VERSION {version!r}"
+            f"packs/mechabellum/pack.yaml: compat_build {manifest.get('compat_build')!r} "
+            f"does not match version {version!r}"
         )
 
 

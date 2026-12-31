@@ -11,7 +11,7 @@
 ## 准入规则
 
 - **单一归属、禁止复制**：每份夹具按来源唯一存放，不得在多处拷贝或链接同一场战斗。CI 递归验证 `tests/` 下全部 `.yaml` 文件。
-- **必须来自实机**：钉住的战斗文档必须为 `source: game`（录制自 `GAME_VERSION` 对应真机），不得写入模拟器生成的哈希；`game_build` 字段保持省略（随 [`GAME_VERSION`](../GAME_VERSION) 生效）。
+- **必须来自实机**：钉住的战斗文档必须为 `source: game`（录制自 [`packs/mechabellum/pack.yaml`](../packs/mechabellum/pack.yaml) 所声明版本对应的真机），不得写入模拟器生成的哈希；`game_build` 字段保持省略（随加载规则包的 `compat_build` / `version` 生效）。
 - **只存复现输入与结果，不提交录制**：仓库仅保留 `.yaml` 夹具及断言（`asserts`），MCFR 录制文件留在本地 `work/`，永不提交。
 - **Crate 单测不得读取本目录**：本目录专供 `mechcore verify` 与 CI 回归消费；各 crate 的合成软件契约夹具应放在各自 crate 下的 `tests/fixtures/`（见 [crates/README.md](../crates/README.md#what-a-test-reads)）。
 - **文件头注释**：每份夹具顶部注释简述该样本验证的现象、对照基线与实机结论；机制规则正文统一沉淀在外部 `mechtools` 知识库中，不写在本目录 README 中。
