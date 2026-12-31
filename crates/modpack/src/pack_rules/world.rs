@@ -1,11 +1,11 @@
-//! World constants and battlefield map specifications (`rules/world.json`, `rules/maps/*.json`).
+//! World constants and battlefield map specifications (`rules/world.yaml`, `rules/maps/*.yaml`).
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 // ============================================================================
-// World Spec (rules/world.json)
+// World Spec (rules/world.yaml)
 // ============================================================================
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -50,7 +50,7 @@ pub struct ExperienceSpec {
 }
 
 // ============================================================================
-// Maps (rules/maps/<map>.json)
+// Maps (rules/maps/<map>.yaml)
 // ============================================================================
 
 /// Role of a named deployment region on a physical map.
@@ -166,7 +166,7 @@ pub struct MapCrystalSpec {
     pub strength: i32,
 }
 
-/// Physical battlefield map definition (`rules/maps/<map>.json`), after
+/// Physical battlefield map definition (`rules/maps/<map>.yaml`), after
 /// optional single-layer template expansion.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

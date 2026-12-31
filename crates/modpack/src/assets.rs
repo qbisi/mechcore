@@ -1,4 +1,4 @@
-//! Thin `ModPack` asset container (`assets/manifest.json` and `assets/i18n/`).
+//! Thin `ModPack` asset container (`assets/manifest.yaml` and `assets/i18n/`).
 //!
 //! `mechcore-document` owns only container-level invariants—manifest schema
 //! version, RFC 7396 overlay merging, per-layer source-pack path rebasing,
@@ -27,7 +27,7 @@ use crate::pack::{
 #[cfg(feature = "archive-memory")]
 use crate::pack_archive::PackArchive;
 
-/// Current supported `assets/manifest.json` schema version.
+/// Current supported `assets/manifest.yaml` schema version.
 pub const ASSETS_SCHEMA_VERSION: u32 = 1;
 
 /// Maximum uncompressed size allowed when reading a single asset file (64 MiB).
@@ -52,9 +52,9 @@ fn is_empty_json_object(value: &Value) -> bool {
     value.as_object().is_some_and(Map::is_empty)
 }
 
-/// Thin merged `assets/manifest.json` container.
+/// Thin merged `assets/manifest.yaml` container.
 ///
-/// - `i18n`: rebased locale JSON files (`<locale>` -> [`AssetRef`]) merged into
+/// - `i18n`: rebased locale files (`<locale>` -> [`AssetRef`]) merged into
 ///   [`LoadedAssets::i18n`].
 /// - `files`: generic logical-key file registry (`<key>` -> [`AssetRef`]) for
 ///   icons, portraits, 3D models, audio, fonts, or host data tables.
@@ -170,7 +170,7 @@ impl fmt::Debug for AssetBacking {
     }
 }
 
-/// Validated, RFC 7396-merged `assets/manifest.json` and `assets/i18n/` tables
+/// Validated, RFC 7396-merged `assets/manifest.yaml` and `assets/i18n/` tables
 /// loaded from a `ModPack` stack (directory, `.mpack`, or in-memory JSON).
 #[derive(Clone, Debug)]
 pub struct LoadedAssets {
@@ -524,14 +524,15 @@ fn merge_source_asset_layer(
     validate_relative_path("assets_manifest", manifest_rel)?;
     let manifest_path =
         resolve_contained_file(source, Path::new(""), manifest_rel, "assets_manifest")?;
-    let raw_text = source.read_text(&manifest_path)?;
-    let raw_value: Value = serde_json::from_str(&raw_text).map_err(|error| {
-        format!(
-            "pack {:?}: invalid assets manifest {}: {error}",
-            pack_id,
+    if manifest_path.extension().and_then(|ext| ext.to_str()) != Some("yaml") {
+        return Err(format!(
+            "pack {pack_id:?}: assets manifest {} must use lowercase `.yaml` suffix",
             manifest_path.display()
-        )
-    })?;
+        ));
+    }
+    let raw_text = source.read_text(&manifest_path)?;
+    let label = format!("{} ({})", manifest_path.display(), source.path().display());
+    let raw_value = crate::yaml::parse_str(&label, &raw_text)?;
     let manifest_dir = manifest_path
         .parent()
         .map_or_else(PathBuf::new, Path::to_path_buf);
@@ -703,13 +704,15 @@ fn merge_source_i18n_layer(
             continue;
         };
         let path = resolve_contained_file(source, &manifest_dir, rel, &format!("i18n.{locale}"))?;
-        let text = source.read_text(&path)?;
-        let parsed: Value = serde_json::from_str(&text).map_err(|error| {
-            format!(
-                "pack {pack_id:?}: invalid i18n file {}: {error}",
+        if path.extension().and_then(|ext| ext.to_str()) != Some("yaml") {
+            return Err(format!(
+                "pack {pack_id:?}: i18n file {} must use lowercase `.yaml` suffix",
                 path.display()
-            )
-        })?;
+            ));
+        }
+        let text = source.read_text(&path)?;
+        let label = format!("{} ({})", path.display(), source.path().display());
+        let parsed = crate::yaml::parse_str(&label, &text)?;
         merge_locale_value(pack_id, locale, parsed, merged_i18n)?;
     }
     Ok(())
@@ -888,12 +891,12 @@ mod tests {
         );
 
         let en_bytes = loaded
-            .read_file("reference", "assets/i18n/en.json")
+            .read_file("reference", "assets/i18n/en.yaml")
             .expect("read declared i18n file");
         assert!(String::from_utf8(en_bytes).unwrap().contains("Sniper"));
 
-        // Undeclared files such as pack.json must be refused.
-        assert!(loaded.read_file("reference", "pack.json").is_err());
+        // Undeclared files such as pack.yaml must be refused.
+        assert!(loaded.read_file("reference", "pack.yaml").is_err());
         assert!(loaded.read_file("reference", "../Cargo.toml").is_err());
     }
 
@@ -904,8 +907,8 @@ mod tests {
         fs::create_dir_all(overlay.join("assets/icons")).unwrap();
         fs::create_dir_all(overlay.join("assets/i18n")).unwrap();
         fs::write(
-            overlay.join("pack.json"),
-            r#"{"schema_version":2,"kind":"overlay","id":"skin-overlay","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+            overlay.join("pack.yaml"),
+            "schema_version: 2\nkind: overlay\nid: skin-overlay\nversion: \"1.0.0\"\nextends: reference\nassets_manifest: assets/manifest.yaml\n",
         )
         .unwrap();
         fs::write(
@@ -914,32 +917,13 @@ mod tests {
         )
         .unwrap();
         fs::write(
-            overlay.join("assets/i18n/en.json"),
-            r#"{"units":{"sniper":{"name":"Rail Sniper"},"trooper":{"name":null}}}"#,
+            overlay.join("assets/i18n/en.yaml"),
+            "units:\n  sniper:\n    name: Rail Sniper\n  trooper:\n    name: null\n",
         )
         .unwrap();
         fs::write(
-            overlay.join("assets/manifest.json"),
-            r#"{
-              "schema_version": 1,
-              "i18n": { "en": "i18n/en.json" },
-              "files": { "units.sniper.portrait": "icons/sniper.png" },
-              "visuals": {
-                "units": {
-                  "sniper": {
-                    "skills": {
-                      "main": {
-                        "vfx": {
-                          "preset": "custom:skin/rail",
-                          "fallback": "builtin:beam",
-                          "params": { "fade_s": null }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }"#,
+            overlay.join("assets/manifest.yaml"),
+            "schema_version: 1\ni18n:\n  en: i18n/en.yaml\nfiles:\n  units.sniper.portrait: icons/sniper.png\nvisuals:\n  units:\n    sniper:\n      skills:\n        main:\n          vfx:\n            preset: \"custom:skin/rail\"\n            fallback: \"builtin:beam\"\n            params:\n              fade_s: null\n",
         )
         .unwrap();
 
@@ -977,15 +961,15 @@ mod tests {
         let overlay = tmp.path().join("skin");
         fs::create_dir_all(overlay.join("assets/icons")).unwrap();
         fs::write(
-            overlay.join("pack.json"),
-            r#"{"schema_version":2,"kind":"overlay","id":"mpack-skin","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+            overlay.join("pack.yaml"),
+            "schema_version: 2\nkind: overlay\nid: mpack-skin\nversion: \"1.0.0\"\nextends: reference\nassets_manifest: assets/manifest.yaml\n",
         )
         .unwrap();
         let png = b"\x89PNG\r\n\x1a\nfake-png-payload";
         fs::write(overlay.join("assets/icons/sniper.png"), png).unwrap();
         fs::write(
-            overlay.join("assets/manifest.json"),
-            r#"{"schema_version":1,"files":{"units.sniper.icon":"icons/sniper.png"}}"#,
+            overlay.join("assets/manifest.yaml"),
+            "schema_version: 1\nfiles:\n  units.sniper.icon: icons/sniper.png\n",
         )
         .unwrap();
 
@@ -1010,7 +994,7 @@ mod tests {
                 .unwrap(),
             png
         );
-        assert!(from_disk.read_file("mpack-skin", "pack.json").is_err());
+        assert!(from_disk.read_file("mpack-skin", "pack.yaml").is_err());
 
         // 2. In-memory .mpack bytes read_file (WASM path).
         let base_bytes = fs::read(&base_mpack).unwrap();
@@ -1140,18 +1124,18 @@ mod tests {
         let overlay = tmp.path().join("sneaky");
         fs::create_dir_all(overlay.join("assets/icons")).unwrap();
         fs::write(
-            overlay.join("pack.json"),
-            r#"{"schema_version":2,"kind":"overlay","id":"sneaky","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+            overlay.join("pack.yaml"),
+            "schema_version: 2\nkind: overlay\nid: sneaky\nversion: \"1.0.0\"\nextends: reference\nassets_manifest: assets/manifest.yaml\n",
         )
         .unwrap();
         std::os::unix::fs::symlink(
-            overlay.join("pack.json"),
-            overlay.join("assets/icons/leak.json"),
+            overlay.join("pack.yaml"),
+            overlay.join("assets/icons/leak.yaml"),
         )
         .unwrap();
         fs::write(
-            overlay.join("assets/manifest.json"),
-            r#"{"schema_version":1,"files":{"leak":"icons/leak.json"}}"#,
+            overlay.join("assets/manifest.yaml"),
+            "schema_version: 1\nfiles:\n  leak: icons/leak.yaml\n",
         )
         .unwrap();
 
@@ -1166,18 +1150,18 @@ mod tests {
         let universal = tmp.path().join("universal_skin");
         fs::create_dir_all(universal.join("assets/i18n")).unwrap();
         fs::write(
-            universal.join("pack.json"),
-            r#"{"schema_version":2,"kind":"overlay","id":"universal-skin","version":"1.0.0","assets_manifest":"assets/manifest.json"}"#,
+            universal.join("pack.yaml"),
+            "schema_version: 2\nkind: overlay\nid: universal-skin\nversion: \"1.0.0\"\nassets_manifest: assets/manifest.yaml\n",
         )
         .unwrap();
         fs::write(
-            universal.join("assets/manifest.json"),
-            r#"{"schema_version":1,"i18n":{"en":"i18n/en.json"}}"#,
+            universal.join("assets/manifest.yaml"),
+            "schema_version: 1\ni18n:\n  en: i18n/en.yaml\n",
         )
         .unwrap();
         fs::write(
-            universal.join("assets/i18n/en.json"),
-            r#"{"units":{"sniper":{"name":"Universal Sniper"}}}"#,
+            universal.join("assets/i18n/en.yaml"),
+            "units:\n  sniper:\n    name: Universal Sniper\n",
         )
         .unwrap();
 
@@ -1193,19 +1177,57 @@ mod tests {
         let mismatched = tmp.path().join("mismatched_skin");
         fs::create_dir_all(mismatched.join("assets/i18n")).unwrap();
         fs::write(
-            mismatched.join("pack.json"),
-            r#"{"schema_version":2,"kind":"overlay","id":"mismatched-skin","version":"1.0.0","extends":"other-pack","assets_manifest":"assets/manifest.json"}"#,
+            mismatched.join("pack.yaml"),
+            "schema_version: 2\nkind: overlay\nid: mismatched-skin\nversion: \"1.0.0\"\nextends: other-pack\nassets_manifest: assets/manifest.yaml\n",
         )
         .unwrap();
         fs::write(
-            mismatched.join("assets/manifest.json"),
-            r#"{"schema_version":1,"i18n":{"en":"i18n/en.json"}}"#,
+            mismatched.join("assets/manifest.yaml"),
+            "schema_version: 1\ni18n:\n  en: i18n/en.yaml\n",
         )
         .unwrap();
-        fs::write(mismatched.join("assets/i18n/en.json"), r"{}").unwrap();
+        fs::write(mismatched.join("assets/i18n/en.yaml"), "{}\n").unwrap();
 
         let err =
             LoadedAssets::load_with_overlays(reference_pack_dir(), &[&mismatched]).unwrap_err();
         assert!(err.contains("extends"), "{err}");
+
+        // Legacy `.json` asset manifest or i18n source files fail closed.
+        let legacy_json = tmp.path().join("legacy_asset_json");
+        fs::create_dir_all(legacy_json.join("assets/i18n")).unwrap();
+        fs::write(
+            legacy_json.join("pack.yaml"),
+            "schema_version: 2\nkind: overlay\nid: legacy-asset-json\nversion: \"1.0.0\"\nassets_manifest: assets/manifest.json\n",
+        )
+        .unwrap();
+        fs::write(
+            legacy_json.join("assets/manifest.json"),
+            r#"{"schema_version":1}"#,
+        )
+        .unwrap();
+        assert!(
+            LoadedAssets::load_with_overlays(reference_pack_dir(), &[&legacy_json])
+                .unwrap_err()
+                .contains(".yaml")
+        );
+
+        let legacy_i18n = tmp.path().join("legacy_i18n_json");
+        fs::create_dir_all(legacy_i18n.join("assets/i18n")).unwrap();
+        fs::write(
+            legacy_i18n.join("pack.yaml"),
+            "schema_version: 2\nkind: overlay\nid: legacy-i18n-json\nversion: \"1.0.0\"\nassets_manifest: assets/manifest.yaml\n",
+        )
+        .unwrap();
+        fs::write(
+            legacy_i18n.join("assets/manifest.yaml"),
+            "schema_version: 1\ni18n:\n  en: i18n/en.json\n",
+        )
+        .unwrap();
+        fs::write(legacy_i18n.join("assets/i18n/en.json"), "{}").unwrap();
+        assert!(
+            LoadedAssets::load_with_overlays(reference_pack_dir(), &[&legacy_i18n])
+                .unwrap_err()
+                .contains(".yaml")
+        );
     }
 }

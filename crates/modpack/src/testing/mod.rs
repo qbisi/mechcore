@@ -402,31 +402,31 @@ state emerging_visible {
         self.manifest.validate()?;
         self.rules.validate()?;
 
-        write_json(&dir.join("pack.json"), &self.manifest)?;
+        write_yaml(&dir.join("pack.yaml"), &self.manifest)?;
         let rules_dir = dir.join("rules");
-        write_json(&rules_dir.join("world.json"), &self.rules.world)?;
+        write_yaml(&rules_dir.join("world.yaml"), &self.rules.world)?;
 
         for (slug, unit) in &self.rules.units {
-            write_json(
+            write_yaml(
                 &rules_dir
                     .join("entities/units")
-                    .join(format!("{slug}.json")),
+                    .join(format!("{slug}.yaml")),
                 unit,
             )?;
         }
         for (slug, structure) in &self.rules.structures {
-            write_json(
+            write_yaml(
                 &rules_dir
                     .join("entities/structures")
-                    .join(format!("{slug}.json")),
+                    .join(format!("{slug}.yaml")),
                 structure,
             )?;
         }
         for (slug, contraption) in &self.rules.contraptions {
-            write_json(
+            write_yaml(
                 &rules_dir
                     .join("entities/contraptions")
-                    .join(format!("{slug}.json")),
+                    .join(format!("{slug}.yaml")),
                 contraption,
             )?;
         }
@@ -440,51 +440,147 @@ state emerging_visible {
             fs::write(dir.join(format!("{slug}.fsm")), source).map_err(|e| e.to_string())?;
         }
         for (slug, item) in &self.rules.equipments {
-            write_json(
+            write_yaml(
                 &rules_dir
                     .join("entities/equipments")
-                    .join(format!("{slug}.json")),
+                    .join(format!("{slug}.yaml")),
                 item,
             )?;
         }
         for (slug, item) in &self.rules.specialists {
-            write_json(
+            write_yaml(
                 &rules_dir
                     .join("entities/specialists")
-                    .join(format!("{slug}.json")),
+                    .join(format!("{slug}.yaml")),
                 item,
             )?;
         }
         for (slug, item) in &self.rules.tactics {
-            write_json(
+            write_yaml(
                 &rules_dir
                     .join("entities/tactics")
-                    .join(format!("{slug}.json")),
+                    .join(format!("{slug}.yaml")),
                 item,
             )?;
         }
         for (slug, map) in &self.rules.maps {
-            write_json(&rules_dir.join("maps").join(format!("{slug}.json")), map)?;
+            write_yaml(&rules_dir.join("maps").join(format!("{slug}.yaml")), map)?;
         }
         for (slug, mode) in &self.rules.modes {
             let mode_dir = dir.join("modes").join(slug);
-            write_json(&mode_dir.join("mode.json"), &mode.mode)?;
-            write_json(&mode_dir.join("economy.json"), &mode.economy)?;
-            write_json(&mode_dir.join("opening.json"), &mode.opening)?;
-            write_json(&mode_dir.join("reinforcements.json"), &mode.reinforcements)?;
+            write_yaml(&mode_dir.join("mode.yaml"), &mode.mode)?;
+            write_yaml(&mode_dir.join("economy.yaml"), &mode.economy)?;
+            write_yaml(&mode_dir.join("opening.yaml"), &mode.opening)?;
+            write_yaml(&mode_dir.join("reinforcements.yaml"), &mode.reinforcements)?;
         }
         Ok(dir.to_path_buf())
     }
 }
 
-fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<(), String> {
+pub(crate) fn write_yaml(path: &Path, value: &impl serde::Serialize) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
     }
-    let body = serde_json::to_string_pretty(value)
+    let val = serde_json::to_value(value)
         .map_err(|e| format!("cannot serialize {}: {e}", path.display()))?;
+    let mut body = String::new();
+    format_yaml_value(&val, 0, &mut body);
+    body.push('\n');
     fs::write(path, body).map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+fn format_yaml_key(k: &str) -> String {
+    let bare = !k.is_empty()
+        && k != "<<"
+        && !k.starts_with(['-', '.'])
+        && k.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+    if bare {
+        k.to_owned()
+    } else {
+        serde_json::to_string(k).expect("string serializes")
+    }
+}
+
+fn format_yaml_scalar(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::Null => "null".to_owned(),
+        serde_json::Value::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
+        serde_json::Value::Number(n) => n.to_string(),
+        serde_json::Value::String(s) => serde_json::to_string(s).expect("string serializes"),
+        serde_json::Value::Array(items) if items.is_empty() => "[]".to_owned(),
+        serde_json::Value::Object(map) if map.is_empty() => "{}".to_owned(),
+        _ => unreachable!("scalar or empty container expected"),
+    }
+}
+
+fn format_yaml_value(v: &serde_json::Value, indent: usize, out: &mut String) {
+    use std::fmt::Write as _;
+    let pad = " ".repeat(indent);
+    match v {
+        serde_json::Value::Null
+        | serde_json::Value::Bool(_)
+        | serde_json::Value::Number(_)
+        | serde_json::Value::String(_) => out.push_str(&format_yaml_scalar(v)),
+        serde_json::Value::Array(items) => {
+            if items.is_empty() {
+                out.push_str("[]");
+                return;
+            }
+            for (idx, item) in items.iter().enumerate() {
+                if idx > 0 {
+                    out.push('\n');
+                }
+                match item {
+                    serde_json::Value::Object(map) if !map.is_empty() => {
+                        let mut sub = String::new();
+                        format_yaml_value(item, indent + 2, &mut sub);
+                        let mut lines = sub.lines();
+                        if let Some(first) = lines.next() {
+                            let _ = write!(out, "{pad}- {}", first.trim_start());
+                            for rest in lines {
+                                out.push('\n');
+                                out.push_str(rest);
+                            }
+                        }
+                    }
+                    serde_json::Value::Array(inner) if !inner.is_empty() => {
+                        let _ = writeln!(out, "{pad}-");
+                        format_yaml_value(item, indent + 2, out);
+                    }
+                    _ => {
+                        let _ = write!(out, "{pad}- {}", format_yaml_scalar(item));
+                    }
+                }
+            }
+        }
+        serde_json::Value::Object(map) => {
+            if map.is_empty() {
+                out.push_str("{}");
+                return;
+            }
+            for (idx, (k, val)) in map.iter().enumerate() {
+                if idx > 0 {
+                    out.push('\n');
+                }
+                let fk = format_yaml_key(k);
+                match val {
+                    serde_json::Value::Object(sub) if !sub.is_empty() => {
+                        let _ = writeln!(out, "{pad}{fk}:");
+                        format_yaml_value(val, indent + 2, out);
+                    }
+                    serde_json::Value::Array(sub) if !sub.is_empty() => {
+                        let _ = writeln!(out, "{pad}{fk}:");
+                        format_yaml_value(val, indent + 2, out);
+                    }
+                    _ => {
+                        let _ = write!(out, "{pad}{fk}: {}", format_yaml_scalar(val));
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Fluent builder for minimal neutral [`UnitSpec`] instances.

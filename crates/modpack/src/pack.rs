@@ -20,7 +20,7 @@ use crate::pack_archive::PackArchive;
 use crate::pack_archive::count_pack_dir_files;
 use crate::pack_rules::{AliasesCatalog, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules};
 
-/// Current supported `pack.json` schema version.
+/// Current supported `pack.yaml` schema version.
 pub const PACK_SCHEMA_VERSION: u32 = PACK_RULES_SCHEMA_VERSION;
 
 /// Built-in engine capability satisfied by standard `ModPack` v2 static rule packs.
@@ -60,7 +60,7 @@ fn is_default_pack_kind(kind: &PackKind) -> bool {
     *kind == PackKind::Pack
 }
 
-/// Strict schema for `ModPack` v2 `pack.json`.
+/// Strict schema for `ModPack` v2 `pack.yaml` (and in-memory manifest JSON).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackManifest {
@@ -90,33 +90,65 @@ pub struct PackManifest {
 }
 
 impl PackManifest {
-    /// Parses and validates a `pack.json` manifest string.
+    /// Parses and validates an in-memory JSON manifest string.
     ///
     /// # Errors
     ///
     /// Returns an error if the JSON is malformed, carries unknown fields, or
     /// violates manifest invariants.
     pub fn from_json(text: &str) -> Result<Self, String> {
-        let manifest: Self =
-            serde_json::from_str(text).map_err(|error| format!("invalid pack.json: {error}"))?;
+        let manifest: Self = serde_json::from_str(text)
+            .map_err(|error| format!("invalid pack manifest JSON: {error}"))?;
         manifest.validate()?;
         Ok(manifest)
     }
 
-    /// Reads and validates `<dir>/pack.json` (or top-level `pack.json` inside a
+    /// Parses and validates a restricted YAML `pack.yaml` manifest string.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the YAML is invalid under L1-C, carries unknown
+    /// fields, or violates manifest invariants.
+    pub fn from_yaml(source: &str, text: &str) -> Result<Self, String> {
+        let value = crate::yaml::parse_str(source, text)?;
+        if !value.is_object() {
+            return Err(format!("{source}: expected a YAML mapping"));
+        }
+        let manifest: Self = serde_json::from_value(value)
+            .map_err(|error| format!("invalid pack.yaml ({source}): {error}"))?;
+        manifest.validate()?;
+        Ok(manifest)
+    }
+
+    /// Reads and validates `<dir>/pack.yaml` (or top-level `pack.yaml` inside a
     /// `.mpack` archive when the `archive-memory` feature is enabled).
     ///
     /// # Errors
     ///
-    /// Returns an error if `pack.json` cannot be read or fails validation.
+    /// Returns an error if `pack.yaml` cannot be read or fails validation.
     pub fn from_dir(dir: &Path) -> Result<Self, String> {
         let mut source = PackSource::open(dir)?;
         Self::from_source(&mut source)
     }
 
     pub(crate) fn from_source(source: &mut PackSource) -> Result<Self, String> {
-        let text = source.read_text(Path::new("pack.json"))?;
-        Self::from_json(&text).map_err(|error| format!("{}: {error}", source.path().display()))
+        let has_yaml = source.has_file(Path::new("pack.yaml"));
+        let has_json = source.has_file(Path::new("pack.json"));
+        if has_json {
+            return Err(if has_yaml {
+                format!(
+                    "{}: conflicting `pack.yaml` and obsolete `pack.json` at pack root (remove `pack.json`)",
+                    source.path().display()
+                )
+            } else {
+                format!(
+                    "{}: obsolete `pack.json` is not supported; migrate to `pack.yaml`",
+                    source.path().display()
+                )
+            });
+        }
+        let text = source.read_text(Path::new("pack.yaml"))?;
+        Self::from_yaml(&format!("{} (pack.yaml)", source.path().display()), &text)
     }
 
     /// Effective document build string matched against `game_build`.
@@ -265,9 +297,6 @@ impl PackSource {
         }
     }
 
-    pub(crate) fn list_json_files(&self, rel_dir: &Path) -> Result<Vec<PathBuf>, String> {
-        self.list_files(rel_dir, Some("json"))
-    }
     pub(crate) fn list_files(
         &self,
         rel_dir: &Path,
@@ -460,9 +489,9 @@ impl ModPack {
 
         let mut merged_rules = load_base_rules_value(&mut base_source, &manifest)?;
         let mut merged_native_ids =
-            load_optional_compat_value(&mut base_source, &manifest, "native_ids.json")?;
+            load_optional_compat_value(&mut base_source, &manifest, "native_ids")?;
         let mut merged_aliases =
-            load_optional_compat_value(&mut base_source, &manifest, "aliases.json")?;
+            load_optional_compat_value(&mut base_source, &manifest, "aliases")?;
 
         for (mut overlay_source, overlay_manifest) in overlay_sources.into_iter().zip(&overlays) {
             if let Some(patch_rules) =
@@ -473,15 +502,11 @@ impl ModPack {
             }
             merge_optional_patch(
                 &mut merged_native_ids,
-                load_optional_compat_value(
-                    &mut overlay_source,
-                    overlay_manifest,
-                    "native_ids.json",
-                )?,
+                load_optional_compat_value(&mut overlay_source, overlay_manifest, "native_ids")?,
             );
             merge_optional_patch(
                 &mut merged_aliases,
-                load_optional_compat_value(&mut overlay_source, overlay_manifest, "aliases.json")?,
+                load_optional_compat_value(&mut overlay_source, overlay_manifest, "aliases")?,
             );
         }
 
@@ -495,14 +520,14 @@ impl ModPack {
         let native_ids: Option<Arc<NativeIds>> = match merged_native_ids {
             Some(value) => {
                 let parsed: NativeIds = serde_json::from_value(value)
-                    .map_err(|error| format!("invalid compat/native_ids.json: {error}"))?;
+                    .map_err(|error| format!("invalid compat/native_ids.yaml: {error}"))?;
                 Some(Arc::new(parsed))
             }
             None => None,
         };
         let aliases: AliasesCatalog = match merged_aliases {
             Some(value) => serde_json::from_value(value)
-                .map_err(|error| format!("invalid compat/aliases.json: {error}"))?,
+                .map_err(|error| format!("invalid compat/aliases.yaml: {error}"))?,
             None => AliasesCatalog::default(),
         };
 
@@ -535,7 +560,7 @@ impl ModPack {
     }
 
     /// Builds a `ModPack` from in-memory JSON strings, including optional
-    /// `compat/native_ids.json` and `compat/aliases.json`.
+    /// `native_ids` and `aliases` compat JSON tables.
     ///
     /// # Errors
     ///
@@ -767,7 +792,7 @@ pub fn merge_json_patch(target: &mut Value, patch: Value) {
 }
 
 /// Computes the deterministic 64-char lowercase hex `blake3` fingerprint of a
-/// merged `ModPack` v2 rule set (plus optional `compat/native_ids.json`).
+/// merged `ModPack` v2 rule set (plus optional `compat/native_ids.yaml`).
 ///
 /// # Errors
 ///
@@ -1005,22 +1030,36 @@ pub(crate) fn load_overlay_rules_value(
     load_rules_tree_from_source(source, implicit_rules_dir, None).map(Some)
 }
 
-fn read_json_value_from_source(source: &mut PackSource, rel_path: &Path) -> Result<Value, String> {
+fn read_json_object_from_source(source: &mut PackSource, rel_path: &Path) -> Result<Value, String> {
     let text = source.read_text(rel_path)?;
-    serde_json::from_str(&text).map_err(|error| {
+    let value: Value = serde_json::from_str(&text).map_err(|error| {
         format!(
             "invalid JSON in {} ({}): {error}",
             rel_path.display(),
             source.path().display()
         )
-    })
-}
-
-fn read_json_object_from_source(source: &mut PackSource, rel_path: &Path) -> Result<Value, String> {
-    let value = read_json_value_from_source(source, rel_path)?;
+    })?;
     if !value.is_object() {
         return Err(format!(
             "{} ({}): expected a JSON object",
+            rel_path.display(),
+            source.path().display()
+        ));
+    }
+    Ok(value)
+}
+
+fn read_yaml_value_from_source(source: &mut PackSource, rel_path: &Path) -> Result<Value, String> {
+    let text = source.read_text(rel_path)?;
+    let label = format!("{} ({})", rel_path.display(), source.path().display());
+    crate::yaml::parse_str(&label, &text)
+}
+
+fn read_yaml_object_from_source(source: &mut PackSource, rel_path: &Path) -> Result<Value, String> {
+    let value = read_yaml_value_from_source(source, rel_path)?;
+    if !value.is_object() {
+        return Err(format!(
+            "{} ({}): expected a YAML mapping",
             rel_path.display(),
             source.path().display()
         ));
@@ -1073,19 +1112,19 @@ fn load_entity_dir(
         }
         return Ok(None);
     }
-    let files = source.list_json_files(rel_dir)?;
+    let files = source.list_files(rel_dir, None)?;
     if required && files.is_empty() {
         return Err(format!(
-            "required rules directory {} in {} contains no .json files",
+            "required rules directory {} in {} contains no .yaml files",
             rel_dir.display(),
             source.path().display()
         ));
     }
     let mut map = serde_json::Map::new();
     for file_rel in files {
-        if file_rel.extension().and_then(|ext| ext.to_str()) != Some("json") {
+        if file_rel.extension().and_then(|ext| ext.to_str()) != Some("yaml") {
             return Err(format!(
-                "{} ({}): entity filename must use lowercase `.json` suffix",
+                "{} ({}): entity filename must use lowercase `.yaml` suffix",
                 file_rel.display(),
                 source.path().display()
             ));
@@ -1107,13 +1146,13 @@ fn load_entity_dir(
             ));
         }
         let val = if allow_null_tombstone {
-            read_json_value_from_source(source, &file_rel)?
+            read_yaml_value_from_source(source, &file_rel)?
         } else {
-            read_json_object_from_source(source, &file_rel)?
+            read_yaml_object_from_source(source, &file_rel)?
         };
         if !(val.is_object() || allow_null_tombstone && val.is_null()) {
             return Err(format!(
-                "{} ({}): expected JSON object{}",
+                "{} ({}): expected YAML mapping{}",
                 file_rel.display(),
                 source.path().display(),
                 if allow_null_tombstone { " or null" } else { "" }
@@ -1145,19 +1184,17 @@ fn load_rules_tree_from_source(
     if source.has_dir(&rules_dir.join("modes")) {
         return Err("modes/ belongs at the pack root".into());
     }
-    for file in [
-        "equipments.json",
-        "specialists.json",
-        "powers.json",
-        "facilities.json",
-    ] {
-        if source.has_file(&rules_dir.join("tactics").join(file)) {
-            let hint = if file == "facilities.json" {
-                "define actions and upgrades on tower structures under entities/structures/"
-            } else {
-                "use one file per entity under entities/"
-            };
-            return Err(format!("obsolete tactics/{file}: {hint}"));
+    for stem in ["equipments", "specialists", "powers", "facilities"] {
+        for ext in ["json", "yaml"] {
+            let file = format!("{stem}.{ext}");
+            if source.has_file(&rules_dir.join("tactics").join(&file)) {
+                let hint = if stem == "facilities" {
+                    "define actions and upgrades on tower structures under entities/structures/"
+                } else {
+                    "use one file per entity under entities/"
+                };
+                return Err(format!("obsolete tactics/{file}: {hint}"));
+            }
         }
     }
 
@@ -1177,12 +1214,19 @@ fn load_rules_tree_from_source(
         assembled.insert("behaviors".to_owned(), Value::Object(behaviors));
     }
 
-    // 1. world.json
-    let world_rel = rules_dir.join("world.json");
+    // 1. world.yaml
+    if source.has_file(&rules_dir.join("world.json")) {
+        return Err(format!(
+            "obsolete {} in {}: migrate to world.yaml",
+            rules_dir.join("world.json").display(),
+            source.path().display()
+        ));
+    }
+    let world_rel = rules_dir.join("world.yaml");
     if source.has_file(&world_rel) {
         assembled.insert(
             "world".to_owned(),
-            read_json_object_from_source(source, &world_rel)?,
+            read_yaml_object_from_source(source, &world_rel)?,
         );
     } else if is_base {
         return Err(format!(
@@ -1192,7 +1236,7 @@ fn load_rules_tree_from_source(
         ));
     }
 
-    // 2. entities/{units,structures,contraptions}/*.json (+ structures/templates/*.json)
+    // 2. entities/{units,structures,contraptions}/*.yaml (+ structures/templates/*.yaml)
     let mut templates = serde_json::Map::new();
     if let Some(units) =
         load_entity_dir(source, &rules_dir.join("entities/units"), is_base, !is_base)?
@@ -1216,7 +1260,7 @@ fn load_rules_tree_from_source(
         assembled.insert("contraptions".to_owned(), Value::Object(contraptions));
     }
 
-    // 3. maps/*.json (+ maps/templates/*.json)
+    // 3. maps/*.yaml (+ maps/templates/*.yaml)
     let maps_dir = rules_dir.join("maps");
     if let Some(map_templates) = load_optional_templates_dir(source, &maps_dir, !is_base)? {
         templates.insert("maps".to_owned(), Value::Object(map_templates));
@@ -1239,14 +1283,14 @@ fn load_rules_tree_from_source(
         }
     }
 
-    // 5. modes/<mode>/{mode,economy,opening,reinforcements}.json
+    // 5. modes/<mode>/{mode,economy,opening,reinforcements}.yaml
     let modes_root = Path::new("modes");
     if source.has_dir(modes_root) {
         let mut modes_map = serde_json::Map::new();
-        for file_rel in source.list_json_files(modes_root)? {
-            if file_rel.extension().and_then(|ext| ext.to_str()) != Some("json") {
+        for file_rel in source.list_files(modes_root, None)? {
+            if file_rel.extension().and_then(|ext| ext.to_str()) != Some("yaml") {
                 return Err(format!(
-                    "{} ({}): mode tombstone filename must use lowercase `.json` suffix",
+                    "{} ({}): mode tombstone filename must use lowercase `.yaml` suffix",
                     file_rel.display(),
                     source.path().display()
                 ));
@@ -1266,7 +1310,7 @@ fn load_rules_tree_from_source(
                     source.path().display()
                 ));
             }
-            let val = read_json_value_from_source(source, &file_rel)?;
+            let val = read_yaml_value_from_source(source, &file_rel)?;
             if !is_base && val.is_null() {
                 modes_map.insert(stem, Value::Null);
             } else {
@@ -1300,14 +1344,14 @@ fn load_rules_tree_from_source(
                     mode_dir.display()
                 ));
             }
-            for file_rel in source.list_json_files(&mode_dir)? {
+            for file_rel in source.list_files(&mode_dir, None)? {
                 let file_name = file_rel
                     .file_name()
                     .and_then(|n| n.to_str())
                     .ok_or_else(|| format!("invalid UTF-8 filename in {}", file_rel.display()))?;
                 if !matches!(
                     file_name,
-                    "mode.json" | "economy.json" | "opening.json" | "reinforcements.json"
+                    "mode.yaml" | "economy.yaml" | "opening.yaml" | "reinforcements.yaml"
                 ) {
                     return Err(format!(
                         "{} ({}): unexpected mode rules file {file_name:?}",
@@ -1318,11 +1362,11 @@ fn load_rules_tree_from_source(
             }
             let mut mode_obj = serde_json::Map::new();
             for section in ["mode", "economy", "opening", "reinforcements"] {
-                let sec_rel = mode_dir.join(format!("{section}.json"));
+                let sec_rel = mode_dir.join(format!("{section}.yaml"));
                 if source.has_file(&sec_rel) {
                     mode_obj.insert(
                         section.to_owned(),
-                        read_json_object_from_source(source, &sec_rel)?,
+                        read_yaml_object_from_source(source, &sec_rel)?,
                     );
                 } else if is_base {
                     return Err(format!(
@@ -1481,7 +1525,7 @@ pub(crate) fn expand_rules_templates(root: &mut Value) -> Result<(), String> {
 pub(crate) fn load_optional_compat_value(
     source: &mut PackSource,
     manifest: &PackManifest,
-    filename: &str,
+    stem: &str,
 ) -> Result<Option<Value>, String> {
     let compat_dir = match &manifest.compat_dir {
         Some(raw) => {
@@ -1497,11 +1541,19 @@ pub(crate) fn load_optional_compat_value(
         }
         None => PathBuf::from("compat"),
     };
-    let rel = compat_dir.join(filename);
+    let legacy = compat_dir.join(format!("{stem}.json"));
+    if source.has_file(&legacy) {
+        return Err(format!(
+            "obsolete {} in {}: migrate to {stem}.yaml",
+            legacy.display(),
+            source.path().display()
+        ));
+    }
+    let rel = compat_dir.join(format!("{stem}.yaml"));
     if !source.has_file(&rel) {
         return Ok(None);
     }
-    read_json_object_from_source(source, &rel).map(Some)
+    read_yaml_object_from_source(source, &rel).map(Some)
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@
 
 本二进制执行的对局均指文档定义的标准 1v1 对局，遵循运行时显式加载的 [ModPack 数据包](../modpack/pack.md) 与模拟器规则。
 
-对局文档头文件始终以 `build` 记录规则包兼容构建版本；布局与战斗文档仅在其版本不同于活跃数据包声明的 `compat_build`（缺省为 `pack.version`）时写出 `game_build`。每个数据包在 `rules/`（或单文件 `rules_file`）下提供目标构建的静态规则树（含 `modes/<mode>/reinforcements.json` 中标记 `retired: true` 的退役增援卡），并可在 `compat/` 下附带历史实体别名表（`compat/aliases.json`）与原生数字 ID 兼容映射表（`compat/native_ids.json`）。严格模式命令（`verify`、`rpc`、`solve`、`arena`）仅接受当前数据包的兼容构建版本（或省略构建号）；`format` 对旧构建文档仅做纯语法规范化而不改写其 `build` 或实体名称；`migrate` 对旧构建的 `layout` 与 `match` 文档执行纯静态版本迁移而不运行战斗模拟（[migrate.md](migrate.md)）；`convert` 在接收到旧构建输入时透明应用同一套静态迁移投影（包括为重放决策补齐回合开局补给差额，以及对旧版 `fight` 文档投影起始布局）。启用可选 `convert` 特性时，外部回放导入导出统一以当前数据包的 `compat_build`（缺省为 `pack.version`）为目标构建。
+对局文档头文件始终以 `build` 记录规则包兼容构建版本；布局与战斗文档仅在其版本不同于活跃数据包声明的 `compat_build`（缺省为 `pack.version`）时写出 `game_build`。每个数据包在 `rules/`（或单文件 `rules_file`）下提供目标构建的静态规则树（含 `modes/<mode>/reinforcements.yaml` 中标记 `retired: true` 的退役增援卡），并可在 `compat/` 下附带历史实体别名表（`compat/aliases.yaml`）与原生数字 ID 兼容映射表（`compat/native_ids.yaml`）。严格模式命令（`verify`、`rpc`、`solve`、`arena`）仅接受当前数据包的兼容构建版本（或省略构建号）；`format` 对旧构建文档仅做纯语法规范化而不改写其 `build` 或实体名称；`migrate` 对旧构建的 `layout` 与 `match` 文档执行纯静态版本迁移而不运行战斗模拟（[migrate.md](migrate.md)）；`convert` 在接收到旧构建输入时透明应用同一套静态迁移投影（包括为重放决策补齐回合开局补给差额，以及对旧版 `fight` 文档投影起始布局）。启用可选 `convert` 特性时，外部回放导入导出统一以当前数据包的 `compat_build`（缺省为 `pack.version`）为目标构建。
 
 本二进制不包含匹配系统、账号体系或持久化对局协调状态：双人对局在 [`arena`](#arena) 中于内存内运行，或由外部工具经由 [`rpc`](#rpc) 驱动。
 
@@ -161,7 +161,7 @@ mechcore --version
 
 性能剖析数据用于跨改动追踪模拟器耗时，包含总耗时、相对战斗游戏时间的倍率，以及可加总至总耗时的五个阶段耗时：`prepare`（构建场景）、`step`（逐帧推进规则）、`snapshot`（读出每帧状态）、`record`（对每帧计算哈希并在留存录制时写入）和 `finish`（关闭录制并在落盘时回读各帧哈希校核结果哈希）。此外还报告战斗规模指标 `unit_ticks`（每帧存活机甲数累计之和）、`peak_live_units`（峰值存活机甲数）、单帧与单 `unit_tick` 的 `step` 耗时，以及 `step` 耗时最长的帧号与其当时机甲数。需要函数级火焰图采样时，可使用 `cargo build --profile profiling -p mechcore` 构建保留符号表的优化版本，并配合外部采样器（如 `samply` 或 `cargo flamegraph`）。
 
-**`fight` 转 `mcfr` 或 `fight`（计算）。** 以战斗文档自身声明的种子模拟其投影起始布局，因此不接受 `--seed`。转换为 `fight` 时产出重新模拟的 `source: simulator` 战斗文档（并对旧构建起始布局经由当前 `ModPack` 的 `compat/aliases.json` 执行透明静态迁移）。
+**`fight` 转 `mcfr` 或 `fight`（计算）。** 以战斗文档自身声明的种子模拟其投影起始布局，因此不接受 `--seed`。转换为 `fight` 时产出重新模拟的 `source: simulator` 战斗文档（并对旧构建起始布局经由当前 `ModPack` 的 `compat/aliases.yaml` 执行透明静态迁移）。
 
 **外部回放转 `layout`（投影，可选 `convert` 特性）。** 选取对局快照与双方玩家共有的正整数回合；`--round <n>` 显式指定回合号，省略时选取可用的最大回合号（而非条目计数）。标准整局回放沿用「外部回放 → `match` → `layout`」路径；单回合合成[布局回放](../document/layout.md#外部回放导入导出)直接恢复其快照与指令，前置空占位回合不计为可用回合。所选回合不存在或不可表达时直接拒绝，不回退至其他回合。
 
@@ -237,7 +237,7 @@ SQL 可包含一条或多条由分号 `;`（位于字符串与注释之外）分
 mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report <path>]
 ```
 
-使用当前加载 `ModPack` 的 `compat/aliases.json` 与规则内标记 `retired: true` 的退役增援卡表对旧构建版本的 `layout` 或 `match` 文档执行纯静态迁移至当前规则包版本（`compat_build` / `pack.version`），向标准输出写出规范 YAML（传入 `--write` 时原子原地覆写），并可通过 `--report <path>` 写出结构化 JSON 报告 `mechcore.migrate-report`。`migrate` 从不执行战斗模拟，且拒绝 `kind: fight`（如需在当前模拟器下重算 `source: simulator` 战果，使用 `convert <fight.yaml> --to fight`；如需更新 `source: game` 夹具，须在目标版本参考执行器上重新录制）。对 `layout` 执行别名映射、刷新单位 `exp` 并校验编译；对 `match` 提取单个可玩回合（`--round <n>`，默认取最后一个非终局回合）为截断 `kind: match`，携带该回合 `state` 与校验后的 `action`，保留原始 `source`，并在新版本涨价导致补给缺口时补齐回合开局 `supply`。完整规范见 [migrate.md](migrate.md)。
+使用当前加载 `ModPack` 的 `compat/aliases.yaml` 与规则内标记 `retired: true` 的退役增援卡表对旧构建版本的 `layout` 或 `match` 文档执行纯静态迁移至当前规则包版本（`compat_build` / `pack.version`），向标准输出写出规范 YAML（传入 `--write` 时原子原地覆写），并可通过 `--report <path>` 写出结构化 JSON 报告 `mechcore.migrate-report`。`migrate` 从不执行战斗模拟，且拒绝 `kind: fight`（如需在当前模拟器下重算 `source: simulator` 战果，使用 `convert <fight.yaml> --to fight`；如需更新 `source: game` 夹具，须在目标版本参考执行器上重新录制）。对 `layout` 执行别名映射、刷新单位 `exp` 并校验编译；对 `match` 提取单个可玩回合（`--round <n>`，默认取最后一个非终局回合）为截断 `kind: match`，携带该回合 `state` 与校验后的 `action`，保留原始 `source`，并在新版本涨价导致补给缺口时补齐回合开局 `supply`。完整规范见 [migrate.md](migrate.md)。
 
 ## `rpc`
 

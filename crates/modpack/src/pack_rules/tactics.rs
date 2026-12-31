@@ -1,4 +1,4 @@
-//! Tactical cards, equipments, specialists, battlefield tactics, and tower-hosted facility rules (`rules/entities/*/*.json`).
+//! Tactical cards, equipments, specialists, battlefield tactics, and tower-hosted facility rules (`rules/entities/*/*.yaml`).
 
 use std::collections::BTreeMap;
 
@@ -11,7 +11,7 @@ use super::{
 };
 
 // ============================================================================
-// Tactics (rules/entities/*/*.json and rules/tactics/facilities.json)
+// Tactics (rules/entities/*/*.yaml and tower-hosted facilities)
 // ============================================================================
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

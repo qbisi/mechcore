@@ -4,9 +4,9 @@
 
 本契约定义 [`ModPack` v2](pack.md) 中 `rules/entities/` 下三类可参战实体目录的静态规则 Schema：
 
-- `rules/entities/units/<unit>.json`：所有可部署与衍生单位（Units）的底盘、编队、避障、经济、经验、核心分值、内联技能槽（`skill_slots`）与单位科技（`technologies`）；
-- `rules/entities/structures/<structure>.json`：基地能量塔（`kind: "tower"`）与可部署防御建筑（`kind: "fortification"`）；
-- `rules/entities/contraptions/<contraption>.json`：战场装置（护盾发生器 `shield`、哨戒导弹 `missile`、反导拦截器 `interceptor`）。
+- `rules/entities/units/<unit>.yaml`：所有可部署与衍生单位（Units）的底盘、编队、避障、经济、经验、核心分值、内联技能槽（`skill_slots`）与单位科技（`technologies`）；
+- `rules/entities/structures/<structure>.yaml`：基地能量塔（`kind: "tower"`）与可部署防御建筑（`kind: "fortification"`）；
+- `rules/entities/contraptions/<contraption>.yaml`：战场装置（护盾发生器 `shield`、哨戒导弹 `missile`、反导拦截器 `interceptor`）。
 
 本契约刻意不定义：
 
@@ -19,66 +19,57 @@
 
 ## 完整字段形态
 
-### 单位单文件 `rules/entities/units/<unit>.json`
+### 单位单文件 `rules/entities/units/<unit>.yaml`
 
-每个单位独立为一个 JSON 文件，文件名 `<unit>` 即其整包唯一规范 `slug`（满足 `^[a-z][a-z0-9_]{0,63}$`）；顶层采用严格校验（`deny_unknown_fields`）。
+每个单位独立为一个受限 YAML 1.2 文件，文件名 `<unit>` 即其整包唯一规范 `slug`（满足 `^[a-z][a-z0-9_]{0,63}$` 且禁止 `true`/`false`/`null`）；顶层采用严格校验（`deny_unknown_fields`）。
 
-```json
-{
-  "deployable": true,
-  "max_level": 9,
-  "formation": {
-    "members": 1,
-    "slot_size": 20,
-    "footprint": { "width": 20, "depth": 20 }
-  },
-  "domain": "ground",
-  "size": "medium",
-  "max_life": 1500,
-  "collision_radius": 8,
-  "move_speed": 8,
-  "rotate_speed": 70,
-  "has_body": true,
-  "rvo": { "outer_radius": 8, "inner_radius": 4, "size": "l", "collider_priority": 6, "priority": 0.006 },
-  "price": { "supply": 100 },
-  "experience": {
-    "upgrade_exp": [650, 1400, 2200, 3000, 3800, 4600, 5400, 6200],
-    "loot_exp": [100, 200, 300, 400, 500, 600, 700, 800, 900]
-  },
-  "core_score": 100,
-  "main_weapon": {
-    "targets": "both",
-    "range": 140,
-    "attack_half_angle": 20,
-    "timing": {
-      "interval": 3.0,
-      "interval_offset": 0.4,
-      "prepare": 0.5,
-      "attack_point": 0.1,
-      "cooling": 0.2
-    },
-    "delivery": { "type": "projectile", "release_interval": 0.2, "speed": 500 },
-    "damage": 2000
-  },
-  "technologies": {
-    "long_barrel": {
-      "supply": 200,
-      "effects": [{ "type": "stat_modifiers", "attack_range_add": 40 }]
-    },
-    "anti_air_pod": {
-      "supply": 250,
-      "weapon": {
-        "mounts": [1],
-        "targets": "air",
-        "range": 160,
-        "attack_half_angle": 360,
-        "timing": { "interval": 1.0 },
-        "delivery": { "type": "projectile", "speed": 300 },
-        "damage": 200
-      }
-    }
-  }
-}
+```yaml
+deployable: true
+max_level: 9
+formation:
+  members: 1
+  slot_size: 20
+  footprint: {width: 20, depth: 20}
+domain: ground
+size: medium
+max_life: 1500
+collision_radius: 8
+move_speed: 8
+rotate_speed: 70
+has_body: true
+rvo: {outer_radius: 8, inner_radius: 4, size: l, collider_priority: 6, priority: 0.006}
+price: {supply: 100}
+experience:
+  upgrade_exp: [650, 1400, 2200, 3000, 3800, 4600, 5400, 6200]
+  loot_exp: [100, 200, 300, 400, 500, 600, 700, 800, 900]
+core_score: 100
+main_weapon:
+  targets: both
+  range: 140
+  attack_half_angle: 20
+  timing:
+    interval: 3.0
+    interval_offset: 0.4
+    prepare: 0.5
+    attack_point: 0.1
+    cooling: 0.2
+  delivery: {type: projectile, release_interval: 0.2, speed: 500}
+  damage: 2000
+technologies:
+  long_barrel:
+    supply: 200
+    effects:
+      - {type: stat_modifiers, attack_range_add: 40}
+  anti_air_pod:
+    supply: 250
+    weapon:
+      mounts: [1]
+      targets: air
+      range: 160
+      attack_half_angle: 360
+      timing: {interval: 1.0}
+      delivery: {type: projectile, speed: 300}
+      damage: 200
 ```
 
 #### 单位底盘、经济与挂载字段
@@ -88,7 +79,7 @@
 | `deployable` | `bool` | 必填 | 是否为布局/奖励可直接部署的基础单位（独立于是否可在商店购买）；`false` 表示仅能由产兵或召唤衍生的单位。 |
 | `wears_equipment` | `bool` | 可选（默认 `true`） | 本单位编队是否允许穿戴装备（独立于是否具有商店售价 `price`；值为 `true` 时省略）。 |
 | `max_level` | `u32` | 推荐显式声明（`1..=2147483647`） | 本单位允许达到的最高等级；缺省时由 `experience.upgrade_exp.len() + 1` 推导。作为布局单位等级校验（`1..=max_level`）、商店购买与增援卡放置边界、对局升级/训练上限、运行时经验条/击杀掉落边界与固定等级产兵上限（`level == 1` 或 `< max_level`）的单一真值来源。 |
-| `research_limit` | `u32` | 可选 | 本单位同时可研究的科技上限；省略时回退至 `rules/world.json` 的 `default_research_limit`。 |
+| `research_limit` | `u32` | 可选 | 本单位同时可研究的科技上限；省略时回退至 `rules/world.yaml` 的 `default_research_limit`。 |
 | `formation` | `{ members, slot_size, footprint }` | 必填 | 编队成员数 `members`（须 `> 0`）、单成员网格槽位尺寸 `slot_size`（米）与编队占地 `footprint`（须有限；`deployable: true` 时须为正整米，同时作为部署格占地）。 |
 | `domain` | `"ground"` \| `"air"` | 必填 | 单位基础空间域。 |
 | `size` | `"small"` \| `"medium"` \| `"huge"` | 必填 | 单位体型分级，供 `UnitFilter` 匹配与巨型单位绕塔路径判定使用。 |
@@ -125,17 +116,17 @@
 
 ---
 
-### 建筑单文件 `rules/entities/structures/<structure>.json`
+### 建筑单文件 `rules/entities/structures/<structure>.yaml`
 
 建筑以 `kind` 区分两类形态：
 
 #### 1. 基地能量塔（`kind: "tower"`）
 
-由每张物理地图 `rules/maps/<map>.json` 的 `structures.<instance_id>`（按 `type` 引用，经 `structure_order` 显式确定注册顺序）实例化；支持通过 `rules/entities/structures/templates/<tpl>.json` 单层继承共享基础属性、强化曲线与倒塔效果，并在具体建筑文件中独立覆写与托管 `actions` / `upgrades`：
+由每张物理地图 `rules/maps/<map>.yaml` 的 `structures.<instance_id>`（按 `type` 引用，经 `structure_order` 显式确定注册顺序）实例化；支持通过 `rules/entities/structures/templates/<tpl>.yaml` 单层继承共享基础属性、强化曲线与倒塔效果，并在具体建筑文件中独立覆写与托管 `actions` / `upgrades`：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `template` | `string`（仅展开前） | 可选：引用同类别 `rules/entities/structures/templates/<tpl>.json`。 |
+| `template` | `string`（仅展开前） | 可选：引用同类别 `rules/entities/structures/templates/<tpl>.yaml`。 |
 | `kind` | `"tower"` | 固定标记。 |
 | `footprint` | `{ width, depth }` | 占地尺寸（正整米）。 |
 | `max_life` | `i64` | 0 级基础生命值（须 `> 0`，每座塔按自身 `levels` 累加 `life_add`）。 |
@@ -168,7 +159,7 @@
 
 ---
 
-### 装置单文件 `rules/entities/contraptions/<contraption>.json`
+### 装置单文件 `rules/entities/contraptions/<contraption>.yaml`
 
 按 `category` 标记联合区分三类战场装置，全部空间与时间参数采用可读十进制（米、秒、倍率）且须可表示为 Q32.32：
 
@@ -180,7 +171,7 @@
 
 ## 规范形式
 
-- 每个实体文件名为 `<slug>.json`，`slug` 全包同类别内唯一；
+- 每个实体文件名为 `<slug>.yaml`，`slug` 全包同类别内唯一（且禁止保留字 `true`、`false`、`null`）；
 - 单位内 `skill_slots` 按 `order` 升序排列，`technologies` 按 `tech_slug` 字典序排列；
 - 等级索引数组从 Lv1 起升序排列；炮口 `indices` 与 `arcs` 严格保持硬件声明顺序；
 - 所有默认 `false` 的可选布尔字段值为 `false` 时省略（`deployable`、`has_body` 与防御建筑显式标志除外）；默认 `true` 的可选布尔字段（如 `wears_equipment`）值为 `true` 时省略；所有量纲采用米、秒、度与无量纲小数倍率。
@@ -189,7 +180,7 @@
 
 ## 排除字段
 
-- **实体数字 ID 与展示文案**：不包含 `id`、`localization` 或展示用 `name`（分别归 `compat/native_ids.json` 与 `assets/i18n/`）；
+- **实体数字 ID 与展示文案**：不包含 `id`、`localization` 或展示用 `name`（分别归 `compat/native_ids.yaml` 与 `assets/i18n/`）；
 - **冗余或无效三态字段**：不保留恒为 `false` 的旧式 `independent_aim` 字段及旧版顶层内联 `attack` / `extra_weapons` / `main_skill`；
 - **运行时状态与修正折叠**：布局、科技、装备、专精与增益在运行时动态叠加，不预先折叠至底盘基线；
 - **内核算法细节**：时钟步长、Q32.32 运算顺序、随机数流与身份分配算法归模拟器内核私有。

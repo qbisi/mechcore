@@ -861,6 +861,11 @@ impl PackRules {
                 ));
             }
             for (starter_slug, starter) in &mode.opening.starters {
+                if matches!(starter_slug.as_str(), "true" | "false" | "null") {
+                    return Err(format!(
+                        "mode {mode_slug:?} starter slug {starter_slug:?} is a reserved literal"
+                    ));
+                }
                 for unit in &starter.units {
                     if !self.units.contains_key(unit) {
                         return Err(format!(
@@ -871,6 +876,11 @@ impl PackRules {
             }
             let mut seen_grouped = BTreeSet::new();
             for (group_slug, members) in &mode.opening.specialist_groups {
+                if !is_valid_skill_slug(group_slug) {
+                    return Err(format!(
+                        "mode {mode_slug:?}: invalid specialist_groups slug {group_slug:?}"
+                    ));
+                }
                 for member in members {
                     if !self.specialists.contains_key(member) {
                         return Err(format!(
@@ -885,6 +895,11 @@ impl PackRules {
                 }
             }
             for (sc_slug, sc) in &mode.opening.scenarios {
+                if !is_valid_skill_slug(sc_slug) {
+                    return Err(format!(
+                        "mode {mode_slug:?}: invalid scenario slug {sc_slug:?}"
+                    ));
+                }
                 let Some(map) = self.maps.get(&sc.map) else {
                     return Err(format!(
                         "mode {mode_slug:?} scenario {sc_slug:?} references unknown map {:?}",
@@ -912,6 +927,11 @@ impl PackRules {
                 }
             }
             for (group_slug, entries) in &mode.opening.opening_structures {
+                if !is_valid_skill_slug(group_slug) {
+                    return Err(format!(
+                        "mode {mode_slug:?}: invalid opening_structures slug {group_slug:?}"
+                    ));
+                }
                 for entry in entries {
                     if !self.structures.contains_key(&entry.structure) {
                         return Err(format!(
@@ -1004,6 +1024,11 @@ impl PackRules {
                 }
             }
             for (pool_slug, pool) in &mode.reinforcements.pools {
+                if !is_valid_skill_slug(pool_slug) {
+                    return Err(format!(
+                        "mode {mode_slug:?}: invalid reinforcement pool slug {pool_slug:?}"
+                    ));
+                }
                 if !pool.decline_supply.is_empty() && pool.decline_supply.len() != pool.rounds.len()
                 {
                     return Err(format!(

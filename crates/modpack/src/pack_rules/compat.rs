@@ -9,7 +9,7 @@ use super::{
 };
 
 // ============================================================================
-// Compat Tables (compat/native_ids.json & compat/aliases.json)
+// Compat Tables (compat/native_ids.yaml & compat/aliases.yaml)
 // ============================================================================
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,7 +39,7 @@ pub struct LegacyCompatIds {
     pub recovery_powers_extra: Vec<i32>,
 }
 
-/// Optional `compat/native_ids.json` mapping rules slugs to pinned numeric IDs
+/// Optional `compat/native_ids.yaml` mapping rules slugs to pinned numeric IDs
 /// for byte-identical MCFR content hashes, external replay codes, and PRNG draw order.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,7 +82,7 @@ pub struct NativeIds {
     pub legacy: LegacyCompatIds,
 }
 
-/// Optional `compat/aliases.json` mapping historical entity slugs to current slugs.
+/// Optional `compat/aliases.yaml` mapping historical entity slugs to current slugs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AliasesCatalog {
@@ -222,7 +222,7 @@ pub struct SemanticBindings {
 
 /// Complete resolved numeric IDs for every entity namespace of a compiled pack.
 ///
-/// Uses explicit IDs from `compat/native_ids.json` when provided, or synthesizes
+/// Uses explicit IDs from `compat/native_ids.yaml` when provided, or synthesizes
 /// deterministic, collision-free positive integer IDs in sorted slug order when
 /// omitted.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

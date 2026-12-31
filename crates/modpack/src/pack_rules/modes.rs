@@ -1,12 +1,57 @@
-//! Game mode economy, opening, and reinforcement pool schemas (`modes/*/*.json`).
+//! Game mode economy, opening, and reinforcement pool schemas (`modes/*/*.yaml`).
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de};
 
 use crate::types::{Position, RoundSupply};
 
 use super::{is_false, is_zero_i32};
+
+/// Deserializes a `BTreeMap<i32, V>` while rejecting non-canonical decimal keys
+/// (such as `"02"`, `"+2"`, `"-0"`, whitespace-padded strings, or out-of-range
+/// integers) and duplicate parsed keys (L1-C 3).
+fn deserialize_canonical_i32_map<'de, D, V>(deserializer: D) -> Result<BTreeMap<i32, V>, D::Error>
+where
+    D: Deserializer<'de>,
+    V: Deserialize<'de>,
+{
+    struct CanonicalI32MapVisitor<V>(std::marker::PhantomData<V>);
+
+    impl<'de, V: Deserialize<'de>> de::Visitor<'de> for CanonicalI32MapVisitor<V> {
+        type Value = BTreeMap<i32, V>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a map keyed by canonical base-10 i32 integers")
+        }
+
+        fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+        where
+            A: de::MapAccess<'de>,
+        {
+            let mut out = BTreeMap::new();
+            while let Some((raw_key, value)) = map.next_entry::<String, V>()? {
+                let parsed = raw_key.parse::<i32>().map_err(|_| {
+                    de::Error::custom(format!("invalid or overflowing i32 map key {raw_key:?}"))
+                })?;
+                if parsed.to_string() != raw_key {
+                    return Err(de::Error::custom(format!(
+                        "non-canonical integer map key {raw_key:?} (expected {:?})",
+                        parsed.to_string()
+                    )));
+                }
+                if out.insert(parsed, value).is_some() {
+                    return Err(de::Error::custom(format!(
+                        "duplicate integer map key {raw_key:?}"
+                    )));
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    deserializer.deserialize_map(CanonicalI32MapVisitor(std::marker::PhantomData))
+}
 
 // ============================================================================
 // Modes (modes/<mode>/{economy,opening,reinforcements}.json)
@@ -174,9 +219,14 @@ pub struct ReinforcementModeSpec {
     pub unit_count: usize,
     pub cards: BTreeMap<String, ReinforcementCardSpec>,
     pub unit_cards: Vec<UnitCardSpec>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "deserialize_canonical_i32_map"
+    )]
     pub unit_decline_supply: BTreeMap<i32, i32>,
     pub pools: BTreeMap<String, UnitPoolSpec>,
+    #[serde(deserialize_with = "deserialize_canonical_i32_map")]
     pub weights: BTreeMap<i32, [i32; 4]>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub prevented: BTreeMap<String, Vec<String>>,

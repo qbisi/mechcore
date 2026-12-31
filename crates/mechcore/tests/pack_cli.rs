@@ -245,13 +245,13 @@ fn reference_profile_works_end_to_end_across_verify_convert_format_diff_query_an
     let overlay = tmp.path().join("fast_sniper");
     fs::create_dir_all(overlay.join("rules/entities/units")).unwrap();
     fs::write(
-        overlay.join("pack.json"),
-        r#"{"schema_version":2,"kind":"overlay","id":"fast-sniper","version":"1.0.0","extends":"reference","rules_dir":"rules"}"#,
+        overlay.join("pack.yaml"),
+        "schema_version: 2\nkind: overlay\nid: fast-sniper\nversion: \"1.0.0\"\nextends: reference\nrules_dir: rules\n",
     )
     .unwrap();
     fs::write(
-        overlay.join("rules/entities/units/sniper.json"),
-        r#"{"max_life":2500}"#,
+        overlay.join("rules/entities/units/sniper.yaml"),
+        "max_life: 2500\n",
     )
     .unwrap();
     let profile_file = tmp.path().join("custom.profile.json");
@@ -593,18 +593,18 @@ fn pack_bundle_inspect_store_sources_and_profiles_work_end_to_end() {
     let asset_overlay_dir = tmp.path().join("hd_skin");
     fs::create_dir_all(asset_overlay_dir.join("assets/i18n")).unwrap();
     fs::write(
-        asset_overlay_dir.join("pack.json"),
-        r#"{"schema_version":2,"kind":"overlay","id":"hd-skin","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+        asset_overlay_dir.join("pack.yaml"),
+        "schema_version: 2\nkind: overlay\nid: hd-skin\nversion: \"1.0.0\"\nextends: reference\nassets_manifest: assets/manifest.yaml\n",
     )
     .unwrap();
     fs::write(
-        asset_overlay_dir.join("assets/manifest.json"),
-        r#"{"schema_version":1,"i18n":{"en":"i18n/en.json"}}"#,
+        asset_overlay_dir.join("assets/manifest.yaml"),
+        "schema_version: 1\ni18n:\n  en: i18n/en.yaml\n",
     )
     .unwrap();
     fs::write(
-        asset_overlay_dir.join("assets/i18n/en.json"),
-        r#"{"units":{"sniper":{"name":"Eagle Eye"}}}"#,
+        asset_overlay_dir.join("assets/i18n/en.yaml"),
+        "units:\n  sniper:\n    name: Eagle Eye\n",
     )
     .unwrap();
     let overlay_mpack = tmp.path().join("hd-skin-1.0.0.mpack");

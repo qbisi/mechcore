@@ -94,7 +94,8 @@ fn is_default_weapon_mount(value: &WeaponMount) -> bool {
     *value == WeaponMount::Default
 }
 
-/// Validates a canonical `skills.md` identifier (`^[a-z][a-z0-9_]{0,63}$`).
+/// Validates a canonical `skills.md` identifier (`^[a-z][a-z0-9_]{0,63}$`),
+/// excluding YAML reserved boolean/null literals (`true`, `false`, `null`).
 #[must_use]
 pub fn is_valid_skill_slug(slug: &str) -> bool {
     let bytes = slug.as_bytes();
@@ -103,6 +104,7 @@ pub fn is_valid_skill_slug(slug: &str) -> bool {
         && bytes[1..]
             .iter()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
+        && !matches!(slug, "true" | "false" | "null")
 }
 
 // ============================================================================
@@ -748,7 +750,7 @@ pub enum ExplosionAmount {
 }
 
 // ============================================================================
-// Host Mounting: Skill Slots (rules/entities/{units,structures}/*.json)
+// Host Mounting: Skill Slots (rules/entities/{units,structures}/*.yaml)
 // ============================================================================
 
 /// Slot role within its host (`"main"` or `"extra"`).

@@ -1,4 +1,4 @@
-//! Unit, structure, and contraption entity schemas (`rules/entities/*/*.json`).
+//! Unit, structure, and contraption entity schemas (`rules/entities/*/*.yaml`).
 
 use std::collections::BTreeMap;
 
@@ -13,7 +13,7 @@ use super::{
 };
 
 // ============================================================================
-// Entity Geometry & Unit Spec (rules/entities/units/<unit>.json)
+// Entity Geometry & Unit Spec (rules/entities/units/<unit>.yaml)
 // ============================================================================
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -526,7 +526,7 @@ pub struct TechSpec {
 }
 
 // ============================================================================
-// Structures (rules/entities/structures/<slug>.json)
+// Structures (rules/entities/structures/<slug>.yaml)
 // ============================================================================
 
 /// Per-level strengthen curve entry on a `kind: "tower"` structure.
@@ -751,7 +751,7 @@ impl<'de> Deserialize<'de> for StructureSpec {
 }
 
 // ============================================================================
-// Contraptions (rules/entities/contraptions/<slug>.json)
+// Contraptions (rules/entities/contraptions/<slug>.yaml)
 // ============================================================================
 
 /// Semantic category of a battlefield contraption.

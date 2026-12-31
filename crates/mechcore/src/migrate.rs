@@ -5,11 +5,11 @@
 //! - Accepts only `kind: layout` and `kind: match`; refuses `kind: fight`
 //!   because `migrate` never runs combat simulation or rewrites battle
 //!   evidence.
-//! - `layout`: applies `compat/aliases.json`, refreshes `exp`, validates
+//! - `layout`: applies `compat/aliases.yaml`, refreshes `exp`, validates
 //!   under the current compiler, and writes canonical (or `--expanded`) YAML.
 //! - `match`: extracts one playable round (`--round <n>`, defaulting to the
 //!   last non-terminal round) into a truncated `kind: match`, preserving the
-//!   original `source`, applying aliases, honoring `compat/retired.json`,
+//!   original `source`, applying aliases, honoring retired reinforcement cards,
 //!   projecting `reinforce_pool`, and topping up round-opening `supply` by the
 //!   exact minimum shortfall when higher current-build prices would leave
 //!   otherwise legal actions short of supply.

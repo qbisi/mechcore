@@ -294,7 +294,7 @@ pub fn cmp_versions(left: &str, right: &str) -> Ordering {
     }
 }
 
-/// Returns sorted installed version directories containing `pack.json` under `id_dir`.
+/// Returns sorted installed version directories containing `pack.yaml` under `id_dir`.
 ///
 /// # Errors
 ///
@@ -305,7 +305,7 @@ pub fn installed_versions_for_id(id_dir: &Path) -> Result<Vec<String>, ProfileEr
     }
     let mut versions: Vec<String> = read_sorted_subdirs(id_dir)?
         .into_iter()
-        .filter(|ver| id_dir.join(ver).join("pack.json").is_file())
+        .filter(|ver| id_dir.join(ver).join("pack.yaml").is_file())
         .collect();
     versions.sort_by(|left, right| cmp_versions(left, right));
     Ok(versions)
@@ -341,7 +341,7 @@ pub fn resolve_in_store(
     let id_dir = bucket.join(id);
     if let Some(ver) = version {
         let candidate = id_dir.join(ver);
-        if candidate.join("pack.json").is_file() {
+        if candidate.join("pack.yaml").is_file() {
             return Ok(candidate);
         }
         return Err(ProfileError::usage(format!(
@@ -935,9 +935,9 @@ mod tests {
     fn write_stub_pack(dir: &Path, id: &str, version: &str) {
         fs::create_dir_all(dir).unwrap();
         fs::write(
-            dir.join("pack.json"),
+            dir.join("pack.yaml"),
             format!(
-                r#"{{"schema_version":{},"id":"{id}","version":"{version}","kind":"pack"}}"#,
+                "schema_version: {}\nid: {id}\nversion: \"{version}\"\nkind: pack\n",
                 crate::pack::PACK_SCHEMA_VERSION
             ),
         )

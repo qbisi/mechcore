@@ -27,7 +27,7 @@
    - Hound 处于侧翼传送时研发 Fire Extinguisher；
    - Wraith 同时持有 Land Cruiser、Floating Artillery Array 与 Aerial Specialist。
    布局与战斗文档专注于单回合战斗演算的完备性、确定性与游戏一致性，对上述少数无法由终态与原生历史顺序保持一致的行为统一做确定性化简（按科技与军官在部署前就绪结算），不增设字段编码历史初始化副作用；对局验证遇到上述情形时发出投影告警并跳过当回合战斗比对。
-2. **赛制与地图范围边界**：`layout` 与 `fight` 面向物理地图（`rules/maps/<map>.json`）独立执行，无须加载任何模式（`modes/`）即可编译与模拟；当前标准执行器绑定双席位南北对向的 1v1 物理地图，多席位或其他朝向组合在执行绑定处显式 fail-closed 拒绝。战场技能覆盖 `rules/entities/tactics/<slug>.json` 中的位置指向型战斗技能。
+2. **赛制与地图范围边界**：`layout` 与 `fight` 面向物理地图（`rules/maps/<map>.yaml`）独立执行，无须加载任何模式（`modes/`）即可编译与模拟；当前标准执行器绑定双席位南北对向的 1v1 物理地图，多席位或其他朝向组合在执行绑定处显式 fail-closed 拒绝。战场技能覆盖 `rules/entities/tactics/<slug>.yaml` 中的位置指向型战斗技能。
 3. **模拟器模块化闭合边界**：模拟器按[战斗架构](../simulation/architecture.md)显式声明其支持的战斗模块与机制闭包；对于处于该闭包之外的机制、地图障碍或实体组合，模拟器在开战前严格按名拒绝（fail-closed）而不做近似。具体支持范围以模拟器模块注册及拒绝结果为准。
 
 ---
@@ -40,7 +40,7 @@
 | --- | --- | --- |
 | `kind` | 必填常量 | 固定写作 `layout`。仅作为文档根节点判别符（子树不得重复）；读取器最先解析该字段，缺失或指向其他类型时直接拒绝。 |
 | `game_build` | 可选字符串 | 文档所依据的规则包兼容构建版本。缺省时默认取当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`，见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）；写入规范形式时若与当前包一致则省略；严格读取仅接受与当前加载包一致的构建标识，不匹配或空字符串严格拒绝（历史版本通过 [`mechcore migrate`](../mechcore/migrate.md) 迁移）。 |
-| `map` | 可选字符串 | 规则包 `rules/maps/<slug>.json` 定义的物理地图 slug，禁止为空字符串；缺省时由 `MapRegistry` 按物理地图规则解析默认物理地图（标准规则包为 `training_base`），不依赖是否加载模式。 |
+| `map` | 可选字符串 | 规则包 `rules/maps/<slug>.yaml` 定义的物理地图 slug，禁止为空字符串；缺省时由 `MapRegistry` 按物理地图规则解析默认物理地图（标准规则包为 `training_base`），不依赖是否加载模式。 |
 | `seed` | 可选 `i32` | 战斗默认随机种子，禁止为 `0`。 |
 | `round` | 必填整数 | 回合号，须 `>= 1`，用于参与战斗随机流派生与回合上下文记录。 |
 | `sides` | 必填映射 | 以物理地图席位 slug 为键的阵营映射（如 `north`、`south`）；每个席位声明所属 `team`（`blue` / `red`）及该席位独立持有的 `modifiers`、`techs`、`units`、`constructions`、`contraptions` 与 `tactics`。 |
@@ -269,7 +269,7 @@ units:
 
 ### 战场战术（`tactics`）
 
-`tactics`（由旧 `battle_skills` 更名）同时描述两类与战场技能相关的棋盘状态：早先回合释放遗留至今的**滞留条目（`standing`）**，以及**本回合释放的战斗条目（`positions`）**。每条元素必居其一（同时出现或同时缺失均拒绝）。标准 1v1 仅覆盖当前规则包 `rules/entities/tactics/<slug>.json` 中以位置为目标且能影响战斗的技能；需要指定单位/建筑作为目标的辅助技能（如 `field_recovery`、`redeployment`、`intensive_training`）已即时改写对应属性，不进入布局 `tactics`。
+`tactics`（由旧 `battle_skills` 更名）同时描述两类与战场技能相关的棋盘状态：早先回合释放遗留至今的**滞留条目（`standing`）**，以及**本回合释放的战斗条目（`positions`）**。每条元素必居其一（同时出现或同时缺失均拒绝）。标准 1v1 仅覆盖当前规则包 `rules/entities/tactics/<slug>.yaml` 中以位置为目标且能影响战斗的技能；需要指定单位/建筑作为目标的辅助技能（如 `field_recovery`、`redeployment`、`intensive_training`）已即时改写对应属性，不进入布局 `tactics`。
 
 #### 滞留条目
 

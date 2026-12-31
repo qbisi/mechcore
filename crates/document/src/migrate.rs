@@ -5,7 +5,7 @@
 //!   [`migrate_match_turn`] / [`migrate_match_turn_with_report`] perform pure
 //!   static migration of `layout` and `match` documents to the active
 //!   the active pack's build without running combat simulation, applying
-//!   `catalogs/aliases.json`, honoring `catalogs/retired.json`, projecting
+//!   `compat/aliases.yaml`, honoring retired reinforcement cards, projecting
 //!   `reinforce_pool`, refreshing derived costs/bars, and topping up
 //!   round-opening `supply` by the exact minimum shortfall when higher
 //!   current-build prices would leave an otherwise legal round action sequence
@@ -32,7 +32,7 @@ use crate::r#match::{
 use crate::opening::{Stated, StatedOpening, StatedSide};
 use mechcore_modpack::AliasesCatalog;
 
-/// One entity rename applied from `catalogs/aliases.json` during migration.
+/// One entity rename applied from `compat/aliases.yaml` during migration.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct AppliedAlias {
     pub namespace: String,
@@ -160,7 +160,7 @@ pub fn is_current_build(stated: Option<&str>) -> bool {
 
 /// Migrates a `layout` YAML document (from any build) to the active pack's build.
 ///
-/// Applies `catalogs/aliases.json`, refreshes unit `exp` bars, updates `game_build`
+/// Applies `compat/aliases.yaml`, refreshes unit `exp` bars, updates `game_build`
 /// to the active pack's build, and validates via the current layout parser and compiler.
 ///
 /// # Errors
@@ -213,7 +213,7 @@ pub fn migrate_layout_with_report(bytes: &[u8]) -> Result<(Layout, MigrationRepo
 /// Projects the starting [`Layout`] of a historical or current `fight` document
 /// read-only to the active pack's build for `convert` and playback hosts.
 ///
-/// Applies `compat/aliases.json` to starting entities, refreshes unit `exp`
+/// Applies `compat/aliases.yaml` to starting entities, refreshes unit `exp`
 /// bars, drops stale `outcome`/`asserts`/trajectory fields without running any
 /// combat simulation, and compiles the resulting starting layout.
 ///
@@ -510,7 +510,7 @@ fn migrate_opening_turn(
 ///
 /// This function is strictly for in-memory playback adaptation and never writes
 /// a multi-round migrated match document to disk. Each playable round is
-/// independently adapted with `aliases.json`, `retired.json`, `reinforce_pool`
+/// independently adapted with `compat/aliases.yaml`, retired reinforcement cards, `reinforce_pool`
 /// projection, and round-opening supply top-up; cross-round seed deal
 /// verification is skipped by the playback caller for historical builds.
 ///

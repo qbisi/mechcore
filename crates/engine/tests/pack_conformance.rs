@@ -372,9 +372,9 @@ fn assets_container_and_boundary_invariants() {
         // must always be refused regardless of the active pack.
         assert!(
             engine
-                .read_asset_bytes(&pack.manifest.id, "pack.json")
+                .read_asset_bytes(&pack.manifest.id, "pack.yaml")
                 .is_err(),
-            "undeclared pack.json must not be readable as an asset"
+            "undeclared pack.yaml must not be readable as an asset"
         );
         assert!(
             engine
