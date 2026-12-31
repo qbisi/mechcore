@@ -10,7 +10,7 @@
 
 use std::cell::RefCell;
 use std::sync::Arc;
-#[cfg(any(test, feature = "mechabellum-tests"))]
+#[cfg(any(test, feature = "test-support"))]
 use std::sync::OnceLock;
 
 use mechcore_modpack::CompiledRules;
@@ -168,12 +168,12 @@ pub(crate) fn try_with_active_mode_refs<R>(
 }
 
 /// RAII guard restoring the previous thread-local scope on drop.
-#[cfg(any(test, feature = "mechabellum-tests"))]
+#[cfg(any(test, feature = "test-support"))]
 pub struct TestScopeGuard(ActiveScopeGuard);
 
 /// Pushes static `rules` as the active thread-local scope until the returned
 /// guard is dropped.
-#[cfg(any(test, feature = "mechabellum-tests"))]
+#[cfg(any(test, feature = "test-support"))]
 #[must_use]
 pub fn enter_rules_scope(rules: &Arc<CompiledRules>) -> TestScopeGuard {
     ACTIVE_SCOPES.with(|stack| {
@@ -196,13 +196,13 @@ pub(crate) fn test_reference_rules() -> &'static Arc<CompiledRules> {
     })
 }
 
-/// Loads and caches the external `packs/mechabellum` `ModPack` static rules for
-/// opt-in compatibility and regression tests (`--features mechabellum-tests`).
+/// Loads and caches the default `packs/mechabellum` `ModPack` static rules for
+/// workspace tests.
 ///
 /// # Panics
 ///
 /// Panics if `packs/mechabellum` is unavailable or invalid.
-#[cfg(feature = "mechabellum-tests")]
+#[cfg(any(test, feature = "test-support"))]
 #[must_use]
 pub fn test_mechabellum_rules() -> &'static Arc<CompiledRules> {
     static MECHABELLUM: OnceLock<Arc<CompiledRules>> = OnceLock::new();
@@ -1015,7 +1015,7 @@ sides:
     }
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use mechcore_modpack::{CompiledMovementMachine, PACK_RULES_SCHEMA_VERSION, PackRules};

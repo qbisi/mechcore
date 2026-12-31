@@ -22,7 +22,7 @@ rustPlatform.buildRustPackage {
       ./Cargo.toml
       ./Cargo.lock
       ./crates
-      ./packs/reference
+      ./packs/mechabellum
       ./scripts/arena
     ];
   };

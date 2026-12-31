@@ -49,7 +49,6 @@ class CheckCoreCleanTests(unittest.TestCase):
             root,
             "crates/document/tests/compat.rs",
             """
-            #![cfg(feature = "mechabellum-tests")]
             const PACK: &str = "packs/mechabellum/pack.json";
             """,
         )
@@ -112,7 +111,7 @@ class CheckCoreCleanTests(unittest.TestCase):
                 root,
                 "crates/engine/src/opt_in.rs",
                 """
-                #[cfg(feature = "mechabellum-tests")]
+                #[cfg(any(test, feature = "test-support"))]
                 fn gated_helper() {
                     let _ = "packs/mechabellum/data/meta.json";
                 }
@@ -186,8 +185,8 @@ class CheckCoreCleanTests(unittest.TestCase):
                 root,
                 "crates/simulation/src/inline_tests.rs",
                 """
-                /// Loads `packs/mechabellum` for opt-in regression tests.
-                #[cfg(feature = "mechabellum-tests")]
+                /// Loads `packs/mechabellum` for workspace regression tests.
+                #[cfg(any(test, feature = "test-support"))]
                 #[must_use]
                 pub fn test_mechabellum() -> &'static str {
                     "packs/mechabellum/pack.json"
@@ -195,7 +194,7 @@ class CheckCoreCleanTests(unittest.TestCase):
 
                 pub struct Sample {
                     pub a: i32,
-                    #[cfg(all(test, feature = "mechabellum-tests"))]
+                    #[cfg(test)]
                     pub weight_factor: i32,
                     pub b: &'static str,
                 }
@@ -203,13 +202,13 @@ class CheckCoreCleanTests(unittest.TestCase):
                 pub fn make_sample() -> Sample {
                     Sample {
                         a: 1,
-                        #[cfg(all(test, feature = "mechabellum-tests"))]
+                        #[cfg(test)]
                         weight_factor: 2,
                         b: "vulcan",
                     }
                 }
 
-                #[cfg(all(test, feature = "mechabellum-tests"))]
+                #[cfg(test)]
                 fn helper_with_multiline_braces(
                     _x: i32,
                     _y: i32,

@@ -15,16 +15,6 @@ sql-format = ["dep:syntaqlite"]
 rpc = ["dep:tokio", "dep:libc", "parallel"]
 timeline = ["mechcore-engine/timeline"]
 parallel = ["dep:rayon", "mechcore-engine/parallel"]
-mechabellum-tests = [
-    "query",
-    "sql-format",
-    "rpc",
-    "timeline",
-    "parallel",
-    "mechcore-document/mechabellum-tests",
-    "mechcore-engine/mechabellum-tests",
-    "mechcore-modpack/mechabellum-tests",
-]
 
 [dependencies]
 blake3.workspace = true
@@ -50,7 +40,10 @@ libc = { workspace = true, optional = true }
 mimalloc = "0.1.52"
 
 [dev-dependencies]
+mechcore-document = { workspace = true, features = ["test-support"] }
+mechcore-mode = { workspace = true, features = ["test-support"] }
 mechcore-modpack = { workspace = true, features = ["archive", "test-support"] }
+mechcore-simulation = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

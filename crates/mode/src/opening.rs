@@ -759,7 +759,7 @@ mod stream_tests {
     }
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::super::StandardMode;
     use super::{Stream, deal};

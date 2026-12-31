@@ -41,9 +41,7 @@ nearest `README.md` for each area:
   touched crates, modules, and fixtures:
   - `cargo fmt --all` and `cargo clippy` on touched packages (use `--workspace`
     when changing shared public APIs).
-  - Targeted `cargo test -p <crate> <module_or_test_filter>` (add
-    `--features mechabellum-tests` only when the change touches existing
-    pack-gated tests).
+  - Targeted `cargo test -p <crate> <module_or_test_filter>`.
   - Filtered fixture verification for affected units/mechanics via
     `scripts/check/check-scripts.sh <pathspec>...` (or `mechcore verify <file>`)
     rather than all pinned fixtures.

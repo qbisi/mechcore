@@ -46,7 +46,7 @@ pub use catalog::{
 pub use compile::{
     BattleSkill, Placement, Plan, SidePlan, StandingOil, StandingShield, compile, compile_layout,
 };
-#[cfg(feature = "mechabellum-tests")]
+#[cfg(any(test, feature = "test-support"))]
 pub use compiled_catalog::test_mechabellum_rules;
 pub use compiled_catalog::{
     CompiledSideModifier, OilTacticSpec, UnitTimelineProfile, active_mode_refs, active_rules,
@@ -57,7 +57,7 @@ pub use compiled_catalog::{
     parse_layout_json_with, parse_layout_yaml_with, require_current_build, scope_document,
     scope_rules, validate_fight_with, version,
 };
-#[cfg(any(test, feature = "mechabellum-tests"))]
+#[cfg(any(test, feature = "test-support"))]
 pub use compiled_catalog::{TestScopeGuard, enter_rules_scope};
 pub use fight::{
     ConstructionOutcome, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome,
@@ -77,7 +77,7 @@ pub use mechcore_modpack::SideModifierOrigin;
 pub use names::{ModeReferenceTable, OfferCardRef};
 pub use skill_effects::rotate_oil_grid_rows;
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::catalog::{

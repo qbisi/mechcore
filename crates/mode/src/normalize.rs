@@ -1043,7 +1043,7 @@ fn step_aside(
     })
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::super::ledger::RECOVERY_SKILLS;
     use super::*;

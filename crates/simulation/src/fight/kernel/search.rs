@@ -1397,7 +1397,7 @@ impl Simulation {
     }
 
     /// Test helper selecting a unit target with the normal score-rating selector.
-    #[cfg(all(test, feature = "mechabellum-tests"))]
+    #[cfg(test)]
     pub(in crate::fight) fn select_normal_unit_target(
         &mut self,
         actor_id: u64,
@@ -1406,7 +1406,7 @@ impl Simulation {
         self.select_normal_unit_target_with_order(actor_id, &target_search_order, false)
     }
 
-    #[cfg(all(test, feature = "mechabellum-tests"))]
+    #[cfg(test)]
     pub(in crate::fight) fn select_normal_unit_target_with_order(
         &mut self,
         actor_id: u64,

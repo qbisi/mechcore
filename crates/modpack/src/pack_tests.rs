@@ -36,7 +36,7 @@ fn ref_overlay_manifest_with(id: &str, extra: &str) -> String {
     )
 }
 
-#[cfg(feature = "mechabellum-tests")]
+#[cfg(test)]
 #[test]
 fn loads_mechabellum_pack() {
     let pack = ModPack::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"))

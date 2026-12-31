@@ -909,7 +909,7 @@ pub(crate) fn compile_grant(
     Ok(CompiledGrant { timing, payload })
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::super::StandardMode;
     use super::{CardKind, OpeningKind};

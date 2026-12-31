@@ -1,4 +1,4 @@
-#![cfg(feature = "mechabellum-tests")]
+#![cfg(feature = "timeline")]
 //! Integration tests exercising `mechcore-engine`'s public facade API against
 //! the Mechabellum `ModPack`.
 

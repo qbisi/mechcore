@@ -7,18 +7,14 @@ Hard-fail categories (must always be 0):
   - retired_reference_pack: non-comment string literal naming `packs/reference`
     anywhere under `crates/**/*.rs`.
   - unscoped_disk_pack: non-comment string literal naming a workspace-relative
-    `../../packs/` path outside `#[cfg(feature = "mechabellum-tests")]` (forces
-    new unit tests onto in-memory `mechcore_modpack::testing` builders and new
-    pack checks onto runtime-parameterized `pack_conformance`).
+    `../../packs/` path in non-test production code (outside `#[cfg(test)]`,
+    `#[cfg(any(test, feature = "test-support"))]`, and dedicated test files).
 
 Monotonic ratchet categories (must never exceed the committed ceilings):
   - test_too_many_lines: `clippy::too_many_lines` suppressions inside test
     files (`*_tests.rs`, `tests.rs`, `*/tests/*.rs`) or `#[cfg(test)]` blocks.
   - review_regression_tests: chronological `review_regression(s)` or
     `roundN_...review` test function names.
-  - mechabellum_tests_gates: `feature = "mechabellum-tests"` compile-time gates
-    (quarantined legacy commercial tests; new pack checks belong in
-    `crates/engine/tests/pack_conformance.rs`).
 
 Modes:
   default                  Fail on any hard-fail violation or ratchet increase.
@@ -49,7 +45,6 @@ HARD_FAIL_CATEGORIES = (
 RATCHET_CATEGORIES = (
     "test_too_many_lines",
     "review_regression_tests",
-    "mechabellum_tests_gates",
 )
 
 ALL_CATEGORIES = HARD_FAIL_CATEGORIES + RATCHET_CATEGORIES
@@ -59,7 +54,6 @@ ALL_CATEGORIES = HARD_FAIL_CATEGORIES + RATCHET_CATEGORIES
 BASELINE: dict[str, int] = {
     "test_too_many_lines": 15,
     "review_regression_tests": 0,
-    "mechabellum_tests_gates": 76,
 }
 
 SKIP_DIRS = {"target", ".git", ".venv", "work", "node_modules", "__pycache__"}
@@ -70,11 +64,9 @@ TOO_MANY_LINES_RE = re.compile(r"\bclippy::too_many_lines\b")
 REVIEW_REGRESSION_FN_RE = re.compile(
     r"\bfn\s+([a-zA-Z0-9_]*(?:review_regressions?|round\d+[a-zA-Z0-9_]*review)[a-zA-Z0-9_]*)\b"
 )
-MECHABELLUM_TESTS_GATE_RE = re.compile(r'feature\s*=\s*"mechabellum-tests"')
-CFG_MECHABELLUM_ATTR_RE = re.compile(
-    r'#!?\[\s*cfg\s*\([^]]*feature\s*=\s*"mechabellum-tests"[^]]*\)\s*\]'
+CFG_TEST_ATTR_RE = re.compile(
+    r'#!?\[\s*cfg\s*\([^]]*(?:\btest\b|feature\s*=\s*"test-support")[^]]*\)\s*\]'
 )
-CFG_TEST_ATTR_RE = re.compile(r"#!?\[\s*cfg\s*\([^]]*\btest\b[^]]*\)\s*\]")
 
 
 @dataclass
@@ -256,11 +248,8 @@ def scan_file(
     lex_state = LexState()
     brace_depth = 0
     cfg_test_depths: list[int] = []
-    cfg_mech_depths: list[int] = []
     pending_cfg_test = False
-    pending_cfg_mech = False
     file_cfg_test = False
-    file_cfg_mech = False
 
     for lineno, raw_line in enumerate(text.splitlines(), start=1):
         was_in_str = lex_state.in_string or lex_state.raw_hashes is not None
@@ -269,30 +258,23 @@ def scan_file(
         stripped = code.strip()
 
         if not was_in_str:
-            if stripped.startswith("#!["):
-                if CFG_TEST_ATTR_RE.search(stripped):
-                    file_cfg_test = True
-                if CFG_MECHABELLUM_ATTR_RE.search(stripped):
-                    file_cfg_mech = True
+            if stripped.startswith("#![") and CFG_TEST_ATTR_RE.search(stripped):
+                file_cfg_test = True
 
-            if stripped.startswith("#["):
-                if CFG_TEST_ATTR_RE.search(stripped):
-                    pending_cfg_test = True
-                if CFG_MECHABELLUM_ATTR_RE.search(stripped):
-                    pending_cfg_mech = True
+            if stripped.startswith("#[") and CFG_TEST_ATTR_RE.search(stripped):
+                pending_cfg_test = True
 
         in_test_scope = (
             file_is_test or file_cfg_test or pending_cfg_test or bool(cfg_test_depths)
         )
-        in_mech_scope = file_cfg_mech or pending_cfg_mech or bool(cfg_mech_depths)
 
-        # 1. Hard-fail: retired packs/reference literals & unscoped ../../packs/ literals
+        # 1. Hard-fail: retired packs/reference literals & production ../../packs/ literals
         for literal in analysis.literals:
             if RETIRED_REF_PACK_RE.search(literal):
                 findings["retired_reference_pack"].append(
                     f"{rel_posix}:{lineno}: retired reference pack literal {literal!r}"
                 )
-            elif DISK_PACK_REL_RE.search(literal) and not in_mech_scope:
+            elif DISK_PACK_REL_RE.search(literal) and not in_test_scope:
                 findings["unscoped_disk_pack"].append(
                     f"{rel_posix}:{lineno}: unscoped workspace pack literal {literal!r}"
                 )
@@ -312,29 +294,17 @@ def scan_file(
                         f"{rel_posix}:{lineno}: fn {match.group(1)}"
                     )
 
-            # 4. Ratchet: feature = "mechabellum-tests" gates
-            for _ in MECHABELLUM_TESTS_GATE_RE.finditer(code):
-                findings["mechabellum_tests_gates"].append(
-                    f"{rel_posix}:{lineno}: {stripped}"
-                )
-
         # Advance brace depth and attach pending #[cfg(...)] scopes
         if analysis.opens > 0:
             if pending_cfg_test:
                 cfg_test_depths.append(brace_depth)
                 pending_cfg_test = False
-            if pending_cfg_mech:
-                cfg_mech_depths.append(brace_depth)
-                pending_cfg_mech = False
         elif not was_in_str and stripped.endswith(";") and not stripped.startswith("#["):
             pending_cfg_test = False
-            pending_cfg_mech = False
 
         brace_depth = max(0, brace_depth + analysis.opens - analysis.closes)
         while cfg_test_depths and brace_depth <= cfg_test_depths[-1]:
             cfg_test_depths.pop()
-        while cfg_mech_depths and brace_depth <= cfg_mech_depths[-1]:
-            cfg_mech_depths.pop()
 
     return findings
 

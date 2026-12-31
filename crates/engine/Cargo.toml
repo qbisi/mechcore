@@ -12,15 +12,6 @@ archive = [
 ]
 parallel = ["mechcore-simulation/parallel"]
 timeline = ["dep:blake3"]
-mechabellum-tests = [
-    "archive",
-    "parallel",
-    "timeline",
-    "mechcore-document/mechabellum-tests",
-    "mechcore-mode/mechabellum-tests",
-    "mechcore-modpack/mechabellum-tests",
-    "mechcore-simulation/mechabellum-tests",
-]
 
 [dependencies]
 blake3 = { workspace = true, optional = true }
@@ -35,7 +26,10 @@ serde_json = { workspace = true }
 yaml_serde.workspace = true
 
 [dev-dependencies]
+mechcore-document = { workspace = true, features = ["test-support"] }
+mechcore-mode = { workspace = true, features = ["test-support"] }
 mechcore-modpack = { workspace = true, features = ["test-support"] }
+mechcore-simulation = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 
 [lints]

@@ -7,7 +7,6 @@ use mechcore_modpack::pack_rules::{
     MapRegionSpec, MapRegionType, MapSlotSpec, MapSpec, MapStructureSpec, SlotFacing,
 };
 
-#[cfg(feature = "mechabellum-tests")]
 use super::unit_kind_with;
 use super::{centimetres, deployment_regions, tenths_of_a_degree, terrain_grid};
 
@@ -134,7 +133,6 @@ fn deployment_regions_project_each_seat_from_active_asymmetric_map() {
     );
 }
 
-#[cfg(feature = "mechabellum-tests")]
 #[test]
 fn unit_kind_resolves_standard_and_summoned_units() {
     let catalog = mechcore_document::test_mechabellum_rules();

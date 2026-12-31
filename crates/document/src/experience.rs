@@ -14,7 +14,7 @@ pub fn full(type_name: &str, level: i32) -> Option<i32> {
     with_active_rules(|rules| rules.experience_full(type_name, level))
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::full;
 

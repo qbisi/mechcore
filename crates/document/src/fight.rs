@@ -2501,7 +2501,7 @@ fn validate_outcome_oils(
     Ok(())
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::layout::Experience;

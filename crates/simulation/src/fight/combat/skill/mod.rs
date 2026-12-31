@@ -1531,7 +1531,7 @@ impl Simulation {
         Ok(())
     }
 
-    #[cfg(all(test, feature = "mechabellum-tests"))]
+    #[cfg(test)]
     pub(in crate::fight) fn step_actor(
         &mut self,
         actor_id: u64,

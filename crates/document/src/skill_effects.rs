@@ -252,7 +252,7 @@ pub fn validate_sub_effects(
     Ok(())
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::r#match::Release;
