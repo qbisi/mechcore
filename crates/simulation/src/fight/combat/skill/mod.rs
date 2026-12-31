@@ -2512,11 +2512,7 @@ impl Simulation {
             .skill(skill_ref)
             .pending()
             .is_some_and(|pending| pending.step <= step);
-        let attack_point_rejected = if released_this_step {
-            self.release(skill_ref, events)?
-        } else {
-            false
-        };
+        let attack_point_rejected = released_this_step && self.release(skill_ref, events)?;
         if released_this_step
             && skill_ref.slot == SkillSlot::Main
             && self.motion_state(skill_ref.owner) != MotionState::Attacking

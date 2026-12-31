@@ -380,10 +380,8 @@ impl Standard1v1Map {
         structure_levels: &BTreeMap<String, i32>,
     ) -> Result<BTreeMap<String, i32>, String> {
         let mut by_id: BTreeMap<&str, &CompiledMapStructure> = BTreeMap::new();
-        for seat in 0..2 {
-            for structure in &self.doc_structures[seat] {
-                by_id.insert(structure.id.as_str(), structure);
-            }
+        for structure in self.doc_structures.iter().flatten() {
+            by_id.insert(structure.id.as_str(), structure);
         }
         let mut out = BTreeMap::new();
         for (id, &level) in structure_levels {
