@@ -702,12 +702,10 @@ impl SideState {
                     ));
                 }
                 if self.officers[..index].contains(&officer)
-                    && catalog.rules.single_mode()?.is_some()
+                    && catalog.mode_ids.is_some()
                     && !crate::reinforcement::repeatable(officer)?
                 {
-                    let name =
-                        <crate::names::Officer as crate::names::Kind>::name(catalog, officer)
-                            .unwrap_or("?");
+                    let name = catalog.specialist_key(officer).unwrap_or("?");
                     return Err(format!(
                         "side holds officer {name} ({officer}) more than once: the pool deals it once"
                     ));
@@ -725,12 +723,8 @@ impl SideState {
                 })
                 .collect();
             if let [first, second, ..] = opening_specialists[..] {
-                let first_name =
-                    <crate::names::Officer as crate::names::Kind>::name(catalog, first)
-                        .unwrap_or("?");
-                let second_name =
-                    <crate::names::Officer as crate::names::Kind>::name(catalog, second)
-                        .unwrap_or("?");
+                let first_name = catalog.specialist_key(first).unwrap_or("?");
+                let second_name = catalog.specialist_key(second).unwrap_or("?");
                 return Err(format!(
                     "side holds opening specialists {first_name} ({first}) and {second_name} ({second}): a side picks one opening"
                 ));

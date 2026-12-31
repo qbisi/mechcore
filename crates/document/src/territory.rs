@@ -15,13 +15,33 @@ use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
 use crate::layout::{Position, Region, TOWER_COUNT};
+use mechcore_modpack::CompiledRules;
 pub use mechcore_modpack::maps::{
     CompiledMap, CompiledMapStructure, CompiledSlot, CompiledSlotRegion, CompiledWorldTower,
     LocalTowerFootprint, PhysicalMapRegistry,
 };
 use mechcore_modpack::maps::{enemy_towers_in_local, order_side_structures, protection_range};
-use mechcore_modpack::pack_rules::{PackRules, ResolvedIds, SlotFacing};
+use mechcore_modpack::pack_rules::{ModeResolvedIds, ModeRulesSpec, SlotFacing};
 pub use mechcore_modpack::{Rect, Territory};
+
+/// Resolves a physical map by optional slug and optional explicit `[blue_slot, red_slot]`
+/// pair against static [`CompiledRules`], without consulting any game mode.
+///
+/// # Errors
+///
+/// Returns an error if `map_slug` is unknown or the map/slot binding cannot
+/// execute under standard 1v1 rules.
+pub fn resolve_1v1_physical(
+    rules: &CompiledRules,
+    map_slug: Option<&str>,
+    slots: Option<&[String; 2]>,
+) -> Result<Standard1v1Map, String> {
+    let slug = map_slug.unwrap_or_else(|| rules.default_physical_map());
+    let map = rules
+        .map(slug)
+        .ok_or_else(|| format!("unknown physical map {slug:?}"))?;
+    bind_1v1(map, slots)
+}
 
 /// Binds a compiled physical map to the standard 2-side 1v1 executor.
 ///
@@ -408,50 +428,31 @@ impl Standard1v1Map {
     }
 }
 
-/// Registry of independently compiled physical maps and optional mode scenario
-/// bindings.
+/// Registry of optional mode scenario bindings layered over a pack's
+/// [`PhysicalMapRegistry`].
 pub(crate) struct MapRegistry {
-    pub(crate) maps: BTreeMap<String, CompiledMap>,
-    /// Physical map slug selected independently of `primary_mode` (fewest
-    /// crystals, tie-broken by map slug).
-    pub(crate) default_physical_map: String,
     /// Legacy `map_id` default: scenario ID when a single mode is configured,
     /// or physical map ID in mode-less packs.
     pub(crate) default_map_id: i32,
-    /// Physical map ID (`ids.maps_by_id`) -> physical map slug.
-    pub(crate) physical_map_ids: BTreeMap<i32, String>,
     /// Scenario ID -> `(physical_map_slug, optional_scenario_slots)` populated
     /// strictly from mode opening scenarios.
     pub(crate) scenario_bindings: BTreeMap<i32, (String, Option<[String; 2]>)>,
     /// Cached 1v1 binding for the default map when it is 1v1-executable.
     pub(crate) default_1v1: Option<Standard1v1Map>,
+    /// Ambiguity error when the pack declares multiple modes.
+    ambiguity_error: Option<String>,
 }
 
 impl MapRegistry {
-    pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
-        let mut maps = BTreeMap::new();
-        for (map_slug, spec) in &rules.maps {
-            let compiled = CompiledMap::from_spec(map_slug, spec, &rules.structures)?;
-            maps.insert(map_slug.clone(), compiled);
-        }
-        if maps.is_empty() {
-            return Err("catalog maps section defines no map".to_owned());
-        }
-
-        // Physical default map is chosen purely from physical maps (fewest
-        // crystals, tie-broken by map slug) — never from `primary_mode`.
-        let default_physical_map = maps
-            .values()
-            .min_by_key(|m| (m.crystal_count, m.slug.as_str()))
-            .map(|m| m.slug.clone())
-            .ok_or_else(|| "no physical map".to_owned())?;
-
-        let physical_map_ids = ids.maps_by_id.clone();
-
+    pub(crate) fn from_compiled(
+        static_rules: &CompiledRules,
+        single_mode: Option<(&ModeRulesSpec, &ModeResolvedIds)>,
+        ambiguity_error: Option<String>,
+    ) -> Result<Self, String> {
         let mut scenario_bindings = BTreeMap::new();
-        let default_map_id = if let Some((_, mode)) = rules.single_mode()? {
+        let default_map_id = if let Some((mode, mode_ids)) = single_mode {
             for (sc_slug, sc) in &mode.opening.scenarios {
-                let &id = ids
+                let &id = mode_ids
                     .scenarios
                     .get(sc_slug)
                     .ok_or_else(|| format!("missing resolved id for scenario {sc_slug:?}"))?;
@@ -461,7 +462,8 @@ impl MapRegistry {
                     .or_else(|| mode.opening.scenario_defaults.slots.clone());
                 scenario_bindings.insert(id, (sc.map.clone(), slots));
             }
-            *ids.scenarios
+            *mode_ids
+                .scenarios
                 .get(&mode.opening.default_scenario)
                 .ok_or_else(|| {
                     format!(
@@ -470,36 +472,46 @@ impl MapRegistry {
                     )
                 })?
         } else {
-            *ids.maps.get(&default_physical_map).ok_or_else(|| {
-                format!("missing resolved id for physical map {default_physical_map:?}")
-            })?
+            *static_rules
+                .ids
+                .maps
+                .get(static_rules.default_physical_map())
+                .ok_or_else(|| {
+                    format!(
+                        "missing resolved id for physical map {:?}",
+                        static_rules.default_physical_map()
+                    )
+                })?
         };
 
         let mut registry = Self {
-            maps,
-            default_physical_map,
             default_map_id,
-            physical_map_ids,
             scenario_bindings,
             default_1v1: None,
+            ambiguity_error,
         };
         // Eagerly cache the default 1v1 binding if the default map is
-        // 1v1-executable; non-1v1 packs (e.g. 4-slot maps only) still compile
-        // cleanly and fail closed at 1v1 execution time.
-        registry.default_1v1 = registry.resolve_1v1(None).ok();
+        // 1v1-executable; non-1v1 or multi-mode packs still compile cleanly.
+        registry.default_1v1 = registry
+            .resolve_1v1(static_rules, None)
+            .or_else(|_| resolve_1v1_physical(static_rules, None, None))
+            .ok();
         Ok(registry)
     }
 
-    pub(crate) fn resolve_map_for_id(
-        &self,
+    pub(crate) fn resolve_map_for_id<'a>(
+        &'a self,
+        static_rules: &'a CompiledRules,
         map_id: Option<i32>,
-    ) -> Result<(&CompiledMap, Option<&[String; 2]>), String> {
+    ) -> Result<(&'a CompiledMap, Option<&'a [String; 2]>), String> {
+        if let Some(ref error) = self.ambiguity_error {
+            return Err(error.clone());
+        }
         if let Some(id) = map_id {
             if !self.scenario_bindings.is_empty() {
                 if let Some((slug, slots)) = self.scenario_bindings.get(&id) {
-                    let map = self
-                        .maps
-                        .get(slug)
+                    let map = static_rules
+                        .map(slug)
                         .ok_or_else(|| format!("scenario {id} references unknown map {slug:?}"))?;
                     return Ok((map, slots.as_ref()));
                 }
@@ -512,16 +524,17 @@ impl MapRegistry {
                         .join(", ")
                 ));
             }
-            if let Some(slug) = self.physical_map_ids.get(&id) {
-                let map = self
-                    .maps
-                    .get(slug)
+            if let Some(slug) = static_rules.maps.physical_map_ids.get(&id) {
+                let map = static_rules
+                    .map(slug)
                     .ok_or_else(|| format!("map_id {id} references unknown map {slug:?}"))?;
                 return Ok((map, None));
             }
             return Err(format!(
                 "map_id {id} is not a configured physical map; known ids are {}",
-                self.physical_map_ids
+                static_rules
+                    .maps
+                    .physical_map_ids
                     .keys()
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
@@ -530,10 +543,14 @@ impl MapRegistry {
         }
 
         if self.scenario_bindings.is_empty() {
-            let map = self
-                .maps
-                .get(&self.default_physical_map)
-                .ok_or_else(|| format!("default map {:?} missing", self.default_physical_map))?;
+            let map = static_rules
+                .map(static_rules.default_physical_map())
+                .ok_or_else(|| {
+                    format!(
+                        "default map {:?} missing",
+                        static_rules.default_physical_map()
+                    )
+                })?;
             Ok((map, None))
         } else {
             let (slug, slots) = self
@@ -545,38 +562,20 @@ impl MapRegistry {
                         self.default_map_id
                     )
                 })?;
-            let map = self
-                .maps
-                .get(slug)
+            let map = static_rules
+                .map(slug)
                 .ok_or_else(|| format!("default scenario references unknown map {slug:?}"))?;
             Ok((map, slots.as_ref()))
         }
     }
 
-    pub(crate) fn resolve_1v1(&self, map_id: Option<i32>) -> Result<Standard1v1Map, String> {
-        let (map, slots) = self.resolve_map_for_id(map_id)?;
-        bind_1v1(map, slots)
-    }
-
-    pub(crate) fn resolve_1v1_by_slug(
+    pub(crate) fn resolve_1v1(
         &self,
-        map_slug: &str,
-        slots: Option<&[String; 2]>,
+        static_rules: &CompiledRules,
+        map_id: Option<i32>,
     ) -> Result<Standard1v1Map, String> {
-        let map = self
-            .maps
-            .get(map_slug)
-            .ok_or_else(|| format!("unknown physical map {map_slug:?}"))?;
+        let (map, slots) = self.resolve_map_for_id(static_rules, map_id)?;
         bind_1v1(map, slots)
-    }
-
-    pub(crate) fn resolve_1v1_physical(
-        &self,
-        map_slug: Option<&str>,
-        slots: Option<&[String; 2]>,
-    ) -> Result<Standard1v1Map, String> {
-        let slug = map_slug.unwrap_or(&self.default_physical_map);
-        self.resolve_1v1_by_slug(slug, slots)
     }
 
     pub(crate) fn scenario_ids_for_physical_map(&self, map_slug: &str) -> Vec<i32> {
@@ -586,18 +585,15 @@ impl MapRegistry {
             .collect()
     }
 
-    pub(crate) fn physical_map_id_for_slug(&self, map_slug: &str) -> Option<i32> {
-        self.physical_map_ids
-            .iter()
-            .find_map(|(&id, slug)| (slug == map_slug).then_some(id))
-    }
-
-    pub(crate) fn require_default_1v1(&self) -> Result<&Standard1v1Map, String> {
+    pub(crate) fn require_default_1v1(
+        &self,
+        static_rules: &CompiledRules,
+    ) -> Result<&Standard1v1Map, String> {
         if let Some(ref map) = self.default_1v1 {
             Ok(map)
         } else {
             // Re-run binding to return the exact reason the default map is not 1v1.
-            self.resolve_1v1(None).map(|_| unreachable!())
+            self.resolve_1v1(static_rules, None).map(|_| unreachable!())
         }
     }
 }
@@ -606,10 +602,12 @@ impl MapRegistry {
 ///
 /// # Panics
 ///
-/// Panics if the active catalog's default map is not a standard 1v1 map.
+/// Panics if the active pack's default map is not a standard 1v1 map.
 #[must_use]
 pub fn territory() -> Territory {
-    CompiledCatalog::with_current(|catalog| *catalog.territory())
+    default_1v1_map()
+        .expect("default map is not a standard 1v1 map")
+        .side_territories[0]
 }
 
 /// Which deployment region holds `position` on the default 1v1 map.
@@ -618,10 +616,25 @@ pub fn region_of(position: Position) -> Region {
     territory().region_of(position)
 }
 
-/// Resolves the active catalog's default 1v1 map binding, if available.
+/// Resolves the active pack's default 1v1 map binding, if available.
 #[must_use]
 pub(crate) fn default_1v1_map() -> Option<Standard1v1Map> {
-    CompiledCatalog::with_current(|catalog| catalog.maps.default_1v1.clone())
+    if let Ok(catalog) = CompiledCatalog::active() {
+        return catalog.mode_maps.default_1v1.clone();
+    }
+    crate::compiled_catalog::active_rules()
+        .ok()
+        .and_then(|rules| resolve_1v1_physical(&rules, None, None).ok())
+}
+
+fn require_active_default_1v1() -> Result<Standard1v1Map, String> {
+    if let Ok(catalog) = CompiledCatalog::active() {
+        return catalog
+            .mode_maps
+            .require_default_1v1(&catalog.static_rules)
+            .cloned();
+    }
+    crate::compiled_catalog::try_with_active_rules(|rules| resolve_1v1_physical(rules, None, None))
 }
 
 /// Translates a document tower index (`0 = energy_tower`, `1 = research_center`)
@@ -631,11 +644,7 @@ pub(crate) fn default_1v1_map() -> Option<Standard1v1Map> {
 ///
 /// Returns an error when `doc_index` is out of range or the default map is not 1v1.
 pub fn native_tower_index(red: bool, doc_index: i32) -> Result<i32, String> {
-    CompiledCatalog::try_with_current(|c| {
-        c.maps
-            .require_default_1v1()?
-            .native_tower_index(red, doc_index)
-    })
+    require_active_default_1v1()?.native_tower_index(red, doc_index)
 }
 
 /// Translates a seat's native building list index into the document tower index
@@ -645,11 +654,7 @@ pub fn native_tower_index(red: bool, doc_index: i32) -> Result<i32, String> {
 ///
 /// Returns an error when `native_index` is out of range or the default map is not 1v1.
 pub fn doc_tower_index(red: bool, native_index: i32) -> Result<i32, String> {
-    CompiledCatalog::try_with_current(|c| {
-        c.maps
-            .require_default_1v1()?
-            .doc_tower_index(red, native_index)
-    })
+    require_active_default_1v1()?.doc_tower_index(red, native_index)
 }
 
 /// Translates document `tower_strengthen_levels` into native building order on
@@ -660,11 +665,7 @@ pub fn doc_tower_index(red: bool, native_index: i32) -> Result<i32, String> {
 /// Returns an error when non-empty `doc_levels` does not hold `TOWER_COUNT`
 /// entries or any level lies outside `0..=MAX_TOWER_STRENGTHEN_LEVEL`.
 pub fn native_tower_levels(red: bool, doc_levels: &[i32]) -> Result<Vec<i32>, String> {
-    CompiledCatalog::try_with_current(|c| {
-        c.maps
-            .require_default_1v1()?
-            .native_tower_levels(red, doc_levels)
-    })
+    require_active_default_1v1()?.native_tower_levels(red, doc_levels)
 }
 
 /// Translates native building tower strengthening levels into document order on
@@ -675,11 +676,7 @@ pub fn native_tower_levels(red: bool, doc_levels: &[i32]) -> Result<Vec<i32>, St
 /// Returns an error when non-empty `native_levels` does not hold `TOWER_COUNT`
 /// entries or any level lies outside `0..=MAX_TOWER_STRENGTHEN_LEVEL`.
 pub fn doc_tower_levels(red: bool, native_levels: &[i32]) -> Result<Vec<i32>, String> {
-    CompiledCatalog::try_with_current(|c| {
-        c.maps
-            .require_default_1v1()?
-            .doc_tower_levels(red, native_levels)
-    })
+    require_active_default_1v1()?.doc_tower_levels(red, native_levels)
 }
 
 /// Helper keeping `TOWER_COUNT` compatibility for 2-tower standard 1v1 callers.

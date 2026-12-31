@@ -385,19 +385,19 @@ impl Standing {
     /// Names the skill, and says which skills leave a standing object.
     pub fn require_skill(&self, skill: i32) -> Result<(), String> {
         let (is_shield, is_oil, skill_name, own_label, standing_names) =
-            crate::CompiledCatalog::with_current(|catalog| {
-                let is_shield = catalog.is_standing_shield_skill(skill);
-                let is_oil = catalog.is_standing_oil_skill(skill);
-                let skill_name = catalog
+            crate::compiled_catalog::with_active_rules(|rules| {
+                let is_shield = rules.is_standing_shield_skill(skill);
+                let is_oil = rules.is_standing_oil_skill(skill);
+                let skill_name = rules
                     .battle_skill_type_from_id(skill)
                     .map_or_else(|| skill.to_string(), str::to_owned);
                 let own_ids = match self {
-                    Self::Shield { .. } => catalog.standing_shield_skills(),
-                    Self::Oil(_) => catalog.standing_oil_skills(),
+                    Self::Shield { .. } => rules.standing_shield_skills(),
+                    Self::Oil(_) => rules.standing_oil_skills(),
                 };
                 let own_names: Vec<_> = own_ids
                     .iter()
-                    .filter_map(|&id| catalog.battle_skill_type_from_id(id))
+                    .filter_map(|&id| rules.battle_skill_type_from_id(id))
                     .collect();
                 let own_label = if own_names.len() == 1 {
                     own_names[0].to_owned()
@@ -407,11 +407,11 @@ impl Standing {
                         Self::Oil(_) => "standing oil".to_owned(),
                     }
                 };
-                let all_names: Vec<_> = catalog
+                let all_names: Vec<_> = rules
                     .standing_shield_skills()
                     .iter()
-                    .chain(catalog.standing_oil_skills().iter())
-                    .filter_map(|&id| catalog.battle_skill_type_from_id(id))
+                    .chain(rules.standing_oil_skills().iter())
+                    .filter_map(|&id| rules.battle_skill_type_from_id(id))
                     .map(str::to_owned)
                     .collect();
                 (is_shield, is_oil, skill_name, own_label, all_names)
@@ -883,9 +883,9 @@ pub(crate) fn normalize_side(side: &mut Side) -> Vec<usize> {
         if let BattleSkillEntry::Standing(standing_entry) = entry
             && let Standing::Oil(area) = &mut standing_entry.standing
         {
-            let count = crate::CompiledCatalog::active()
+            let count = crate::compiled_catalog::active_rules()
                 .ok()
-                .and_then(|c| c.oil_power_spec(&standing_entry.type_name).ok().flatten())
+                .and_then(|r| r.oil_power_spec(&standing_entry.type_name).ok().flatten())
                 .map_or(OIL_TERRAIN_POINT_COUNT, |spec| spec.count);
             area.normalize_grid_rows_for(count);
         }

@@ -467,7 +467,7 @@ fn transition_place_and_shop_price_enforce_unit_max_level() {
     let econ = &catalog.economy;
     let trooper_id = i32::try_from(catalog.ids.units["trooper"]).unwrap();
     let officer_id = catalog.ids.specialists["elite_recruiter"];
-    let card_id = catalog.ids.unit_cards[&trooper_card_slug];
+    let card_id = catalog.mode_ids().unwrap().unit_cards[&trooper_card_slug];
 
     let mut base = SideState {
         supply: 1000,

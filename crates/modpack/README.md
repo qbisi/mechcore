@@ -27,7 +27,12 @@ This crate owns
   (explicit declarative movement state machines with `states`, `transitions`,
   overlays, `exposed_actions`, and `CompiledMovementMachine` IR), unified
   `ParamSlot`-parameterized AST, and canonical `CompiledBehavior` IR expansion
-  (`behaviors/{mod,dsl,locals,schema,movement,compile}`), and
+  (`behaviors/{mod,dsl,locals,schema,movement,compile}`),
+- shared immutable static compilation (`CompiledRules` in `compiled`) and
+  mode-independent deterministic tables/algorithms: physical map compilation
+  (`maps`), experience (`experience`), reactor damage (`reactor_damage`),
+  target categories (`targets`), tactical scheduling/scatter/oil-grid geometry
+  (`tactics`), and deterministic combat PRNG (`random`), and
 - deterministic Q32.32 fixed-point arithmetic shared by pack compilation and
   combat simulation (`fixed`).
 

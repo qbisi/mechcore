@@ -7,7 +7,6 @@ rust-version.workspace = true
 [features]
 default = []
 archive = [
-    "mechcore-document/archive",
     "mechcore-mcfr/archive",
     "mechcore-modpack/archive",
 ]

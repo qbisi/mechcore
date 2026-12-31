@@ -28,7 +28,7 @@ mechabellum-tests = [
 
 [dependencies]
 blake3.workspace = true
-mechcore-document = { workspace = true, features = ["archive"] }
+mechcore-document.workspace = true
 mechcore-engine = { workspace = true, default-features = false, features = ["archive"] }
 mechcore-mcfr = { workspace = true, features = ["archive"] }
 mechcore-modpack = { workspace = true, features = ["archive"] }

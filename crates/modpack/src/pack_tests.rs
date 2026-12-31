@@ -840,8 +840,23 @@ fn multiple_modes_never_implicitly_select_a_primary_mode() {
     assert!(multi.rules.primary_mode().is_none());
     let err = multi.rules.single_mode().unwrap_err();
     assert!(err.contains("multiple modes"), "{err}");
-    let id_err = crate::pack_rules::ResolvedIds::resolve(&multi.rules, None).unwrap_err();
-    assert!(id_err.contains("multiple modes"), "{id_err}");
+    // Static IDs and CompiledRules succeed across 2 valid modes sharing a physical map.
+    let static_ids = crate::pack_rules::ResolvedIds::resolve(&multi.rules, None).unwrap();
+    let compiled_a = multi.compiled_rules();
+    let compiled_b = crate::CompiledRules::from_pack(&multi);
+    assert!(std::sync::Arc::ptr_eq(&compiled_a, &compiled_b));
+    assert!(std::sync::Arc::ptr_eq(
+        &compiled_a.behaviors,
+        &compiled_b.behaviors
+    ));
+    // Single-mode ID resolution fails closed on ambiguity instead of picking the first mode.
+    let mode_err =
+        crate::pack_rules::ModeResolvedIds::resolve_single(&static_ids, &multi.rules, None)
+            .unwrap_err();
+    assert!(mode_err.contains("multiple modes"), "{mode_err}");
+    // Explicit per-mode resolution succeeds for both declared modes independently.
+    assert!(compiled_a.resolve_mode_ids("standard_1v1").is_ok());
+    assert!(compiled_a.resolve_mode_ids("blitz_1v1").is_ok());
 
     // Removing the extra mode via a modes/<slug>.yaml null tombstone restores single mode.
     let del_mode = write_overlay(
@@ -854,6 +869,56 @@ fn multiple_modes_never_implicitly_select_a_primary_mode() {
     assert_eq!(restored.rules.modes.len(), 1);
     assert_eq!(restored.fingerprint, base.fingerprint);
     assert!(restored.rules.single_mode().unwrap().is_some());
+    assert!(
+        restored
+            .compiled_rules()
+            .resolve_single_mode_ids()
+            .unwrap()
+            .is_some()
+    );
+
+    // Removing all modes yields a valid mode-less pack whose CompiledRules still compile.
+    let del_standard = write_overlay(
+        tmp.path(),
+        "del_standard",
+        &ref_overlay_manifest("del-standard"),
+        &[("modes/standard_1v1.yaml", "null")],
+    );
+    let modeless = ModPack::load_with_overlays(sandbox_dir(), &[&del_standard]).unwrap();
+    assert!(modeless.rules.modes.is_empty());
+    assert!(
+        modeless
+            .compiled_rules()
+            .resolve_single_mode_ids()
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        modeless
+            .compiled_rules()
+            .map(base.compiled_rules().default_physical_map())
+            .is_some()
+    );
+}
+
+#[cfg(feature = "archive")]
+#[test]
+fn bad_behavior_template_still_fails_closed_at_load_and_compile() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bad_ov = write_overlay(
+        tmp.path(),
+        "bad_template",
+        &ref_overlay_manifest("bad-template"),
+        &[(
+            "rules/behaviors/tactics/orbital_strike.yaml",
+            "behavior: unknown_template_kind\n",
+        )],
+    );
+    let err = ModPack::load_with_overlays(sandbox_dir(), &[&bad_ov]).unwrap_err();
+    assert!(
+        err.contains("unknown") || err.contains("behavior"),
+        "unexpected error: {err}"
+    );
 }
 
 #[cfg(feature = "archive")]

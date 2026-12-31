@@ -31,8 +31,6 @@ use crate::pack::{
     ModPack, PackKind, PackManifest, PackSource, ensure_overlay_non_empty,
     load_optional_compat_value, load_overlay_rules_value,
 };
-#[cfg(feature = "archive")]
-use crate::pack_rules::{ResolvedIds, derive_semantic_bindings};
 
 /// Maximum number of entries admitted inside a `.mpack` archive.
 pub const MAX_ARCHIVE_ENTRIES: usize = 4096;
@@ -380,8 +378,6 @@ pub fn inspect_pack_with(
     match manifest.kind {
         PackKind::Pack => {
             let loaded = ModPack::load(source.path())?;
-            let ids = ResolvedIds::resolve(&loaded.rules, loaded.native_ids.as_deref())?;
-            let _ = derive_semantic_bindings(&loaded.rules, &ids);
             validate_base(&loaded)?;
             let has_assets = loaded.load_assets()?.is_some();
             let has_compat = load_optional_compat_value(&mut source, &manifest, "aliases")?
@@ -857,9 +853,10 @@ mod tests {
             Some(dir_pack.fingerprint.as_str())
         );
 
-        let ids = ResolvedIds::resolve(&archive_pack.rules, archive_pack.native_ids.as_deref())
-            .expect("resolve .mpack ids");
-        let _ = derive_semantic_bindings(&archive_pack.rules, &ids);
+        let ids =
+            crate::ResolvedIds::resolve(&archive_pack.rules, archive_pack.native_ids.as_deref())
+                .expect("resolve .mpack ids");
+        let _ = crate::pack_rules::derive_semantic_bindings(&archive_pack.rules, &ids);
         assert!(archive_pack.rules.units.contains_key("trooper"));
         assert!(archive_pack.rules.units.contains_key("sniper"));
 

@@ -4,7 +4,7 @@ use crate::catalog::{NativeFormation, resolve_unit_type};
 use crate::economy::Economy;
 use crate::r#match::{Action, Offers, PoolDelta, SideState, State, Turn};
 use crate::opening::{Prediction, Stated, Stream};
-use mechcore_modpack::{PackRules, ResolvedIds};
+use mechcore_modpack::{ModeResolvedIds, ModeRulesSpec, PackRules, ResolvedIds};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -149,8 +149,12 @@ fn delivered_before(economy: &Economy, side: &SideState, round: i32) -> Result<i
 
 impl Config {
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
-        let Some((_, mode)) = rules.single_mode()? else {
+    pub(crate) fn from_pack_rules(
+        rules: &PackRules,
+        ids: &ResolvedIds,
+        single_mode: Option<(&ModeRulesSpec, &ModeResolvedIds)>,
+    ) -> Result<Self, String> {
+        let Some((mode, mode_ids)) = single_mode else {
             return Ok(Self::default());
         };
         let src = &mode.reinforcements;
@@ -165,7 +169,7 @@ impl Config {
         // Map each specialist slug to its opening specialist_group numeric ID.
         let mut specialist_group_by_slug: BTreeMap<&str, i32> = BTreeMap::new();
         for (group_slug, members) in &mode.opening.specialist_groups {
-            let &group_id = ids.specialist_groups.get(group_slug).ok_or_else(|| {
+            let &group_id = mode_ids.specialist_groups.get(group_slug).ok_or_else(|| {
                 format!("missing resolved id for specialist group {group_slug:?}")
             })?;
             for member in members {
@@ -231,7 +235,7 @@ impl Config {
 
         let mut units = BTreeMap::new();
         for card in src.unit_cards.iter().filter(|card| !card.retired) {
-            let &card_id = ids
+            let &card_id = mode_ids
                 .unit_cards
                 .get(&card.slug)
                 .ok_or_else(|| format!("missing resolved id for unit card {:?}", card.slug))?;
@@ -246,7 +250,7 @@ impl Config {
 
         let mut pools = BTreeMap::new();
         for (pool_slug, pool) in &src.pools {
-            let &pool_id = ids
+            let &pool_id = mode_ids
                 .unit_round_pools
                 .get(pool_slug)
                 .ok_or_else(|| format!("missing resolved id for unit pool {pool_slug:?}"))?;
@@ -389,6 +393,7 @@ impl Config {
 /// for the round.
 pub fn decline_supply(economy: &Economy, pool: i32, round: i32) -> Result<i32, String> {
     crate::CompiledCatalog::try_with_current(|catalog| {
+        catalog.require_single_mode()?;
         catalog.reinforcement.decline_supply(economy, pool, round)
     })
 }
@@ -489,6 +494,7 @@ pub fn level_four_skills() -> Result<Vec<i32>, String> {
 /// Refuses an unreadable reinforcement or opening configuration.
 pub fn initial_members(seed: i32) -> Result<Vec<i32>, String> {
     crate::CompiledCatalog::try_with_current(|catalog| {
+        catalog.require_single_mode()?;
         Ok(catalog
             .reinforcement
             .initial_members(seed)?
@@ -503,6 +509,7 @@ pub fn initial_members(seed: i32) -> Result<Vec<i32>, String> {
 /// Refuses an unreadable configuration or a delta that violates pool membership invariants.
 pub fn expand_pool(seed: i32, delta: &PoolDelta) -> Result<Vec<i32>, String> {
     crate::CompiledCatalog::try_with_current(|catalog| {
+        catalog.require_single_mode()?;
         let config = &catalog.reinforcement;
         let initial = config.initial_members(seed)?;
         Ok(config.apply_delta(&initial, delta)?.into_iter().collect())
@@ -515,6 +522,7 @@ pub fn expand_pool(seed: i32, delta: &PoolDelta) -> Result<Vec<i32>, String> {
 /// Refuses duplicate, unsorted, unknown, or mutually exclusive group cards.
 pub fn compact_pool(seed: i32, members: &[i32]) -> Result<PoolDelta, String> {
     crate::CompiledCatalog::try_with_current(|catalog| {
+        catalog.require_single_mode()?;
         let config = &catalog.reinforcement;
         let active = config.validate_members(members)?;
         let initial = config.initial_members(seed)?;
@@ -1259,6 +1267,7 @@ pub fn verify(
 /// or stream state, invalid choices, and an exhausted or unsupported deal.
 pub fn deal_checkpoint(economy: &Economy, stated: &Stated) -> Result<Dealt, String> {
     crate::CompiledCatalog::try_with_current(|catalog| {
+        catalog.require_single_mode()?;
         let next = stated.turns.last().ok_or("no deployment opening to deal")?;
         let opening = crate::opening::predict(economy, stated.seed, stated.map_id)?;
         let mut dealer = Dealer::new(&catalog.reinforcement, &opening)?;
@@ -1333,6 +1342,7 @@ fn walk(
     check_state: bool,
 ) -> Result<Verified, String> {
     crate::CompiledCatalog::try_with_current(|catalog| {
+        catalog.require_single_mode()?;
         // A match that has not opened its first round has no draw to check. That
         // is a match in progress rather than a match missing something: the
         // header and the openings are all a dealt match has.

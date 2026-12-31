@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mechcore_document::CompiledCatalog;
+use mechcore_engine::inspect_pack;
 use mechcore_modpack::{
     PackInspection, PackKind, extract_archive_to_dir,
     pack_profile::{
@@ -567,7 +567,7 @@ fn install_from_archive_file(
         .tempdir_in(store)
         .map_err(|error| format_io_failure("cannot create staging dir in Pack Store", &error))?;
     extract_archive_to_dir(archive_path, staging.path()).map_err(Failure::refused)?;
-    let inspection = CompiledCatalog::inspect_pack(staging.path()).map_err(Failure::refused)?;
+    let inspection = inspect_pack(staging.path()).map_err(Failure::refused)?;
 
     if let Some(expected_fp) = expected_fingerprint {
         match &inspection.fingerprint {
@@ -600,7 +600,7 @@ fn install_from_archive_file(
 fn install_from_dir(store: &Path, dir: &Path, force: bool) -> Result<InstalledPack, Failure> {
     let canonical = fs::canonicalize(dir)
         .map_err(|error| format_io_failure(&format!("cannot resolve {}", dir.display()), &error))?;
-    let inspection = CompiledCatalog::inspect_pack(&canonical).map_err(Failure::refused)?;
+    let inspection = inspect_pack(&canonical).map_err(Failure::refused)?;
 
     fs::create_dir_all(store)
         .map_err(|error| format_io_failure("cannot create Pack Store", &error))?;
@@ -609,7 +609,7 @@ fn install_from_dir(store: &Path, dir: &Path, force: bool) -> Result<InstalledPa
         .tempdir_in(store)
         .map_err(|error| format_io_failure("cannot create staging dir in Pack Store", &error))?;
     copy_pack_dir(&canonical, staging.path())?;
-    let rechecked = CompiledCatalog::inspect_pack(staging.path()).map_err(Failure::refused)?;
+    let rechecked = inspect_pack(staging.path()).map_err(Failure::refused)?;
     if rechecked.fingerprint != inspection.fingerprint {
         return Err(Failure::failed(
             "staged directory fingerprint diverged from source directory",
@@ -824,7 +824,7 @@ fn read_installed_entry(pack_dir: &Path, kind: PackKind) -> Result<InstalledPack
             path: pack_dir.to_path_buf(),
         });
     }
-    let inspected = CompiledCatalog::inspect_pack(pack_dir).map_err(Failure::failed)?;
+    let inspected = inspect_pack(pack_dir).map_err(Failure::failed)?;
     Ok(InstalledPack {
         id: inspected.id,
         version: inspected.version,

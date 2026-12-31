@@ -264,6 +264,7 @@ fn deploy_side(
 ) -> Result<(SideState, Vec<String>), String> {
     let mut position = opened.clone();
     let mut history = InitializationHistory::default();
+    let rules = crate::compiled_catalog::active_rules()?;
     for action in actions {
         let next = crate::transition::deployed_on_map(
             economy,
@@ -274,10 +275,10 @@ fn deploy_side(
             offers,
         )
         .map_err(|error| error.to_string())?;
-        history.record_with(&economy.init_order, &position, &next, action);
+        history.record_with(rules.init_order(), &position, &next, action);
         position = next;
     }
-    let warnings = history.warnings_with(&economy.init_order, opened, &position);
+    let warnings = history.warnings_with(rules.init_order(), opened, &position);
     Ok((position, warnings))
 }
 

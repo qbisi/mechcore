@@ -7,6 +7,7 @@
 
 pub mod assets;
 pub mod behaviors;
+pub mod compiled;
 pub mod experience;
 pub mod fixed;
 pub mod maps;
@@ -56,6 +57,11 @@ pub use behaviors::{
     MovementOverlaySpec, MovementStatePhase, MovementStateSpec, MovementTransitionMode,
     MovementTransitionSpec, MovementTrigger, ParamRef, ParamSlot,
 };
+pub use compiled::{
+    CompiledRules, CompiledSideModifier, ConstructionCatalogEntry, ContraptionCatalogEntry,
+    InitOrderMetadata, InitOrderTech, LandedExtraWeaponPair, Named, StaticNames, TowerCardCatalog,
+    TowerCardChoiceEntry, UnitCatalogEntry, UnitTimelineProfile,
+};
 pub use pack::{ModPack, PackKind, PackManifest, compute_fingerprint};
 #[cfg(feature = "archive")]
 pub use pack_archive::{
@@ -69,8 +75,9 @@ pub use pack_profile::{
     RemovedProfile, ResolvedProfile, StoredProfile,
 };
 pub use pack_rules::{
-    AliasesCatalog, BuffDuration, ContraptionKind, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules,
-    ResolvedIds, SemanticBindings, SideModifierOrigin, SideModifierRef,
+    AliasesCatalog, BuffDuration, ContraptionKind, ModeResolvedIds, ModeRulesSpec, NativeIds,
+    PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds, SemanticBindings, SideModifierOrigin,
+    SideModifierRef,
 };
 pub use types::{
     Category, Position, Rect, Region, RoundSupply, Territory, UnitSize, grid_center_remainder,

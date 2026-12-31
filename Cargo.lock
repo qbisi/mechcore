@@ -671,7 +671,6 @@ dependencies = [
  "mechcore-modpack",
  "serde",
  "serde_json",
- "tempfile",
  "yaml_serde",
 ]
 

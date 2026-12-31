@@ -46,7 +46,7 @@ pub fn project_battle_skill_area(
             .battle_skill_type_from_id(skill_id)
             .ok_or_else(|| format!("unknown battle skill id {skill_id}"))?;
         let spec = catalog
-            .resolve_battle_skill_type(type_name)
+            .battle_skill_spec(type_name)
             .ok_or_else(|| format!("unknown battle skill {type_name:?}"))?;
         crate::compile::validate_battle_skill_position_count(
             &format!("battle skill {type_name:?}"),
@@ -532,11 +532,13 @@ impl<'a> SideDeployer<'a> {
         if self.round <= 0 {
             return Vec::new();
         }
-        self.history
-            .warnings_with(&self.economy.init_order, &self.opened, &self.state)
-            .into_iter()
-            .map(|warning| format!("round {} {}: {warning}", self.round, self.side_name()))
-            .collect()
+        crate::compiled_catalog::with_active_rules(|rules| {
+            self.history
+                .warnings_with(rules.init_order(), &self.opened, &self.state)
+                .into_iter()
+                .map(|warning| format!("round {} {}: {warning}", self.round, self.side_name()))
+                .collect()
+        })
     }
 
     /// Validates and applies one [`Action`] in place.
@@ -573,8 +575,10 @@ impl<'a> SideDeployer<'a> {
         transition::check_place_on_map(&active_map, self.red, &self.state, action)
             .map_err(|err| err.to_string())?;
         if self.round > 0 {
-            self.history
-                .record_with(&self.economy.init_order, &self.state, &after, action);
+            crate::compiled_catalog::with_active_rules(|rules| {
+                self.history
+                    .record_with(rules.init_order(), &self.state, &after, action);
+            });
         }
         if matches!(action, Action::ChooseAdvanceTeam { .. }) {
             self.opening_chosen = true;

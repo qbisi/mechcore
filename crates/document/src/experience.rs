@@ -1,8 +1,8 @@
 //! How much experience fills a formation's level, backed by [`mechcore_modpack::experience`].
 
-use crate::CompiledCatalog;
+use crate::compiled_catalog::with_active_rules;
 
-pub use mechcore_modpack::experience::{ExperienceTable, MAX_LEVEL};
+pub use mechcore_modpack::experience::MAX_LEVEL;
 
 /// The experience that fills a formation's bar at `level`.
 ///
@@ -11,7 +11,7 @@ pub use mechcore_modpack::experience::{ExperienceTable, MAX_LEVEL};
 /// for a unit the table does not name and for a level outside 1 through `max_level`.
 #[must_use]
 pub fn full(type_name: &str, level: i32) -> Option<i32> {
-    CompiledCatalog::with_current(|catalog| catalog.experience_full(type_name, level))
+    with_active_rules(|rules| rules.experience_full(type_name, level))
 }
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
