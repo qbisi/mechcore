@@ -21,7 +21,7 @@ PATIENCE = 8
 
 
 def deploy(problem, draw):
-    offers = problem.state.get("reinforce_offers") or []
+    offers = problem.state.get("mode_state", {}).get("reinforce", {}).get("offers") or []
     if offers:
         order = list(range(len(offers) - 1))
         draw.shuffle(order)

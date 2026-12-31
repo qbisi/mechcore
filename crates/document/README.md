@@ -14,7 +14,9 @@ This crate owns
   `standalone`, `names`, `spelling`, `diff`) using passive
   `ModeReferenceTable` name spelling while keeping omitted vs explicit empty or
   zero values intact and leaving policy validation/derivation outside
-  deserialization,
+  deserialization. Separate shared `mode_state` and unreserved player fields
+  as opaque input for Mode. Resolved pool, offers and choice are runtime-only
+  fields. Use the Mode codecs to persist a complete checkpoint,
 - pure static re-exports and adapters over `mechcore-modpack` (`catalog`,
   `random`, `reactor_damage`, `targets`, `compiled_catalog` thread-local
   scoping and `*_with` static entry points).

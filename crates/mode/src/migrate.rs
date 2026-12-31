@@ -690,8 +690,11 @@ fn parse_migrated_opening_state(
     let map = raw
         .as_mapping()
         .ok_or("round 0 state segment must be a mapping")?;
-    if !reinforce && map.contains_key("reinforce_pool") {
-        return Err("round 0 states reinforce_pool while reinforcements are disabled".into());
+    let mut opening = map.clone();
+    let mut private = migrate_private(&mut opening, reinforce)?;
+    // Opening membership is regenerated from the destination seed and catalog.
+    if private.remove("pool").is_some_and(|v| !v.is_sequence()) || !private.is_empty() {
+        return Err("round 0 only allows an expanded initial pool".into());
     }
     let blue = parse_migrated_opening_side(
         map.get("blue").ok_or("round 0 state is missing `blue`")?,
@@ -882,16 +885,12 @@ fn migrate_round_segment(
     }
     let map = mode.resolve_1v1_map(Some(header.map_id))?;
     state
-        .check_reinforcement(true)
-        .map_err(|error| format!("round {round}: {error}"))?;
-    state
         .check_towers_for_bound_map(Some(&map), true)
         .map_err(|error| format!("round {round}: {error}"))?;
     check_side_board(mode, &state.blue, true)
         .map_err(|error| format!("round {round} blue: {error}"))?;
     check_side_board(mode, &state.red, true)
         .map_err(|error| format!("round {round} red: {error}"))?;
-    state.open_reinforcement();
     transition::open_allowances(mode, &mut state.blue);
     transition::open_allowances(mode, &mut state.red);
 
@@ -1144,6 +1143,33 @@ fn map_ordinary_card_name(
     }
     name.to_owned()
 }
+// Normalize historical names only at the explicit migration boundary.
+fn migrate_private(root: &mut Mapping, enabled: bool) -> Result<Mapping, String> {
+    let mut shared = match root.remove("mode_state") {
+        None => Mapping::new(),
+        Some(Value::Mapping(m)) => m,
+        _ => return Err("mode_state must be a mapping".into()),
+    };
+    let mut private = match shared.remove("reinforce") {
+        None => Mapping::new(),
+        Some(Value::Mapping(m)) if enabled => m,
+        _ => return Err("invalid or disabled mode_state.reinforce".into()),
+    };
+    if !shared.is_empty() {
+        return Err("unknown field in mode_state".into());
+    }
+    for (old, new) in [("reinforce_pool", "pool"), ("reinforce_offers", "offers")] {
+        if let Some(value) = root.remove(old) {
+            if !enabled {
+                return Err(format!("{old} while reinforcements are disabled"));
+            }
+            if private.insert(new.into(), value).is_some() {
+                return Err(format!("duplicate mode_state.reinforce.{new}"));
+            }
+        }
+    }
+    Ok(private)
+}
 
 fn rewrite_round_state_segment(
     state_val: &mut Value,
@@ -1158,9 +1184,9 @@ fn rewrite_round_state_segment(
         return Ok(None);
     };
 
-    // Project reinforce_pool onto current seed's initial ordinary pool (when reinforce: true).
+    let mut private = migrate_private(root, reinforce)?;
     let projected_pool = if reinforce {
-        match root.remove("reinforce_pool") {
+        match private.remove("pool") {
             Some(pool_val) => Some(project_raw_reinforce_pool(
                 &pool_val, seed, mode, aliases, collector,
             )?),
@@ -1171,14 +1197,11 @@ fn rewrite_round_state_segment(
     };
 
     // Rewrite reinforce_offers names, types (`officer` -> `perk`/`variant`), & prices.
-    if let Some(offers) = root
-        .get_mut("reinforce_offers")
-        .and_then(Value::as_sequence_mut)
-    {
+    if let Some(offers) = private.get_mut("offers").and_then(Value::as_sequence_mut) {
         for (idx, offer) in offers.iter_mut().enumerate() {
             if let Some(offer_map) = offer.as_mapping_mut() {
                 rewrite_offer_entry(
-                    &format!("round {round} reinforce_offers[{idx}]"),
+                    &format!("round {round} mode_state.reinforce.offers[{idx}]"),
                     offer_map,
                     round,
                     mode,
@@ -1188,7 +1211,11 @@ fn rewrite_round_state_segment(
             }
         }
     }
-
+    if !private.is_empty() {
+        let mut shared = Mapping::new();
+        shared.insert("reinforce".into(), Value::Mapping(private));
+        root.insert("mode_state".into(), Value::Mapping(shared));
+    }
     for side in ["blue", "red"] {
         if let Some(side_map) = root.get_mut(side).and_then(Value::as_mapping_mut) {
             rewrite_state_side(

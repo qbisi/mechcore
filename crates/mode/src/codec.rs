@@ -11,22 +11,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use mechcore_document::layout::{TOWER_COUNT, UnitSource};
 use mechcore_document::r#match::{
     Action, Match, MatchFormat, MatchSegmentsJson, MatchSide, Offers, RawHeaderSide,
-    RawMatchStream, RawOpeningStateSide, RawReinforcePool, Segments, SideState, SkillTarget, State,
-    Stated, StatedOpening, StatedSide, Turn, parse_raw_match_stream_from_segments,
-    parse_raw_round_state, read_from_stated, segment_values_with_pools, segments, segments_to_json,
+    RawMatchStream, RawOpeningStateSide, Segments, SideState, SkillTarget, State, Stated,
+    StatedOpening, StatedSide, Turn, parse_raw_match_stream_from_segments, parse_raw_round_state,
+    read_from_stated, segment_values_with_mode_state, segments, segments_to_json,
     validate_raw_match_result, write_values,
 };
 use mechcore_document::standalone::{
-    ChoiceVisibility, DEFAULT_SEED, RawStandaloneBody, SideJsonOpts, StandaloneBody,
-    StandaloneOpening, StandaloneOpeningSide, StandaloneRound, StandaloneState, check_next_index,
-    check_shop, match_opening_side_to_json, parse_raw_standalone_json_value,
-    parse_raw_standalone_yaml_bytes, parse_raw_standalone_yaml_value, random_state_to_json,
-    round_side_to_json, serialize_cards,
+    DEFAULT_SEED, RawStandaloneBody, SideJsonOpts, StandaloneBody, StandaloneOpening,
+    StandaloneOpeningSide, StandaloneRound, StandaloneState, check_next_index, check_shop,
+    match_opening_side_to_json, parse_raw_standalone_json_value, parse_raw_standalone_yaml_bytes,
+    parse_raw_standalone_yaml_value, random_state_to_json, round_side_to_json,
 };
 use mechcore_document::territory::Standard1v1Map;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use yaml_serde::Value as YamlValue;
 
+use super::private_state::{Context, PrivateState};
 use super::{StandardMode, economy::OpeningKind, normalize, opening, reinforcement, transition};
 
 /// Validates a side's deployment board, recovery tombstones, blueprint chains,
@@ -245,10 +245,18 @@ pub(crate) fn read_round_state(
     seed: i32,
     reinforce: bool,
 ) -> Result<State, String> {
-    let (mut state, raw_pool) = mode.scope(|| parse_raw_round_state(value, reinforce))?;
-    if let RawReinforcePool::Members(members) = raw_pool {
-        state.reinforce_pool = reinforcement::compact_pool(mode, seed, &members)?;
-    }
+    let round = value
+        .get("round")
+        .and_then(YamlValue::as_i64)
+        .and_then(|n| i32::try_from(n).ok())
+        .ok_or("missing round")?;
+    let (mut state, private) = mode.scope(|| parse_raw_round_state(value))?;
+    PrivateState::new(mode, seed, reinforce).decode(
+        private,
+        round,
+        Context::Match,
+        Some(&mut state),
+    )?;
     Ok(state)
 }
 
@@ -266,25 +274,13 @@ pub(crate) fn stated_from_raw(mode: &StandardMode, raw: RawMatchStream) -> Resul
         .map(|raw_res| validate_raw_match_result(raw_res, max_round))
         .transpose()?;
     let has_opening = raw.opening_state.is_some();
-    if let Some(members) = raw
-        .opening_state
-        .as_ref()
-        .and_then(|state| state.reinforce_pool.as_deref())
-    {
-        if !raw.header.reinforce {
-            return Err("round 0 states reinforce_pool while reinforcements are disabled".into());
-        }
-        let delta = reinforcement::compact_pool(mode, raw.header.seed, members)
-            .map_err(|error| format!("round 0: {error}"))?;
-        if !delta.is_empty() {
-            return Err(
-                "round 0 reinforce_pool disagrees with the match seed's initial pool".into(),
-            );
-        }
-    }
+    let private = PrivateState::new(mode, raw.header.seed, raw.header.reinforce);
     let opening_actions = raw.opening_actions.unwrap_or_default();
     let (blue_open, red_open) = match raw.opening_state {
-        Some(state) => (Some(state.blue), Some(state.red)),
+        Some(state) => {
+            private.decode(state.mode_state, 0, Context::Match, None)?;
+            (Some(state.blue), Some(state.red))
+        }
         None => (None, None),
     };
     let blue = stated_side(raw.header.blue, blue_open, &opening_actions.blue, "blue")?;
@@ -302,19 +298,17 @@ pub(crate) fn stated_from_raw(mode: &StandardMode, raw: RawMatchStream) -> Resul
         .into_iter()
         .map(|round| {
             let mut state = round.state;
-            if let RawReinforcePool::Members(members) = round.raw_reinforce_pool {
-                state.reinforce_pool = reinforcement::compact_pool(mode, raw.header.seed, &members)
-                    .map_err(|error| {
-                        format!("round {} state is not readable: {error}", round.round)
-                    })?;
-            }
-            state
-                .check_reinforcement(true)
-                .map_err(|error| format!("round {}: {error}", round.round))?;
+            private
+                .decode(
+                    round.mode_state,
+                    round.round,
+                    Context::Match,
+                    Some(&mut state),
+                )
+                .map_err(|e| format!("round {}: {e}", round.round))?;
             state
                 .check_towers_for_bound_map(bound_map.as_ref(), true)
                 .map_err(|error| format!("round {}: {error}", round.round))?;
-            state.open_reinforcement();
             transition::open_allowances(mode, &mut state.blue);
             transition::open_allowances(mode, &mut state.red);
             Ok(Turn {
@@ -494,26 +488,18 @@ pub fn segment_values_with(
     game: &Match,
     format: MatchFormat,
 ) -> Result<Vec<YamlValue>, String> {
-    let (opening_pool, round_pools) = match format {
-        MatchFormat::Expanded if game.reinforce => {
-            let opening = if game.has_opening {
-                Some(reinforcement::initial_members(mode, game.seed)?)
-            } else {
-                None
-            };
-            let rounds = game
-                .turns
-                .iter()
-                .map(|turn| {
-                    reinforcement::expand_pool(mode, game.seed, &turn.state.reinforce_pool)
-                        .map(Some)
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            (opening, rounds)
-        }
-        _ => (None, vec![None; game.turns.len()]),
+    let codec = PrivateState::new(mode, game.seed, game.reinforce);
+    let opening = if game.has_opening {
+        codec.shared(None, format)?
+    } else {
+        None
     };
-    mode.scope(|| segment_values_with_pools(game, format, opening_pool, &round_pools))
+    let rounds = game
+        .turns
+        .iter()
+        .map(|turn| codec.shared(Some(&turn.state), format))
+        .collect::<Result<Vec<_>, _>>()?;
+    mode.scope(|| segment_values_with_mode_state(game, format, opening, &rounds))
 }
 
 /// Serializes a match in canonical compact or expanded YAML.
@@ -584,18 +570,10 @@ fn finalize_raw_standalone(
     raw: mechcore_document::standalone::RawStandaloneState,
 ) -> Result<StandaloneState, String> {
     let seed = raw.seed.unwrap_or(DEFAULT_SEED);
+    let private = PrivateState::new(mode, seed, raw.reinforce.unwrap_or(true));
     match raw.body {
         RawStandaloneBody::Opening(opening) => {
-            if let Some(members) = opening.reinforce_pool.as_deref() {
-                let delta = reinforcement::compact_pool(mode, seed, members)
-                    .map_err(|e| format!("round 0: {e}"))?;
-                if !delta.is_empty() {
-                    return Err(
-                        "round 0 reinforce_pool disagrees with the match seed's initial pool"
-                            .into(),
-                    );
-                }
-            }
+            private.decode(raw.mode_state, 0, Context::Snapshot, None)?;
             let parsed = StandaloneState {
                 build: raw.build,
                 reinforce: raw.reinforce,
@@ -612,37 +590,17 @@ fn finalize_raw_standalone(
             Ok(parsed)
         }
         RawStandaloneBody::Round(mut round) => {
-            if let RawReinforcePool::Members(members) = round.raw_reinforce_pool {
-                round.state.reinforce_pool = reinforcement::compact_pool(mode, seed, &members)?;
-            }
-            if raw.reinforce == Some(false)
-                && (round.state.reinforce_offers.is_some()
-                    || !round.state.reinforce_pool.is_empty())
-            {
-                return Err("state states reinforcements while reinforcements are disabled".into());
-            }
-            if raw.round == 1 && round.state.reinforce_offers.is_some() {
-                return Err("round 1 cannot hold reinforce_offers".into());
-            }
-
+            private.decode(
+                raw.mode_state,
+                raw.round,
+                Context::Snapshot,
+                Some(&mut round.state),
+            )?;
             let mut explicit_shop = [false, false];
-            for (idx, (side_name, side)) in [
-                ("blue", &mut round.state.blue),
-                ("red", &mut round.state.red),
-            ]
-            .into_iter()
-            .enumerate()
+            for (idx, side) in [&mut round.state.blue, &mut round.state.red]
+                .into_iter()
+                .enumerate()
             {
-                if round.state.reinforce_offers.is_some() && side.reinforce_choice.is_none() {
-                    side.reinforce_choice = Some(Offers::UNANSWERED);
-                }
-                if let Some(chosen) = round.reinforce_chosen[idx]
-                    && chosen != side.reinforce_choice.is_some_and(|i| i >= 0)
-                {
-                    return Err(format!(
-                        "{side_name} reinforce_chosen disagrees with reinforce_choice"
-                    ));
-                }
                 if let Some(shop) = round.shop[idx].take() {
                     side.shop = shop;
                     explicit_shop[idx] = true;
@@ -710,9 +668,6 @@ pub fn validate_standalone_state(
                 if let Some(ref shop) = side.shop {
                     check_shop(shop, name)?;
                 }
-                if side.reinforce_chosen == Some(true) {
-                    return Err(format!("{name} round 0 reinforce_chosen cannot be true"));
-                }
             }
         }
         StandaloneBody::Round(round) => {
@@ -726,12 +681,12 @@ pub fn validate_standalone_state(
                 return Err("state states reinforcements while reinforcements are disabled".into());
             }
             if state.round == 1 && s.reinforce_offers.is_some() {
-                return Err("round 1 cannot hold reinforce_offers".into());
+                return Err("round 1 cannot hold mode_state.reinforce.offers".into());
             }
             if state.effective_reinforce() {
                 reinforcement::expand_pool(mode, state.seed, &s.reinforce_pool)?;
             }
-            s.check_reinforcement(false)?;
+            super::private_state::check_choices(s)?;
             let bound_map = mode.resolve_1v1_map(state.map_id).ok();
             s.check_towers_for_bound_map(bound_map.as_ref(), true)?;
             check_side_board(mode, &s.blue, false)?;
@@ -761,12 +716,9 @@ pub fn validate_standalone_state(
 #[must_use]
 pub fn standalone_is_round_opening(mode: &StandardMode, state: &StandaloneState) -> bool {
     match &state.body {
-        StandaloneBody::Opening(opening) => [&opening.blue, &opening.red].into_iter().all(|side| {
-            side.supply.is_none()
-                && side.perks.is_empty()
-                && side.shop.is_none()
-                && side.reinforce_chosen.is_none()
-        }),
+        StandaloneBody::Opening(opening) => [&opening.blue, &opening.red]
+            .into_iter()
+            .all(|side| side.supply.is_none() && side.perks.is_empty() && side.shop.is_none()),
         StandaloneBody::Round(round) => [(0, &round.state.blue), (1, &round.state.red)]
             .into_iter()
             .all(|(idx, side)| {
@@ -821,7 +773,6 @@ pub fn standalone_from_match_round(
                     supply: None,
                     perks: Vec::new(),
                     shop: None,
-                    reinforce_chosen: None,
                 })
             };
         let parsed = StandaloneState {
@@ -886,22 +837,32 @@ pub fn standalone_to_json_value(
     format: MatchFormat,
     runtime_fields: bool,
 ) -> Result<JsonValue, String> {
-    let expanded_pool = if format == MatchFormat::Expanded && state.effective_reinforce() {
-        match &state.body {
-            StandaloneBody::Opening(_) => Some(reinforcement::initial_members(mode, state.seed)?),
-            StandaloneBody::Round(round) => Some(reinforcement::expand_pool(
-                mode,
-                state.seed,
-                &round.state.reinforce_pool,
-            )?),
-        }
-    } else {
-        None
+    let mut json = mode.scope(|| state.public_json_value(format, runtime_fields))?;
+    let round = match &state.body {
+        StandaloneBody::Opening(_) => None,
+        StandaloneBody::Round(r) => Some(&r.state),
     };
-    let is_round_opening = !runtime_fields && standalone_is_round_opening(mode, state);
-    mode.scope(|| {
-        state.to_json_value_with_pool(format, runtime_fields, expanded_pool, is_round_opening)
-    })
+    let codec = PrivateState::new(mode, state.seed, state.effective_reinforce());
+    codec.write_shared(
+        json.as_object_mut().ok_or("expected state object")?,
+        round,
+        format,
+    )?;
+    if let Some(s) = round {
+        super::private_state::check_choices(s)?;
+        for (name, side) in [("blue", &s.blue), ("red", &s.red)] {
+            if let Some(choice) = side.reinforce_choice
+                && (choice >= 0 || runtime_fields || !standalone_is_round_opening(mode, state))
+            {
+                mechcore_document::r#match::insert_private_side(
+                    &mut json[name],
+                    "reinforce",
+                    serde_json::json!({"choice":choice}),
+                )?;
+            }
+        }
+    }
+    Ok(json)
 }
 
 /// Builds an expanded pure-JSON `problem` object for a standalone state
@@ -973,13 +934,11 @@ pub fn match_problem_json(
         let mut open_state = JsonMap::new();
         open_state.insert("kind".into(), JsonValue::String("state".into()));
         open_state.insert("round".into(), JsonValue::from(0));
-        if game.reinforce {
-            let members = reinforcement::initial_members(mode, game.seed)?;
-            open_state.insert(
-                "reinforce_pool".into(),
-                mode.scope(|| serialize_cards(&members))?,
-            );
-        }
+        PrivateState::new(mode, game.seed, game.reinforce).write_shared(
+            &mut open_state,
+            None,
+            MatchFormat::Expanded,
+        )?;
         open_state.insert(
             "blue".into(),
             mode.scope(|| match_opening_side_to_json(&game.blue, "blue"))?,
@@ -1029,24 +988,15 @@ fn history_round_entry(
         "random_state".into(),
         random_state_to_json(turn.state.random_state),
     );
-    if game.reinforce {
-        let members = reinforcement::expand_pool(mode, game.seed, &turn.state.reinforce_pool)?;
-        round_state.insert(
-            "reinforce_pool".into(),
-            mode.scope(|| serialize_cards(&members))?,
-        );
-    }
-    if let Some(offers) = &turn.state.reinforce_offers {
-        round_state.insert(
-            "reinforce_offers".into(),
-            mode.scope(|| serde_json::to_value(offers).map_err(|e| e.to_string()))?,
-        );
-    }
+    PrivateState::new(mode, game.seed, game.reinforce).write_shared(
+        &mut round_state,
+        Some(&turn.state),
+        MatchFormat::Expanded,
+    )?;
     let blue_opts = SideJsonOpts {
         has_random_state: true,
         explicit_shop: false,
         runtime_fields: false,
-        choice_visibility: ChoiceVisibility::HideOpening,
         format: MatchFormat::Expanded,
         round: turn.round,
         team: 0,

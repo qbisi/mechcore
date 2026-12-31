@@ -706,7 +706,7 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
             );
             assert!(!expanded_yaml.contains("tech_loadout: full"));
             assert_eq!(
-                expanded_yaml.contains("round: 0\nreinforce_pool: ["),
+                expanded_yaml.contains("round: 0\nmode_state:\n  reinforce:\n    pool: ["),
                 expect_pool,
                 "{expanded_yaml}"
             );

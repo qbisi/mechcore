@@ -38,7 +38,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 | `<document.yaml>` | 必填 | 待迁移文档路径，按内容识别 `kind`，仅接受 `layout` 与 `match`；对 `fight` 及其他类型一律按 `refused`（退出码 `3`）拒绝，且绝不修改原文件。 |
 | `--round <n>` | 可选整数 | 仅当输入为 `kind: match` 时合法（对 `layout` 传入按 `usage` 退出码 `2` 拒绝）。指定迁移第 `n` 回合（完整对局支持 `0`，截断对局支持流内存在的任意非终局回合）；省略时默认选取流中**最后一个非终局回合**（双方 `reactor_core > 0` 且未在之前回合因认输结束）。 |
 | `--write` | 可选开关 | 将迁移结果原子写回原路径 `<document.yaml>`；省略时纯规范 YAML 输出到标准输出 `stdout`。若校验或规则检查失败，绝不修改原文件。 |
-| `--expanded` | 可选开关 | 按展开形态写出结果（`match` 展开 `tech_loadout` 与 `reinforce_pool`；`layout` 展开随机圆技能 `sub_effects`）。 |
+| `--expanded` | 可选开关 | 按展开形态写出结果（`match` 展开 `tech_loadout` 与 `mode_state.reinforce.pool`；`layout` 展开随机圆技能 `sub_effects`）。 |
 | `--report <path>` | 可选路径 | 迁移成功后，将结构化 JSON 诊断报告（见[迁移诊断报告](#迁移诊断报告)）原子写入 `<path>`；保持 `stdout` 为纯 YAML 且 `stderr` 仅承载错误对象。迁移失败或拒绝时不写出报告文件。 |
 
 所有输出均原样保留源文档顶部连续的 `#` 注释头块（同 [`format`](cli.md#format)）。
@@ -86,7 +86,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 规则包通过 [`ModPack` v2](../modpack/pack.md) 中两项跨版本兼容机制承接历史文档：
 
 1. **实体别名表（`compat/aliases.yaml`）**：按中性实体命名空间（`units`、`technologies`、`variants`、`equipments`、`perks`、`legacy_specialists`、`tactics`、`structures`、`contraptions`、`facility_upgrades`、`facility_actions`、`starters`）记录历史蛇形英文名到当前规则包规范名（含旧扁平专家名向 `<unit>.<variant>` 的迁移映射）的转换（支持传递链归约）。普通当前版本严格解析不启用别名，仅在 `migrate` 以及 `convert` / `mechcore-engine` 读取旧版本文档时触发映射。
-2. **退役增援卡标记（`modes/<mode>/reinforcements.yaml` 中 `unit_cards[].retired: true`）**：保留已从当前版本正常 1v1 增援发牌池移除、但机制与效果仍可在当前引擎执行的退役单位增援卡。这些条目保留于规则目录与命名表中，使历史残局中的 `reinforce_offers`、`choose_reinforce_item` 与已持有实体继续合法运行，但**绝不进入**当前版本的正常 1v1 发牌池（`Dealer`）。
+2. **退役增援卡标记（`modes/<mode>/reinforcements.yaml` 中 `unit_cards[].retired: true`）**：保留已从当前版本正常 1v1 增援发牌池移除、但机制与效果仍可在当前引擎执行的退役单位增援卡。这些条目保留于规则目录与命名表中，使历史残局中的 `mode_state.reinforce.offers`、`choose_reinforce_item` 与已持有实体继续合法运行，但**绝不进入**当前版本的正常 1v1 发牌池（`Dealer`）。
 
 ---
 
@@ -107,9 +107,10 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 1. **回合选取**：指定 `--round <n>` 时定位该回合（不存在或已终局即任一方 `reactor_core <= 0` 按 `refused` 拒绝）；未指定时取流中最后一个非终局回合（全流无非终局回合则拒绝）。
 2. **头文件迁移**：将 `build` 更新为当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`），原样保留 `source`（`game` 或 `simulator`）、`reinforce`、`max_round`、`map_id`、`seed` 与双方 `name`/`elo_score`；对双方 `tech_loadout` 应用单位与科技别名映射并滤除当前规则包已移除的科技条目（记录至 `dropped_techs`，不接受 Base64url 位图）。
 3. **目标回合状态迁移**：
+   - 将旧版根级 `reinforce_pool`、`reinforce_offers` 移入 `mode_state.reinforce.pool` 和 `mode_state.reinforce.offers`，拒绝同一字段新旧写法并存。一般读取入口仅接受新结构。
    - 对全量实体名字段应用 `compat/aliases.yaml` 映射，将旧版阵营 `officers` 按身份拆分为 `perks` 与 `variants`（拒绝新旧字段并存冲突及无法映射的实体并给出具体路径），将旧版 `reinforce_offers` 中 `type: officer` 迁移为 `type: perk` / `type: variant`（改型使用 `<unit>.<variant>`），并认可 `modes/<mode>/reinforcements.yaml` 中标记 `retired: true` 的退役增援卡；
-   - `reinforce_offers`：活跃卡按当前规则包刷新 `cost`；退役卡保留 `modes/<mode>/reinforcements.yaml` 中对应条目的价格与展开参数；
-   - `reinforce_pool`（当 `reinforce: true` 且 `round >= 1`）：按当前加载规则包的初始普通增援池 `initial(seed)` 执行容错投影——将 `removed` / `added` 经别名映射并过滤掉退役或无效卡后，收敛到当前初始池（`removed' = removed ∩ initial`，`added' = added \ initial`；若某 `added'` 与 `initial` 存在同互斥军官组冲突，优先保留 `added'` 并将 `initial` 中同组代表并入 `removed'`），确保还原出的活跃池满足当前规则包全部不变式；
+   - `mode_state.reinforce.offers`：活跃卡按当前规则包刷新 `cost`；退役卡保留 `modes/<mode>/reinforcements.yaml` 中对应条目的价格与展开参数；
+   - `mode_state.reinforce.pool`（当 `reinforce: true` 且 `round >= 1`）：按当前加载规则包的初始普通增援池 `initial(seed)` 执行容错投影——将 `removed` / `added` 经别名映射并过滤掉退役或无效卡后，收敛到当前初始池（`removed' = removed ∩ initial`，`added' = added \ initial`；若某 `added'` 与 `initial` 存在同互斥军官组冲突，优先保留 `added'` 并将 `initial` 中同组代表并入 `removed'`），确保还原出的活跃池满足当前规则包全部不变式；
    - `units[].exp`：按当前经验表刷新当前等级上限并将已获经验钳位至不超过新上限；`round: 0` 的 `offers[].core_modify` 按当前开局先遣队与专家表刷新。
 4. **当回合动作校验与开局补给补足**：
    - 若源对局包含目标回合的 `kind: action`：对双方动作中的实体名应用 `compat/aliases.yaml` 映射，随后在迁移后的开局态 `state(R)` 上按当前加载规则包逐条校验（`round: 0` 校验选队索引与名称；`round >= 1` 经 `transition` 逐条执行）；

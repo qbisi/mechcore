@@ -45,14 +45,14 @@ for line in sys.stdin:
     r = st["round"]
     if r == 0:
         assert "history" not in p
-        assert isinstance(st["reinforce_pool"], list)
+        assert isinstance(st["mode_state"]["reinforce"]["pool"], list)
         off = st[side]["offers"][0]
         acts = [{"type": "choose_advance_team", "index": 0, "name": off["team"], "specialist": off["specialist"]}]
         meta = {}
     else:
         assert isinstance(st[side]["tech_loadout"], dict)
         other = "red" if side == "blue" else "blue"
-        offers = st.get("reinforce_offers") or []
+        offers = st.get("mode_state", {}).get("reinforce", {}).get("offers") or []
         acts = []
         opp_acts = []
         if offers:

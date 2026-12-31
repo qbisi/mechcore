@@ -332,12 +332,12 @@ impl Coverage {
             self.unequal.push(Difference {
                 round: turn.round,
                 side: "match",
-                path: "reinforce_offers".into(),
+                path: "mode_state.reinforce.offers".into(),
                 predicted: predicted.as_ref().map(|offers| render_offers(mode, offers)),
                 recorded: Some(render_offers(mode, recorded)),
             });
         }
-        let counts = self.record(&[("reinforce_offers".into(), class)]);
+        let counts = self.record(&[("mode_state.reinforce.offers".into(), class)]);
         self.transitions.push(Transition {
             round: turn.round,
             side: "match",
@@ -494,10 +494,7 @@ fn side_leaves(mode: &StandardMode, state: &SideState) -> BTreeMap<String, Strin
     let mut leaves = BTreeMap::new();
     if let Value::Mapping(fields) = mode.scope(|| to_value(state)) {
         for (key, value) in &fields {
-            // The next deal sets its initial choice, so this belongs to deal coverage.
-            if key.as_str() != Some("reinforce_choice") {
-                walk(key.as_str().unwrap_or_default(), value, &mut leaves);
-            }
+            walk(key.as_str().unwrap_or_default(), value, &mut leaves);
         }
     }
     leaves

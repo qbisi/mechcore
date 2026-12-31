@@ -63,7 +63,7 @@ mechcore arena load <match.yaml> [--round <n>] --blue '<command>' --red '<comman
    - 按 [solve.md](solve.md#进程模型与生命周期) 启动蓝方、红方两个独立进程组的常驻子进程；
    - 依次对蓝方、红方发起 [`initialize`](solve.md#会话握手initialize) 握手，收集双方 `name` 写入对局头。
 3. **回合循环（连续 `solve` 分发）**：当对局尚未终结时重复以下步骤：
-   - **构造不可变问题**：以当前回合开局态构建一份中立的完整展开态 [`problem`](solve.md#问题表达problem)（包含展开态 `tech_loadout` 与 `reinforce_pool` 的 `state`、前序已完成回合 `history` 以及指向当回合内存中只读 `Game` 的不可变 `ref`）；
+   - **构造不可变问题**：以当前回合开局态构建一份中立的完整展开态 [`problem`](solve.md#问题表达problem)（包含展开态 `tech_loadout` 与 `mode_state.reinforce.pool` 的 `state`、前序已完成回合 `history` 以及指向当回合内存中只读 `Game` 的不可变 `ref`）；
    - **先蓝后红串行求解**：
      1. 向蓝方发送 `solve` 请求（`side: "blue"`）并挂载反向 [`rpc.md`](rpc.md) 服务（此时红方进程保持存活并在 `stdin` 上空闲等待）；收到蓝方响应或超时后，立即取消蓝方在途反向试算并执行裁决；
      2. 若蓝方本回合的最终有效动作包含 `concede`（无论由 Bot 主动返回，还是由部署期超时/非法提交折算而来），立即结束本回合分发，不再向红方发送本回合 `solve` 请求；

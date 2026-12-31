@@ -612,33 +612,6 @@ pub(crate) mod card {
         }
     }
 
-    /// Optional ordinary pool card list (used by expanded round-0 `reinforce_pool`).
-    pub(crate) mod many_opt {
-        use super::{Deserialize, Deserializer, Serializer};
-        #[allow(clippy::ref_option)] // serde's `with` signature.
-        pub(crate) fn serialize<S: Serializer>(
-            ids: &Option<Vec<i32>>,
-            serializer: S,
-        ) -> Result<S::Ok, S::Error> {
-            match ids {
-                Some(ids) => super::many::serialize(ids, serializer),
-                None => serializer.serialize_none(),
-            }
-        }
-        pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
-            deserializer: D,
-        ) -> Result<Option<Vec<i32>>, D::Error> {
-            Option::<Vec<String>>::deserialize(deserializer)?
-                .map(|names| {
-                    names
-                        .iter()
-                        .map(|name| super::id::<D::Error>(name))
-                        .collect()
-                })
-                .transpose()
-        }
-    }
-
     fn refund_amount(name: &str) -> Option<i32> {
         let amount = name.strip_prefix("refund_")?;
         if amount.is_empty() || !amount.bytes().all(|b| b.is_ascii_digit()) {
@@ -687,7 +660,7 @@ pub(crate) mod card {
         use crate::names::{ModeReferenceTable, OfferCardRef};
         use serde::Serialize;
 
-        /// Structured representation of one entry in `reinforce_offers`.
+        /// Structured representation of one entry in `mode_state.reinforce.offers`.
         #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
         #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
         pub enum OfferEntry {
@@ -718,17 +691,6 @@ pub(crate) mod card {
                 name: String,
                 cost: i32,
             },
-        }
-
-        #[allow(clippy::ref_option)] // Required by serde's `with` shape.
-        pub(crate) fn serialize<S: Serializer, O: std::borrow::Borrow<Offers>>(
-            offers: &Option<O>,
-            serializer: S,
-        ) -> Result<S::Ok, S::Error> {
-            match offers {
-                Some(offers) => serializer.serialize_some(offers.borrow()),
-                None => serializer.serialize_none(),
-            }
         }
 
         pub(crate) fn write<S: Serializer>(
@@ -787,16 +749,14 @@ pub(crate) mod card {
 
         pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
             deserializer: D,
-        ) -> Result<Option<Offers>, D::Error> {
+        ) -> Result<Offers, D::Error> {
             use serde::de::Error;
-            let Some(mut entries) = Option::<Vec<OfferEntry>>::deserialize(deserializer)? else {
-                return Ok(None);
-            };
+            let mut entries = Vec::<OfferEntry>::deserialize(deserializer)?;
             let refund = match entries.pop() {
                 Some(OfferEntry::Supply { name, cost }) => {
                     let refund = super::refund_amount(&name).ok_or_else(|| {
                         D::Error::custom(
-                            "reinforce_offers ends in supply entry refund_<nonnegative integer>",
+                            "mode_state.reinforce.offers ends in supply entry refund_<nonnegative integer>",
                         )
                     })?;
                     if refund.checked_neg() != Some(cost) {
@@ -806,7 +766,7 @@ pub(crate) mod card {
                 }
                 _ => {
                     return Err(D::Error::custom(
-                        "reinforce_offers ends in supply entry refund_<nonnegative integer>",
+                        "mode_state.reinforce.offers ends in supply entry refund_<nonnegative integer>",
                     ));
                 }
             };
@@ -884,7 +844,7 @@ pub(crate) mod card {
                 };
                 dealt.push(id);
             }
-            Ok(Some(Offers { dealt, refund }))
+            Ok(Offers { dealt, refund })
         }
 
         fn check_card<E: serde::de::Error>(

@@ -202,7 +202,7 @@ class Player:
             self.defend()
 
     def reinforce(self, view):
-        offers = decision_state(view).get("reinforce_offers") or []
+        offers = decision_state(view).get("mode_state", {}).get("reinforce", {}).get("offers") or []
         if not offers:
             return
         cards = []

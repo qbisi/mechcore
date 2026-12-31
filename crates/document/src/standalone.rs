@@ -14,7 +14,7 @@ use yaml_serde::Value as YamlValue;
 
 use crate::layout::StaticPlacement;
 use crate::r#match::{
-    Allowances, MatchFormat, MatchSide, OpeningOffer, RawReinforcePool, SideState, State,
+    Allowances, MatchFormat, MatchSide, OpeningOffer, RawModeState, SideState, State,
 };
 
 /// Structurally parsed standalone `kind: state` carrier preserving omitted vs
@@ -26,6 +26,7 @@ pub struct RawStandaloneState {
     pub max_round: Option<i32>,
     pub map_id: Option<i32>,
     pub seed: Option<i32>,
+    pub mode_state: RawModeState,
     pub round: i32,
     pub body: RawStandaloneBody,
 }
@@ -38,7 +39,6 @@ pub enum RawStandaloneBody {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RawStandaloneOpening {
-    pub reinforce_pool: Option<Vec<i32>>,
     pub blue: StandaloneOpeningSide,
     pub red: StandaloneOpeningSide,
 }
@@ -46,12 +46,10 @@ pub struct RawStandaloneOpening {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RawStandaloneRound {
     pub state: State,
-    pub raw_reinforce_pool: RawReinforcePool,
     pub has_random_state: bool,
     pub side_has_random_state: [bool; 2],
     pub tech_loadout: [Option<BTreeMap<i32, Vec<i32>>>; 2],
     pub shop: [Option<Allowances>; 2],
-    pub reinforce_chosen: [Option<bool>; 2],
 }
 
 /// Structurally parses a standalone `kind: state` document from UTF-8 YAML or
@@ -78,8 +76,7 @@ pub fn parse_raw_standalone_json_value(value: &JsonValue) -> Result<RawStandalon
 }
 
 /// Structurally parses a standalone `kind: state` YAML value, preserving
-/// omitted vs explicit `seed`, `reinforce_pool` (omitted/delta/members),
-/// `shop`, `tech_loadout`, `reinforce_chosen`, and `max_round`.
+/// omitted fields and opaque mode data.
 ///
 /// # Errors
 ///
@@ -125,9 +122,9 @@ pub fn parse_raw_standalone_yaml_value(mut value: YamlValue) -> Result<RawStanda
     if seed == Some(0) {
         return Err("state seed 0 is not valid".into());
     }
-
+    let mode_state = RawModeState::take(fields)?;
     if round == 0 {
-        let body = parse_raw_opening_body(fields, reinforce)?;
+        let body = parse_raw_opening_body(fields)?;
         return Ok(RawStandaloneState {
             build,
             reinforce,
@@ -135,33 +132,15 @@ pub fn parse_raw_standalone_yaml_value(mut value: YamlValue) -> Result<RawStanda
             map_id,
             seed,
             round,
+            mode_state,
             body: RawStandaloneBody::Opening(Box::new(body)),
         });
-    }
-
-    let pool_key = YamlValue::String("reinforce_pool".into());
-    let had_pool_mapping = fields
-        .get(&pool_key)
-        .is_some_and(|pool_val| !pool_val.is_sequence());
-    let mut raw_pool_members = None;
-    if let Some(pool_val) = fields.get(&pool_key) {
-        if reinforce == Some(false) {
-            return Err("state states reinforce_pool while reinforcements are disabled".into());
-        }
-        if pool_val.is_sequence()
-            && let Some(seq) = fields.remove(&pool_key)
-        {
-            let members = crate::names::card::many::deserialize(seq)
-                .map_err(|e| format!("reinforce_pool: {e}"))?;
-            raw_pool_members = Some(members);
-        }
     }
 
     let has_random_state = extract_random_state(fields, "state")?;
     let mut side_has_random_state = [false, false];
     let mut tech_loadout = [None, None];
     let mut parsed_shop = [None, None];
-    let mut reinforce_chosen = [None, None];
 
     for (idx, side_name) in ["blue", "red"].into_iter().enumerate() {
         let side_val = fields
@@ -189,12 +168,6 @@ pub fn parse_raw_standalone_yaml_value(mut value: YamlValue) -> Result<RawStanda
             check_shop(&shop, side_name)?;
             parsed_shop[idx] = Some(shop);
         }
-        reinforce_chosen[idx] = remove_opt(side_map, "reinforce_chosen")
-            .map(|v| {
-                yaml_serde::from_value::<bool>(v)
-                    .map_err(|e| format!("{side_name} reinforce_chosen: {e}"))
-            })
-            .transpose()?;
         let unlocked_key = YamlValue::String("unlocked_units".into());
         if !side_map.contains_key(&unlocked_key) {
             side_map.insert(unlocked_key, YamlValue::Sequence(Vec::new()));
@@ -212,12 +185,6 @@ pub fn parse_raw_standalone_yaml_value(mut value: YamlValue) -> Result<RawStanda
     }
 
     let state: State = crate::r#match::payload(value).map_err(|e| e.to_string())?;
-    let raw_reinforce_pool = match raw_pool_members {
-        Some(members) => RawReinforcePool::Members(members),
-        None if had_pool_mapping => RawReinforcePool::Delta(state.reinforce_pool.clone()),
-        None => RawReinforcePool::Omitted,
-    };
-
     Ok(RawStandaloneState {
         build,
         reinforce,
@@ -225,21 +192,19 @@ pub fn parse_raw_standalone_yaml_value(mut value: YamlValue) -> Result<RawStanda
         map_id,
         seed,
         round,
+        mode_state,
         body: RawStandaloneBody::Round(Box::new(RawStandaloneRound {
             state,
-            raw_reinforce_pool,
             has_random_state,
             side_has_random_state,
             tech_loadout,
             shop: parsed_shop,
-            reinforce_chosen,
         })),
     })
 }
 
 fn parse_raw_opening_body(
     fields: &mut yaml_serde::Mapping,
-    reinforce: Option<bool>,
 ) -> Result<RawStandaloneOpening, String> {
     let _ = remove_opt(fields, "kind");
     let _ = remove_opt(fields, "round");
@@ -261,10 +226,6 @@ fn parse_raw_opening_body(
     let wire: OpeningWire = yaml_serde::from_value(YamlValue::Mapping(std::mem::take(fields)))
         .map_err(|e| format!("round 0 state is not readable: {e}"))?;
 
-    if wire.reinforce_pool.is_some() && reinforce == Some(false) {
-        return Err("round 0 states reinforce_pool while reinforcements are disabled".into());
-    }
-
     let build_side = |side: OpeningSideWire,
                       loadout: Option<BTreeMap<i32, Vec<i32>>>,
                       name: &str|
@@ -278,9 +239,6 @@ fn parse_raw_opening_body(
         if let Some(ref shop) = side.shop {
             check_shop(shop, name)?;
         }
-        if side.reinforce_chosen == Some(true) {
-            return Err(format!("{name} round 0 reinforce_chosen cannot be true"));
-        }
         Ok(StandaloneOpeningSide {
             tech_loadout: loadout,
             reactor_core: side.reactor_core,
@@ -290,13 +248,11 @@ fn parse_raw_opening_body(
             supply: side.supply,
             perks: side.perks,
             shop: side.shop,
-            reinforce_chosen: side.reinforce_chosen,
         })
     };
 
     let [blue_loadout, red_loadout] = tech_loadout;
     Ok(RawStandaloneOpening {
-        reinforce_pool: wire.reinforce_pool,
         blue: build_side(wire.blue, blue_loadout, "blue")?,
         red: build_side(wire.red, red_loadout, "red")?,
     })
@@ -341,7 +297,6 @@ pub struct StandaloneOpeningSide {
     pub supply: Option<i32>,
     pub perks: Vec<i32>,
     pub shop: Option<Allowances>,
-    pub reinforce_chosen: Option<bool>,
 }
 
 impl StandaloneOpeningSide {
@@ -364,8 +319,6 @@ pub struct StandaloneRound {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OpeningWire {
-    #[serde(default, with = "crate::names::card::many_opt")]
-    reinforce_pool: Option<Vec<i32>>,
     blue: OpeningSideWire,
     red: OpeningSideWire,
 }
@@ -384,8 +337,6 @@ struct OpeningSideWire {
     perks: Vec<i32>,
     #[serde(default)]
     shop: Option<Allowances>,
-    #[serde(default)]
-    reinforce_chosen: Option<bool>,
 }
 
 impl StandaloneState {
@@ -431,17 +382,14 @@ impl StandaloneState {
     }
 
     /// Serializes this standalone state into a pure JSON `kind: state` object
-    /// using caller-supplied expanded pool members and `is_round_opening` flag
-    /// (zero reinforcement or allowance policy inside `document`).
+    /// containing public fields only.
     ///
     /// # Errors
     /// Returns an error if build verification or catalog name serialization fails.
-    pub fn to_json_value_with_pool(
+    pub fn public_json_value(
         &self,
         format: MatchFormat,
         runtime_fields: bool,
-        expanded_pool: Option<Vec<i32>>,
-        is_round_opening: bool,
     ) -> Result<JsonValue, String> {
         crate::compiled_catalog::require_current_build(self.build.as_deref())?;
         let mut root = JsonMap::new();
@@ -463,14 +411,8 @@ impl StandaloneState {
 
         match &self.body {
             StandaloneBody::Opening(opening) => {
-                if let Some(members) = expanded_pool {
-                    root.insert("reinforce_pool".into(), serialize_cards(&members)?);
-                }
                 for (name, side) in [("blue", &opening.blue), ("red", &opening.red)] {
-                    root.insert(
-                        name.into(),
-                        opening_side_to_json(side, format, runtime_fields)?,
-                    );
+                    root.insert(name.into(), opening_side_to_json(side, format)?);
                 }
             }
             StandaloneBody::Round(round) => {
@@ -480,35 +422,6 @@ impl StandaloneState {
                         random_state_to_json(round.state.random_state),
                     );
                 }
-                if self.effective_reinforce() {
-                    match format {
-                        MatchFormat::Expanded => {
-                            if let Some(members) = expanded_pool {
-                                root.insert("reinforce_pool".into(), serialize_cards(&members)?);
-                            }
-                        }
-                        MatchFormat::Compact => {
-                            if !round.state.reinforce_pool.is_empty() {
-                                root.insert(
-                                    "reinforce_pool".into(),
-                                    serde_json::to_value(&round.state.reinforce_pool)
-                                        .map_err(|e| e.to_string())?,
-                                );
-                            }
-                        }
-                    }
-                }
-                if let Some(offers) = &round.state.reinforce_offers {
-                    root.insert(
-                        "reinforce_offers".into(),
-                        serde_json::to_value(offers).map_err(|e| e.to_string())?,
-                    );
-                }
-                let choice_visibility = if !runtime_fields && is_round_opening {
-                    ChoiceVisibility::HideOpening
-                } else {
-                    ChoiceVisibility::Keep
-                };
                 for (idx, (name, side)) in [("blue", &round.state.blue), ("red", &round.state.red)]
                     .into_iter()
                     .enumerate()
@@ -520,7 +433,6 @@ impl StandaloneState {
                             has_random_state: round.side_has_random_state[idx],
                             explicit_shop: round.explicit_shop[idx],
                             runtime_fields,
-                            choice_visibility,
                             format,
                             round: self.round,
                             team: u32::try_from(idx).unwrap_or(0),
@@ -608,22 +520,6 @@ pub fn check_next_index(side: &SideState, side_name: &str) -> Result<(), String>
     Ok(())
 }
 
-/// Serializes card IDs to a JSON array of canonical card names.
-///
-/// # Errors
-///
-/// Returns an error if any card ID has no name in the active document scope.
-pub fn serialize_cards(ids: &[i32]) -> Result<JsonValue, String> {
-    let names = ids
-        .iter()
-        .map(|&id| crate::names::card::name::<serde_json::Error>(id))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
-    Ok(JsonValue::Array(
-        names.into_iter().map(JsonValue::String).collect(),
-    ))
-}
-
 fn serialize_loadout(
     loadout: &BTreeMap<i32, Vec<i32>>,
     format: MatchFormat,
@@ -645,7 +541,6 @@ pub fn random_state_to_json(words: [u64; 4]) -> JsonValue {
 fn opening_side_to_json(
     side: &StandaloneOpeningSide,
     format: MatchFormat,
-    runtime_fields: bool,
 ) -> Result<JsonValue, String> {
     let mut map = JsonMap::new();
     if let Some(loadout) = &side.tech_loadout {
@@ -657,11 +552,6 @@ fn opening_side_to_json(
     }
     if let Some(seed) = side.seed {
         map.insert("seed".into(), JsonValue::from(seed));
-    }
-    if let Some(chosen) = side.reinforce_chosen {
-        map.insert("reinforce_chosen".into(), JsonValue::Bool(chosen));
-    } else if runtime_fields {
-        map.insert("reinforce_chosen".into(), JsonValue::Bool(false));
     }
     if let Some(shop) = &side.shop {
         map.insert(
@@ -716,17 +606,10 @@ pub fn match_opening_side_to_json(side: &MatchSide, name: &str) -> Result<JsonVa
 }
 
 #[derive(Clone, Copy)]
-pub enum ChoiceVisibility {
-    HideOpening,
-    Keep,
-}
-
-#[derive(Clone, Copy)]
 pub struct SideJsonOpts {
     pub has_random_state: bool,
     pub explicit_shop: bool,
     pub runtime_fields: bool,
-    pub choice_visibility: ChoiceVisibility,
     pub format: MatchFormat,
     pub round: i32,
     pub team: u32,
@@ -749,9 +632,6 @@ pub fn round_side_to_json(
     if !opts.has_random_state {
         obj.remove("random_state");
     }
-    if matches!(opts.choice_visibility, ChoiceVisibility::HideOpening) {
-        obj.remove("reinforce_choice");
-    }
 
     let mut ordered = JsonMap::new();
     if let Some(loadout) = tech_loadout {
@@ -768,12 +648,6 @@ pub fn round_side_to_json(
                 "unlocks_remaining": side.shop.unlocks_remaining,
                 "contraptions_remaining": side.shop.contraptions_remaining,
             }),
-        );
-    }
-    if opts.runtime_fields {
-        ordered.insert(
-            "reinforce_chosen".into(),
-            JsonValue::Bool(side.reinforce_choice.is_some_and(|i| i >= 0)),
         );
     }
     for (k, v) in std::mem::take(obj) {
@@ -828,7 +702,7 @@ red:
         let RawStandaloneBody::Round(round_a) = raw_omitted.body else {
             panic!("expected round body");
         };
-        assert_eq!(round_a.raw_reinforce_pool, RawReinforcePool::Omitted);
+        assert!(raw_omitted.mode_state.shared.is_none());
         assert_eq!(round_a.tech_loadout[0], Some(BTreeMap::new()));
         assert_eq!(round_a.tech_loadout[1], None);
         assert_eq!(
@@ -845,9 +719,7 @@ red:
         let delta_yaml = br"kind: state
 round: 2
 seed: 7
-reinforce_pool:
-  removed: [tactical_officer]
-  added: [range_optic]
+mode_state: {reinforce: {pool: {removed: [tactical_officer], added: [range_optic]}}}
 blue:
   reactor_core: 3000
   supply: 400
@@ -863,18 +735,12 @@ red:
             parse_raw_standalone_yaml_bytes(delta_yaml)
         })
         .expect("delta carrier parses");
-        let RawStandaloneBody::Round(round_delta) = raw_delta.body else {
-            panic!("expected round body");
-        };
-        assert!(matches!(
-            round_delta.raw_reinforce_pool,
-            RawReinforcePool::Delta(ref d) if d.removed.len() == 1 && d.added.len() == 1
-        ));
+        assert!(raw_delta.mode_state.shared.unwrap()["reinforce"]["pool"].is_mapping());
 
         let members_yaml = br"kind: state
 round: 2
 seed: 7
-reinforce_pool: [tactical_officer, range_optic]
+mode_state: {reinforce: {pool: [tactical_officer, range_optic]}}
 blue:
   reactor_core: 3000
   supply: 400
@@ -890,12 +756,6 @@ red:
             parse_raw_standalone_yaml_bytes(members_yaml)
         })
         .expect("members carrier parses");
-        let RawStandaloneBody::Round(round_members) = raw_members.body else {
-            panic!("expected round body");
-        };
-        assert!(matches!(
-            round_members.raw_reinforce_pool,
-            RawReinforcePool::Members(ref m) if m.len() == 2
-        ));
+        assert!(raw_members.mode_state.shared.unwrap()["reinforce"]["pool"].is_sequence());
     }
 }

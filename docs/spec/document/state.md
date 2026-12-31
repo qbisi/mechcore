@@ -31,7 +31,7 @@
 | 载体形态 | **段内状态** | 嵌在 `match` 文档流中的 `kind: state` 片段。紧随前置 `kind: match` 头文件之后，只记录每回合开局检查点；全局不变量与双方 `tech_loadout` 由头文件声明，段内不重复。 |
 | 载体形态 | **独立状态** | 脱离 `match` 流的独立 `kind: state` 文档。在根级与阵营级补齐必要的公共上下文，可单独承载任意时刻的局面，统一服务于求解器/Bot 对弈接口及逐步转移验证。 |
 | 回合时点 | **开局态** | 某一回合尚未执行任何 `action` 前的状态（含 `round: 0` 选队开局与 `round >= 1` 回合开局）。面板无 `release`、编队无 `travelling` 或 `recovered`、本回合 `energy_tower_skills` 为空、`shop` 限额满额；段内只允许此形态。 |
-| 回合时点 | **部署态** | 应用了部分或全部本回合决策后的状态（含**部署中间态**与**部署终态**）。在开局态基础上可携带 `reinforce_choice`、剩余 `shop` 限额、`energy_tower_skills`、`battle_skills[].release`、`units[].travelling` / `recovered` / `recordPosition` / `recordRotated` 等部署期字段。 |
+| 回合时点 | **部署态** | 应用了部分或全部本回合决策后的状态（含**部署中间态**与**部署终态**）。在开局态基础上可携带 `reinforce.choice`、剩余 `shop` 限额、`energy_tower_skills`、`battle_skills[].release`、`units[].travelling` / `recovered` / `recordPosition` / `recordRotated` 等部署期字段。 |
 
 ### 段内状态 vs 独立状态字段边界
 
@@ -39,11 +39,11 @@
 | --- | --- | --- | --- |
 | 根级共享 | `kind`, `round` | 必填 | 必填 |
 | 根级公共头 | `build`, `reinforce`, `max_round`, `map_id`, `seed` | **省略**（由前置 `match` 头文件声明；段内出现即拒绝） | **允许/推荐**（不带 `match` 头文件时用于补全规则与目录上下文；`seed` 省略时默认取 `1`，显式写 `0` 拒绝） |
-| 根级演化态 | `random_state`, `reinforce_pool`, `reinforce_offers` | `random_state` 与 `reinforce_offers` 在 `round >= 1` 出现（`offers` 仅发牌回合存在）；`reinforce_pool` 在 `round >= 1` 出现，展开态且 `reinforce: true` 时亦在 `round: 0` 出现 | 同段内 |
+| 根级演化态 | `random_state`, `mode_state.reinforce.pool`, `mode_state.reinforce.offers` | `random_state` 与 `mode_state.reinforce.offers` 在 `round >= 1` 出现（`offers` 仅发牌回合存在）；`mode_state.reinforce.pool` 在 `round >= 1` 出现，展开态且 `reinforce: true` 时亦在 `round: 0` 出现 | 同段内 |
 | 阵营公共配置 | `blue/red.tech_loadout` | **省略**（由前置 `match` 头文件声明） | **允许/推荐**（用于校验 `upgrade_technology` 合法动作集） |
 | 阵营第 0 回合 | `reactor_core`, `seed`, `offers`, `constructions` | `round: 0` 出现（`seed` 可选） | 同段内（`round: 0`） |
 | 阵营资源与战斗态 | `random_state`, `reactor_core`, `supply`, `unlocked_units`, `next_index`, `units`, ... | `round >= 1` 出现 | 同段内（`round >= 1`） |
-| 阵营部署期状态 | `reinforce_choice` | **省略**（存在即拒绝；读入有牌面回合时自动恢复 `-1`） | 开局 `-1` 或已选下标；无牌面回合省略 |
+| 阵营部署期状态 | `reinforce.choice` | **省略**（存在即拒绝；读入有牌面回合时自动恢复 `-1`） | 开局 `-1` 或已选下标；无牌面回合省略 |
 | 阵营部署期状态 | `shop`（`buys_remaining`, `unlocks_remaining`, `contraptions_remaining`） | **省略**（由 `perks` / `variants` 确定性初始化；段内出现即拒绝） | 开局可省略；**部署中间态建议显式写出**以保持 Markov 完备 |
 | 阵营部署期状态 | `energy_tower_skills`, `battle_skills[].release`, `units[].travelling/recovered/record*` | **禁止出现**（开局前必为空） | 部署中间态 / 部署终态按实际决策结果写入 |
 
@@ -51,9 +51,9 @@
 
 `match` 头文件中只有 `build`、`reinforce`、`max_round`、`map_id`、`seed` 以及双方 `tech_loadout` 属于规则与动作合法性前提；`source`、`name`、`elo_score` 仅用于对局溯源与展示，不参与任何规则判定。将这组公共规则上下文直接并入独立状态，并使第 0 回合起始 `reactor_core` 与玩家 `seed` 原生归位于 `state(0)` 后，**独立状态（无论 `round: 0` 还是 `round >= 1`）无需外挂 `match` 头文件或历史决策即可自足闭环**：
 
-1. **单步部署 MDP 完备**：结合 `reinforce`、`reinforce_offers`、`reinforce_choice`、`tech_loadout`、`shop`、`supply`、`next_index` 与棋盘状态，任意独立状态加上一条 `action` 即可判定合法性并算出下一独立状态；
+1. **单步部署 MDP 完备**：结合 `reinforce`、`mode_state.reinforce.offers`、`reinforce.choice`、`tech_loadout`、`shop`、`supply`、`next_index` 与棋盘状态，任意独立状态加上一条 `action` 即可判定合法性并算出下一独立状态；
 2. **战斗模拟完备**：`map_id`、`seed` 与棋盘投影 `project(state) -> layout` 直接构成战斗模拟输入；
-3. **跨回合演化完备**：根级 `random_state`、`reinforce_pool` 与 `seed` 支持推演下回合增援发牌，阵营 `random_state`（或 `round: 0` 玩家 `seed`）支持军官随机交付，`max_round` 确定终局视野。
+3. **跨回合演化完备**：根级 `random_state`、`mode_state.reinforce.pool` 与 `seed` 支持推演下回合增援发牌，阵营 `random_state`（或 `round: 0` 玩家 `seed`）支持军官随机交付，`max_round` 确定终局视野。
 
 ### 完整 YAML 示例
 
@@ -94,15 +94,17 @@ red:
 kind: state
 round: 7
 random_state: [12917254667871916365, 9250091961005733138, 14288931841979358149, 16091592835658840205]
-reinforce_pool:
-  removed: [fortress.mass_produced]
-  added: [fortress.extended_range]
-reinforce_offers:
-- {type: unit, name: phoenix_2x_lv2, unit: phoenix, level: 2, squads: 2, cost: 200}
-- {type: unit, name: sabertooth_2x_lv2, unit: sabertooth, level: 2, squads: 2, cost: 200}
-- {type: unit, name: steel_ball_2x_lv2, unit: steel_ball, level: 2, squads: 2, cost: 200}
-- {type: unit, name: sledgehammer_2x_lv2, unit: sledgehammer, level: 2, squads: 2, cost: 200}
-- {type: supply, name: refund_400, cost: -400}
+mode_state:
+  reinforce:
+    pool:
+      removed: [fortress.mass_produced]
+      added: [fortress.extended_range]
+    offers:
+    - {type: unit, name: phoenix_2x_lv2, unit: phoenix, level: 2, squads: 2, cost: 200}
+    - {type: unit, name: sabertooth_2x_lv2, unit: sabertooth, level: 2, squads: 2, cost: 200}
+    - {type: unit, name: steel_ball_2x_lv2, unit: steel_ball, level: 2, squads: 2, cost: 200}
+    - {type: unit, name: sledgehammer_2x_lv2, unit: sledgehammer, level: 2, squads: 2, cost: 200}
+    - {type: supply, name: refund_400, cost: -400}
 blue:
   random_state: [11398329854704076253, 2588188838420805615, 8713068559080739648, 8599063887646576635]
   reactor_core: 3197
@@ -139,19 +141,21 @@ map_id: 1012
 seed: 2038621361
 round: 7
 random_state: [12917254667871916365, 9250091961005733138, 14288931841979358149, 16091592835658840205]
-reinforce_offers:
-- {type: unit, name: phoenix_2x_lv2, unit: phoenix, level: 2, squads: 2, cost: 200}
-- {type: unit, name: sabertooth_2x_lv2, unit: sabertooth, level: 2, squads: 2, cost: 200}
-- {type: unit, name: steel_ball_2x_lv2, unit: steel_ball, level: 2, squads: 2, cost: 200}
-- {type: unit, name: sledgehammer_2x_lv2, unit: sledgehammer, level: 2, squads: 2, cost: 200}
-- {type: supply, name: refund_400, cost: -400}
+mode_state:
+  reinforce:
+    offers:
+    - {type: unit, name: phoenix_2x_lv2, unit: phoenix, level: 2, squads: 2, cost: 200}
+    - {type: unit, name: sabertooth_2x_lv2, unit: sabertooth, level: 2, squads: 2, cost: 200}
+    - {type: unit, name: steel_ball_2x_lv2, unit: steel_ball, level: 2, squads: 2, cost: 200}
+    - {type: unit, name: sledgehammer_2x_lv2, unit: sledgehammer, level: 2, squads: 2, cost: 200}
+    - {type: supply, name: refund_400, cost: -400}
 blue:
   tech_loadout: full
   shop: {buys_remaining: 1, unlocks_remaining: 1, contraptions_remaining: 7}
   random_state: [11398329854704076253, 2588188838420805615, 8713068559080739648, 8599063887646576635]
   reactor_core: 3197
   supply: 1050
-  reinforce_choice: 4
+  reinforce: {choice: 4}
   unlocked_units: [fang, marksman, crawler, void_eye]
   energy_tower_skills: [mass_recruitment]
   tower_strengthen_levels: [1, 1]
@@ -187,7 +191,7 @@ red: {...}
 
 ## 根级共享字段
 
-`round: 0` 的状态段仅包含 `kind`、`round`（为 `0`）、`blue`、`red`（展开态且 `reinforce: true` 时在根级额外包含初始 `reinforce_pool`，独立状态还可在根级携带下方公共头）。`round >= 1` 时根级还承载双方共享的增援随机流与牌面。
+`round: 0` 的状态段仅包含 `kind`、`round`（为 `0`）、`blue`、`red`（展开态且 `reinforce: true` 时在根级额外包含初始 `mode_state.reinforce.pool`，独立状态还可在根级携带下方公共头）。`round >= 1` 时根级还承载双方共享的增援随机流与牌面。
 
 ### 1. 文档头与独立状态公共头
 
@@ -197,7 +201,7 @@ red: {...}
   - `build`：可选字符串（非空），标识规则包兼容构建版本；省略时默认取当前加载 [`ModPack`](../modpack/pack.md#内容指纹与版本匹配) 的 `compat_build`（缺省为 `pack_version`）；严格路径仅接受与当前加载包一致的版本，其他构建或空字符串拒绝（历史版本迁移见 [`migrate.md`](../mechcore/migrate.md)）。
   - `reinforce`：可选布尔值，默认 `true`，意义同 [match.md](match.md)。
   - `max_round`：可选正整数（`>= 1`），决定终局回合上限；省略时按 `map_id` 对应地图预设取值。
-  - `map_id` 与 `seed`：可选整数（置于根级而非阵营下，因为整场战斗与初始增援池由双方共享）。`map_id` 语义同 [layout.md](layout.md#种子与地图)；独立状态的 `seed` 若省略则默认取 `1`（显式 `0` 拒绝），保证 `reinforce_pool` 展开/紧缩双向无损互转及模拟开战均具备确定性种子。
+  - `map_id` 与 `seed`：可选整数（置于根级而非阵营下，因为整场战斗与初始增援池由双方共享）。`map_id` 语义同 [layout.md](layout.md#种子与地图)；独立状态的 `seed` 若省略则默认取 `1`（显式 `0` 拒绝），保证 `mode_state.reinforce.pool` 展开/紧缩双向无损互转及模拟开战均具备确定性种子。
 
 ### 2. 共享随机流与普通增援池
 
@@ -212,28 +216,36 @@ red: {...}
 
 每个 `round >= 1` 状态的根级与双边阵营下各带一个长度固定为 4 的无符号 64 位整数数组 `random_state`（对应 Lua 5.4 xoshiro256 状态字），**且不允许全为 `0`**（全零是该生成器的吸收不动点）。在回合开局态下，`random_state` 记录本回合完成增援发牌与军官交付**之后**、双方开始决策**之前**的断点；只有触发抽牌或发物的规则才会推进相应流状态。
 
-`reinforce_pool` 记录当前回合开局发牌后活跃的普通增援池，支持**规范紧凑形态（差值映射）**与**完整展开形态（全量列表）**两种等价写法（读取器依节点类型无歧义识别，给定根级 `seed` 后两者一一双射无损互转）：
+根级 `reinforce` 是公共开关。共享私有字段放入 `mode_state`，玩家私有字段直接放在 `blue` 和 `red` 下。Document 保留公共字段名，Mode 严格校验其余阵营字段及共享私有字段。标准 1v1 仅使用 `reinforce` 子树，关闭增援时不得声明这些子树。空的私有映射在规范输出中省略。开局选队的 `blue.offers` 和 `red.offers` 独立于增援牌面。
+
+缺省 `mode_state.reinforce.pool` 表示使用种子初始池，显式 `pool: []` 表示池已空。第 0 回合若提供卡池，只接受与种子初始池一致的展开列表。恢复时只解析当前快照，不消耗活跃随机流，不重放已执行的选择或奖励。
+
+`mode_state.reinforce.pool` 记录当前回合开局发牌后活跃的普通增援池，支持**规范紧凑形态（差值映射）**与**完整展开形态（全量列表）**两种等价写法（读取器依节点类型无歧义识别，给定根级 `seed` 后两者一一双射无损互转）：
 
 ```yaml
 # 规范紧凑形态（默认写入，相对于 seed 初始池的集合净差值）：
-reinforce_pool:
-  removed: [fortress.mass_produced]
-  added: [fortress.extended_range]
+mode_state:
+  reinforce:
+    pool:
+      removed: [fortress.mass_produced]
+      added: [fortress.extended_range]
 
 # 完整展开形态（`mechcore format --expanded` 与 `solve` 问题传递，见 solve.md）：
-reinforce_pool: [advanced_power_system, laser_sights, fortress.extended_range]
+mode_state:
+  reinforce:
+    pool: [advanced_power_system, laser_sights, fortress.extended_range]
 ```
 
-- **紧凑形态（默认）**：`removed` 仅列初始池中已被移除的卡牌，`added` 仅列非初始池中新增的卡牌；两者严格互斥、去重且按卡牌 ID 升序排列。为空的列表省略；若 `removed` 与 `added` 均空或 `round == 0`，整个 `reinforce_pool` 键省略。
+- **紧凑形态（默认）**：`removed` 仅列初始池中已被移除的卡牌，`added` 仅列非初始池中新增的卡牌；两者严格互斥、去重且按卡牌 ID 升序排列。为空的列表省略；若 `removed` 与 `added` 均空或 `round == 0`，整个 `mode_state.reinforce.pool` 键省略。
 - **展开形态**：写作按卡牌 ID 升序排列的完整活跃普通增援池卡牌名称列表 `[card_name, ...]`（`round: 0` 为由根级 `seed` 初始化的初始普通增援池，`round >= 1` 等价于 `initial \ removed ∪ added`），适用于 `mechcore format --expanded` 审阅及 [`solve.md`](../mechcore/solve.md#问题表达problem) 的纯 JSON 问题传递。
-- 两种形态均表达集合状态而非操作历史日志；当头文件/公共头 `reinforce: false` 时，所有回合（含 `round == 0`）的 `reinforce_pool` 均省略，根级 `random_state` 也停留在开局初始位置。
-- 回合开局状态已包含本回合的条件池刷新；本回合选用不可重复卡牌后的移池发生在下一轮发牌前；4 级战场技能在相邻下一回合的临时互斥直接由本回合 `reinforce_offers` 推导，不单独记入 `reinforce_pool`。
+- 两种形态均表达集合状态而非操作历史日志；当头文件/公共头 `reinforce: false` 时，所有回合（含 `round == 0`）的 `mode_state.reinforce.pool` 均省略，根级 `random_state` 也停留在开局初始位置。
+- 回合开局状态已包含本回合的条件池刷新；本回合选用不可重复卡牌后的移池发生在下一轮发牌前；4 级战场技能在相邻下一回合的临时互斥直接由本回合 `mode_state.reinforce.offers` 推导，不单独记入 `mode_state.reinforce.pool`。
 
 > **安装器约束**：向真机游戏写入缺少随机流的局部局面时，应跳过 `randomStateData` 写入以保持游戏默认初始化，绝不可写入 `[0, 0, 0, 0]`，否则会导致解析长度/全零异常及后续所有随机抽取锁死在零值。
 
-### 3. 本回合增援牌面 `reinforce_offers`
+### 3. 本回合增援牌面 `mode_state.reinforce.offers`
 
-`reinforce_offers` 在根级列出本回合发放给双方的同一组增援卡牌（按发牌顺序排列），末尾固定附带一项 `supply` 拒绝项，供双方使用同一 0-based 下标分别作出选择。
+`mode_state.reinforce.offers` 在根级列出本回合发放给双方的同一组增援卡牌（按发牌顺序排列），末尾固定附带一项 `supply` 拒绝项，供双方使用同一 0-based 下标分别作出选择。
 
 每项均为显式标注 `type`、`name` 与 `cost` 的结构化映射（`cost: 0` 显式写出；负 `cost` 表示拒绝后获得补给）：
 
@@ -257,7 +269,7 @@ reinforce_pool: [advanced_power_system, laser_sights, fortress.extended_range]
 
 ### 1. 第 0 回合开局状态（`round: 0`）
 
-`state(0)` 尚无棋盘编队、商店或技能面板（展开形态且 `reinforce: true` 时在根级携带初始 `reinforce_pool`），每个阵营包含以下字段：
+`state(0)` 尚无棋盘编队、商店或技能面板（展开形态且 `reinforce: true` 时在根级携带初始 `mode_state.reinforce.pool`），每个阵营包含以下字段：
 
 | 字段 | 要求 | 说明 |
 | --- | --- | --- |
@@ -275,9 +287,9 @@ reinforce_pool: [advanced_power_system, laser_sights, fortress.extended_range]
 - **`reactor_core`**：当前反应堆核心血量。开局后仅在 `round: 0` 受选队 `core_modify` 增减，此后每个常规回合只在战斗结算扣减，不能由回合内决策改动。
 - **`supply`**：该时刻阵营**实际可花费的补给余额**——已经加上本回合收入、扣减/计入了所有已执行购买、升级、回收退款与能量塔技能费用。所有决策合法性校验均直接检查该值。
   - **与原生回放的差异**：原生回放各回合快照中的补给字段记录的是“本回合收入尚未发放前”的结余，转换器按 [match.md](match.md) 重建为本字段。将状态注入真机游戏时，因为 `supply` 已含本回合收入，安装器须同步置位游戏内部的一次性 `IsSpecialSupply` 锁存标志，防止游戏在进入回合时重复发放当回合收入。
-- **`reinforce_choice`**：
-  - 在没有 `reinforce_offers` 的回合**必须省略**；
-  - 在有 `reinforce_offers` 的回合，**段内开局状态省略且禁止显式写出**（读取器打开回合开局时会自动恢复为 `-1`）；**独立状态 / 部署态**下未作出选择时写 `-1`（或省略），选择后写所选条目在 `reinforce_offers` 中的 0-based 下标（选择末尾退款项则等于已发卡牌数）。
+- **`reinforce.choice`**：
+  - 在没有 `mode_state.reinforce.offers` 的回合**必须省略**；
+  - 在有 `mode_state.reinforce.offers` 的回合，**段内开局状态省略且禁止显式写出**（读取器打开回合开局时会自动恢复为 `-1`）；**独立状态 / 部署态**下未作出选择时写 `-1`（或省略），选择后写所选条目在 `mode_state.reinforce.offers` 中的 0-based 下标（选择末尾退款项则等于已发卡牌数）。
 - **`tech_loadout`（仅独立状态）**：声明本阵营可研科技白名单（`"full"` 或按单位分组的 `{unit: [tech, ...]}` 映射）；在段内状态中由 `match` 头文件统一承载。
 - **`unlocked_units`**：商店中已解锁可购买的单位类型列表，使用蛇形英文名，按单位 ID 升序排列。互补的“未解锁列表”及无标准变动的 `MaxUnlockCount` 均不写入。
 - **`shop`（仅独立部署态可选）**：包含 `buys_remaining`、`unlocks_remaining`、`contraptions_remaining` 三个非负整数字段，记录本回合当前剩余限额。
@@ -417,7 +429,7 @@ layout = project(state)
 
 任意合法独立状态（包括部署中任意一步的中间态）都可投影为 `layout` 送入训练场或模拟器，从而实现逐动作粒度的检查与诊断。
 
-1. **直接丢弃（战斗不可见）**：`supply`、`unlocked_units`、`reinforce_offers`、`reinforce_choice`、`reinforce_pool`、根级与双方 `random_state`、`next_index`、`shop`、`recovered` 墓碑、纯经济专家/经济塔行动与技能类蓝图、以及本回合既无滞留物也未释放在场上的技能槽位（含所有仅作用于部署期的 `field_recovery`、`redeployment`、`intensive_training` 释放与冷却计数值）。
+1. **直接丢弃（战斗不可见）**：`supply`、`unlocked_units`、`mode_state.reinforce.offers`、`reinforce.choice`、`mode_state.reinforce.pool`、根级与双方 `random_state`、`next_index`、`shop`、`recovered` 墓碑、纯经济专家/经济塔行动与技能类蓝图、以及本回合既无滞留物也未释放在场上的技能槽位（含所有仅作用于部署期的 `field_recovery`、`redeployment`、`intensive_training` 释放与冷却计数值）。
 2. **映射与透传**：根级 `build`、`seed`、`round` 透传；`map_id` 经模式场景表解析为物理地图 slug 写入 `layout.map`，并按场景席位 `[blue_slot, red_slot]` 将 `blue`/`red` 映射至 `layout.sides.<slot>`（各自携带 `team: blue|red`、`techs`、`constructions`、`contraptions` 与存活编队的位姿、等级、经验条、`source` 及按槽位序穿戴的 `equipments`；若由起止状态投影完整部署，对比开局与终态还会为发生位姿变化的遗留编队生成 `recordPosition`/`recordRotated`）。
 3. **过滤合并转换**：
 
@@ -437,19 +449,19 @@ layout = project(state)
 
 | 集合 / 字段 | 规范排序与形式 |
 | --- | --- |
-| 根级字段顺序 | `kind` → `[build, reinforce, max_round, map_id, seed]`（仅独立态）→ `round` → `random_state` → `reinforce_pool` → `reinforce_offers` → `blue` → `red` |
+| 根级字段顺序 | `kind` → `[build, reinforce, max_round, map_id, seed]`（仅独立态）→ `round` → `random_state` → `mode_state`（`reinforce.pool` → `reinforce.offers`） → `blue` → `red` |
 | `units`、`constructions`、`contraptions`、`battle_skills` | 按 `index` 升序 |
 | `equipments`（阵营未穿戴库存） | 按装备 ID 升序（多重集） |
 | `units[].equipments` | **按穿戴先后槽位序**（槽位 0 在前） |
 | `perks`、`unlocked_units`、`blueprints`、`energy_tower_skills` | 按各自目录 ID 升序（`perks` 为多重集） |
 | `variants`、`techs` | 按单位 ID 升序排列键，各单位名下按改型 / 科技 ID 升序 |
-| `reinforce_pool` | 紧凑态：`removed` / `added` 按卡牌 ID 升序集合；展开态：全量活跃卡牌名列表按卡牌 ID 升序 |
+| `mode_state.reinforce.pool` | 紧凑态：`removed` / `added` 按卡牌 ID 升序集合；展开态：全量活跃卡牌名列表按卡牌 ID 升序 |
 | `battle_skills[].standing` | 护盾按 `(x, y)` 升序；油田按控制点序 |
-| `reinforce_offers` | 保持发牌原序，末尾接 `supply` 退款项 |
+| `mode_state.reinforce.offers` | 保持发牌原序，末尾接 `supply` 退款项 |
 | `tower_strengthen_levels` | `[energy_tower, research_center]`（下标 0 为能量塔，1 为研发中心） |
 
 - 单位经验 `exp` 写作 `current/maximum`，当前经验为 `0` 时省略；
-- 所有可选空列表 / 空映射（`perks`、`variants`、`blueprints`、`energy_tower_skills`、`equipments`、`battle_skills`、`techs`、`constructions`、`contraptions`、`standing`、`reinforce_pool`、`record*`）均在为空时省略；
+- 所有可选空列表 / 空映射（`perks`、`variants`、`blueprints`、`energy_tower_skills`、`equipments`、`battle_skills`、`techs`、`constructions`、`contraptions`、`standing`、`record*`）均在为空时省略；
 - 数值格式与行内折叠遵循 [match.md](match.md#规范形式) 的统一三条拼写规则（列表项与全标量映射写作单行 flow 样式）。
 
 ### 2. 跨字段不变式
@@ -458,7 +470,7 @@ layout = project(state)
 - `state(0)` 中双方 `reactor_core` 必须 `> 0`；独立状态 `max_round` 若写出必须 `>= 1`；
 - 所有出现的 `random_state` 均须恰好为 4 个 `u64` 且不可全为 `0`；
 - `tower_strengthen_levels` 存在时必须对应 2 座基础设施，且每项强化等级在 `0..=4`；
-- `reinforce_choice` 与 `reinforce_offers` 严格一致：无牌面回合不得有 `reinforce_choice`，段内开局不得显式写 `reinforce_choice`，已选下标须落在 `0..offers.len()`；
+- `reinforce.choice` 与 `mode_state.reinforce.offers` 严格一致：无牌面回合不得有 `reinforce.choice`，段内开局不得显式写 `reinforce.choice`，已选下标须落在 `0..offers.len()`；
 - `recovered: true` 的墓碑编队仅限部署态出现，且不得残留位置、朝向、经验、穿戴装备或 `travelling` 标记。
 
 ---
@@ -477,8 +489,8 @@ layout = project(state)
 | `NewUnitData.RoundCount`, `SellSupply` | 可完全由购入时机与 `value` 推导 |
 | `ConstructionSnapshotData.durability` | 各段惰性冗余项，不参与状态转移 |
 | `matchDatas.teamRanks` | 席位显示序，无规则读取 |
-| `matchDatas.poolOPs` | 已由集合净差值 `reinforce_pool` 替代 |
-| `matchDatas.RoundExcludeReinforce` | 下一回合 4 级技能临时互斥可由本回合 `reinforce_offers` 直接推知 |
+| `matchDatas.poolOPs` | 已由集合净差值 `mode_state.reinforce.pool` 替代 |
+| `matchDatas.RoundExcludeReinforce` | 下一回合 4 级技能临时互斥可由本回合 `mode_state.reinforce.offers` 直接推知 |
 
 ---
 
