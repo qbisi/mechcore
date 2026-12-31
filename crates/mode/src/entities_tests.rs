@@ -102,24 +102,23 @@ fn sandbox_mode_with_variants() -> StandardMode {
             },
         );
     }
+    let pool = [
+        "tactical_officer",
+        "command_officer",
+        "range_optic",
+        "vital_core",
+    ];
     mode.scripts.insert(
         "mode.star".into(),
-        mechcore_modpack::testing::test_pool_script(
-            &["command_officer"],
-            &[
-                "tactical_officer",
-                "command_officer",
-                "range_optic",
-                "vital_core",
-            ],
-        ),
+        mechcore_modpack::testing::test_pool_script(&["command_officer"], &pool),
+    );
+    pack.aliases.variants.insert(
+        "sniper".into(),
+        [("old_elite".into(), "elite".into())].into(),
     );
     pack.aliases
-        .legacy_specialists
-        .insert("old_elite_sniper".to_owned(), "sniper.elite".to_owned());
-    pack.aliases
         .perks
-        .insert("old_tactical".to_owned(), "tactical_officer".to_owned());
+        .insert("old_tactical".into(), "tactical_officer".into());
     let compiled = pack.try_compiled_rules().unwrap();
     StandardMode::from_compiled_rules(compiled).unwrap()
 }
@@ -252,7 +251,7 @@ round: 2
 random_state: [1, 2, 3, 4]
 reinforce_offers:
 - {type: officer, name: old_tactical, cost: 999}
-- {type: officer, name: old_elite_sniper, cost: 999}
+- {type: officer, name: sniper.old_elite, cost: 999}
 - {type: supply, name: refund_50, cost: -50}
 blue:
   random_state: [1, 2, 3, 4]
@@ -261,7 +260,7 @@ blue:
   unlocked_units: [sniper]
   tower_strengthen_levels: [0, 0]
   next_index: {unit: 1, contraption: 0}
-  officers: [old_tactical, old_elite_sniper]
+  officers: [old_tactical, sniper.old_elite]
   units:
   - {name: sniper, index: 0, value: 100, position: {x: 0, y: -120}}
 red:
@@ -280,7 +279,7 @@ round: 2
 blue:
 - {type: choose_reinforce_item, index: 0, name: old_tactical}
 red:
-- {type: choose_reinforce_item, index: 1, name: old_elite_sniper}
+- {type: choose_reinforce_item, index: 1, name: sniper.old_elite}
 ";
     let (migrated, report) = migrate::migrate_match_turn_with_report(&mode, legacy_match, Some(2))
         .expect("legacy match migrates");
@@ -298,7 +297,7 @@ red:
         report
             .aliases_applied
             .iter()
-            .any(|a| a.namespace == "legacy_specialists" && a.from == "old_elite_sniper")
+            .any(|a| a.namespace == "variants" && a.from == "old_elite" && a.to == "elite")
     );
 
     let yaml = migrated
@@ -310,7 +309,7 @@ red:
     assert!(!yaml.contains("officers:"));
 
     let conflict = std::str::from_utf8(legacy_match).unwrap().replace(
-        "  officers: [old_tactical, old_elite_sniper]",
+        "  officers: [old_tactical, sniper.old_elite]",
         "  officers: [old_tactical]\n  perks: [tactical_officer]",
     );
     let err =
@@ -322,7 +321,7 @@ red:
 
     let unknown = std::str::from_utf8(legacy_match)
         .unwrap()
-        .replace("old_elite_sniper", "deleted_officer_xyz");
+        .replace("sniper.old_elite", "deleted_officer_xyz");
     let err =
         migrate::migrate_match_turn_with_report(&mode, unknown.as_bytes(), Some(2)).unwrap_err();
     assert!(err.contains("round 2"), "{err}");

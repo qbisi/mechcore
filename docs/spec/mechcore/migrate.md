@@ -85,7 +85,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 
 规则包通过 [`ModPack` v2](../modpack/pack.md) 中两项跨版本兼容机制承接历史文档：
 
-1. **实体别名表（`compat/aliases.yaml`）**：按中性实体命名空间（`units`、`technologies`、`variants`、`equipments`、`perks`、`legacy_specialists`、`tactics`、`structures`、`contraptions`、`facility_upgrades`、`facility_actions`、`starters`）记录历史蛇形英文名到当前规则包规范名（含旧扁平专家名向 `<unit>.<variant>` 的迁移映射）的转换（支持传递链归约）。普通当前版本严格解析不启用别名，仅在 `migrate` 以及 `convert` / `mechcore-engine` 读取旧版本文档时触发映射。
+1. **实体别名表（`compat/aliases.yaml`）**：按中性实体命名空间（`units`、`technologies`、`variants`、`equipments`、`perks`、`tactics`、`structures`、`contraptions`、`facility_upgrades`、`facility_actions`、`starters`）记录历史蛇形英文名到当前规则包规范名的转换（支持传递链归约）。普通当前版本严格解析不启用别名，仅在 `migrate` 以及 `convert` / `mechcore-engine` 读取旧版本文档时触发映射。
 2. **退役增援卡标记（`modes/<mode>/reinforcements.yaml` 中 `unit_cards[].retired: true`）**：保留已从当前版本正常 1v1 增援发牌池移除、但机制与效果仍可在当前引擎执行的退役单位增援卡。这些条目保留于规则目录与命名表中，使历史残局中的 `mode_state.reinforce.offers`、`choose_reinforce_item` 与已持有实体继续合法运行，但**绝不进入**当前版本的正常 1v1 发牌池（`Dealer`）。
 
 ---

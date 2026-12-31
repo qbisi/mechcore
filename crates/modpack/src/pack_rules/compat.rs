@@ -101,10 +101,6 @@ pub struct AliasesCatalog {
     pub equipments: BTreeMap<String, String>,
     #[serde(default)]
     pub perks: BTreeMap<String, String>,
-    /// Legacy flat specialist slugs mapped to canonical perk slugs or
-    /// `<unit>.<variant>` references for historical document migration.
-    #[serde(default)]
-    pub legacy_specialists: BTreeMap<String, String>,
     #[serde(default)]
     pub tactics: BTreeMap<String, String>,
     #[serde(default)]
@@ -149,21 +145,6 @@ impl AliasesCatalog {
     #[must_use]
     pub fn perk<'a>(&'a self, name: &'a str) -> &'a str {
         self.perks.get(name).map_or(name, String::as_str)
-    }
-
-    #[must_use]
-    pub fn legacy_specialist<'a>(&'a self, name: &'a str) -> &'a str {
-        self.perks
-            .get(name)
-            .or_else(|| self.legacy_specialists.get(name))
-            .map_or(name, String::as_str)
-    }
-
-    /// Resolves a historical officer/specialist alias to its current perk slug
-    /// or `<unit>.<variant>` reference.
-    #[must_use]
-    pub fn officer<'a>(&'a self, name: &'a str) -> &'a str {
-        self.legacy_specialist(name)
     }
 
     #[must_use]
