@@ -1,6 +1,0 @@
-card:
-  supply: 0
-filter:
-  units: [fang]
-effects:
-  - {type: stat_modifiers, damage_rate: 0.5, move_speed_add: 3, attack_range_add: -15}

@@ -9,7 +9,8 @@ round: 6
 sides:
   north:
     team: red
-    modifiers: [fortified_hacker]
+    variants:
+      hacker: [fortified]
     techs:
       marksman: [quick_reload]
       hacker: [range_enhancement, multi_control]

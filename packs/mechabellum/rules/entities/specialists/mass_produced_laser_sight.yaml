@@ -1,4 +1,0 @@
-card:
-  supply: 100
-grants:
-  - {on: acquire, equipment: basic_laser_sight, count: 3}

@@ -21,8 +21,8 @@ use mechcore_document::{
 };
 use mechcore_modpack::CompiledRules;
 use mechcore_modpack::pack_rules::{
-    CardEconomy, Effect, FacilityUpgradeSpec, PackRules, ReinforcementCardSpec, ScalarOrByLevel,
-    SpecialistEconomySpec, SpecialistSpec, StarterSpec, StatModifiersEffect, StructureSpec,
+    Effect, FacilityUpgradeSpec, OpeningSpecialistSpec, PackRules, PerkEconomySpec, PerkSpec,
+    ReinforcementCardSpec, ScalarOrByLevel, StarterSpec, StatModifiersEffect, StructureSpec,
 };
 
 use super::StandardMode;
@@ -44,11 +44,12 @@ fn add_opening_and_reinforcement_variety(rules: &mut PackRules) {
     let scout = rules.units["trooper"].clone();
     rules.units.insert("scout".to_owned(), scout);
     for idx in 1..=7 {
-        rules.specialists.insert(
-            format!("open_spec_{idx}"),
-            SpecialistSpec {
-                opening_core_hp: Some(0),
-                card: None,
+        let slug = format!("open_spec_{idx}");
+        rules.perks.insert(
+            slug.clone(),
+            PerkSpec {
+                core_hp_delta: Some(0),
+                supply: None,
                 economy: None,
                 grants: Vec::new(),
                 filter: None,
@@ -56,6 +57,13 @@ fn add_opening_and_reinforcement_variety(rules: &mut PackRules) {
                 effects: Vec::new(),
             },
         );
+        rules
+            .modes
+            .get_mut("standard_1v1")
+            .unwrap()
+            .opening
+            .specialists
+            .insert(slug, OpeningSpecialistSpec::default());
     }
     let mode = rules.modes.get_mut("standard_1v1").unwrap();
     for (idx, (u1, u2)) in [
@@ -107,11 +115,11 @@ fn rich_sandbox_mode() -> Arc<StandardMode> {
     // Add a second starter, two mutually exclusive specialist cards, a non-repeatable
     // officer, and an upgrade chain (tier 1 -> tier 2) so all mode paths exercise
     // cleanly in memory.
-    rules.specialists.insert(
+    rules.perks.insert(
         "group_alpha".to_owned(),
-        SpecialistSpec {
-            opening_core_hp: None,
-            card: Some(CardEconomy { supply: 50 }),
+        PerkSpec {
+            core_hp_delta: None,
+            supply: Some(50),
             economy: None,
             grants: Vec::new(),
             filter: None,
@@ -119,11 +127,11 @@ fn rich_sandbox_mode() -> Arc<StandardMode> {
             effects: Vec::new(),
         },
     );
-    rules.specialists.insert(
+    rules.perks.insert(
         "group_beta".to_owned(),
-        SpecialistSpec {
-            opening_core_hp: None,
-            card: Some(CardEconomy { supply: 50 }),
+        PerkSpec {
+            core_hp_delta: None,
+            supply: Some(50),
             economy: None,
             grants: Vec::new(),
             filter: None,
@@ -131,14 +139,14 @@ fn rich_sandbox_mode() -> Arc<StandardMode> {
             effects: Vec::new(),
         },
     );
-    rules.specialists.insert(
+    rules.perks.insert(
         "slot_expander".to_owned(),
-        SpecialistSpec {
-            opening_core_hp: Some(0),
-            card: None,
-            economy: Some(SpecialistEconomySpec {
+        PerkSpec {
+            core_hp_delta: None,
+            supply: Some(0),
+            economy: Some(PerkEconomySpec {
                 equipment_slots: 1,
-                ..SpecialistEconomySpec::default()
+                ..PerkEconomySpec::default()
             }),
             grants: Vec::new(),
             filter: None,
@@ -198,12 +206,12 @@ fn build_r1_match(mode: &StandardMode, seed: i32) -> (Match, PoolDelta, SideStat
         specialist: pick.specialist,
     };
     let r1_blue = transition::predict(mode, 0, &before, &[r0_action], false, None, None).unwrap();
-    assert_eq!(r1_blue.officers, vec![pick.specialist]);
+    assert_eq!(r1_blue.perks, vec![pick.specialist]);
     assert_ne!(r1_blue.units.len(), 0);
 
     let initial = reinforcement::initial_members(mode, seed).unwrap();
-    let alpha = mode.rules.ids.specialists["group_alpha"];
-    let beta = mode.rules.ids.specialists["group_beta"];
+    let alpha = mode.rules.ids.perks["group_alpha"];
+    let beta = mode.rules.ids.perks["group_beta"];
     let (in_pool, out_pool) = if initial.contains(&alpha) {
         (alpha, beta)
     } else {
@@ -408,9 +416,9 @@ fn match_and_standalone_compact_expanded_roundtrip() {
 fn fail_closed_pool_group_and_officer_duplication() {
     let mode = rich_sandbox_mode();
     let seed = 42;
-    let alpha = mode.rules.ids.specialists["group_alpha"];
-    let beta = mode.rules.ids.specialists["group_beta"];
-    let tactical = mode.rules.ids.specialists["tactical_officer"];
+    let alpha = mode.rules.ids.perks["group_alpha"];
+    let beta = mode.rules.ids.perks["group_beta"];
+    let tactical = mode.rules.ids.perks["tactical_officer"];
 
     let mut conflict = reinforcement::initial_members(&mode, seed).unwrap();
     for card in [alpha, beta] {
@@ -422,7 +430,7 @@ fn fail_closed_pool_group_and_officer_duplication() {
     assert!(reinforcement::compact_pool(&mode, seed, &conflict).is_err());
 
     let dup_officer = SideState {
-        officers: vec![tactical, tactical],
+        perks: vec![tactical, tactical],
         ..SideState::default()
     };
     assert!(
@@ -435,7 +443,7 @@ fn fail_closed_pool_group_and_officer_duplication() {
 #[test]
 fn fail_closed_deployer_preserves_state_on_illegal_actions() {
     let mode = rich_sandbox_mode();
-    let tactical = mode.rules.ids.specialists["tactical_officer"];
+    let tactical = mode.rules.ids.perks["tactical_officer"];
     let tier_two = mode.rules.ids.facility_upgrades["tier_two"];
     let sniper = mode.rules.unit_id_from_type("sniper").unwrap();
     let offers = Offers {
@@ -846,11 +854,11 @@ fn multi_mode_fail_closed_and_mode_vs_layout_boundary() {
     let map = rich.resolve_1v1_map(None).unwrap();
     let range_id = rich.rules.names.equipment.id("range_optic").unwrap();
     let vital_id = rich.rules.names.equipment.id("vital_core").unwrap();
-    let expander_id = rich.rules.ids.specialists["slot_expander"];
-    let supply_id = rich.rules.ids.specialists["supply_officer"];
-    let tactical_id = rich.rules.ids.specialists["tactical_officer"];
+    let expander_id = rich.rules.ids.perks["slot_expander"];
+    let supply_id = rich.rules.ids.perks["supply_officer"];
+    let tactical_id = rich.rules.ids.perks["tactical_officer"];
     let mut state = SideState {
-        officers: vec![supply_id, tactical_id],
+        perks: vec![supply_id, tactical_id],
         units: vec![StateUnit {
             type_name: "sniper".into(),
             index: 0,
@@ -873,7 +881,7 @@ fn multi_mode_fail_closed_and_mode_vs_layout_boundary() {
             .unwrap_err()
             .contains("exceeding")
     );
-    state.officers.push(expander_id);
+    state.perks.push(expander_id);
     assert!(check_side_board(&rich, &state, false).is_ok());
     assert!(check_flank_round(&state, 1, &map, false).is_err());
     assert!(check_flank_round(&state, 2, &map, false).is_ok());

@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, attack_enhancement_ii, enhanced_range, extended_range_sledgehammer, high_mobility]
+    modifiers: [advanced_offensive_tactics, attack_enhancement_ii, enhanced_range, high_mobility]
+    variants:
+      sledgehammer: [extended_range]
     units:
     - {name: sledgehammer, index: 0, position: {x: -245, y: -210}, level: 4, exp: 5837/5837, equipments: [dominion_core]}
     - {name: rhino, index: 1, position: {x: 155, y: -195}, level: 2, source: delivered}
@@ -21,7 +23,9 @@ sides:
     - {name: incendiary_bomb, positions: [{x: 10, y: 40}, {x: -118, y: -15}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, attack_enhancement_ii, high_mobility, improved_phoenix]
+    modifiers: [advanced_missile_device, attack_enhancement_ii, high_mobility]
+    variants:
+      phoenix: [improved]
     techs:
       phoenix: [energy_shield]
     units:

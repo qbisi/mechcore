@@ -1,7 +1,7 @@
 use mechcore_frame::{EventPayload, ObjectKind, ObjectRef, ShieldRoundPolicy, ShieldSourceKind};
 use mechcore_modpack::pack_rules::{
     DamageRuleAction, DamageRuleEffect, DamageRuleGuard, DamageRuleTrigger, Effect,
-    EffectSkillScope, ScalarOrByLevel, ShieldEffect, SpecialistSpec, StatModifiersEffect,
+    EffectSkillScope, PerkSpec, ScalarOrByLevel, ShieldEffect, StatModifiersEffect,
 };
 
 use crate::{
@@ -187,11 +187,11 @@ fn carried_barrier_tracks_host_recovers_after_delay_and_overrides_tech() {
 fn shield_contraption_scales_with_specialist_and_retains_surviving_index() {
     let mut draft = PackDraft::sandbox();
     draft.rules_mut(|rules| {
-        rules.specialists.insert(
+        rules.perks.insert(
             "shield_booster".to_owned(),
-            SpecialistSpec {
-                opening_core_hp: None,
-                card: None,
+            PerkSpec {
+                core_hp_delta: None,
+                supply: Some(0),
                 economy: None,
                 grants: Vec::new(),
                 filter: None,

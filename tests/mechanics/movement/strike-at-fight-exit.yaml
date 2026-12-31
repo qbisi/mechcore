@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, improved_sandworm, quick_teleport]
+    modifiers: [advanced_offensive_tactics, quick_teleport]
+    variants:
+      sandworm: [improved]
     techs:
       sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
     units:
@@ -20,7 +22,9 @@ sides:
     - {name: ion_blast, positions: [{x: -25, y: 240}, {x: -188, y: 163}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, defense_enhancement_ii, fortified_farseer]
+    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, defense_enhancement_ii]
+    variants:
+      farseer: [fortified]
     techs:
       farseer: [burst_mode, electromagnetic_explosion, aerial_specialization, missile_interceptor, range_enhancement, photon_emission, scanning_radar]
     units:

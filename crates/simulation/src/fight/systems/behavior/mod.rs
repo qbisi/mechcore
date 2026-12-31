@@ -130,7 +130,10 @@ impl BehaviorInstance {
     }
 
     const fn affected_by_emp(&self) -> bool {
-        matches!(self.source_kind, RuleSourceKind::Technology) && !self.emp_immune
+        matches!(
+            self.source_kind,
+            RuleSourceKind::Technology | RuleSourceKind::Variant
+        ) && !self.emp_immune
     }
 
     fn scaled_count(&self, state: usize) -> i32 {
@@ -788,7 +791,9 @@ impl Simulation {
         for idx in 0..count {
             let inst = &self.behaviors.instances[&unit_id][idx];
             if inst.is_active()
-                || (skip_tech && matches!(inst.source_kind, RuleSourceKind::Technology))
+                || (skip_tech
+                    && (matches!(inst.source_kind, RuleSourceKind::Technology)
+                        || (inst.source_kind == RuleSourceKind::Variant && !inst.emp_immune)))
                 || phase_filter.is_some_and(|phase| inst.machine.start_phase != phase)
             {
                 continue;
@@ -1687,6 +1692,7 @@ impl Simulation {
     pub(in crate::fight) fn on_behaviors_tech_overlay_boundary(
         &mut self,
         unit_id: u64,
+        source_kind: RuleSourceKind,
         source_id: i32,
         before_apply: bool,
     ) -> Result<()> {
@@ -1702,7 +1708,7 @@ impl Simulation {
         for idx in 0..count {
             let matches = {
                 let inst = &self.behaviors.instances[&unit_id][idx];
-                inst.source_kind == RuleSourceKind::Technology && inst.source_id == source_id
+                inst.source_kind == source_kind && inst.source_id == source_id
             };
             if matches {
                 let _ = self.dispatch_behavior_hook_for_instance(
@@ -2485,6 +2491,10 @@ impl Simulation {
                     .technology_key(uid, inst.source_id)
                     .map(str::to_owned)
             }
+            RuleSourceKind::Variant => self
+                .rules
+                .variant_ref_key(inst.source_id)
+                .map(str::to_owned),
             RuleSourceKind::Equipment => {
                 self.rules.equipment_key(inst.source_id).map(str::to_owned)
             }

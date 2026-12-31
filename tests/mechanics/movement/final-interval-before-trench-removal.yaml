@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, enhanced_range, mass_produced_sabertooth, quick_teleport]
+    modifiers: [advanced_missile_device, enhanced_range, quick_teleport]
+    variants:
+      sabertooth: [mass_produced]
     techs:
       sabertooth: [doubleshot, missile_interceptor, field_entrenchment, range_enhancement, field_maintenance, secondary_armament, anti_air_missile]
     units:

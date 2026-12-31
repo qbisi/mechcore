@@ -1,0 +1,8 @@
+core_hp_delta: 0
+grants:
+  - every_round: true
+    random_equipment:
+      - basic_amplifying_core
+      - basic_laser_sight
+      - basic_fire_control_system
+      - basic_heavy_armor

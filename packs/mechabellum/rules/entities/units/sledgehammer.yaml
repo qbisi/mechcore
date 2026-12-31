@@ -86,3 +86,24 @@ technologies:
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
+variants:
+  elite:
+    supply: 0
+    economy:
+      shop_unit_level: 2
+  extended_range:
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.2, damage_rate: -0.2, attack_range_add: 30}
+  improved:
+    supply: 0
+    economy:
+      unit_supply: 50
+    effects:
+      - {type: stat_modifiers, damage_rate: 1, move_speed_add: 3}
+  mass_produced:
+    supply: 0
+    economy:
+      unit_supply: -100
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.3, damage_rate: -0.3}

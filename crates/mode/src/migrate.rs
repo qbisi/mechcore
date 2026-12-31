@@ -758,19 +758,19 @@ fn parse_migrated_opening_side(
                 format!("round 0 `{side_name}.offers[{idx}]` is missing `specialist`")
             })?;
         let team_name = resolve_advance_team_alias(team_raw, aliases, mode, collector);
-        let specialist_name = aliases.officer(specialist_raw);
-        collector.record_alias("officers", specialist_raw, specialist_name);
+        let specialist_name = aliases.perk(specialist_raw);
+        collector.record_alias("perks", specialist_raw, specialist_name);
         let team = mode.name_refs.teams.id(&team_name).ok_or_else(|| {
             format!("round 0 `{side_name}.offers[{idx}]`: unknown opening team {team_name:?}")
         })?;
         let specialist = mode
             .rules
             .names
-            .officers
+            .perks
             .id(specialist_name)
             .ok_or_else(|| {
                 format!(
-                    "round 0 `{side_name}.offers[{idx}]`: unknown specialist {specialist_name:?}"
+                    "round 0 `{side_name}.offers[{idx}]`: unknown opening specialist perk {specialist_name:?}"
                 )
             })?;
         let offer = OpeningOffer { team, specialist };
@@ -1060,23 +1060,89 @@ fn validate_technology(
 }
 
 // ============================================================================
-// Raw YAML value rewriting (aliases, exp refresh, offers refresh, pool projection)
+// Raw YAML value rewriting (entity-name translation vs field-shape migration)
 // ============================================================================
 
-fn map_ordinary_card<'a>(aliases: &'a AliasesCatalog, name: &'a str) -> (&'static str, &'a str) {
-    let mapped = aliases.officer(name);
-    if mapped != name {
-        return ("officers", mapped);
+enum ResolvedOfficerEntity {
+    Perk(String),
+    Variant {
+        unit: String,
+        variant: String,
+        full_ref: String,
+    },
+    Unknown(String),
+}
+
+/// Pure entity-name translation for a perk or unit-variant reference (legacy
+/// flat specialist slug or `<unit>.<variant>`), separated from structural
+/// field-position changes (`officers` -> `perks` / `variants`; Task 15 owns
+/// `mode_state.reinforce` and `reinforce.choice` field moves).
+fn resolve_perk_or_variant_entity(
+    raw: &str,
+    rules: &CompiledRules,
+    aliases: &AliasesCatalog,
+    collector: &mut ReportCollector,
+) -> ResolvedOfficerEntity {
+    let mapped = if aliases.perk(raw) != raw {
+        let to = aliases.perk(raw);
+        collector.record_alias("perks", raw, to);
+        to
+    } else if aliases.legacy_specialist(raw) != raw {
+        let to = aliases.legacy_specialist(raw);
+        collector.record_alias("legacy_specialists", raw, to);
+        to
+    } else {
+        raw
+    };
+
+    if let Some((unit_raw, var_raw)) = mechcore_modpack::pack_rules::parse_variant_ref(mapped) {
+        let mapped_unit = aliases.unit(unit_raw);
+        if mapped_unit != unit_raw {
+            collector.record_alias("units", unit_raw, mapped_unit);
+        }
+        let mapped_var = aliases.variant(mapped_unit, var_raw);
+        if mapped_var != var_raw {
+            collector.record_alias("variants", var_raw, mapped_var);
+        }
+        let full_ref = mechcore_modpack::pack_rules::format_variant_ref(mapped_unit, mapped_var);
+        if let Some((unit_key, variant_key, _)) = rules.rules.variant_by_ref(&full_ref) {
+            return ResolvedOfficerEntity::Variant {
+                unit: unit_key.to_owned(),
+                variant: variant_key.to_owned(),
+                full_ref,
+            };
+        }
+        return ResolvedOfficerEntity::Unknown(full_ref);
     }
-    let mapped = aliases.equipment(name);
-    if mapped != name {
-        return ("equipments", mapped);
+
+    if rules.rules.perks.contains_key(mapped) {
+        return ResolvedOfficerEntity::Perk(mapped.to_owned());
     }
-    let mapped = aliases.commander_skill(name);
-    if mapped != name {
-        return ("commander_skills", mapped);
+    ResolvedOfficerEntity::Unknown(mapped.to_owned())
+}
+
+fn map_ordinary_card_name(
+    rules: &CompiledRules,
+    aliases: &AliasesCatalog,
+    name: &str,
+    collector: &mut ReportCollector,
+) -> String {
+    match resolve_perk_or_variant_entity(name, rules, aliases, collector) {
+        ResolvedOfficerEntity::Perk(mapped) => return mapped,
+        ResolvedOfficerEntity::Variant { full_ref, .. } => return full_ref,
+        ResolvedOfficerEntity::Unknown(_) => {}
     }
-    ("", name)
+    let mapped_eq = aliases.equipment(name);
+    if mapped_eq != name {
+        collector.record_alias("equipments", name, mapped_eq);
+        return mapped_eq.to_owned();
+    }
+    let mapped_skill = aliases.commander_skill(name);
+    if mapped_skill != name {
+        collector.record_alias("commander_skills", name, mapped_skill);
+        return mapped_skill.to_owned();
+    }
+    name.to_owned()
 }
 
 fn rewrite_round_state_segment(
@@ -1104,21 +1170,34 @@ fn rewrite_round_state_segment(
         None
     };
 
-    // Rewrite reinforce_offers names & refresh prices against current mode + retired cards.
+    // Rewrite reinforce_offers names, types (`officer` -> `perk`/`variant`), & prices.
     if let Some(offers) = root
         .get_mut("reinforce_offers")
         .and_then(Value::as_sequence_mut)
     {
-        for offer in offers {
+        for (idx, offer) in offers.iter_mut().enumerate() {
             if let Some(offer_map) = offer.as_mapping_mut() {
-                rewrite_offer_entry(offer_map, round, mode, aliases, collector);
+                rewrite_offer_entry(
+                    &format!("round {round} reinforce_offers[{idx}]"),
+                    offer_map,
+                    round,
+                    mode,
+                    aliases,
+                    collector,
+                )?;
             }
         }
     }
 
     for side in ["blue", "red"] {
         if let Some(side_map) = root.get_mut(side).and_then(Value::as_mapping_mut) {
-            rewrite_state_side(side_map, &mode.rules, aliases, collector);
+            rewrite_state_side(
+                &format!("round {round} {side}"),
+                side_map,
+                &mode.rules,
+                aliases,
+                collector,
+            )?;
         }
     }
 
@@ -1138,11 +1217,8 @@ fn project_raw_reinforce_pool(
             let name = item
                 .as_str()
                 .ok_or("reinforce_pool card entry must be a string")?;
-            let (namespace, mapped) = map_ordinary_card(aliases, name);
-            if !namespace.is_empty() {
-                collector.record_alias(namespace, name, mapped);
-            }
-            if let Some(id) = ordinary_card_id(&mode.rules, mapped) {
+            let mapped = map_ordinary_card_name(&mode.rules, aliases, name, collector);
+            if let Some(id) = ordinary_card_id(&mode.rules, &mapped) {
                 ids.push(id);
             }
         }
@@ -1180,30 +1256,23 @@ fn ordinary_card_id(rules: &CompiledRules, name: &str) -> Option<i32> {
 }
 
 fn rewrite_offer_entry(
+    path: &str,
     offer: &mut Mapping,
     round: i32,
     mode: &StandardMode,
     aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
-) {
+) -> Result<(), String> {
     let kind = offer.get("type").and_then(Value::as_str).map(str::to_owned);
     match kind.as_deref() {
-        Some("officer") => {
-            rewrite_string_field(
-                offer,
-                "name",
-                "officers",
-                aliases,
-                AliasesCatalog::officer,
-                collector,
-            );
-            if let Some(name) = offer.get("name").and_then(Value::as_str)
-                && let Some(id) = mode.rules.names.officers.id(name)
-                && let Some(cost) = mode.economy.card(id)
-            {
-                offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
-            }
-        }
+        Some("officer" | "perk" | "variant") => rewrite_officer_like_offer(
+            path,
+            kind.as_deref().unwrap_or(""),
+            offer,
+            mode,
+            aliases,
+            collector,
+        )?,
         Some("equipment") => {
             rewrite_string_field(
                 offer,
@@ -1213,12 +1282,7 @@ fn rewrite_offer_entry(
                 AliasesCatalog::equipment,
                 collector,
             );
-            if let Some(name) = offer.get("name").and_then(Value::as_str)
-                && let Some(id) = mode.rules.names.equipment.id(name)
-                && let Some(cost) = mode.economy.card(id)
-            {
-                offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
-            }
+            refresh_offer_cost(offer, mode, |name| mode.rules.names.equipment.id(name));
         }
         Some("commander_skill") => {
             rewrite_string_field(
@@ -1229,12 +1293,9 @@ fn rewrite_offer_entry(
                 AliasesCatalog::commander_skill,
                 collector,
             );
-            if let Some(name) = offer.get("name").and_then(Value::as_str)
-                && let Some(id) = mode.rules.names.commander_skills.id(name)
-                && let Some(cost) = mode.economy.card(id)
-            {
-                offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
-            }
+            refresh_offer_cost(offer, mode, |name| {
+                mode.rules.names.commander_skills.id(name)
+            });
         }
         Some("unit") => {
             rewrite_string_field(
@@ -1264,18 +1325,74 @@ fn rewrite_offer_entry(
         }
         _ => {}
     }
+    Ok(())
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "sequentially rewrites each named field of one side state"
-)]
+fn refresh_offer_cost(
+    offer: &mut Mapping,
+    mode: &StandardMode,
+    lookup_id: impl FnOnce(&str) -> Option<i32>,
+) {
+    if let Some(name) = offer.get("name").and_then(Value::as_str)
+        && let Some(id) = lookup_id(name)
+        && let Some(cost) = mode.economy.card(id)
+    {
+        offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
+    }
+}
+
+fn rewrite_officer_like_offer(
+    path: &str,
+    kind: &str,
+    offer: &mut Mapping,
+    mode: &StandardMode,
+    aliases: &AliasesCatalog,
+    collector: &mut ReportCollector,
+) -> Result<(), String> {
+    let raw_name = offer
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{path}: {kind} offer is missing `name`"))?
+        .to_owned();
+    match (
+        kind,
+        resolve_perk_or_variant_entity(&raw_name, &mode.rules, aliases, collector),
+    ) {
+        ("officer" | "perk", ResolvedOfficerEntity::Perk(slug)) => {
+            offer.insert(Value::String("type".into()), Value::String("perk".into()));
+            offer.insert(Value::String("name".into()), Value::String(slug));
+            refresh_offer_cost(offer, mode, |name| mode.rules.names.perks.id(name));
+            Ok(())
+        }
+        ("officer" | "variant", ResolvedOfficerEntity::Variant { full_ref, .. }) => {
+            offer.insert(
+                Value::String("type".into()),
+                Value::String("variant".into()),
+            );
+            offer.insert(Value::String("name".into()), Value::String(full_ref));
+            refresh_offer_cost(offer, mode, |name| mode.rules.names.officers.id(name));
+            Ok(())
+        }
+        ("perk", ResolvedOfficerEntity::Variant { full_ref, .. }) => Err(format!(
+            "{path}: perk offer names unit variant {full_ref:?}; expected type `variant`"
+        )),
+        ("variant", ResolvedOfficerEntity::Perk(slug)) => Err(format!(
+            "{path}: variant offer names global perk {slug:?}; expected type `perk`"
+        )),
+        (_, ResolvedOfficerEntity::Unknown(name)) => Err(format!(
+            "{path}: cannot migrate unknown or retired {kind} offer {name:?}"
+        )),
+        _ => unreachable!("caller restricts kind to officer, perk, or variant"),
+    }
+}
+
 fn rewrite_state_side(
+    path: &str,
     side: &mut Mapping,
     rules: &CompiledRules,
     aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
-) {
+) -> Result<(), String> {
     rewrite_string_seq(
         side,
         "unlocked_units",
@@ -1308,14 +1425,7 @@ fn rewrite_state_side(
         AliasesCatalog::equipment,
         collector,
     );
-    rewrite_string_seq(
-        side,
-        "officers",
-        "officers",
-        aliases,
-        AliasesCatalog::officer,
-        collector,
-    );
+    migrate_side_perks_and_variants(path, side, rules, aliases, collector)?;
     rewrite_techs_map(side, aliases, collector);
     if let Some(skills) = side
         .get_mut("battle_skills")
@@ -1361,6 +1471,183 @@ fn rewrite_state_side(
     if let Some(contraptions) = side.get_mut("contraptions") {
         rewrite_contraptions_seq(contraptions, aliases, collector);
     }
+    Ok(())
+}
+
+/// Migrates a side's legacy `officers` list into `perks` + `variants`, or
+/// alias-rewrites modern `perks` + `variants`, refusing conflicts and
+/// unmappable identities with concrete field paths.
+fn migrate_side_perks_and_variants(
+    path: &str,
+    side: &mut Mapping,
+    rules: &CompiledRules,
+    aliases: &AliasesCatalog,
+    collector: &mut ReportCollector,
+) -> Result<(), String> {
+    let has_legacy = side.contains_key("officers");
+    let has_new = side.contains_key("perks") || side.contains_key("variants");
+    if has_legacy && has_new {
+        return Err(format!(
+            "{path}: conflicting legacy `officers` field alongside `perks`/`variants`"
+        ));
+    }
+    if let Some(raw_officers) = side.remove("officers") {
+        return split_legacy_officers_into_side(
+            path,
+            side,
+            raw_officers,
+            rules,
+            aliases,
+            collector,
+        );
+    }
+    if let Some(raw_perks) = side.get_mut("perks") {
+        rewrite_side_perks(path, raw_perks, rules, aliases, collector)?;
+    }
+    if let Some(raw_variants) = side.get_mut("variants") {
+        rewrite_side_variants(path, raw_variants, aliases, collector)?;
+    }
+    Ok(())
+}
+
+fn split_legacy_officers_into_side(
+    path: &str,
+    side: &mut Mapping,
+    raw_officers: Value,
+    rules: &CompiledRules,
+    aliases: &AliasesCatalog,
+    collector: &mut ReportCollector,
+) -> Result<(), String> {
+    let Value::Sequence(items) = raw_officers else {
+        return Err(format!("{path}.officers must be a sequence"));
+    };
+    let mut perks = Vec::new();
+    let mut variants = Mapping::new();
+    for (idx, item) in items.into_iter().enumerate() {
+        let Some(raw) = item.as_str() else {
+            return Err(format!("{path}.officers[{idx}] must be a string"));
+        };
+        match resolve_perk_or_variant_entity(raw, rules, aliases, collector) {
+            ResolvedOfficerEntity::Perk(slug) => perks.push(Value::String(slug)),
+            ResolvedOfficerEntity::Variant {
+                unit,
+                variant,
+                full_ref,
+            } => {
+                let list = variants
+                    .entry(Value::String(unit))
+                    .or_insert_with(|| Value::Sequence(Vec::new()));
+                let seq = list.as_sequence_mut().expect("inserted sequence");
+                let val = Value::String(variant);
+                if seq.contains(&val) {
+                    return Err(format!(
+                        "{path}.officers[{idx}]: duplicate unit variant {full_ref:?}"
+                    ));
+                }
+                seq.push(val);
+            }
+            ResolvedOfficerEntity::Unknown(name) => {
+                return Err(format!(
+                    "{path}.officers[{idx}]: cannot migrate unknown or retired officer {name:?}"
+                ));
+            }
+        }
+    }
+    if !perks.is_empty() {
+        side.insert(Value::String("perks".into()), Value::Sequence(perks));
+    }
+    if !variants.is_empty() {
+        side.insert(Value::String("variants".into()), Value::Mapping(variants));
+    }
+    Ok(())
+}
+
+fn rewrite_side_perks(
+    path: &str,
+    raw_perks: &mut Value,
+    rules: &CompiledRules,
+    aliases: &AliasesCatalog,
+    collector: &mut ReportCollector,
+) -> Result<(), String> {
+    let Some(seq) = raw_perks.as_sequence_mut() else {
+        return Err(format!("{path}.perks must be a sequence"));
+    };
+    for (idx, item) in seq.iter_mut().enumerate() {
+        let Some(raw) = item.as_str() else {
+            return Err(format!("{path}.perks[{idx}] must be a string"));
+        };
+        match resolve_perk_or_variant_entity(raw, rules, aliases, collector) {
+            ResolvedOfficerEntity::Perk(slug) => *item = Value::String(slug),
+            ResolvedOfficerEntity::Variant { full_ref, .. } => {
+                return Err(format!(
+                    "{path}.perks[{idx}]: {full_ref:?} is a unit variant; declare it under `variants`"
+                ));
+            }
+            ResolvedOfficerEntity::Unknown(name) => {
+                return Err(format!(
+                    "{path}.perks[{idx}]: cannot migrate unknown perk {name:?}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn rewrite_side_variants(
+    path: &str,
+    raw_variants: &mut Value,
+    aliases: &AliasesCatalog,
+    collector: &mut ReportCollector,
+) -> Result<(), String> {
+    let Some(map) = raw_variants.as_mapping_mut() else {
+        return Err(format!(
+            "{path}.variants must be a {{unit: [variant, ...]}} mapping"
+        ));
+    };
+    let old = std::mem::take(map);
+    for (unit_key, var_val) in old {
+        let Some(unit_raw) = unit_key.as_str() else {
+            map.insert(unit_key, var_val);
+            continue;
+        };
+        let mapped_unit = aliases.unit(unit_raw).to_owned();
+        collector.record_alias("units", unit_raw, &mapped_unit);
+        let Value::Sequence(items) = var_val else {
+            return Err(format!("{path}.variants.{mapped_unit} must be a sequence"));
+        };
+        let mut next_vars = Vec::with_capacity(items.len());
+        for (idx, item) in items.into_iter().enumerate() {
+            let Value::String(text) = item else {
+                return Err(format!(
+                    "{path}.variants.{mapped_unit}[{idx}] must be a string"
+                ));
+            };
+            let mapped = aliases.variant(&mapped_unit, &text).to_owned();
+            collector.record_alias("variants", &text, &mapped);
+            let val = Value::String(mapped.clone());
+            if next_vars.contains(&val) {
+                return Err(format!(
+                    "{path}.variants.{mapped_unit}[{idx}]: duplicate variant {mapped:?}"
+                ));
+            }
+            next_vars.push(val);
+        }
+        let key = Value::String(mapped_unit.clone());
+        if let Some(Value::Sequence(existing)) = map.get_mut(&key) {
+            for val in next_vars {
+                if existing.contains(&val) {
+                    return Err(format!(
+                        "{path}.variants.{mapped_unit}: duplicate variant {:?} after alias resolution",
+                        val.as_str().unwrap_or("?")
+                    ));
+                }
+                existing.push(val);
+            }
+        } else {
+            map.insert(key, Value::Sequence(next_vars));
+        }
+    }
+    Ok(())
 }
 
 fn rewrite_action_segment(
@@ -1408,9 +1695,9 @@ fn rewrite_action_entry(
             rewrite_string_field(
                 map,
                 "specialist",
-                "officers",
+                "perks",
                 aliases,
-                AliasesCatalog::officer,
+                AliasesCatalog::perk,
                 collector,
             );
         }
@@ -1514,10 +1801,9 @@ fn rewrite_reinforce_action(
         *name = rewrite_unit_card_name(name, aliases, collector);
         collector.check_retired_unit_card(mode, name, round);
     } else {
-        let (namespace, updated) = map_ordinary_card(aliases, name);
-        if !namespace.is_empty() {
-            collector.record_alias(namespace, name, updated);
-            *name = updated.to_owned();
+        let updated = map_ordinary_card_name(&mode.rules, aliases, name, collector);
+        if updated != *name {
+            *name = updated;
         }
     }
 }
@@ -1885,7 +2171,7 @@ red: {reactor_core: 1500}
             to: "basic_amplifying_core".into(),
         }));
         assert!(report.aliases_applied.contains(&AppliedAlias {
-            namespace: "officers".into(),
+            namespace: "perks".into(),
             from: "secondary_equipment_expert".into(),
             to: "basic_equipment_specialist".into(),
         }));

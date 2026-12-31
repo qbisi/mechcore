@@ -30,7 +30,10 @@ use mechcore_modpack::{CompiledRules, ModeResolvedIds, ModeRulesSpec};
 /// consulting dynamic economy or reinforcement policy.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OfferCardRef {
-    Officer {
+    Perk {
+        cost: i32,
+    },
+    Variant {
         cost: i32,
     },
     Equipment {
@@ -82,14 +85,25 @@ impl ModeReferenceTable {
         let mut unit_card_ids = BTreeMap::new();
         let mut offer_cards = BTreeMap::new();
 
-        for (slug, specialist) in &static_rules.rules.specialists {
-            let &spec_id = static_rules
+        for (slug, perk) in &static_rules.rules.perks {
+            let &perk_id = static_rules
                 .ids
-                .specialists
+                .perks
                 .get(slug)
-                .ok_or_else(|| format!("missing resolved id for specialist {slug:?}"))?;
-            if let Some(card) = specialist.card {
-                offer_cards.insert(spec_id, OfferCardRef::Officer { cost: card.supply });
+                .ok_or_else(|| format!("missing resolved id for perk {slug:?}"))?;
+            if let Some(supply) = perk.supply {
+                offer_cards.insert(perk_id, OfferCardRef::Perk { cost: supply });
+            }
+        }
+        for (unit_slug, variant_slug, variant) in static_rules.rules.all_variants() {
+            let variant_id = static_rules
+                .ids
+                .variant_id(unit_slug, variant_slug)
+                .ok_or_else(|| {
+                    format!("missing resolved id for variant {unit_slug}.{variant_slug}")
+                })?;
+            if let Some(supply) = variant.supply {
+                offer_cards.insert(variant_id, OfferCardRef::Variant { cost: supply });
             }
         }
         for (slug, equip) in &static_rules.rules.equipments {
@@ -173,15 +187,21 @@ impl ModeReferenceTable {
         }
 
         let mut specialist_core_deltas = BTreeMap::new();
-        for (slug, specialist) in &static_rules.rules.specialists {
-            if let Some(delta) = specialist.opening_core_hp {
-                let &id = static_rules
-                    .ids
-                    .specialists
-                    .get(slug)
-                    .ok_or_else(|| format!("missing resolved id for specialist {slug:?}"))?;
-                specialist_core_deltas.insert(id, delta);
-            }
+        for (slug, entry) in &mode.opening.specialists {
+            let perk =
+                static_rules.rules.perks.get(slug).ok_or_else(|| {
+                    format!("opening.specialists references unknown perk {slug:?}")
+                })?;
+            let &id = static_rules
+                .ids
+                .perks
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for perk {slug:?}"))?;
+            let delta = entry
+                .core_hp_delta
+                .or(perk.core_hp_delta)
+                .ok_or_else(|| format!("opening specialist {slug:?} has no core_hp_delta"))?;
+            specialist_core_deltas.insert(id, delta);
         }
 
         Ok(Self {
@@ -220,7 +240,19 @@ pub fn technology_owner(technology: i32) -> Option<i32> {
     with_active_rules(|rules| rules.technology_owner(technology))
 }
 
-/// An officer's name, which a report quotes.
+/// The unit a variant belongs to.
+#[must_use]
+pub fn variant_owner(variant: i32) -> Option<i32> {
+    with_active_rules(|rules| rules.variant_owner(variant))
+}
+
+/// A perk's canonical slug, which a report or opening state quotes.
+#[must_use]
+pub fn perk_name(id: i32) -> Option<String> {
+    with_active_rules(|rules| rules.perk_key(id).map(str::to_owned))
+}
+
+/// A perk or `<unit>.<variant>` reference name, which a report quotes.
 #[must_use]
 pub fn officer_name(id: i32) -> Option<String> {
     with_active_rules(|rules| rules.specialist_key(id).map(str::to_owned))
@@ -249,7 +281,7 @@ macro_rules! static_kind {
     };
 }
 
-static_kind!(Officer, officers, "officer");
+static_kind!(Perk, perks, "perk");
 static_kind!(Blueprint, blueprints, "blueprint");
 static_kind!(EnergyTowerSkill, energy_tower_skills, "energy tower skill");
 static_kind!(CommanderSkill, commander_skills, "commander skill");
@@ -355,6 +387,34 @@ pub(crate) fn id_of<K: Kind, E: serde::de::Error>(name: &str) -> Result<i32, E> 
     K::resolve_id(name)
         .map_err(E::custom)?
         .ok_or_else(|| E::custom(format!("no {} of this build is named {name}", K::WHAT)))
+}
+
+/// A variant's local slug, within its owning unit.
+pub(crate) fn variant_name<E: serde::ser::Error>(unit: i32, variant: i32) -> Result<String, E> {
+    try_with_active_rules(|rules| {
+        rules
+            .variant_key(unit, variant)
+            .map(str::to_owned)
+            .ok_or_else(|| format!("variant {variant} is not one of unit {unit}'s"))
+    })
+    .map_err(E::custom)
+}
+
+/// A variant's ID, from its local slug within its owning unit.
+pub(crate) fn variant_id<E: serde::de::Error>(
+    unit_name: &str,
+    unit: i32,
+    name: &str,
+) -> Result<i32, E> {
+    try_with_active_rules(|rules| {
+        rules
+            .names
+            .variants
+            .get(&unit)
+            .and_then(|named| named.id(name))
+            .ok_or_else(|| format!("{name} is not a variant of unit {unit_name}"))
+    })
+    .map_err(E::custom)
 }
 
 /// A technology's name, within its unit.
@@ -480,7 +540,7 @@ macro_rules! shapes {
     };
 }
 
-shapes!(officer, Officer);
+shapes!(perk, Perk);
 shapes!(advance_team, AdvanceTeam);
 shapes!(blueprint, Blueprint);
 shapes!(energy_tower_skill, EnergyTowerSkill);
@@ -612,7 +672,11 @@ pub(crate) mod card {
         #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
         #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
         pub enum OfferEntry {
-            Officer {
+            Perk {
+                name: String,
+                cost: i32,
+            },
+            Variant {
                 name: String,
                 cost: i32,
             },
@@ -665,8 +729,9 @@ pub(crate) mod card {
             for &card in &offers.dealt {
                 let name = super::name::<S::Error>(card)?;
                 let entry = match refs.offer_cards.get(&card) {
-                    Some(OfferCardRef::Officer { cost }) => {
-                        OfferEntry::Officer { name, cost: *cost }
+                    Some(OfferCardRef::Perk { cost }) => OfferEntry::Perk { name, cost: *cost },
+                    Some(OfferCardRef::Variant { cost }) => {
+                        OfferEntry::Variant { name, cost: *cost }
                     }
                     Some(OfferCardRef::Equipment { cost }) => {
                         OfferEntry::Equipment { name, cost: *cost }
@@ -735,11 +800,18 @@ pub(crate) mod card {
                             "supply offer must appear only as the final entry",
                         ));
                     }
-                    OfferEntry::Officer { name, cost } => check_card::<D::Error>(
+                    OfferEntry::Perk { name, cost } => check_card::<D::Error>(
                         &refs,
                         &name,
-                        |r| matches!(r, OfferCardRef::Officer { cost: c } if *c == cost),
-                        |r| matches!(r, OfferCardRef::Officer { .. }),
+                        |r| matches!(r, OfferCardRef::Perk { cost: c } if *c == cost),
+                        |r| matches!(r, OfferCardRef::Perk { .. }),
+                        cost,
+                    )?,
+                    OfferEntry::Variant { name, cost } => check_card::<D::Error>(
+                        &refs,
+                        &name,
+                        |r| matches!(r, OfferCardRef::Variant { cost: c } if *c == cost),
+                        |r| matches!(r, OfferCardRef::Variant { .. }),
                         cost,
                     )?,
                     OfferEntry::Equipment { name, cost } => check_card::<D::Error>(
@@ -825,6 +897,87 @@ pub(crate) mod card {
 }
 
 pub use card::offers::OfferEntry;
+
+/// Unit-owned variants grouped by the unit they belong to, `{phoenix: [mass_produced]}`:
+/// units in ID order, a unit's variants in ID order. Stored flat as unique IDs.
+pub(crate) mod variants {
+    use serde::de::MapAccess;
+    use serde::{Deserializer, Serializer};
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::fmt;
+
+    pub(crate) fn serialize<S: Serializer>(ids: &[i32], serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::Error;
+        let rules = super::active_rules().map_err(S::Error::custom)?;
+        let mut grouped: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
+        for &id in ids {
+            let unit = rules
+                .variant_owner(id)
+                .ok_or_else(|| S::Error::custom(format!("variant {id} belongs to no unit")))?;
+            grouped.entry(unit).or_default().push(id);
+        }
+        let mut rows = Vec::with_capacity(grouped.len());
+        for (unit, mut variants) in grouped {
+            let unit_name = rules
+                .unit_type_from_id(unit)
+                .map(|(name, _)| name.to_owned())
+                .ok_or_else(|| {
+                    S::Error::custom(format!("unit ID {unit} has no type name in this build"))
+                })?;
+            variants.sort_unstable();
+            let named = variants
+                .iter()
+                .map(|variant| super::variant_name::<S::Error>(unit, *variant))
+                .collect::<Result<Vec<_>, _>>()?;
+            rows.push((unit_name, named));
+        }
+        serializer.collect_map(rows)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<i32>, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = Vec<i32>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a {unit: [variant, ...]} mapping")
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, mut access: M) -> Result<Self::Value, M::Error> {
+                use serde::de::Error;
+                let mut seen_units = BTreeSet::new();
+                let mut ids = Vec::new();
+                while let Some((unit_name, variants)) =
+                    access.next_entry::<String, Vec<String>>()?
+                {
+                    let unit = crate::catalog::unit_id_from_type(&unit_name).ok_or_else(|| {
+                        M::Error::custom(format!("{unit_name} is not a unit type of this build"))
+                    })?;
+                    if !seen_units.insert(unit) {
+                        return Err(M::Error::custom(format!(
+                            "duplicate unit key {unit_name} in variants"
+                        )));
+                    }
+                    let mut seen_variants = BTreeSet::new();
+                    for slug in &variants {
+                        let id = super::variant_id::<M::Error>(&unit_name, unit, slug)?;
+                        if !seen_variants.insert(id) {
+                            return Err(M::Error::custom(format!(
+                                "duplicate variant {unit_name}.{slug} in variants"
+                            )));
+                        }
+                        ids.push(id);
+                    }
+                }
+                ids.sort_unstable();
+                Ok(ids)
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
 
 /// Technologies grouped by the unit they belong to, `{fang: [name, ...]}`:
 /// units in ID order, a unit's technologies in ID order. Stored flat, as IDs.

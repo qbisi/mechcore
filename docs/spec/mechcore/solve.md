@@ -140,9 +140,10 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
     "seed": 2038621361,
     "round": 2,
     "random_state": [12917254667871916365, 9250091961005733138, 14288931841979358149, 16091592835658840205],
-    "reinforce_pool": ["supply_specialist", "laser_sights", "extended_range_marksman"],
+    "reinforce_pool": ["advanced_power_system", "laser_sights", "marksman.extended_range"],
     "reinforce_offers": [
-      { "type": "officer", "name": "cost_control_specialist", "cost": 0 },
+      { "type": "perk", "name": "advanced_power_system", "cost": 0 },
+      { "type": "variant", "name": "phoenix.mass_produced", "cost": 0 },
       { "type": "equipment", "name": "photon_coating", "cost": 50 },
       { "type": "supply", "name": "refund_50", "cost": -50 }
     ],
@@ -156,7 +157,8 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
       "supply": 400,
       "unlocked_units": ["crawler", "arclight"],
       "next_index": { "unit": 5, "contraption": 0 },
-      "officers": ["supply_specialist"],
+      "perks": ["supply_specialist"],
+      "variants": { "phoenix": ["mass_produced"] },
       "tower_strengthen_levels": [0, 0],
       "units": [
         { "name": "crawler", "index": 0, "value": 100, "position": { "x": -140, "y": -135 }, "rotated": true }

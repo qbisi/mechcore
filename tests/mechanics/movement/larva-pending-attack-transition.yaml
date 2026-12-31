@@ -25,7 +25,9 @@ sides:
     - {name: underground_threat, positions: [{x: 70, y: -150}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, advanced_power_system, attack_enhancement_ii, enhanced_range, high_mobility, mass_produced_sandworm]
+    modifiers: [advanced_offensive_tactics, advanced_power_system, attack_enhancement_ii, enhanced_range, high_mobility]
+    variants:
+      sandworm: [mass_produced]
     techs:
       sandworm: [mechanical_division]
     units:

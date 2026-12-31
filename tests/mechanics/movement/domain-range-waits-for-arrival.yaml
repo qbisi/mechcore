@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, attack_enhancement, enhanced_range, extended_range_phantom_ray, high_mobility, quick_teleport]
+    modifiers: [advanced_power_system, attack_enhancement, enhanced_range, high_mobility, quick_teleport]
+    variants:
+      phantom_ray: [extended_range]
     techs:
       phantom_ray: [energy_shield, high_explosive_ammo, burst_mode, armor_enhancement, ground_targeting, stealth_cloak, range_enhancement, sticky_oil_bomb]
     units:
@@ -23,7 +25,9 @@ sides:
     - {name: mobilize_battleship, positions: [{x: 35, y: -125}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement, enhanced_range, high_mobility, improved_melting_point]
+    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement, enhanced_range, high_mobility]
+    variants:
+      melting_point: [improved]
     units:
     - {name: melting_point, index: 0, position: {x: 110, y: -130}, level: 6, exp: 8118/8118, equipments: [heavy_armor]}
     - {name: fire_badger, index: 1, position: {x: -195, y: -110}, source: delivered}

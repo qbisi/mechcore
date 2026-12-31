@@ -13,7 +13,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, defense_enhancement, extended_range_fortress, high_mobility]
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, defense_enhancement, high_mobility]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:

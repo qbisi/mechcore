@@ -28,7 +28,9 @@ sides:
     - {name: shield_airdrop, positions: [{x: -5, y: -195}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, attack_enhancement, enhanced_range, high_mobility, quick_teleport, speed_specialist, strike_hound]
+    modifiers: [advanced_missile_device, attack_enhancement, enhanced_range, high_mobility, quick_teleport, speed_specialist]
+    variants:
+      hound: [strike]
     techs:
       hound: [armor_enhancement, fire_extinguisher, range_enhancement, mechanical_rage, incendiary_bomb, chamber_compression]
     units:

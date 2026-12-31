@@ -28,7 +28,9 @@ sides:
     - {name: missile_strike, positions: [{x: 235, y: 75}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, berserk_rhino, defense_enhancement_ii, high_mobility]
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, defense_enhancement_ii, high_mobility]
+    variants:
+      rhino: [berserk]
     techs:
       rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
     units:

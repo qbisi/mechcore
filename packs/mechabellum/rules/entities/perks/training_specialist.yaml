@@ -1,0 +1,5 @@
+core_hp_delta: 300
+economy:
+  first_round_supply: 50
+grants:
+  - {round: 1, tactic: intensive_training}

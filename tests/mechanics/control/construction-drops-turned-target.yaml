@@ -20,7 +20,9 @@ sides:
     - {name: sticky_oil_bomb, positions: [{x: -275, y: -120}, {x: -176, y: -156}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, aerial_specialist, attack_enhancement, high_mobility, mass_produced_overlord]
+    modifiers: [advanced_missile_device, advanced_targeting_system, aerial_specialist, attack_enhancement, high_mobility]
+    variants:
+      overlord: [mass_produced]
     units:
     - {name: overlord, index: 0, position: {x: 325, y: 285}, level: 9, exp: 5886/11773, rotated: true, equipments: [mustang_production_line]}
     - {name: hacker, index: 1, position: {x: 95, y: -85}, level: 9, source: joined}

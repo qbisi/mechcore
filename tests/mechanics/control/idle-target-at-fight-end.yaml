@@ -11,7 +11,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement_ii, cost_control_specialist, high_mobility, improved_void_eye]
+    modifiers: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement_ii, cost_control_specialist, high_mobility]
+    variants:
+      void_eye: [improved]
     units:
     - {name: void_eye, index: 0, position: {x: -20, y: -70}, level: 3, exp: 1157/2315, equipments: [portable_shield]}
     - {name: hacker, index: 1, position: {x: 285, y: -215}, level: 5, source: joined}
@@ -23,7 +25,9 @@ sides:
     - {name: incendiary_bomb, positions: [{x: 260, y: 70}, {x: 227, y: 206}]}
   south:
     team: blue
-    modifiers: [advanced_targeting_system, defense_enhancement_ii, enhanced_range, improved_void_eye]
+    modifiers: [advanced_targeting_system, defense_enhancement_ii, enhanced_range]
+    variants:
+      void_eye: [improved]
     units:
     - {name: typhoon, index: 0, position: {x: 100, y: -260}, source: delivered}
     - {name: void_eye, index: 1, position: {x: 80, y: -110}, level: 5, rotated: true, equipments: [basic_heavy_armor], source: joined}

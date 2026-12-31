@@ -14,7 +14,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_targeting_system, attack_enhancement_ii, enhanced_range, extended_range_sledgehammer, high_mobility, quick_teleport]
+    modifiers: [advanced_targeting_system, attack_enhancement_ii, enhanced_range, high_mobility, quick_teleport]
+    variants:
+      sledgehammer: [extended_range]
     techs:
       sledgehammer: [damage_sharing, field_maintenance, electromagnetic_shot, armor_enhancement, range_enhancement, mechanical_rage, armor_piercing_bullets]
     units:
@@ -27,7 +29,9 @@ sides:
     - {name: vulcans_descent, positions: [{x: -130, y: -275}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, attack_enhancement, enhanced_range, high_mobility, improved_tarantula]
+    modifiers: [advanced_power_system, attack_enhancement, enhanced_range, high_mobility]
+    variants:
+      tarantula: [improved]
     techs:
       tarantula: [high_explosive_ammo]
     units:

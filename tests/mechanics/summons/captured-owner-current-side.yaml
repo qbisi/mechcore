@@ -15,7 +15,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, assault_vulcan, attack_enhancement_ii, high_mobility]
+    modifiers: [advanced_missile_device, advanced_offensive_tactics, attack_enhancement_ii, high_mobility]
+    variants:
+      vulcan: [assault]
     techs:
       vulcan: [ignite]
     units:

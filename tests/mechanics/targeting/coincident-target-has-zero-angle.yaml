@@ -9,7 +9,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, advanced_power_system, cost_control_specialist, defense_enhancement, improved_sandworm]
+    modifiers: [advanced_missile_device, advanced_power_system, cost_control_specialist, defense_enhancement]
+    variants:
+      sandworm: [improved]
     techs:
       sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
     units:
@@ -21,7 +23,9 @@ sides:
     - {name: sticky_oil_bomb, positions: [{x: -65, y: 265}, {x: -128, y: 181}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, attack_enhancement, improved_wasp]
+    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, attack_enhancement]
+    variants:
+      wasp: [improved]
     techs:
       wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
     units:

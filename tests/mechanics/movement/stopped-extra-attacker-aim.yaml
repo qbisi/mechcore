@@ -13,7 +13,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, advanced_power_system, cost_control_specialist, defense_enhancement_ii, enhanced_range, high_mobility, improved_overlord]
+    modifiers: [advanced_offensive_tactics, advanced_power_system, cost_control_specialist, defense_enhancement_ii, enhanced_range, high_mobility]
+    variants:
+      overlord: [improved]
     techs:
       overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
     units:

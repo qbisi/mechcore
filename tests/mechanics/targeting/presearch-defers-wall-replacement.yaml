@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, improved_war_factory]
+    modifiers: [advanced_power_system]
+    variants:
+      war_factory: [improved]
     techs:
       war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
     units:
@@ -21,7 +23,9 @@ sides:
     - {name: incendiary_bomb, positions: [{x: 0, y: 125}, {x: -109, y: 37}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, attack_enhancement_ii, extended_range_fortress, high_mobility]
+    modifiers: [advanced_power_system, attack_enhancement_ii, high_mobility]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:

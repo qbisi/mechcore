@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, defense_enhancement, enhanced_range, extended_range_arclight, fortified_specialist]
+    modifiers: [advanced_power_system, defense_enhancement, enhanced_range, fortified_specialist]
+    variants:
+      arclight: [extended_range]
     techs:
       arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
     units:
@@ -23,7 +25,9 @@ sides:
     - {name: acid_blast, positions: [{x: -265, y: 65}, {x: -125, y: 61}]}
   south:
     team: blue
-    modifiers: [advanced_targeting_system, defense_enhancement, enhanced_range, extended_range_stormcaller]
+    modifiers: [advanced_targeting_system, defense_enhancement, enhanced_range]
+    variants:
+      stormcaller: [extended_range]
     units:
     - {name: stormcaller, index: 0, position: {x: 335, y: 210}, level: 8, exp: 7400/7400, rotated: true, equipments: [laser_sights]}
     - {name: fire_badger, index: 1, position: {x: -225, y: -220}, source: delivered}

@@ -12,7 +12,9 @@ round: 5
 sides:
   north:
     team: red
-    modifiers: [assault_melting_point, attack_enhancement, fortified_specialist]
+    modifiers: [attack_enhancement, fortified_specialist]
+    variants:
+      melting_point: [assault]
     techs:
       melting_point: [energy_absorption]
       fire_badger: [range_enhancement]

@@ -13,8 +13,8 @@ use mechcore_document::r#match::{
 };
 use mechcore_modpack::CompiledRules;
 use mechcore_modpack::pack_rules::{
-    CardEconomy, EquipmentSpec, GrantSpec, NativeIds, PackRules, ReinforcementCardSpec,
-    SpecialistSpec, StarterSpec, SupplyShareSpec, UnitCardSpec, UnitCostSpec, UnitPoolSpec,
+    CardEconomy, EquipmentSpec, GrantSpec, NativeIds, OpeningSpecialistSpec, PackRules, PerkSpec,
+    ReinforcementCardSpec, StarterSpec, SupplyShareSpec, UnitCardSpec, UnitCostSpec, UnitPoolSpec,
 };
 
 use super::super::StandardMode;
@@ -68,13 +68,20 @@ impl BaselinePack {
         }
         self.native.maps.insert("arena_default".to_owned(), MAP_ID);
 
+        self.rules
+            .modes
+            .get_mut("standard_1v1")
+            .unwrap()
+            .opening
+            .specialists
+            .clear();
         for (idx, id) in OPEN_SPEC_IDS.into_iter().enumerate() {
             let slug = format!("open_spec_{}", idx + 1);
-            self.rules.specialists.insert(
+            self.rules.perks.insert(
                 slug.clone(),
-                SpecialistSpec {
-                    opening_core_hp: Some(0),
-                    card: None,
+                PerkSpec {
+                    core_hp_delta: Some(0),
+                    supply: None,
                     economy: None,
                     grants: Vec::new(),
                     filter: None,
@@ -82,7 +89,14 @@ impl BaselinePack {
                     effects: Vec::new(),
                 },
             );
-            self.native.specialists.insert(slug, id);
+            self.native.perks.insert(slug.clone(), id);
+            self.rules
+                .modes
+                .get_mut("standard_1v1")
+                .unwrap()
+                .opening
+                .specialists
+                .insert(slug, OpeningSpecialistSpec::default());
         }
 
         let mode = self.rules.modes.get_mut("standard_1v1").unwrap();
@@ -193,11 +207,11 @@ impl BaselinePack {
         supply: i32,
         card: ReinforcementCardSpec,
     ) -> Self {
-        self.rules.specialists.insert(
+        self.rules.perks.insert(
             slug.to_owned(),
-            SpecialistSpec {
-                opening_core_hp: None,
-                card: Some(CardEconomy { supply }),
+            PerkSpec {
+                core_hp_delta: None,
+                supply: Some(supply),
                 economy: None,
                 grants: Vec::new(),
                 filter: None,
@@ -205,7 +219,7 @@ impl BaselinePack {
                 effects: Vec::new(),
             },
         );
-        self.native.specialists.insert(slug.to_owned(), id);
+        self.native.perks.insert(slug.to_owned(), id);
         self.rules
             .modes
             .get_mut("standard_1v1")
@@ -266,11 +280,11 @@ impl BaselinePack {
     }
 
     pub(crate) fn add_grant_officer(mut self, slug: &str, id: i32, grants: Vec<GrantSpec>) -> Self {
-        self.rules.specialists.insert(
+        self.rules.perks.insert(
             slug.to_owned(),
-            SpecialistSpec {
-                opening_core_hp: None,
-                card: None,
+            PerkSpec {
+                core_hp_delta: None,
+                supply: Some(0),
                 economy: None,
                 grants,
                 filter: None,
@@ -278,7 +292,7 @@ impl BaselinePack {
                 effects: Vec::new(),
             },
         );
-        self.native.specialists.insert(slug.to_owned(), id);
+        self.native.perks.insert(slug.to_owned(), id);
         self
     }
 

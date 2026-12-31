@@ -250,7 +250,7 @@ impl StateContext {
                     if let Some(supply) = side.supply {
                         base.supply = supply;
                     }
-                    base.officers.clone_from(&side.officers);
+                    base.perks.clone_from(&side.perks);
                     if let Some(shop) = &side.shop {
                         base.shop.clone_from(shop);
                     } else {
@@ -1046,7 +1046,7 @@ impl StateContext {
                     if let Some(s) = side_state {
                         dst.reactor_core = s.reactor_core;
                         dst.supply = Some(s.supply);
-                        dst.officers = s.officers;
+                        dst.perks = s.perks;
                         dst.constructions = s.constructions;
                         dst.shop = Some(s.shop);
                         dst.reinforce_chosen = Some(false);
@@ -1883,8 +1883,8 @@ mod tests {
             .map(Arc::new)
             .expect("sandbox standard mode");
         let team = mode.mode_ids.starters["vanguard_squad"];
-        let blue_spec = mode.rules.ids.specialists["supply_officer"];
-        let red_spec = mode.rules.ids.specialists["elite_sniper_officer"];
+        let blue_spec = mode.rules.ids.perks["supply_officer"];
+        let red_spec = mode.rules.ids.variant_id("sniper", "elite").unwrap();
         let state = StandaloneState {
             build: Some("1.0.0".to_owned()),
             reinforce: Some(false),
@@ -1903,7 +1903,7 @@ mod tests {
                             specialist: blue_spec,
                         }],
                         constructions: Vec::new(),
-                        officers: vec![blue_spec],
+                        perks: vec![blue_spec],
                         shop: None,
                         reinforce_chosen: Some(false),
                         tech_loadout: None,
@@ -1917,7 +1917,7 @@ mod tests {
                             specialist: red_spec,
                         }],
                         constructions: Vec::new(),
-                        officers: vec![red_spec],
+                        perks: vec![red_spec],
                         shop: None,
                         reinforce_chosen: Some(false),
                         tech_loadout: None,

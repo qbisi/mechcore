@@ -25,7 +25,9 @@ sides:
     - {name: shield_airdrop, positions: [{x: 230, y: -160}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, attack_enhancement, high_mobility, smart_arclight]
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, attack_enhancement, high_mobility]
+    variants:
+      arclight: [smart]
     techs:
       arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
     units:

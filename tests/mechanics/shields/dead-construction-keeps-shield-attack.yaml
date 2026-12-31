@@ -29,7 +29,9 @@ sides:
     - {name: mobilize_battleship, positions: [{x: 175, y: -255}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, defense_enhancement_ii, improved_melting_point, quick_teleport]
+    modifiers: [advanced_shield_device, defense_enhancement_ii, quick_teleport]
+    variants:
+      melting_point: [improved]
     techs:
       melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
     units:

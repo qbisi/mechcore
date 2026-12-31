@@ -11,7 +11,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_targeting_system, aerial_specialist, defense_enhancement_ii, enhanced_range, extended_range_fortress, quick_teleport]
+    modifiers: [advanced_targeting_system, aerial_specialist, defense_enhancement_ii, enhanced_range, quick_teleport]
+    variants:
+      fortress: [extended_range]
     units:
     - {name: fortress, index: 0, position: {x: -320, y: 230}, level: 6, equipments: [barrier], travelling: true, source: joined}
     - {name: raiden, index: 1, position: {x: 40, y: -260}, level: 9, source: joined}

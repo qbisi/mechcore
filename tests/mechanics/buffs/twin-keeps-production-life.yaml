@@ -12,7 +12,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [defense_enhancement, high_mobility, mass_produced_rhino, quick_teleport]
+    modifiers: [defense_enhancement, high_mobility, quick_teleport]
+    variants:
+      rhino: [mass_produced]
     techs:
       rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
     units:

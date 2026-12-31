@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, advanced_targeting_system, attack_enhancement, enhanced_range, high_mobility, improved_war_factory, speed_specialist]
+    modifiers: [advanced_offensive_tactics, advanced_targeting_system, attack_enhancement, enhanced_range, high_mobility, speed_specialist]
+    variants:
+      war_factory: [improved]
     techs:
       war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
     units:
@@ -24,7 +26,9 @@ sides:
     - {name: ion_blast, positions: [{x: 15, y: -225}, {x: 22, y: -45}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, attack_enhancement_ii, high_mobility, improved_overlord, quick_teleport]
+    modifiers: [advanced_shield_device, attack_enhancement_ii, high_mobility, quick_teleport]
+    variants:
+      overlord: [improved]
     units:
     - {name: rhino, index: 0, position: {x: 65, y: -175}, level: 2, source: delivered}
     - {name: overlord, index: 1, position: {x: -335, y: 45}, level: 6, travelling: true, source: joined}

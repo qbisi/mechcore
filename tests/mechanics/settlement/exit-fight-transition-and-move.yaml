@@ -25,7 +25,9 @@ sides:
     - {name: vulcans_descent, positions: [{x: -220, y: -200}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, attack_enhancement, high_mobility, improved_sandworm, speed_specialist]
+    modifiers: [advanced_offensive_tactics, attack_enhancement, high_mobility, speed_specialist]
+    variants:
+      sandworm: [improved]
     techs:
       sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
     units:

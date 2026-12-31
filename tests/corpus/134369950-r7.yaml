@@ -12,7 +12,9 @@ round: 7
 sides:
   north:
     team: red
-    modifiers: [attack_enhancement, defense_enhancement, mass_produced_sandworm]
+    modifiers: [attack_enhancement, defense_enhancement]
+    variants:
+      sandworm: [mass_produced]
     techs:
       melting_point: [range_enhancement]
       sandworm: [replicate]

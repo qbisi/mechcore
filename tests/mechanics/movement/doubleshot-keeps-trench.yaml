@@ -11,7 +11,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [defense_enhancement_ii, high_mobility, improved_fortress, quick_teleport]
+    modifiers: [defense_enhancement_ii, high_mobility, quick_teleport]
+    variants:
+      fortress: [improved]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:
@@ -26,7 +28,9 @@ sides:
     - {name: heavy_missile_strike, positions: [{x: -295, y: 25}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, aerial_specialist, attack_enhancement_ii, extended_range_sabertooth, high_mobility, quick_teleport]
+    modifiers: [advanced_shield_device, aerial_specialist, attack_enhancement_ii, high_mobility, quick_teleport]
+    variants:
+      sabertooth: [extended_range]
     techs:
       sabertooth: [doubleshot, missile_interceptor, field_entrenchment, range_enhancement, field_maintenance, secondary_armament, anti_air_missile]
     units:

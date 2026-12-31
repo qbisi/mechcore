@@ -19,7 +19,9 @@ sides:
     - {name: incendiary_bomb, positions: [{x: 15, y: -280}, {x: -26, y: -146}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement, high_mobility, improved_steel_ball]
+    modifiers: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement, high_mobility]
+    variants:
+      steel_ball: [improved]
     techs:
       steel_ball: [energy_absorption, damage_sharing, mechanical_division, fortified_target_lock, armor_enhancement, range_enhancement, kinetic_charge]
     units:

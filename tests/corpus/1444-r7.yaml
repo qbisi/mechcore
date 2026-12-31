@@ -9,7 +9,9 @@ round: 7
 sides:
   north:
     team: red
-    modifiers: [attack_enhancement, enhanced_range, high_mobility, mass_produced_wraith]
+    modifiers: [attack_enhancement, enhanced_range, high_mobility]
+    variants:
+      wraith: [mass_produced]
     techs:
       rhino: [armor_enhancement]
       wraith: [high_explosive_ammo, range_enhancement]

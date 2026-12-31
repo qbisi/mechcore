@@ -12,7 +12,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, advanced_targeting_system, enhanced_range, high_mobility, improved_war_factory]
+    modifiers: [advanced_shield_device, advanced_targeting_system, enhanced_range, high_mobility]
+    variants:
+      war_factory: [improved]
     techs:
       war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
     units:

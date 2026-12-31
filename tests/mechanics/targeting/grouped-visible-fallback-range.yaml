@@ -26,7 +26,9 @@ sides:
     - {name: sticky_oil_bomb, positions: [{x: -125, y: 160}, {x: -43, y: 94}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, attack_enhancement, cost_control_specialist, enhanced_range, fortified_mustang, high_mobility]
+    modifiers: [advanced_shield_device, attack_enhancement, cost_control_specialist, enhanced_range, high_mobility]
+    variants:
+      mustang: [fortified]
     units:
     - {name: mustang, index: 0, position: {x: -180, y: -255}, level: 5, rotated: true, equipments: [deployment_module], source: joined}
     - {name: mountain, index: 1, position: {x: -55, y: -115}, level: 9, source: joined}

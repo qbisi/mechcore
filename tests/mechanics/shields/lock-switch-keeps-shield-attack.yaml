@@ -15,7 +15,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, attack_enhancement_ii, fortified_specialist, mass_produced_phoenix]
+    modifiers: [advanced_shield_device, attack_enhancement_ii, fortified_specialist]
+    variants:
+      phoenix: [mass_produced]
     units:
     - {name: phoenix, index: 0, position: {x: -110, y: -270}, level: 6, rotated: true, equipments: [haste_module], source: joined}
     - {name: steel_ball, index: 1, position: {x: 85, y: -90}, level: 4, source: joined}
@@ -25,7 +27,9 @@ sides:
     - {name: underground_threat, positions: [{x: 210, y: 10}]}
   south:
     team: blue
-    modifiers: [advanced_targeting_system, cost_control_specialist, defense_enhancement_ii, enhanced_range, extended_range_fortress]
+    modifiers: [advanced_targeting_system, cost_control_specialist, defense_enhancement_ii, enhanced_range]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:

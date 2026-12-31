@@ -2503,7 +2503,8 @@ sides:
     - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
   south:
     team: blue
-    modifiers: [extended_range_marksman]
+    variants:
+      marksman: [extended_range]
     units:
     - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
     contraptions:

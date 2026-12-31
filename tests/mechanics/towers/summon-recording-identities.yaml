@@ -11,7 +11,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement, high_mobility, improved_steel_ball]
+    modifiers: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement, high_mobility]
+    variants:
+      steel_ball: [improved]
     techs:
       steel_ball: [mechanical_division]
     units:

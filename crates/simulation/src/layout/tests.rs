@@ -1,5 +1,5 @@
 use mechcore_modpack::{
-    pack_rules::{SpecialistSpec, TacticSpec},
+    pack_rules::{PerkSpec, TacticSpec},
     skills::WeaponLayout,
 };
 
@@ -88,19 +88,19 @@ fn specialists_and_facility_upgrades_compile_across_effect_kinds() {
         for (slug, json) in [
             (
                 "missile_boost",
-                r#"{"effects":[{"type":"stat_modifiers","mine_damage_rate":2.0}]}"#,
+                r#"{"supply":0,"effects":[{"type":"stat_modifiers","mine_damage_rate":2.0}]}"#,
             ),
             (
                 "shield_boost",
-                r#"{"effects":[{"type":"stat_modifiers","shield_energy_rate":0.4}]}"#,
+                r#"{"supply":0,"effects":[{"type":"stat_modifiers","shield_energy_rate":0.4}]}"#,
             ),
             (
                 "berserk_brawler",
-                r#"{"filter":{"units":["brawler"]},"effects":[{"type":"behavior","template":"proximity_stance","params":{"threshold":25,"damage_rate":0.5,"move_speed_add":4}}]}"#,
+                r#"{"supply":0,"filter":{"units":["brawler"]},"effects":[{"type":"behavior","template":"proximity_stance","params":{"threshold":25,"damage_rate":0.5,"move_speed_add":4}}]}"#,
             ),
         ] {
-            let spec: SpecialistSpec = serde_json::from_str(json).expect("valid specialist JSON");
-            rules.specialists.insert(slug.to_owned(), spec);
+            let spec: PerkSpec = serde_json::from_str(json).expect("valid perk JSON");
+            rules.perks.insert(slug.to_owned(), spec);
         }
     });
     let catalog = draft.compile();
@@ -521,10 +521,10 @@ fn modeless_layout_preserves_modifier_order_stacking_scopes_and_round1_flank_tra
     let mut draft = PackDraft::sandbox();
     draft.rules_mut(|rules| {
         rules.modes.clear();
-        rules.specialists.insert(
+        rules.perks.insert(
             "berserk_brawler".to_owned(),
             serde_json::from_str(
-                r#"{"filter":{"units":["brawler"]},"effects":[{"type":"behavior","template":"proximity_stance","params":{"threshold":25,"damage_rate":0.5,"move_speed_add":4}}]}"#,
+                r#"{"supply":0,"filter":{"units":["brawler"]},"effects":[{"type":"behavior","template":"proximity_stance","params":{"threshold":25,"damage_rate":0.5,"move_speed_add":4}}]}"#,
             )
             .unwrap(),
         );
@@ -556,7 +556,7 @@ fn modeless_layout_preserves_modifier_order_stacking_scopes_and_round1_flank_tra
     );
     assert_eq!(
         plan_a.behaviors[&(0, 1)][0].source_id,
-        catalog.rules.ids.specialists["berserk_brawler"]
+        catalog.rules.ids.perks["berserk_brawler"]
     );
     // Two stacked copies of `tactical_officer` (+20% each) + `attack_boost` (+15%) produce
     // strictly higher attack damage than a single copy.

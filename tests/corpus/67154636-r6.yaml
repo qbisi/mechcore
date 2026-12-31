@@ -14,7 +14,9 @@ round: 6
 sides:
   north:
     team: red
-    modifiers: [enhanced_range, extended_range_phoenix]
+    modifiers: [enhanced_range]
+    variants:
+      phoenix: [extended_range]
     techs:
       fortress: [anti_air_barrage]
       mustang: [aerial_specialization, range_enhancement]

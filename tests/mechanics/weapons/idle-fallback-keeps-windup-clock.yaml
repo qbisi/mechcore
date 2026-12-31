@@ -12,7 +12,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement, enhanced_range, extended_range_stormcaller, high_mobility]
+    modifiers: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement, enhanced_range, high_mobility]
+    variants:
+      stormcaller: [extended_range]
     units:
     - {name: typhoon, index: 0, position: {x: -280, y: -130}, source: delivered}
     - {name: stormcaller, index: 1, position: {x: -335, y: 240}, level: 4, rotated: true, equipments: [photon_coating], travelling: true, source: joined}

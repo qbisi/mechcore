@@ -272,8 +272,10 @@ fn compile_side(
     let red = side.team.is_red();
     let side_label = side.team.name();
     let territory = map.side_territory(red);
+    validate_unique_positive_ids(side_label, "variants", &side.variants)?;
     validate_unique_positive_ids(side_label, "techs", &side.techs)?;
     let (officers, energy_tower_skills) = compile_side_modifiers(slot_name, &side.modifiers)?;
+    let variants = compile_side_variants(slot_name, &side.variants)?;
     let Side {
         techs,
         units,
@@ -333,6 +335,7 @@ fn compile_side(
         slot: slot_name.to_owned(),
         techs: Techs {
             officers,
+            variants,
             units: techs,
         },
         energy_tower_skills,
@@ -1346,6 +1349,11 @@ fn compile_side_modifiers(
 
         for slug in modifiers {
             let Some(entry) = rules.side_modifier(slug) else {
+                if rules.rules.variant_by_ref(slug).is_some() {
+                    return Err(format!(
+                        "side {slot_name} modifier {slug:?} is a unit variant; declare it under `variants:` instead"
+                    ));
+                }
                 if rules.is_economy_only_side_entity(slug) {
                     return Err(format!(
                         "side {slot_name} modifier {slug:?} is economy-only and has no combat effects"
@@ -1354,7 +1362,7 @@ fn compile_side_modifiers(
                 return Err(format!("side {slot_name} modifier {slug:?} is unknown"));
             };
             match entry.origin {
-                SideModifierOrigin::Specialist => {
+                SideModifierOrigin::Perk => {
                     officers.push(entry.source_id);
                 }
                 SideModifierOrigin::FacilityUpgrade => {
@@ -1391,6 +1399,29 @@ fn compile_side_modifiers(
         officers.sort_unstable();
         facility_actions.sort_unstable();
         Ok((officers, facility_actions))
+    })
+}
+
+/// Validates that every compiled variant ID exists in the active rules and
+/// carries combat presence (filtering out economy-only variants), preserving
+/// ascending native ID order. Multiple distinct combat variants on the same
+/// unit are permitted in standalone layouts.
+fn compile_side_variants(slot_name: &str, variants: &[i32]) -> Result<Vec<i32>, String> {
+    crate::compiled_catalog::try_with_active_rules(|rules| {
+        let mut resolved = Vec::with_capacity(variants.len());
+        for &id in variants {
+            let Some(full_ref) = rules.variant_ref_key(id) else {
+                return Err(format!("side {slot_name} variant ID {id} is unknown"));
+            };
+            if !rules.is_combat_variant(id) {
+                return Err(format!(
+                    "side {slot_name} variant {full_ref:?} is economy-only and has no combat effects"
+                ));
+            }
+            resolved.push(id);
+        }
+        resolved.sort_unstable();
+        Ok(resolved)
     })
 }
 

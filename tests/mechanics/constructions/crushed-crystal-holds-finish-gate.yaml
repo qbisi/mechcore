@@ -22,7 +22,9 @@ sides:
     - {name: sticky_oil_bomb, positions: [{x: 270, y: -245}, {x: 185, y: -182}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, advanced_targeting_system, enhanced_range, extended_range_fortress, high_mobility]
+    modifiers: [advanced_power_system, advanced_targeting_system, enhanced_range, high_mobility]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [range_enhancement]
     units:

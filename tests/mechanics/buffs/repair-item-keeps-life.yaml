@@ -27,7 +27,9 @@ sides:
     - {name: mobilize_battleship, positions: [{x: 205, y: -220}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, smart_marksman]
+    modifiers: [advanced_missile_device, advanced_offensive_tactics]
+    variants:
+      marksman: [smart]
     techs:
       marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
     units:

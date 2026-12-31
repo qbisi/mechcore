@@ -11,7 +11,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, advanced_targeting_system, attack_enhancement, extended_range_fortress, fortified_specialist, high_mobility]
+    modifiers: [advanced_power_system, advanced_targeting_system, attack_enhancement, fortified_specialist, high_mobility]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:
@@ -23,7 +25,9 @@ sides:
     - {name: smoke_bomb, positions: [{x: -75, y: -50}, {x: -65, y: 109}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, aerial_specialist, defense_enhancement, enhanced_range, improved_phoenix]
+    modifiers: [advanced_offensive_tactics, aerial_specialist, defense_enhancement, enhanced_range]
+    variants:
+      phoenix: [improved]
     units:
     - {name: phoenix, index: 0, position: {x: 280, y: -60}, level: 7, exp: 4092/8185, rotated: true, equipments: [explosive_ammo]}
     - {name: crawler, index: 1, position: {x: -255, y: -80}, source: joined}

@@ -128,8 +128,8 @@ struct UnitCost {
 /// unlocks. No officer of this build unlocks after round 1, which deals none.
 fn delivered_before(economy: &Economy, side: &SideState, round: i32) -> Result<i32, String> {
     let mut squads = 0i32;
-    for officer in &side.officers {
-        let Some(row) = economy.officer(*officer) else {
+    for perk in &side.perks {
+        let Some(row) = economy.officer(*perk) else {
             continue;
         };
         for grant in &row.grants {
@@ -139,7 +139,7 @@ fn delivered_before(economy: &Economy, side: &SideState, round: i32) -> Result<i
             match grant.payload {
                 super::economy::CompiledGrantPayload::Unlock { .. } if round > 1 => {
                     return Err(format!(
-                        "officer {officer} unlocks a unit as round {round} opens, which the deal does \
+                        "perk {perk} unlocks a unit as round {round} opens, which the deal does \
                          not separate from an earlier unlock"
                     ));
                 }
@@ -186,7 +186,7 @@ impl Config {
         let mut level_four_skills = Vec::new();
         let mut cards = BTreeMap::new();
         for (slug, card) in &src.cards {
-            let (id, is_power) = if let Some(&id) = ids.specialists.get(slug) {
+            let (id, is_power) = if let Some(id) = ids.perk_or_variant_id(slug) {
                 (id, false)
             } else if let Some(&id) = ids.equipments.get(slug) {
                 (id, false)
@@ -301,10 +301,9 @@ impl Config {
 
         let mut prevented = BTreeMap::new();
         for (spec_slug, unit_slugs) in &src.prevented {
-            let &spec_id = ids
-                .specialists
-                .get(spec_slug)
-                .ok_or_else(|| format!("prevented references unknown specialist {spec_slug:?}"))?;
+            let spec_id = ids.perk_or_variant_id(spec_slug).ok_or_else(|| {
+                format!("prevented references unknown perk or variant {spec_slug:?}")
+            })?;
             let unit_ids = unit_slugs
                 .iter()
                 .map(|u| unit_i32(u))
@@ -1143,7 +1142,7 @@ impl<'a> Dealer<'a> {
         ];
         let mut investments = Vec::with_capacity(sides.len());
         for (side, _) in sides {
-            context.officers.extend(side.officers.iter());
+            context.officers.extend(side.all_modifier_ids());
             let delivered = delivered_before(economy, side, turn.round)?;
             let mut investment = Investment::default();
             for formation in side.active_units().filter(|entry| entry.index < delivered) {

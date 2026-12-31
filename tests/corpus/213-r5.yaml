@@ -9,7 +9,8 @@ round: 5
 sides:
   north:
     team: red
-    modifiers: [fortified_hacker]
+    variants:
+      hacker: [fortified]
     techs:
       hacker: [multi_control]
     units:

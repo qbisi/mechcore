@@ -4,6 +4,7 @@
 //! Implements the runtime rules schema specified in `docs/spec/modpack/pack.md`,
 //! `docs/spec/modpack/unit.md`, and `docs/spec/modpack/skills.md`.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,8 @@ mod compat;
 mod effects;
 mod entities;
 mod modes;
+#[cfg(test)]
+mod perks_variants_tests;
 mod tactics;
 #[cfg(test)]
 mod tests;
@@ -26,6 +29,25 @@ pub use entities::*;
 pub use modes::*;
 pub use tactics::*;
 pub use world::*;
+
+/// Parses a canonical `<unit>.<variant>` variant reference.
+///
+/// Both segments must be valid entity slugs and no extra `.` separators are
+/// permitted.
+#[must_use]
+pub fn parse_variant_ref(raw: &str) -> Option<(&str, &str)> {
+    let (unit, variant) = raw.split_once('.')?;
+    if variant.contains('.') || !is_valid_skill_slug(unit) || !is_valid_skill_slug(variant) {
+        return None;
+    }
+    Some((unit, variant))
+}
+
+/// Formats a canonical `<unit>.<variant>` variant reference.
+#[must_use]
+pub fn format_variant_ref(unit: &str, variant: &str) -> String {
+    format!("{unit}.{variant}")
+}
 
 /// Current supported `ModPack` rules schema version.
 pub const PACK_RULES_SCHEMA_VERSION: u32 = 2;
@@ -228,7 +250,7 @@ fn deserialize_structures_map<'de, D: serde::Deserializer<'de>>(
 /// Source table from which a combat side modifier was auto-derived.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SideModifierOrigin {
-    Specialist,
+    Perk,
     FacilityUpgrade,
     FacilityAction,
 }
@@ -237,21 +259,21 @@ impl SideModifierOrigin {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Specialist => "specialist",
+            Self::Perk => "perk",
             Self::FacilityUpgrade => "facility_upgrade",
             Self::FacilityAction => "facility_action",
         }
     }
 }
 
-/// Borrowed combat side-modifier entry auto-derived from a specialist,
+/// Borrowed combat side-modifier entry auto-derived from a perk,
 /// tower-hosted facility upgrade, or tower-hosted facility action with
-/// non-empty `effects`.
-#[derive(Debug, Clone, Copy)]
+/// non-empty combat effects.
+#[derive(Debug, Clone)]
 pub struct SideModifierRef<'a> {
-    pub slug: &'a str,
+    pub slug: String,
     pub origin: SideModifierOrigin,
-    pub filter: Option<&'a UnitFilter>,
+    pub filter: Option<Cow<'a, UnitFilter>>,
     pub effects: &'a [Effect],
     pub deferred: bool,
 }
@@ -277,7 +299,7 @@ pub struct PackRules {
     #[serde(default)]
     pub equipments: BTreeMap<String, EquipmentSpec>,
     #[serde(default)]
-    pub specialists: BTreeMap<String, SpecialistSpec>,
+    pub perks: BTreeMap<String, PerkSpec>,
     #[serde(default)]
     pub tactics: BTreeMap<String, TacticSpec>,
     /// Optional compile-time typed behavior templates (`rules/behaviors/*.fsm`),
@@ -418,27 +440,52 @@ impl PackRules {
         None
     }
 
-    /// Auto-derives the combat side-modifier catalog from every specialist,
+    /// Looks up a unit-owned variant by `(unit_slug, variant_slug)`.
+    #[must_use]
+    pub fn variant(&self, unit_slug: &str, variant_slug: &str) -> Option<&VariantSpec> {
+        self.units.get(unit_slug)?.variants.get(variant_slug)
+    }
+
+    /// Looks up a unit-owned variant by its canonical `<unit>.<variant>` reference.
+    #[must_use]
+    pub fn variant_by_ref(&self, raw: &str) -> Option<(&str, &str, &VariantSpec)> {
+        let (unit_slug, variant_slug) = parse_variant_ref(raw)?;
+        let (unit_key, unit) = self.units.get_key_value(unit_slug)?;
+        let (variant_key, variant) = unit.variants.get_key_value(variant_slug)?;
+        Some((unit_key.as_str(), variant_key.as_str(), variant))
+    }
+
+    /// Iterates every `(unit_slug, variant_slug, &VariantSpec)` across all units
+    /// in deterministic `(unit_slug, variant_slug)` order.
+    pub fn all_variants(&self) -> impl Iterator<Item = (&str, &str, &VariantSpec)> {
+        self.units.iter().flat_map(|(unit_slug, unit)| {
+            unit.variants.iter().map(move |(variant_slug, variant)| {
+                (unit_slug.as_str(), variant_slug.as_str(), variant)
+            })
+        })
+    }
+
+    /// Auto-derives the combat side-modifier catalog from every perk,
     /// tower-hosted facility upgrade, and tower-hosted facility action that
-    /// declares non-empty `effects`. Fails closed on any cross-table combat
-    /// slug collision.
+    /// declares combat effects. Unit variants are compiled separately under
+    /// `Side.variants`. Fails closed on any cross-table combat slug collision.
     ///
     /// # Errors
     ///
     /// Returns an error if the same combat modifier slug appears in more than
     /// one source table.
-    pub fn side_modifiers(&self) -> Result<BTreeMap<&str, SideModifierRef<'_>>, String> {
-        let mut out: BTreeMap<&str, SideModifierRef<'_>> = BTreeMap::new();
-        for (slug, spec) in &self.specialists {
-            if spec.effects.is_empty() {
+    pub fn side_modifiers(&self) -> Result<BTreeMap<String, SideModifierRef<'_>>, String> {
+        let mut out: BTreeMap<String, SideModifierRef<'_>> = BTreeMap::new();
+        for (slug, spec) in &self.perks {
+            if !spec.has_combat_presence() {
                 continue;
             }
             out.insert(
-                slug.as_str(),
+                slug.clone(),
                 SideModifierRef {
-                    slug: slug.as_str(),
-                    origin: SideModifierOrigin::Specialist,
-                    filter: spec.filter.as_ref(),
+                    slug: slug.clone(),
+                    origin: SideModifierOrigin::Perk,
+                    filter: spec.filter.as_ref().map(Cow::Borrowed),
                     effects: &spec.effects,
                     deferred: spec.deferred,
                 },
@@ -449,9 +496,9 @@ impl PackRules {
                 continue;
             }
             if let Some(prev) = out.insert(
-                slug,
+                slug.to_owned(),
                 SideModifierRef {
-                    slug,
+                    slug: slug.to_owned(),
                     origin: SideModifierOrigin::FacilityUpgrade,
                     filter: None,
                     effects: &upgrade.effects,
@@ -470,11 +517,11 @@ impl PackRules {
                 continue;
             }
             if let Some(prev) = out.insert(
-                slug,
+                slug.to_owned(),
                 SideModifierRef {
-                    slug,
+                    slug: slug.to_owned(),
                     origin: SideModifierOrigin::FacilityAction,
-                    filter: action.filter.as_ref(),
+                    filter: action.filter.as_ref().map(Cow::Borrowed),
                     effects: &action.effects,
                     deferred: false,
                 },
@@ -492,13 +539,13 @@ impl PackRules {
     /// Looks up a single auto-derived combat side modifier by slug.
     #[must_use]
     pub fn side_modifier(&self, slug: &str) -> Option<SideModifierRef<'_>> {
-        if let Some((key, spec)) = self.specialists.get_key_value(slug)
-            && !spec.effects.is_empty()
+        if let Some((key, spec)) = self.perks.get_key_value(slug)
+            && spec.has_combat_presence()
         {
             return Some(SideModifierRef {
-                slug: key.as_str(),
-                origin: SideModifierOrigin::Specialist,
-                filter: spec.filter.as_ref(),
+                slug: key.clone(),
+                origin: SideModifierOrigin::Perk,
+                filter: spec.filter.as_ref().map(Cow::Borrowed),
                 effects: &spec.effects,
                 deferred: spec.deferred,
             });
@@ -514,7 +561,7 @@ impl PackRules {
                 && !upgrade.effects.is_empty()
             {
                 return Some(SideModifierRef {
-                    slug: key.as_str(),
+                    slug: key.clone(),
                     origin: SideModifierOrigin::FacilityUpgrade,
                     filter: None,
                     effects: &upgrade.effects,
@@ -525,9 +572,9 @@ impl PackRules {
                 && !action.effects.is_empty()
             {
                 return Some(SideModifierRef {
-                    slug: key.as_str(),
+                    slug: key.clone(),
                     origin: SideModifierOrigin::FacilityAction,
-                    filter: action.filter.as_ref(),
+                    filter: action.filter.as_ref().map(Cow::Borrowed),
                     effects: &action.effects,
                     deferred: false,
                 });
@@ -536,14 +583,13 @@ impl PackRules {
         None
     }
 
-    /// Returns whether `slug` names a known specialist, facility upgrade, or
-    /// facility action whose `effects` list is empty (purely economic /
-    /// non-combat).
+    /// Returns whether `slug` names a known perk, facility upgrade, or
+    /// facility action with no combat presence (purely economic).
     #[must_use]
     pub fn is_economy_only_side_entity(&self, slug: &str) -> bool {
-        self.specialists
+        self.perks
             .get(slug)
-            .is_some_and(|spec| spec.effects.is_empty())
+            .is_some_and(|spec| !spec.has_combat_presence())
             || self
                 .facility_upgrade(slug)
                 .is_some_and(|(_, upg)| upg.effects.is_empty())
@@ -710,6 +756,52 @@ impl PackRules {
                     )?;
                 }
             }
+            for (variant_slug, variant) in &unit.variants {
+                if !is_valid_skill_slug(variant_slug) {
+                    return Err(format!(
+                        "unit {slug:?} declares invalid variant slug {variant_slug:?}"
+                    ));
+                }
+                let who = format!("unit {slug} variant {variant_slug}");
+                if let Some(supply) = variant.supply
+                    && supply < 0
+                {
+                    return Err(format!("{who}: supply must be >= 0 (got {supply})"));
+                }
+                if let Some(economy) = &variant.economy {
+                    for target_unit in &economy.units {
+                        if !self.units.contains_key(target_unit) {
+                            return Err(format!(
+                                "{who}: economy.units references unknown unit {target_unit:?}"
+                            ));
+                        }
+                        if target_unit != slug {
+                            return Err(format!(
+                                "{who}: economy.units references unit {target_unit:?}, contradicting owning unit {slug:?}"
+                            ));
+                        }
+                    }
+                }
+                if let Some(filter) = &variant.filter {
+                    filter.validate(self, &who)?;
+                    if filter.non_unit {
+                        return Err(format!(
+                            "{who}: unit variant filter cannot set `non_unit: true`"
+                        ));
+                    }
+                    for target_unit in &filter.units {
+                        if target_unit != slug {
+                            return Err(format!(
+                                "{who}: filter.units references unit {target_unit:?}, contradicting owning unit {slug:?}"
+                            ));
+                        }
+                    }
+                }
+                for effect in &variant.effects {
+                    effect.validate_with_templates(&who, &self.behaviors)?;
+                    self.validate_effect_refs(effect, &who)?;
+                }
+            }
         }
 
         let mut seen_action_owners: BTreeMap<&str, &str> = BTreeMap::new();
@@ -807,29 +899,45 @@ impl PackRules {
             }
         }
 
-        for (slug, spec) in &self.specialists {
+        for (slug, perk) in &self.perks {
             if !is_valid_skill_slug(slug) {
-                return Err(format!("invalid specialist slug {slug:?}"));
+                return Err(format!("invalid perk slug {slug:?}"));
             }
-            if let Some(economy) = &spec.economy {
+            match (perk.core_hp_delta, perk.supply) {
+                (Some(_), Some(_)) => {
+                    return Err(format!(
+                        "perk {slug:?} cannot declare both `core_hp_delta` and `supply`"
+                    ));
+                }
+                (None, None) => {
+                    return Err(format!(
+                        "perk {slug:?} must declare exactly one of `core_hp_delta` or `supply`"
+                    ));
+                }
+                (None, Some(supply)) if supply < 0 => {
+                    return Err(format!("perk {slug:?} supply must be >= 0 (got {supply})"));
+                }
+                (Some(_), None) | (None, Some(_)) => {}
+            }
+            if let Some(economy) = &perk.economy {
                 for unit in &economy.units {
                     if !self.units.contains_key(unit) {
                         return Err(format!(
-                            "specialist {slug:?} economy.units references unknown unit {unit:?}"
+                            "perk {slug:?} economy.units references unknown unit {unit:?}"
                         ));
                     }
                 }
             }
-            let allow_on_acquire = spec.opening_core_hp.is_none();
-            for grant in &spec.grants {
-                grant.validate(self, &format!("specialist {slug:?}"), allow_on_acquire)?;
+            let allow_on_acquire = perk.core_hp_delta.is_none();
+            for grant in &perk.grants {
+                grant.validate(self, &format!("perk {slug:?}"), allow_on_acquire)?;
             }
-            if let Some(filter) = &spec.filter {
-                filter.validate(self, &format!("specialist {slug}"))?;
+            if let Some(filter) = &perk.filter {
+                filter.validate(self, &format!("perk {slug}"))?;
             }
-            for effect in &spec.effects {
-                effect.validate_with_templates(&format!("specialist {slug}"), &self.behaviors)?;
-                self.validate_effect_refs(effect, &format!("specialist {slug}"))?;
+            for effect in &perk.effects {
+                effect.validate_with_templates(&format!("perk {slug}"), &self.behaviors)?;
+                self.validate_effect_refs(effect, &format!("perk {slug}"))?;
             }
         }
 
@@ -874,6 +982,18 @@ impl PackRules {
                     }
                 }
             }
+            for spec_slug in mode.opening.specialists.keys() {
+                let Some(perk) = self.perks.get(spec_slug) else {
+                    return Err(format!(
+                        "mode {mode_slug:?} opening.specialists references unknown perk {spec_slug:?}"
+                    ));
+                };
+                if !perk.is_opening() {
+                    return Err(format!(
+                        "mode {mode_slug:?} opening.specialists entry {spec_slug:?} must be an opening perk with `core_hp_delta`"
+                    ));
+                }
+            }
             let mut seen_grouped = BTreeSet::new();
             for (group_slug, members) in &mode.opening.specialist_groups {
                 if !is_valid_skill_slug(group_slug) {
@@ -882,14 +1002,26 @@ impl PackRules {
                     ));
                 }
                 for member in members {
-                    if !self.specialists.contains_key(member) {
+                    let is_valid_member = if let Some((_, _, _)) = self.variant_by_ref(member) {
+                        true
+                    } else if let Some(perk) = self.perks.get(member) {
+                        if perk.is_opening() {
+                            return Err(format!(
+                                "mode {mode_slug:?} specialist_groups.{group_slug} cannot include opening perk {member:?}"
+                            ));
+                        }
+                        true
+                    } else {
+                        false
+                    };
+                    if !is_valid_member {
                         return Err(format!(
-                            "mode {mode_slug:?} specialist_groups.{group_slug} references unknown specialist {member:?}"
+                            "mode {mode_slug:?} specialist_groups.{group_slug} references unknown perk or variant {member:?}"
                         ));
                     }
                     if !seen_grouped.insert(member.as_str()) {
                         return Err(format!(
-                            "mode {mode_slug:?}: specialist {member:?} appears in multiple specialist_groups (including {group_slug:?})"
+                            "mode {mode_slug:?}: card {member:?} appears in multiple specialist_groups (including {group_slug:?})"
                         ));
                     }
                 }
@@ -942,18 +1074,31 @@ impl PackRules {
                 }
             }
             for (card_slug, card) in &mode.reinforcements.cards {
-                let table_hits = usize::from(self.equipments.contains_key(card_slug))
-                    + usize::from(self.specialists.contains_key(card_slug))
-                    + usize::from(self.tactics.contains_key(card_slug));
-                if table_hits == 0 {
-                    return Err(format!(
-                        "mode {mode_slug:?} reinforcement card {card_slug:?} does not exist in equipments, specialists, or tactics"
-                    ));
-                }
-                if table_hits > 1 {
-                    return Err(format!(
-                        "mode {mode_slug:?} reinforcement card {card_slug:?} is ambiguous across multiple entity tables"
-                    ));
+                if card_slug.contains('.') {
+                    if self.variant_by_ref(card_slug).is_none() {
+                        return Err(format!(
+                            "mode {mode_slug:?} reinforcement card {card_slug:?} references unknown unit variant"
+                        ));
+                    }
+                } else {
+                    if self.perks.get(card_slug).is_some_and(PerkSpec::is_opening) {
+                        return Err(format!(
+                            "mode {mode_slug:?} reinforcement card {card_slug:?} cannot reference an opening perk"
+                        ));
+                    }
+                    let table_hits = usize::from(self.equipments.contains_key(card_slug))
+                        + usize::from(self.perks.contains_key(card_slug))
+                        + usize::from(self.tactics.contains_key(card_slug));
+                    if table_hits == 0 {
+                        return Err(format!(
+                            "mode {mode_slug:?} reinforcement card {card_slug:?} does not exist in equipments, perks, variants, or tactics"
+                        ));
+                    }
+                    if table_hits > 1 {
+                        return Err(format!(
+                            "mode {mode_slug:?} reinforcement card {card_slug:?} is ambiguous across multiple entity tables"
+                        ));
+                    }
                 }
                 for unit in &card.absent_units {
                     if !self.units.contains_key(unit) {
@@ -1003,9 +1148,9 @@ impl PackRules {
                 }
             }
             for (spec_slug, unit_slugs) in &mode.reinforcements.prevented {
-                if !self.specialists.contains_key(spec_slug) {
+                if !self.perks.contains_key(spec_slug) && self.variant_by_ref(spec_slug).is_none() {
                     return Err(format!(
-                        "mode {mode_slug:?} reinforcements.prevented references unknown specialist {spec_slug:?}"
+                        "mode {mode_slug:?} reinforcements.prevented references unknown perk or variant {spec_slug:?}"
                     ));
                 }
                 for unit in unit_slugs {
@@ -1184,12 +1329,15 @@ impl PackRules {
             for tech in unit.technologies.values() {
                 collect_effect_buff_slugs(&tech.effects, &mut slugs);
             }
+            for variant in unit.variants.values() {
+                collect_effect_buff_slugs(&variant.effects, &mut slugs);
+            }
         }
         for equip in self.equipments.values() {
             collect_effect_buff_slugs(&equip.effects, &mut slugs);
         }
-        for spec in self.specialists.values() {
-            collect_effect_buff_slugs(&spec.effects, &mut slugs);
+        for perk in self.perks.values() {
+            collect_effect_buff_slugs(&perk.effects, &mut slugs);
         }
         for structure in self.structures.values() {
             match structure {
@@ -1260,12 +1408,15 @@ impl PackRules {
             for tech in unit.technologies.values() {
                 collect_effect_emp_buff_slugs(&tech.effects, &mut slugs);
             }
+            for variant in unit.variants.values() {
+                collect_effect_emp_buff_slugs(&variant.effects, &mut slugs);
+            }
         }
         for equip in self.equipments.values() {
             collect_effect_emp_buff_slugs(&equip.effects, &mut slugs);
         }
-        for spec in self.specialists.values() {
-            collect_effect_emp_buff_slugs(&spec.effects, &mut slugs);
+        for perk in self.perks.values() {
+            collect_effect_emp_buff_slugs(&perk.effects, &mut slugs);
         }
         for structure in self.structures.values() {
             match structure {

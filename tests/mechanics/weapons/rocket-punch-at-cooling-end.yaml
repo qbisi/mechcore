@@ -24,7 +24,9 @@ sides:
     - {name: acid_blast, positions: [{x: -250, y: -125}, {x: -142, y: -35}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, defense_enhancement_ii, extended_range_fortress]
+    modifiers: [advanced_offensive_tactics, defense_enhancement_ii]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:

@@ -32,6 +32,10 @@ pub(crate) fn free(rules: &CompiledRules, formation: &StateUnit, side: &SideStat
             .techs
             .iter()
             .any(|&tech| rules.is_mobility_tech_for(tech, &formation.type_name))
+        || side
+            .variants
+            .iter()
+            .any(|&variant| rules.is_mobility_variant_for(variant, &formation.type_name))
 }
 
 /// Deployment movement follows the source, persistent mobility modifiers,

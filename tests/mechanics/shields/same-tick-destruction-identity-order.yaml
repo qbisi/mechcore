@@ -6,7 +6,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, assault_raiden, defense_enhancement_ii, high_mobility]
+    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, defense_enhancement_ii, high_mobility]
+    variants:
+      raiden: [assault]
     techs:
       raiden: [range_enhancement]
     units:

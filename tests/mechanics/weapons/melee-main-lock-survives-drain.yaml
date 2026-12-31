@@ -27,7 +27,9 @@ sides:
     - {name: nuke, positions: [{x: 280, y: 270}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement, cost_control_specialist, improved_tarantula]
+    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement, cost_control_specialist]
+    variants:
+      tarantula: [improved]
     units:
     - {name: tarantula, index: 0, position: {x: 135, y: -235}, level: 9, equipments: [laser_sights], source: joined}
     - {name: steel_ball, index: 1, position: {x: 205, y: -250}, level: 2, source: joined}

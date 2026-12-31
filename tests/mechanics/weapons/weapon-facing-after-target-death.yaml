@@ -13,7 +13,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, attack_enhancement_ii, fortified_specialist, high_mobility, improved_overlord]
+    modifiers: [advanced_shield_device, attack_enhancement_ii, fortified_specialist, high_mobility]
+    variants:
+      overlord: [improved]
     techs:
       overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
     units:
@@ -27,7 +29,9 @@ sides:
     - {name: mobile_beacon_card, positions: [{x: 5, y: -210}, {x: 107, y: -40}, {x: -56, y: -153}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, aerial_specialist, attack_enhancement, enhanced_range, mass_produced_sandworm, quick_teleport]
+    modifiers: [advanced_shield_device, aerial_specialist, attack_enhancement, enhanced_range, quick_teleport]
+    variants:
+      sandworm: [mass_produced]
     techs:
       sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
     units:

@@ -54,7 +54,8 @@ const DEALT_FROM: &[&str] = &[
     "next_index.unit",
     "unlocked_units",
     "techs",
-    "officers",
+    "perks",
+    "variants",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -632,7 +633,8 @@ mod tests {
                 unit: 1,
                 contraption: 1,
             },
-            officers: vec![10002],
+            perks: vec![10002],
+            variants: Vec::new(),
             techs: vec![702],
             units: vec![mechcore_document::r#match::StateUnit {
                 type_name: "marksman".into(),

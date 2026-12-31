@@ -11,7 +11,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, attack_enhancement_ii, enhanced_range, extended_range_phantom_ray]
+    modifiers: [advanced_power_system, attack_enhancement_ii, enhanced_range]
+    variants:
+      phantom_ray: [extended_range]
     techs:
       phantom_ray: [energy_shield, high_explosive_ammo, burst_mode, armor_enhancement, ground_targeting, stealth_cloak, range_enhancement, sticky_oil_bomb]
     units:

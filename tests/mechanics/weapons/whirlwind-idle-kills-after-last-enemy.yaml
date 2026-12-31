@@ -10,7 +10,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [attack_enhancement, enhanced_range, high_mobility, improved_wasp, quick_teleport]
+    modifiers: [attack_enhancement, enhanced_range, high_mobility, quick_teleport]
+    variants:
+      wasp: [improved]
     units:
     - {name: marksman, index: 0, position: {x: -140, y: -190}, level: 3, source: delivered}
     - {name: wasp, index: 1, position: {x: 335, y: 150}, level: 2, rotated: true, equipments: [improved_firepower_control_system], travelling: true, source: joined}
@@ -19,7 +21,9 @@ sides:
     - {name: photon_emission, positions: [{x: -195, y: 75}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement_ii, berserk_rhino, enhanced_range]
+    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement_ii, enhanced_range]
+    variants:
+      rhino: [berserk]
     techs:
       rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
     units:

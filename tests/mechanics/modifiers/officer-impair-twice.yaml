@@ -13,7 +13,9 @@ round: 1
 sides:
   north:
     team: red
-    modifiers: [cost_control_specialist, mass_produced_rhino]
+    modifiers: [cost_control_specialist]
+    variants:
+      rhino: [mass_produced]
     units:
     - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
   south:

@@ -9,7 +9,9 @@ round: 1
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, advanced_power_system, enhanced_range, fortified_specialist, improved_wraith]
+    modifiers: [advanced_missile_device, advanced_power_system, enhanced_range, fortified_specialist]
+    variants:
+      wraith: [improved]
     techs:
       wraith: [high_explosive_ammo]
     units:
@@ -21,7 +23,9 @@ sides:
     - {name: wasp_swarm, positions: [{x: 155, y: -70}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, attack_enhancement_ii, enhanced_range, fortified_specialist, high_mobility, mass_produced_sandworm]
+    modifiers: [advanced_missile_device, advanced_offensive_tactics, attack_enhancement_ii, enhanced_range, fortified_specialist, high_mobility]
+    variants:
+      sandworm: [mass_produced]
     techs:
       sandworm: [replicate]
     units:

@@ -13,7 +13,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, defense_enhancement, improved_melting_point, quick_teleport]
+    modifiers: [advanced_missile_device, defense_enhancement, quick_teleport]
+    variants:
+      melting_point: [improved]
     techs:
       melting_point: [crawler_production]
     units:
@@ -28,7 +30,9 @@ sides:
     - {name: electromagnetic_impact, positions: [{x: -260, y: -85}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, defense_enhancement_ii, enhanced_range, high_mobility, mass_produced_rhino, speed_specialist]
+    modifiers: [advanced_power_system, defense_enhancement_ii, enhanced_range, high_mobility, speed_specialist]
+    variants:
+      rhino: [mass_produced]
     techs:
       rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
     units:

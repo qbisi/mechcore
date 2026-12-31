@@ -10,7 +10,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, advanced_power_system, assault_scorpion, attack_enhancement_ii, enhanced_range, high_mobility, speed_specialist]
+    modifiers: [advanced_missile_device, advanced_power_system, attack_enhancement_ii, enhanced_range, high_mobility, speed_specialist]
+    variants:
+      scorpion: [assault]
     techs:
       scorpion: [doubleshot, field_maintenance, armor_enhancement, siege_mode, range_enhancement, convergent_fire, acid_attack]
     units:
@@ -25,7 +27,9 @@ sides:
     - {name: orbital_bombardment, positions: [{x: -130, y: -60}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, enhanced_range, extended_range_arclight, fortified_specialist, quick_teleport]
+    modifiers: [advanced_offensive_tactics, enhanced_range, fortified_specialist, quick_teleport]
+    variants:
+      arclight: [extended_range]
     techs:
       arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
     units:

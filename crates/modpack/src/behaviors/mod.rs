@@ -65,11 +65,16 @@ pub enum BehaviorOwnerKey {
         tech: String,
         effect_index: usize,
     },
+    Variant {
+        unit: String,
+        variant: String,
+        effect_index: usize,
+    },
     Equipment {
         slug: String,
         effect_index: usize,
     },
-    Specialist {
+    Perk {
         slug: String,
         effect_index: usize,
     },
@@ -95,8 +100,13 @@ impl BehaviorOwnerKey {
                 tech,
                 effect_index,
             } => format!("tech:{unit}.{tech}#{effect_index}"),
+            Self::Variant {
+                unit,
+                variant,
+                effect_index,
+            } => format!("variant:{unit}.{variant}#{effect_index}"),
             Self::Equipment { slug, effect_index } => format!("equipment:{slug}#{effect_index}"),
-            Self::Specialist { slug, effect_index } => format!("specialist:{slug}#{effect_index}"),
+            Self::Perk { slug, effect_index } => format!("perk:{slug}#{effect_index}"),
             Self::FacilityAction { slug, effect_index } => {
                 format!("facility_action:{slug}#{effect_index}")
             }
@@ -181,23 +191,7 @@ impl BehaviorSet {
         let mut machines = BTreeMap::new();
 
         for (unit_slug, unit) in &rules.units {
-            for (tech_slug, tech) in &unit.technologies {
-                for (idx, effect) in tech.effects.iter().enumerate() {
-                    if let Effect::Behavior(beh) = effect {
-                        let who = format!("unit {unit_slug} technology {tech_slug} effect[{idx}]");
-                        let compiled = beh.compile(&who, &rules.behaviors)?;
-                        validate_unit_slot_refs(&who, &compiled, &unit.skill_slots)?;
-                        machines.insert(
-                            BehaviorOwnerKey::Technology {
-                                unit: unit_slug.clone(),
-                                tech: tech_slug.clone(),
-                                effect_index: idx,
-                            },
-                            compiled,
-                        );
-                    }
-                }
-            }
+            compile_unit_behaviors(unit_slug, unit, &rules.behaviors, &mut machines)?;
         }
         for (slug, equip) in &rules.equipments {
             compile_effect_list(
@@ -211,12 +205,12 @@ impl BehaviorSet {
                 &mut machines,
             )?;
         }
-        for (slug, spec) in &rules.specialists {
+        for (slug, perk) in &rules.perks {
             compile_effect_list(
                 &rules.behaviors,
-                &spec.effects,
-                |idx| format!("specialist {slug} effect[{idx}]"),
-                |idx| BehaviorOwnerKey::Specialist {
+                &perk.effects,
+                |idx| format!("perk {slug} effect[{idx}]"),
+                |idx| BehaviorOwnerKey::Perk {
                     slug: slug.clone(),
                     effect_index: idx,
                 },
@@ -278,6 +272,49 @@ impl BehaviorSet {
             machines,
         })
     }
+}
+
+fn compile_unit_behaviors(
+    unit_slug: &str,
+    unit: &crate::pack_rules::UnitSpec,
+    templates: &BTreeMap<String, BehaviorTemplate>,
+    machines: &mut BTreeMap<BehaviorOwnerKey, CompiledBehavior>,
+) -> Result<(), String> {
+    for (tech_slug, tech) in &unit.technologies {
+        for (idx, effect) in tech.effects.iter().enumerate() {
+            if let Effect::Behavior(beh) = effect {
+                let who = format!("unit {unit_slug} technology {tech_slug} effect[{idx}]");
+                let compiled = beh.compile(&who, templates)?;
+                validate_unit_slot_refs(&who, &compiled, &unit.skill_slots)?;
+                machines.insert(
+                    BehaviorOwnerKey::Technology {
+                        unit: unit_slug.to_owned(),
+                        tech: tech_slug.clone(),
+                        effect_index: idx,
+                    },
+                    compiled,
+                );
+            }
+        }
+    }
+    for (variant_slug, variant) in &unit.variants {
+        for (idx, effect) in variant.effects.iter().enumerate() {
+            if let Effect::Behavior(beh) = effect {
+                let who = format!("unit {unit_slug} variant {variant_slug} effect[{idx}]");
+                let compiled = beh.compile(&who, templates)?;
+                validate_unit_slot_refs(&who, &compiled, &unit.skill_slots)?;
+                machines.insert(
+                    BehaviorOwnerKey::Variant {
+                        unit: unit_slug.to_owned(),
+                        variant: variant_slug.clone(),
+                        effect_index: idx,
+                    },
+                    compiled,
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 fn compile_effect_list(
@@ -396,14 +433,25 @@ impl CompiledBehaviorSet {
         })
     }
 
-    /// Looks up the pre-compiled behavior machine for `(specialist_slug, effect_index)`.
+    /// Looks up the pre-compiled behavior machine for `(unit, variant, effect_index)`.
     #[must_use]
-    pub fn specialist_behavior(
+    pub fn variant_behavior(
         &self,
-        slug: &str,
+        unit: &str,
+        variant: &str,
         effect_index: usize,
     ) -> Option<&CompiledBehavior> {
-        self.machines.get(&BehaviorOwnerKey::Specialist {
+        self.machines.get(&BehaviorOwnerKey::Variant {
+            unit: unit.to_owned(),
+            variant: variant.to_owned(),
+            effect_index,
+        })
+    }
+
+    /// Looks up the pre-compiled behavior machine for `(perk_slug, effect_index)`.
+    #[must_use]
+    pub fn perk_behavior(&self, slug: &str, effect_index: usize) -> Option<&CompiledBehavior> {
+        self.machines.get(&BehaviorOwnerKey::Perk {
             slug: slug.to_owned(),
             effect_index,
         })

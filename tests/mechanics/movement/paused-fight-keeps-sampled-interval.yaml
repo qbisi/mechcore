@@ -12,7 +12,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, advanced_targeting_system, extended_range_arclight]
+    modifiers: [advanced_shield_device, advanced_targeting_system]
+    variants:
+      arclight: [extended_range]
     units:
     - {name: marksman, index: 0, position: {x: 240, y: -100}, level: 3, source: delivered}
     - {name: arclight, index: 1, position: {x: 30, y: -70}, equipments: [dominion_core], source: joined}
@@ -25,7 +27,9 @@ sides:
     - {name: underground_threat, positions: [{x: -300, y: -200}]}
   south:
     team: blue
-    modifiers: [advanced_targeting_system, attack_enhancement, enhanced_range, extended_range_fortress, high_mobility]
+    modifiers: [advanced_targeting_system, attack_enhancement, enhanced_range, high_mobility]
+    variants:
+      fortress: [extended_range]
     units:
     - {name: marksman, index: 0, position: {x: 60, y: -30}, level: 3, source: delivered}
     - {name: fortress, index: 1, position: {x: -330, y: 280}, level: 9, equipments: [amplifying_core], travelling: true, source: joined}

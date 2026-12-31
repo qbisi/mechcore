@@ -1,9 +1,0 @@
-card:
-  supply: 0
-economy:
-  unit_supply: 100
-  units: [fortress]
-filter:
-  units: [fortress]
-effects:
-  - {type: stat_modifiers, max_life_rate: 0.5, damage_rate: 0.3, move_speed_add: 3}

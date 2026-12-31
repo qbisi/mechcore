@@ -1,4 +1,0 @@
-opening_core_hp: -400
-grants:
-  - {round: 1, unlock: rhino}
-  - {round: 4, unit: rhino, level: 2}

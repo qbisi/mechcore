@@ -142,11 +142,24 @@ pub struct OpeningStructureSpec {
     pub position: Position,
 }
 
+/// Explicit mode whitelist entry for an opening specialist perk.
+///
+/// Leaving `core_hp_delta` omitted inherits the perk entity's default
+/// `core_hp_delta`; setting it overrides the mode's opening core HP delta.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpeningSpecialistSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_hp_delta: Option<i32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OpeningModeSpec {
     pub default_scenario: String,
     pub starters: BTreeMap<String, StarterSpec>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub specialists: BTreeMap<String, OpeningSpecialistSpec>,
     pub specialist_groups: BTreeMap<String, Vec<String>>,
     #[serde(default, skip_serializing_if = "ScenarioDefaultsSpec::is_empty")]
     pub scenario_defaults: ScenarioDefaultsSpec,

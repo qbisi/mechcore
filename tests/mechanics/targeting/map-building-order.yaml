@@ -27,7 +27,9 @@ sides:
     - {name: acid_blast, positions: [{x: -175, y: -85}, {x: -105, y: 36}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, attack_enhancement_ii, enhanced_range, high_mobility, mass_produced_sandworm, quick_teleport]
+    modifiers: [advanced_offensive_tactics, attack_enhancement_ii, enhanced_range, high_mobility, quick_teleport]
+    variants:
+      sandworm: [mass_produced]
     techs:
       sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
     units:

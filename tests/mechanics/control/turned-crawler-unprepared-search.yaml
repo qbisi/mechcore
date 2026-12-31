@@ -11,7 +11,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, aerial_specialist, attack_enhancement, enhanced_range, fortified_overlord]
+    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, aerial_specialist, attack_enhancement, enhanced_range]
+    variants:
+      overlord: [fortified]
     techs:
       overlord: [range_enhancement]
     units:

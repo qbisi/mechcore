@@ -134,3 +134,28 @@ technologies:
     supply: 200
     effects:
       - {type: stat_modifiers, attack_range_add: 60, attack_interval_add: 0.7, splash_range_add: -2}
+variants:
+  assault:
+    supply: 50
+    effects:
+      - type: stat_modifiers
+        max_life_rate: 0.2
+        damage_rate: 0.2
+        move_speed_add: 3
+        attack_range_add: -10
+  extended_range:
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.3, attack_range_add: 20}
+  improved:
+    supply: 0
+    economy:
+      unit_supply: 100
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.5, damage_rate: 0.3, move_speed_add: 3}
+  mass_produced:
+    supply: 50
+    economy:
+      unit_supply: -100
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.35, damage_rate: -0.35}

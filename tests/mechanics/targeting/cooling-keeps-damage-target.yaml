@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, enhanced_range, smart_marksman]
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, enhanced_range]
+    variants:
+      marksman: [smart]
     techs:
       marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
     units:
@@ -25,7 +27,9 @@ sides:
     - {name: rhino_assault, positions: [{x: 40, y: -230}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, defense_enhancement_ii, enhanced_range, extended_range_fortress, quick_teleport, speed_specialist]
+    modifiers: [advanced_missile_device, defense_enhancement_ii, enhanced_range, quick_teleport, speed_specialist]
+    variants:
+      fortress: [extended_range]
     units:
     - {name: fortress, index: 0, position: {x: 320, y: 250}, rotated: true, equipments: [portable_shield], travelling: true, source: joined}
     - {name: wraith, index: 1, position: {x: -45, y: -45}, level: 8, source: joined}

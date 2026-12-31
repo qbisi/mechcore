@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, advanced_targeting_system, aerial_specialist, assault_vulcan, attack_enhancement, enhanced_range]
+    modifiers: [advanced_missile_device, advanced_targeting_system, aerial_specialist, attack_enhancement, enhanced_range]
+    variants:
+      vulcan: [assault]
     techs:
       vulcan: [incendiary_bomb, best_partner, armor_enhancement, range_enhancement, scorching_fire, sticky_oil_bomb, ignite]
     units:

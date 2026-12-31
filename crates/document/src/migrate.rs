@@ -190,9 +190,10 @@ pub fn migrate_layout_with_report(bytes: &[u8]) -> Result<(Layout, MigrationRepo
     );
     let mut collector = ReportCollector::default();
     if let Some(sides) = root.get_mut("sides").and_then(Value::as_mapping_mut) {
-        for (_, side_val) in sides.iter_mut() {
+        for (slot_key, side_val) in sides.iter_mut() {
+            let slot_name = slot_key.as_str().unwrap_or("?").to_owned();
             if let Some(side_map) = side_val.as_mapping_mut() {
-                rewrite_layout_side(side_map, aliases, &mut collector);
+                rewrite_layout_side(&slot_name, side_map, &rules_arc, aliases, &mut collector)?;
             }
         }
     }
@@ -244,9 +245,10 @@ pub fn migrate_fight_layout(bytes: &[u8]) -> Result<Layout, String> {
         .ok_or("fight document is missing `sides`")?;
     let mut collector = ReportCollector::default();
     if let Some(sides_map) = sides.as_mapping_mut() {
-        for (_, side_val) in sides_map.iter_mut() {
+        for (slot_key, side_val) in sides_map.iter_mut() {
+            let slot_name = slot_key.as_str().unwrap_or("?").to_owned();
             if let Some(side_map) = side_val.as_mapping_mut() {
-                rewrite_layout_side(side_map, aliases, &mut collector);
+                rewrite_layout_side(&slot_name, side_map, &rules_arc, aliases, &mut collector)?;
             }
         }
     }
@@ -275,35 +277,93 @@ pub fn migrate_fight_layout(bytes: &[u8]) -> Result<Layout, String> {
     Ok(layout)
 }
 
-fn rewrite_layout_side(
-    side: &mut Mapping,
+enum ResolvedLayoutModifier {
+    SideModifier(String),
+    Variant {
+        unit: String,
+        variant: String,
+        full_ref: String,
+        combat_visible: bool,
+    },
+    EconomyOnlySideEntity(String),
+    Unknown(String),
+}
+
+/// Entity-name translation for a single layout `modifiers[]` entry, separated
+/// from structural placement into `modifiers` vs `variants`.
+fn resolve_layout_modifier_entity(
+    raw: &str,
+    rules: &CompiledRules,
     aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
-) {
-    if let Some(modifiers) = side.get_mut("modifiers").and_then(Value::as_sequence_mut) {
-        for item in modifiers {
-            if let Some(name) = item.as_str() {
-                let mapped = if aliases.specialist(name) != name {
-                    let to = aliases.specialist(name);
-                    collector.record_alias("specialists", name, to);
-                    to
-                } else if aliases.facility_upgrade(name) != name {
-                    let to = aliases.facility_upgrade(name);
-                    collector.record_alias("facility_upgrades", name, to);
-                    to
-                } else if aliases.facility_action(name) != name {
-                    let to = aliases.facility_action(name);
-                    collector.record_alias("facility_actions", name, to);
-                    to
-                } else {
-                    name
-                };
-                if mapped != name {
-                    *item = Value::String(mapped.to_owned());
-                }
-            }
+) -> ResolvedLayoutModifier {
+    let mapped = if aliases.perk(raw) != raw {
+        let to = aliases.perk(raw);
+        collector.record_alias("perks", raw, to);
+        to
+    } else if aliases.legacy_specialist(raw) != raw {
+        let to = aliases.legacy_specialist(raw);
+        collector.record_alias("legacy_specialists", raw, to);
+        to
+    } else if aliases.facility_upgrade(raw) != raw {
+        let to = aliases.facility_upgrade(raw);
+        collector.record_alias("facility_upgrades", raw, to);
+        to
+    } else if aliases.facility_action(raw) != raw {
+        let to = aliases.facility_action(raw);
+        collector.record_alias("facility_actions", raw, to);
+        to
+    } else {
+        raw
+    };
+
+    if let Some((unit_raw, var_raw)) = mechcore_modpack::pack_rules::parse_variant_ref(mapped) {
+        let mapped_unit = aliases.unit(unit_raw);
+        if mapped_unit != unit_raw {
+            collector.record_alias("units", unit_raw, mapped_unit);
         }
+        let mapped_var = aliases.variant(mapped_unit, var_raw);
+        if mapped_var != var_raw {
+            collector.record_alias("variants", var_raw, mapped_var);
+        }
+        let canonical = mechcore_modpack::pack_rules::format_variant_ref(mapped_unit, mapped_var);
+        if let Some((unit_key, variant_key, variant_spec)) = rules.rules.variant_by_ref(&canonical)
+        {
+            let combat_visible =
+                variant_spec.has_combat_presence(&rules.rules.units[unit_key], variant_key);
+            return ResolvedLayoutModifier::Variant {
+                unit: unit_key.to_owned(),
+                variant: variant_key.to_owned(),
+                full_ref: canonical,
+                combat_visible,
+            };
+        }
+        return ResolvedLayoutModifier::Unknown(canonical);
     }
+
+    if rules.side_modifier(mapped).is_some() {
+        return ResolvedLayoutModifier::SideModifier(mapped.to_owned());
+    }
+    if rules.is_economy_only_side_entity(mapped) {
+        return ResolvedLayoutModifier::EconomyOnlySideEntity(mapped.to_owned());
+    }
+    ResolvedLayoutModifier::Unknown(mapped.to_owned())
+}
+
+fn rewrite_layout_side(
+    slot_name: &str,
+    side: &mut Mapping,
+    rules: &CompiledRules,
+    aliases: &AliasesCatalog,
+    collector: &mut ReportCollector,
+) -> Result<(), String> {
+    if side.contains_key("officers") {
+        return Err(format!(
+            "sides.{slot_name}: legacy `officers` field is not supported on layouts; use `modifiers` and `variants`"
+        ));
+    }
+    rewrite_variants_map(slot_name, side, aliases, collector)?;
+    migrate_layout_modifiers_and_variants(slot_name, side, rules, aliases, collector)?;
     rewrite_techs_map(side, aliases, collector);
     if let Some(units) = side.get_mut("units").and_then(Value::as_sequence_mut) {
         for unit in units {
@@ -339,6 +399,157 @@ fn rewrite_layout_side(
             }
         }
     }
+    Ok(())
+}
+
+fn rewrite_variants_map(
+    slot_name: &str,
+    side: &mut Mapping,
+    aliases: &AliasesCatalog,
+    collector: &mut ReportCollector,
+) -> Result<(), String> {
+    let Some(val) = side.get_mut("variants") else {
+        return Ok(());
+    };
+    let Some(map) = val.as_mapping_mut() else {
+        return Err(format!(
+            "sides.{slot_name}.variants must be a {{unit: [variant, ...]}} mapping"
+        ));
+    };
+    let old = std::mem::take(map);
+    for (unit_key, var_val) in old {
+        let Some(unit_raw) = unit_key.as_str() else {
+            map.insert(unit_key, var_val);
+            continue;
+        };
+        let mapped_unit = aliases.unit(unit_raw).to_owned();
+        collector.record_alias("units", unit_raw, &mapped_unit);
+        let Value::Sequence(items) = var_val else {
+            return Err(format!(
+                "sides.{slot_name}.variants.{mapped_unit} must be a sequence"
+            ));
+        };
+        let mut next_vars = Vec::with_capacity(items.len());
+        for (idx, item) in items.into_iter().enumerate() {
+            let Value::String(text) = item else {
+                return Err(format!(
+                    "sides.{slot_name}.variants.{mapped_unit}[{idx}] must be a string"
+                ));
+            };
+            let mapped = aliases.variant(&mapped_unit, &text).to_owned();
+            collector.record_alias("variants", &text, &mapped);
+            if next_vars
+                .iter()
+                .any(|existing: &Value| existing.as_str() == Some(mapped.as_str()))
+            {
+                return Err(format!(
+                    "sides.{slot_name}.variants.{mapped_unit}[{idx}]: duplicate variant {mapped:?}"
+                ));
+            }
+            next_vars.push(Value::String(mapped));
+        }
+        let key = Value::String(mapped_unit.clone());
+        if let Some(Value::Sequence(existing)) = map.get_mut(&key) {
+            for val in next_vars {
+                if existing.contains(&val) {
+                    return Err(format!(
+                        "sides.{slot_name}.variants.{mapped_unit}: duplicate variant {:?} after alias resolution",
+                        val.as_str().unwrap_or("?")
+                    ));
+                }
+                existing.push(val);
+            }
+        } else {
+            map.insert(key, Value::Sequence(next_vars));
+        }
+    }
+    Ok(())
+}
+
+fn migrate_layout_modifiers_and_variants(
+    slot_name: &str,
+    side: &mut Mapping,
+    rules: &CompiledRules,
+    aliases: &AliasesCatalog,
+    collector: &mut ReportCollector,
+) -> Result<(), String> {
+    let Some(raw_modifiers) = side.remove("modifiers") else {
+        return Ok(());
+    };
+    let Value::Sequence(items) = raw_modifiers else {
+        return Err(format!("sides.{slot_name}.modifiers must be a sequence"));
+    };
+    let mut kept_modifiers = Vec::with_capacity(items.len());
+    let mut moved_variants: Vec<(usize, String, String, String)> = Vec::new();
+    for (idx, item) in items.into_iter().enumerate() {
+        let Some(raw) = item.as_str() else {
+            return Err(format!(
+                "sides.{slot_name}.modifiers[{idx}] must be a string"
+            ));
+        };
+        match resolve_layout_modifier_entity(raw, rules, aliases, collector) {
+            ResolvedLayoutModifier::SideModifier(mapped) => {
+                kept_modifiers.push(Value::String(mapped));
+            }
+            ResolvedLayoutModifier::Variant {
+                unit,
+                variant,
+                full_ref,
+                combat_visible,
+            } => {
+                if !combat_visible {
+                    return Err(format!(
+                        "sides.{slot_name}.modifiers[{idx}]: variant {full_ref:?} is economy-only and cannot be migrated into a combat layout"
+                    ));
+                }
+                moved_variants.push((idx, unit, variant, full_ref));
+            }
+            ResolvedLayoutModifier::EconomyOnlySideEntity(mapped) => {
+                return Err(format!(
+                    "sides.{slot_name}.modifiers[{idx}]: modifier {mapped:?} is economy-only and cannot be migrated into a combat layout"
+                ));
+            }
+            ResolvedLayoutModifier::Unknown(name) => {
+                return Err(format!(
+                    "sides.{slot_name}.modifiers[{idx}]: cannot migrate unknown or retired modifier {name:?}"
+                ));
+            }
+        }
+    }
+    if !kept_modifiers.is_empty() {
+        side.insert(
+            Value::String("modifiers".into()),
+            Value::Sequence(kept_modifiers),
+        );
+    }
+    if !moved_variants.is_empty() {
+        let variants_entry = side
+            .entry(Value::String("variants".into()))
+            .or_insert_with(|| Value::Mapping(Mapping::new()));
+        let Some(variants_map) = variants_entry.as_mapping_mut() else {
+            return Err(format!(
+                "sides.{slot_name}.variants must be a {{unit: [variant, ...]}} mapping"
+            ));
+        };
+        for (idx, unit, variant, full_ref) in moved_variants {
+            let list = variants_map
+                .entry(Value::String(unit.clone()))
+                .or_insert_with(|| Value::Sequence(Vec::new()));
+            let Some(seq) = list.as_sequence_mut() else {
+                return Err(format!(
+                    "sides.{slot_name}.variants.{unit} must be a sequence"
+                ));
+            };
+            let var_val = Value::String(variant);
+            if seq.contains(&var_val) {
+                return Err(format!(
+                    "sides.{slot_name}.modifiers[{idx}]: variant {full_ref:?} conflicts with existing sides.{slot_name}.variants.{unit}"
+                ));
+            }
+            seq.push(var_val);
+        }
+    }
+    Ok(())
 }
 
 fn rewrite_unit_entry(

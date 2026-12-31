@@ -11,14 +11,17 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [improved_sabertooth]
+    variants:
+      sabertooth: [improved]
     techs:
       sabertooth: [doubleshot, field_entrenchment, field_maintenance, secondary_armament]
     units:
     - {name: sabertooth, index: 0, position: {x: -85, y: -55}, level: 2, equipments: [super_heavy_armor]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, defense_enhancement_ii, improved_war_factory]
+    modifiers: [advanced_defensive_tactics, defense_enhancement_ii]
+    variants:
+      war_factory: [improved]
     techs:
       war_factory: [photon_coating]
     units:

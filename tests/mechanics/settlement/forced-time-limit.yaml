@@ -21,7 +21,9 @@ sides:
     - {name: incendiary_bomb, positions: [{x: -75, y: 0}, {x: -190, y: -79}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, defense_enhancement, fortified_specialist, improved_wraith]
+    modifiers: [advanced_offensive_tactics, advanced_shield_device, defense_enhancement, fortified_specialist]
+    variants:
+      wraith: [improved]
     techs:
       wraith: [high_explosive_ammo, field_maintenance, armor_enhancement, land_cruiser, range_enhancement, floating_artillery_array, degeneration_beam]
     units:

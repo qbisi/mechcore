@@ -12,7 +12,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [attack_enhancement, mass_produced_wraith]
+    modifiers: [attack_enhancement]
+    variants:
+      wraith: [mass_produced]
     techs:
       vortex: [range_enhancement]
     units:

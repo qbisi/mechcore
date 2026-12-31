@@ -28,6 +28,8 @@ mod maps_tests;
 pub mod r#match;
 pub mod migrate;
 pub mod names;
+#[cfg(test)]
+mod perks_variants_tests;
 pub mod random;
 pub mod reactor_damage;
 pub mod skill_effects;
@@ -916,7 +918,7 @@ sides:
             "sides": {
                 "south": {
                     "team": "blue",
-                    "modifiers": ["improved_wasp"],
+                    "variants": {"wasp": ["improved"]},
                     "techs": {"marksman": ["range_enhancement"]},
                     "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
                 },
@@ -927,7 +929,8 @@ sides:
             }
         }))
         .unwrap();
-        assert_eq!(valid.blue.techs.officers, [30602]);
+        assert!(valid.blue.techs.officers.is_empty());
+        assert_eq!(valid.blue.techs.variants, [30602]);
         assert_eq!(valid.blue.techs.units, [10202]);
 
         let error = compile(&json!({
@@ -976,19 +979,22 @@ sides:
         .unwrap_err();
         assert!(error.contains("is unknown"), "{error}");
 
-        // Facility upgrade modifiers compile into the officer table alongside
-        // specialists; tactic-granting upgrades are rejected as economy-only.
+        // Facility upgrade modifiers compile into the officer table while unit
+        // variants compile separately into `techs.variants`; tactic-granting
+        // upgrades are rejected as economy-only.
         let chained = compile(&json!({
             "kind": "layout",
             "round": 1,
             "sides": {
-                "south": {"team": "blue", "modifiers": ["improved_wasp", "attack_enhancement_ii"],
+                "south": {"team": "blue", "modifiers": ["attack_enhancement_ii"],
+                    "variants": {"wasp": ["improved"]},
                     "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
                 "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
             }
         }))
         .unwrap();
-        assert_eq!(chained.blue.techs.officers, [20311, 30602]);
+        assert_eq!(chained.blue.techs.officers, [20311]);
+        assert_eq!(chained.blue.techs.variants, [30602]);
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,

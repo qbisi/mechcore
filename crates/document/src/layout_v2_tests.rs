@@ -6,9 +6,8 @@
 use std::sync::Arc;
 
 use mechcore_modpack::pack_rules::{
-    Effect, FacilityUpgradeSpec, GrantPayload, GrantSpec, GrantTiming, ScalarOrByLevel,
-    SpecialistEconomySpec, SpecialistSpec, StatModifiersEffect, StructureSpec, UnitDomain,
-    UnitFilter,
+    Effect, FacilityUpgradeSpec, GrantPayload, GrantSpec, GrantTiming, PerkEconomySpec, PerkSpec,
+    ScalarOrByLevel, StatModifiersEffect, StructureSpec, UnitDomain, UnitFilter,
 };
 
 use crate::compiled_catalog::test_reference_rules;
@@ -54,14 +53,14 @@ fn layout_v2_rules(with_modes: bool) -> Arc<CompiledRules> {
             },
         );
     }
-    rules.specialists.insert(
+    rules.perks.insert(
         "slot_expander".to_owned(),
-        SpecialistSpec {
-            opening_core_hp: Some(0),
-            card: None,
-            economy: Some(SpecialistEconomySpec {
+        PerkSpec {
+            core_hp_delta: None,
+            supply: Some(0),
+            economy: Some(PerkEconomySpec {
                 equipment_slots: 1,
-                ..SpecialistEconomySpec::default()
+                ..PerkEconomySpec::default()
             }),
             grants: Vec::new(),
             filter: None,
@@ -69,11 +68,11 @@ fn layout_v2_rules(with_modes: bool) -> Arc<CompiledRules> {
             deferred: false,
         },
     );
-    rules.specialists.insert(
+    rules.perks.insert(
         "deliver_sniper".to_owned(),
-        SpecialistSpec {
-            opening_core_hp: Some(0),
-            card: None,
+        PerkSpec {
+            core_hp_delta: Some(0),
+            supply: None,
             economy: None,
             grants: vec![GrantSpec {
                 timing: GrantTiming::Round(2),
@@ -136,7 +135,7 @@ structure_levels:
     assert_eq!(plan.structure_levels.get("south_energy"), Some(&2));
     assert_eq!(plan.structure_levels.get("north_research"), Some(&1));
 
-    let tactical_id = catalog.ids.specialists["tactical_officer"];
+    let tactical_id = catalog.ids.perks["tactical_officer"];
     let atk_ii_officer = catalog.ids.facility_upgrade_officers["atk_tier_ii"];
     let mobility_id = catalog.ids.facility_actions["high_mobility"];
     let mut expected_officers = vec![tactical_id, tactical_id, atk_ii_officer];
@@ -277,7 +276,7 @@ fn modifier_validation_rejects_economy_only_duplicates_and_superseded_chains() {
     );
     // Repeated combat specialists stack cleanly.
     let stacked = with_mods("tactical_officer, tactical_officer").unwrap();
-    let id = catalog.ids.specialists["tactical_officer"];
+    let id = catalog.ids.perks["tactical_officer"];
     assert_eq!(stacked.blue.techs.officers, vec![id, id]);
 }
 

@@ -9,7 +9,7 @@ use mechcore_document::r#match::{
 use mechcore_modpack::CompiledRules;
 use mechcore_modpack::pack_rules::{
     CardEconomy, EquipmentEconomySpec, EquipmentSpec, GrantPayload, GrantSpec, GrantTiming,
-    SpecialistEconomySpec, SpecialistSpec,
+    OpeningSpecialistSpec, PerkEconomySpec, PerkSpec,
 };
 
 use super::StandardMode;
@@ -20,14 +20,10 @@ use super::transition::{
     Unsettled, open_allowances, open_round, player_draws, step, step_placing, step_with_grants,
 };
 
-fn specialist_spec(
-    opening_core_hp: Option<i32>,
-    card_supply: Option<i32>,
-    grants: Vec<GrantSpec>,
-) -> SpecialistSpec {
-    SpecialistSpec {
-        opening_core_hp,
-        card: card_supply.map(|supply| CardEconomy { supply }),
+fn perk_spec(core_hp_delta: Option<i32>, supply: Option<i32>, grants: Vec<GrantSpec>) -> PerkSpec {
+    PerkSpec {
+        core_hp_delta,
+        supply,
         economy: None,
         grants,
         filter: None,
@@ -51,10 +47,10 @@ fn econ_equipment(card_supply: i32, round_supply: i32, upgrade_supply: i32) -> E
     }
 }
 
-fn insert_grants_specialists(rules: &mut mechcore_modpack::PackRules) {
-    rules.specialists.insert(
+fn insert_grants_perks(rules: &mut mechcore_modpack::PackRules) {
+    rules.perks.insert(
         "multi_unit_spec".to_owned(),
-        specialist_spec(
+        perk_spec(
             Some(-200),
             None,
             vec![
@@ -81,9 +77,9 @@ fn insert_grants_specialists(rules: &mut mechcore_modpack::PackRules) {
             ],
         ),
     );
-    rules.specialists.insert(
+    rules.perks.insert(
         "every_round_equip_spec".to_owned(),
-        specialist_spec(
+        perk_spec(
             Some(0),
             None,
             vec![GrantSpec {
@@ -94,9 +90,9 @@ fn insert_grants_specialists(rules: &mut mechcore_modpack::PackRules) {
             }],
         ),
     );
-    rules.specialists.insert(
+    rules.perks.insert(
         "triple_equip_card".to_owned(),
-        specialist_spec(
+        perk_spec(
             None,
             Some(100),
             vec![GrantSpec {
@@ -108,9 +104,9 @@ fn insert_grants_specialists(rules: &mut mechcore_modpack::PackRules) {
             }],
         ),
     );
-    rules.specialists.insert(
+    rules.perks.insert(
         "round_tactic_spec".to_owned(),
-        specialist_spec(
+        perk_spec(
             Some(100),
             None,
             vec![GrantSpec {
@@ -121,6 +117,16 @@ fn insert_grants_specialists(rules: &mut mechcore_modpack::PackRules) {
             }],
         ),
     );
+    let opening = &mut rules.modes.get_mut("standard_1v1").unwrap().opening;
+    for slug in [
+        "multi_unit_spec",
+        "every_round_equip_spec",
+        "round_tactic_spec",
+    ] {
+        opening
+            .specialists
+            .insert(slug.to_owned(), OpeningSpecialistSpec::default());
+    }
 }
 
 fn build_grants_mode() -> Arc<StandardMode> {
@@ -155,7 +161,7 @@ fn build_grants_mode() -> Arc<StandardMode> {
         .unwrap()
         .cooldown
         .initial = 1;
-    insert_grants_specialists(rules);
+    insert_grants_perks(rules);
 
     rules.validate().expect("grants test rules validate");
     let compiled = pack
@@ -169,9 +175,9 @@ fn multi_round_grants_every_round_random_equipment_and_tactic_cooldown_stay_dete
     let mode = build_grants_mode();
     let econ = &mode.economy;
     let map = mode.resolve_1v1_map(None).unwrap();
-    let multi_spec = mode.rules.ids.specialists["multi_unit_spec"];
-    let rand_spec = mode.rules.ids.specialists["every_round_equip_spec"];
-    let tactic_spec = mode.rules.ids.specialists["round_tactic_spec"];
+    let multi_spec = mode.rules.ids.perks["multi_unit_spec"];
+    let rand_spec = mode.rules.ids.perks["every_round_equip_spec"];
+    let tactic_spec = mode.rules.ids.perks["round_tactic_spec"];
     let tank_id = i32::try_from(mode.rules.ids.unit_id("tank").unwrap()).unwrap();
     let orbital_id = mode.rules.ids.tactics["orbital_strike"];
     let vital_id = mode.rules.ids.equipments["vital_core"];
@@ -182,7 +188,7 @@ fn multi_round_grants_every_round_random_equipment_and_tactic_cooldown_stay_dete
     assert_eq!(player_draws(econ, &[multi_spec, tactic_spec], 2), 0);
 
     let mut state = SideState {
-        officers: vec![multi_spec, rand_spec, tactic_spec],
+        perks: vec![multi_spec, rand_spec, tactic_spec],
         tower_strengthen_levels: vec![0, 0],
         ..SideState::default()
     };
@@ -258,7 +264,7 @@ fn on_acquire_multi_equipment_and_unpriced_unit_guards() {
     let mode = build_grants_mode();
     let econ = &mode.economy;
     let map = mode.resolve_1v1_map(None).unwrap();
-    let triple_card = mode.rules.ids.specialists["triple_equip_card"];
+    let triple_card = mode.rules.ids.perks["triple_equip_card"];
     let optic_id = mode.rules.ids.equipments["range_optic"];
     let tank_id = i32::try_from(mode.rules.ids.unit_id("tank").unwrap()).unwrap();
     let trooper_id = i32::try_from(mode.rules.ids.unit_id("trooper").unwrap()).unwrap();
@@ -437,12 +443,12 @@ fn transition_place_and_shop_price_enforce_unit_max_level() {
     let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
     let rules = Arc::make_mut(&mut pack.rules);
     rules.units.get_mut("trooper").unwrap().max_level = 1;
-    rules.specialists.insert(
+    rules.perks.insert(
         "elite_recruiter".to_owned(),
-        SpecialistSpec {
-            opening_core_hp: None,
-            card: Some(CardEconomy { supply: 0 }),
-            economy: Some(SpecialistEconomySpec {
+        PerkSpec {
+            core_hp_delta: None,
+            supply: Some(0),
+            economy: Some(PerkEconomySpec {
                 shop_unit_level: 2,
                 ..Default::default()
             }),
@@ -474,7 +480,7 @@ fn transition_place_and_shop_price_enforce_unit_max_level() {
     let compiled = pack.try_compiled_rules().unwrap();
     let mode = Arc::new(StandardMode::from_compiled_rules(compiled).unwrap());
     let trooper_id = i32::try_from(mode.rules.ids.units["trooper"]).unwrap();
-    let officer_id = mode.rules.ids.specialists["elite_recruiter"];
+    let officer_id = mode.rules.ids.perks["elite_recruiter"];
     let card_id = mode.mode_ids.unit_cards[&trooper_card_slug];
 
     let mut base = SideState {
@@ -500,7 +506,7 @@ fn transition_place_and_shop_price_enforce_unit_max_level() {
     assert_eq!(bought.units[0].level, None);
 
     let mut raised = base.clone();
-    raised.officers.push(officer_id);
+    raised.perks.push(officer_id);
     assert_eq!(rules::unit_shop_price(&mode, &raised, trooper_id), None);
     let expected_err = Err(Unsettled::Refused(
         "placing a unit outside its allowed levels",
@@ -526,5 +532,106 @@ fn transition_place_and_shop_price_enforce_unit_max_level() {
             &mut placement,
         ),
         expected_err
+    );
+}
+
+#[test]
+fn opening_whitelist_override_and_owner_scoped_variant_economy() {
+    use mechcore_modpack::pack_rules::VariantSpec;
+    let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
+    let rules = Arc::make_mut(&mut pack.rules);
+    rules.perks.insert(
+        "default_open".to_owned(),
+        perk_spec(Some(-250), None, Vec::new()),
+    );
+    rules.perks.insert(
+        "overridden_open".to_owned(),
+        perk_spec(Some(-250), None, Vec::new()),
+    );
+    rules.perks.insert(
+        "unlisted_open".to_owned(),
+        perk_spec(Some(500), None, Vec::new()),
+    );
+    rules.units.get_mut("sniper").unwrap().variants.insert(
+        "mass_produced".to_owned(),
+        VariantSpec {
+            supply: Some(0),
+            economy: Some(PerkEconomySpec {
+                unit_supply: -50,
+                ..PerkEconomySpec::default()
+            }),
+            ..VariantSpec::default()
+        },
+    );
+    let opening = &mut rules.modes.get_mut("standard_1v1").unwrap().opening;
+    opening
+        .starters
+        .get_mut("vanguard_squad")
+        .unwrap()
+        .core_hp_delta = -100;
+    opening
+        .specialists
+        .insert("default_open".to_owned(), OpeningSpecialistSpec::default());
+    opening.specialists.insert(
+        "overridden_open".to_owned(),
+        OpeningSpecialistSpec {
+            core_hp_delta: Some(150),
+        },
+    );
+    rules.validate().unwrap();
+    let compiled = pack.try_compiled_rules().unwrap();
+    let mode = Arc::new(StandardMode::from_compiled_rules(compiled).unwrap());
+
+    let default_id = mode.rules.ids.perks["default_open"];
+    let overridden_id = mode.rules.ids.perks["overridden_open"];
+    let unlisted_id = mode.rules.ids.perks["unlisted_open"];
+    let starter_id = mode.mode_ids.starters["vanguard_squad"];
+    assert_eq!(
+        mode.economy.advance_team(default_id).unwrap().reactor_core,
+        -250
+    );
+    assert_eq!(
+        mode.economy
+            .advance_team(overridden_id)
+            .unwrap()
+            .reactor_core,
+        150
+    );
+    assert!(mode.economy.advance_team(unlisted_id).is_none());
+    assert_eq!(
+        mode.name_refs
+            .opening_core_modify(starter_id, default_id)
+            .unwrap(),
+        -350
+    );
+    assert_eq!(
+        mode.name_refs
+            .opening_core_modify(starter_id, overridden_id)
+            .unwrap(),
+        50
+    );
+
+    let sniper_id = i32::try_from(mode.rules.ids.units["sniper"]).unwrap();
+    let trooper_id = i32::try_from(mode.rules.ids.units["trooper"]).unwrap();
+    let var_id = mode
+        .rules
+        .ids
+        .variant_id("sniper", "mass_produced")
+        .unwrap();
+    let state = SideState {
+        variants: vec![var_id],
+        ..SideState::default()
+    };
+    assert_eq!(
+        rules::unit_shop_price(&mode, &state, sniper_id)
+            .unwrap()
+            .buy,
+        50
+    );
+    assert_eq!(
+        rules::unit_shop_price(&mode, &state, trooper_id)
+            .unwrap()
+            .buy,
+        100
     );
 }

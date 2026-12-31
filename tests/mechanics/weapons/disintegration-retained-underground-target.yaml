@@ -11,7 +11,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, defense_enhancement, enhanced_range, extended_range_stormcaller, fortified_specialist]
+    modifiers: [advanced_shield_device, defense_enhancement, enhanced_range, fortified_specialist]
+    variants:
+      stormcaller: [extended_range]
     techs:
       stormcaller: [incendiary_bomb]
     units:

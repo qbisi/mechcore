@@ -11,7 +11,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, assault_vulcan, attack_enhancement, enhanced_range]
+    modifiers: [advanced_missile_device, attack_enhancement, enhanced_range]
+    variants:
+      vulcan: [assault]
     techs:
       vulcan: [incendiary_bomb]
     units:
@@ -23,7 +25,9 @@ sides:
     - {name: acid_blast, positions: [{x: -55, y: 95}, {x: -194, y: 104}]}
   south:
     team: blue
-    modifiers: [aerial_specialist, defense_enhancement_ii, enhanced_range, high_mobility, improved_steel_ball]
+    modifiers: [aerial_specialist, defense_enhancement_ii, enhanced_range, high_mobility]
+    variants:
+      steel_ball: [improved]
     techs:
       steel_ball: [energy_absorption, damage_sharing, mechanical_division, fortified_target_lock, armor_enhancement, range_enhancement, kinetic_charge]
     units:

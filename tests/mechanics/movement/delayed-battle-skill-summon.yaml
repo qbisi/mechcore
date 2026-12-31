@@ -25,7 +25,9 @@ sides:
     - {name: underground_threat, positions: [{x: 200, y: -220}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, defense_enhancement, enhanced_range, high_mobility, mass_produced_melting_point]
+    modifiers: [advanced_missile_device, defense_enhancement, enhanced_range, high_mobility]
+    variants:
+      melting_point: [mass_produced]
     units:
     - {name: typhoon, index: 0, position: {x: -90, y: -90}, source: delivered}
     - {name: melting_point, index: 1, position: {x: -10, y: -260}, level: 6, equipments: [barrier], source: joined}

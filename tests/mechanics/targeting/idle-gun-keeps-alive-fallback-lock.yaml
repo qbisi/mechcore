@@ -9,7 +9,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, attack_enhancement_ii, extended_range_war_factory]
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, attack_enhancement_ii]
+    variants:
+      war_factory: [extended_range]
     units:
     - {name: war_factory, index: 0, position: {x: 95, y: -105}, level: 5, exp: 16673/16673, rotated: true}
     - {name: marksman, index: 1, position: {x: -140, y: -290}, level: 3, source: delivered}

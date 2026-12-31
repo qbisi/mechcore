@@ -24,7 +24,9 @@ sides:
     - {name: rhino_assault, positions: [{x: 5, y: 20}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, assault_raiden, attack_enhancement, enhanced_range, fortified_specialist]
+    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement, enhanced_range, fortified_specialist]
+    variants:
+      raiden: [assault]
     techs:
       raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
     units:

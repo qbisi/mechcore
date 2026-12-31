@@ -1,4 +1,0 @@
-opening_core_hp: -200
-grants:
-  - {round: 1, unlock: marksman}
-  - {round: 2, unit: marksman, level: 3}

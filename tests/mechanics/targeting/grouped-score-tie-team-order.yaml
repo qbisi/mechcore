@@ -11,7 +11,9 @@ round: 1
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, advanced_targeting_system, assault_raiden, attack_enhancement, speed_specialist]
+    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement, speed_specialist]
+    variants:
+      raiden: [assault]
     techs:
       raiden: [fork]
     units:

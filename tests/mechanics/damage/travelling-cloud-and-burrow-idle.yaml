@@ -17,7 +17,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement, mass_produced_sandworm]
+    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement]
+    variants:
+      sandworm: [mass_produced]
     techs:
       sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
     units:

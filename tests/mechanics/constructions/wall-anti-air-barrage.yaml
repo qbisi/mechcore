@@ -24,7 +24,9 @@ sides:
     - {name: wasp_swarm, positions: [{x: 135, y: -120}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_power_system, attack_enhancement, enhanced_range, extended_range_fortress, high_mobility]
+    modifiers: [advanced_defensive_tactics, advanced_power_system, attack_enhancement, enhanced_range, high_mobility]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:

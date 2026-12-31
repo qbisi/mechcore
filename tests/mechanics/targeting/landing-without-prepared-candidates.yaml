@@ -12,7 +12,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, attack_enhancement_ii, enhanced_range, fortified_arclight, high_mobility]
+    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, attack_enhancement_ii, enhanced_range, high_mobility]
+    variants:
+      arclight: [fortified]
     techs:
       arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
     units:
@@ -28,7 +30,9 @@ sides:
     - {name: electromagnetic_impact, positions: [{x: 240, y: 145}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, aerial_specialist, defense_enhancement_ii, high_mobility, improved_wraith]
+    modifiers: [advanced_missile_device, advanced_offensive_tactics, aerial_specialist, defense_enhancement_ii, high_mobility]
+    variants:
+      wraith: [improved]
     techs:
       wraith: [high_explosive_ammo, field_maintenance, armor_enhancement, land_cruiser, range_enhancement, floating_artillery_array, degeneration_beam]
     units:

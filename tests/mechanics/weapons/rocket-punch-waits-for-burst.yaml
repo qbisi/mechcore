@@ -12,7 +12,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_targeting_system, defense_enhancement_ii, extended_range_sledgehammer, quick_teleport]
+    modifiers: [advanced_targeting_system, defense_enhancement_ii, quick_teleport]
+    variants:
+      sledgehammer: [extended_range]
     units:
     - {name: typhoon, index: 0, position: {x: 10, y: -120}, source: delivered}
     - {name: sledgehammer, index: 1, position: {x: -310, y: 95}, level: 6, equipments: [enhancement_module], travelling: true, source: joined}
@@ -25,7 +27,9 @@ sides:
     - {name: wasp_swarm, positions: [{x: 150, y: -80}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, advanced_shield_device, enhanced_range, extended_range_fortress, high_mobility]
+    modifiers: [advanced_power_system, advanced_shield_device, enhanced_range, high_mobility]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:

@@ -11,7 +11,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, fortified_specialist, improved_phoenix]
+    modifiers: [advanced_power_system, fortified_specialist]
+    variants:
+      phoenix: [improved]
     techs:
       tarantula: [range_enhancement]
       void_eye: [suppression_shots]

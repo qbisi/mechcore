@@ -44,7 +44,7 @@
 | 阵营第 0 回合 | `reactor_core`, `seed`, `offers`, `constructions` | `round: 0` 出现（`seed` 可选） | 同段内（`round: 0`） |
 | 阵营资源与战斗态 | `random_state`, `reactor_core`, `supply`, `unlocked_units`, `next_index`, `units`, ... | `round >= 1` 出现 | 同段内（`round >= 1`） |
 | 阵营部署期状态 | `reinforce_choice` | **省略**（存在即拒绝；读入有牌面回合时自动恢复 `-1`） | 开局 `-1` 或已选下标；无牌面回合省略 |
-| 阵营部署期状态 | `shop`（`buys_remaining`, `unlocks_remaining`, `contraptions_remaining`） | **省略**（由 `officers` 确定性初始化；段内出现即拒绝） | 开局可省略；**部署中间态建议显式写出**以保持 Markov 完备 |
+| 阵营部署期状态 | `shop`（`buys_remaining`, `unlocks_remaining`, `contraptions_remaining`） | **省略**（由 `perks` / `variants` 确定性初始化；段内出现即拒绝） | 开局可省略；**部署中间态建议显式写出**以保持 Markov 完备 |
 | 阵营部署期状态 | `energy_tower_skills`, `battle_skills[].release`, `units[].travelling/recovered/record*` | **禁止出现**（开局前必为空） | 部署中间态 / 部署终态按实际决策结果写入 |
 
 ### 独立状态的 MDP 完备性
@@ -95,8 +95,8 @@ kind: state
 round: 7
 random_state: [12917254667871916365, 9250091961005733138, 14288931841979358149, 16091592835658840205]
 reinforce_pool:
-  removed: [mass_produced_fortress]
-  added: [extended_range_fortress]
+  removed: [fortress.mass_produced]
+  added: [fortress.extended_range]
 reinforce_offers:
 - {type: unit, name: phoenix_2x_lv2, unit: phoenix, level: 2, squads: 2, cost: 200}
 - {type: unit, name: sabertooth_2x_lv2, unit: sabertooth, level: 2, squads: 2, cost: 200}
@@ -115,7 +115,9 @@ blue:
   - {index: 0, name: intensive_training, cooldown: 0}
   - {index: 1, name: lightning_storm, cooldown: 1}
   next_index: {unit: 7, contraption: 1}
-  officers: [cost_control_specialist, efficient_light_manufacturing]
+  perks: [cost_control_specialist, efficient_light_manufacturing]
+  variants:
+    phoenix: [mass_produced]
   techs:
     fang: [grenade_launcher]
   units:
@@ -171,7 +173,7 @@ blue:
       order: 0
       target: {area: [{x: 50, y: 44}, {x: 189, y: 38}]}
   next_index: {unit: 8, contraption: 2}
-  officers: [cost_control_specialist]
+  perks: [cost_control_specialist]
   units:
   - {name: crawler, index: 0, value: 100, position: {x: -220, y: -60}, travelling: true, recordPosition: {x: -140, y: -135}}
   - {name: marksman, index: 2, value: 0, source: delivered, recovered: true}
@@ -215,11 +217,11 @@ red: {...}
 ```yaml
 # 规范紧凑形态（默认写入，相对于 seed 初始池的集合净差值）：
 reinforce_pool:
-  removed: [mass_produced_fortress]
-  added: [extended_range_fortress]
+  removed: [fortress.mass_produced]
+  added: [fortress.extended_range]
 
 # 完整展开形态（`mechcore format --expanded` 与 `solve` 问题传递，见 solve.md）：
-reinforce_pool: [supply_specialist, laser_sights, extended_range_fortress]
+reinforce_pool: [advanced_power_system, laser_sights, fortress.extended_range]
 ```
 
 - **紧凑形态（默认）**：`removed` 仅列初始池中已被移除的卡牌，`added` 仅列非初始池中新增的卡牌；两者严格互斥、去重且按卡牌 ID 升序排列。为空的列表省略；若 `removed` 与 `added` 均空或 `round == 0`，整个 `reinforce_pool` 键省略。
@@ -235,7 +237,8 @@ reinforce_pool: [supply_specialist, laser_sights, extended_range_fortress]
 
 每项均为显式标注 `type`、`name` 与 `cost` 的结构化映射（`cost: 0` 显式写出；负 `cost` 表示拒绝后获得补给）：
 
-- `{type: officer, name: <card_name>, cost: <amount>}`
+- `{type: perk, name: <perk_slug>, cost: <amount>}`
+- `{type: variant, name: <unit>.<variant>, cost: <amount>}`
 - `{type: equipment, name: <card_name>, cost: <amount>}`
 - `{type: commander_skill, name: <card_name>, cost: <amount>}`
 - `{type: unit, name: <unit>_<squads>x_lv<level>, unit: <unit>, level: <level>, squads: <squads>, cost: <amount>}`
@@ -278,16 +281,17 @@ reinforce_pool: [supply_specialist, laser_sights, extended_range_fortress]
 - **`tech_loadout`（仅独立状态）**：声明本阵营可研科技白名单（`"full"` 或按单位分组的 `{unit: [tech, ...]}` 映射）；在段内状态中由 `match` 头文件统一承载。
 - **`unlocked_units`**：商店中已解锁可购买的单位类型列表，使用蛇形英文名，按单位 ID 升序排列。互补的“未解锁列表”及无标准变动的 `MaxUnlockCount` 均不写入。
 - **`shop`（仅独立部署态可选）**：包含 `buys_remaining`、`unlocks_remaining`、`contraptions_remaining` 三个非负整数字段，记录本回合当前剩余限额。
-  - 回合开启时，所有限额完全由 `officers` 与当前 `ModPack`（`rules/entities/specialists/<slug>.yaml` 与模式经济规则）确定性决定：**2 次购买 + 每名 Additional Deployment Slot（`10004`）加 1 次、1 次解锁、8 次装置释放**。因此**段内开局状态不保存 `shop`**（写即拒绝）；独立状态处于部署过程中时写出 `shop`，使下游可在不重放前置决策的情况下继续校验下一动作的次数限制。
+  - 回合开启时，所有限额完全由 `perks`、`variants` 与当前 `ModPack`（`rules/entities/perks/<slug>.yaml`、`rules/entities/units/<unit>.yaml` 与模式经济规则）确定性决定：**2 次购买 + 每名 Additional Deployment Slot（`10004`）加 1 次、1 次解锁、8 次装置释放**。因此**段内开局状态不保存 `shop`**（写即拒绝）；独立状态处于部署过程中时写出 `shop`，使下游可在不重放前置决策的情况下继续校验下一动作的次数限制。
 - **`next_index`**：单调递增索引分配器 `{unit: <i32>, contraption: <i32>}`，无论列表是否为空始终显式写出。
   - 每购买、发牌或军官交付一队单位即推进 `next_index.unit`，每放置一件装置即推进 `next_index.contraption`。已阵亡、消耗或回收的索引永不复用。
   - 分配器不仅给出下一个可用编号，也承载了对象列表无法体现的**状态差异**（例如在历史回放比较或状态 diff 时，识别曾经购买或消耗过哪些槽位）。
   - 不记录 `constructionIndex`：标准 1v1 赛制中开局建筑在第 1 回合就位后从不新增，只会随回收/摧毁减少，每个建筑各自携带稳定的 `index` 即可。
-- **`officers`**：阵营当前持有的军官名称列表（按 ID 升序排列的多重集，重复获取出现多次）。注意由二阶连锁蓝图（`4`/`401`、`5`/`501`）赋予的产物军官（`20310`/`20311`/`20300`/`20301`）**不得重复写入 `officers`**，其所有权由 `blueprints` 唯一声明。
+- **`perks`**：阵营当前持有的全局 Perk 名称列表（按 ID 升序排列的多重集，可重复获取叠加，空列表省略）。注意由二阶连锁蓝图（`4`/`401`、`5`/`501`）赋予的产物军官（`20310`/`20311`/`20300`/`20301`）**不得重复写入 `perks`**，其所有权由 `blueprints` 唯一声明。
+- **`variants`**：阵营当前持有的单位改型，按所属单位分组写为 `{<unit>: [<variant>, ...]}`（外层按单位 ID 升序、内层按改型 ID 升序，空映射省略）。每个改型仅属于声明它的单位，同一改型不可重复持有；`tech_loadout` 仅约束 `techs` 研发，不增设 `variant_loadout`。
 - **`techs`**：已激活的单位科技，按单位类型分组（与 `tech_loadout` 结构一致）；尚未研究任何科技的单位不列键，空映射省略。标准 1v1 下不存在“已解锁但未启用”的中间科技态。
 - **`blueprints`**：研发中心已激活蓝图列表（空列表省略），按 ID 升序排列。
   - 标准 1v1 蓝图目录仅含 `[1, 2, 3, 4, 5]`（以及链式升级后的二阶 `401`、`501`）：`1`/`2`/`3` 发放战场技能（`sticky_oil_bomb`、`field_recovery`、`mobile_beacon`），`4->401` 与 `5->501` 为增强连锁。连锁二阶激活后直接**替换**一阶条目，同一条链不可同时出现两个等级。
-  - **为何保留该字段而不从 `battle_skills` 与 `officers` 反推**：战场技能面板同时汇集开局专家、增援卡牌与研发中心蓝图三路来源且共用技能 ID 空间，蓝图与卡牌的互斥仅靠游戏数据规则人工维持，单独看状态无从可靠拆解来源；而增强连锁由 `blueprints` 唯一持有则避免了与 `officers` 的双重真值冲突。
+  - **为何保留该字段而不从 `battle_skills` 与 `perks` 反推**：战场技能面板同时汇集开局专家、增援卡牌与研发中心蓝图三路来源且共用技能 ID 空间，蓝图与卡牌的互斥仅靠游戏数据规则人工维持，单独看状态无从可靠拆解来源；而增强连锁由 `blueprints` 唯一持有则避免了与 `perks` 的双重真值冲突。
   - 不包含 `research_queue`：仅在启用特殊游戏规则「战场技能研发」（`999917`，见 [match.md](match.md#4-标准-1v1-赛制前提)）时才会启用蓝图异步研发队列；标准 1v1 赛制中所有蓝图均为即时生效。
 - **`energy_tower_skills`**：**本回合内已激活**的能量塔技能列表（空列表省略），按 ID 升序排列。
   - 能量塔技能均仅限当回合有效，因此所有回合开局态均为空并省略，随后在本回合依次执行 `active_energy_tower_skill` 时填入。
@@ -419,7 +423,9 @@ layout = project(state)
 
 | 状态来源 | 布局目标 | 投影规则 |
 | --- | --- | --- |
-| `blue/red.officers`、`blueprints`、`energy_tower_skills` | `sides.<slot>.modifiers` | 过滤纯经济实体与技能类蓝图，仅保留规则树中 `effects` 非空的战斗专家（保留重复叠加）、攻防强化连锁升级与战斗能量塔行动，统一合并为 `modifiers` |
+| `blue/red.perks`、`blueprints`、`energy_tower_skills` | `sides.<slot>.modifiers` | 过滤纯经济实体与技能类蓝图，仅保留具备战斗效果的全局 Perk（保留重复叠加）、攻防强化连锁升级与战斗能量塔行动，统一合并为 `modifiers` |
+| `blue/red.variants` | `sides.<slot>.variants` | 过滤纯经济改型（如 `rhino.elite`），仅保留具备战斗效果或解锁额外武器的单位改型 |
+| `blue/red.techs` | `sides.<slot>.techs` | 过滤纯部署无战斗效果科技，仅保留具备战斗效果或解锁额外武器的单位科技 |
 | `blue/red.tower_strengthen_levels` | 根级 `structure_levels` | 按所选物理地图具名塔实例 ID 映射双边塔等级，省略零值（全零省略整个字段） |
 | `blue/red.battle_skills` | `sides.<slot>.tactics` | 展平为两段：先列各槽位 `standing` 滞留项（按布局规范序），再列带 `order` 的战斗 `release`（转换为 `{name, positions}` 并按 `order` 升序排列） |
 
@@ -435,15 +441,15 @@ layout = project(state)
 | `units`、`constructions`、`contraptions`、`battle_skills` | 按 `index` 升序 |
 | `equipments`（阵营未穿戴库存） | 按装备 ID 升序（多重集） |
 | `units[].equipments` | **按穿戴先后槽位序**（槽位 0 在前） |
-| `officers`、`unlocked_units`、`blueprints`、`energy_tower_skills` | 按各自目录 ID 升序（`officers` 为多重集） |
-| `techs` | 按单位 ID 升序排列键，各单位名下按科技 ID 升序 |
+| `perks`、`unlocked_units`、`blueprints`、`energy_tower_skills` | 按各自目录 ID 升序（`perks` 为多重集） |
+| `variants`、`techs` | 按单位 ID 升序排列键，各单位名下按改型 / 科技 ID 升序 |
 | `reinforce_pool` | 紧凑态：`removed` / `added` 按卡牌 ID 升序集合；展开态：全量活跃卡牌名列表按卡牌 ID 升序 |
 | `battle_skills[].standing` | 护盾按 `(x, y)` 升序；油田按控制点序 |
 | `reinforce_offers` | 保持发牌原序，末尾接 `supply` 退款项 |
 | `tower_strengthen_levels` | `[energy_tower, research_center]`（下标 0 为能量塔，1 为研发中心） |
 
 - 单位经验 `exp` 写作 `current/maximum`，当前经验为 `0` 时省略；
-- 所有可选空列表（`blueprints`、`energy_tower_skills`、`equipments`、`battle_skills`、`techs`、`constructions`、`contraptions`、`standing`、`reinforce_pool`、`record*`）均在为空时省略；
+- 所有可选空列表 / 空映射（`perks`、`variants`、`blueprints`、`energy_tower_skills`、`equipments`、`battle_skills`、`techs`、`constructions`、`contraptions`、`standing`、`reinforce_pool`、`record*`）均在为空时省略；
 - 数值格式与行内折叠遵循 [match.md](match.md#规范形式) 的统一三条拼写规则（列表项与全标量映射写作单行 flow 样式）。
 
 ### 2. 跨字段不变式

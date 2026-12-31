@@ -122,3 +122,8 @@ technologies:
             slug: sticky_oil_slow
             duration: 1
             move_speed_rate: -0.55
+variants:
+  extended_range:
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.4, attack_range_add: 30}

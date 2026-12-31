@@ -19,7 +19,7 @@ cards:
   supply_enhancement: {level: 3, earliest: 0, latest: 5, repeated: true}
   efficient_giant_manufacturing: {level: 3, earliest: 0, latest: 0, repeated: true}
   efficient_light_manufacturing: {level: 4, earliest: 0, latest: 0, repeated: true}
-  mass_produced_fortress:
+  fortress.mass_produced:
     level: 2
     earliest: 0
     latest: 0
@@ -28,7 +28,7 @@ cards:
       low: 0
       high: 15
       units: [fortress]
-  assault_fortress:
+  fortress.assault:
     level: 2
     earliest: 0
     latest: 0
@@ -37,8 +37,8 @@ cards:
       low: 0
       high: 15
       units: [fortress]
-  improved_fortress: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [fortress]}
-  extended_range_fortress:
+  fortress.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [fortress]}
+  fortress.extended_range:
     level: 1
     earliest: 0
     latest: 0
@@ -47,7 +47,7 @@ cards:
       low: 0
       high: 15
       units: [fortress]
-  extended_range_marksman:
+  marksman.extended_range:
     level: 2
     earliest: 0
     latest: 4
@@ -56,7 +56,7 @@ cards:
       low: 0
       high: 15
       units: [marksman]
-  smart_marksman:
+  marksman.smart:
     level: 1
     earliest: 0
     latest: 4
@@ -65,7 +65,7 @@ cards:
       low: 0
       high: 15
       units: [marksman]
-  subsidized_marksman:
+  marksman.subsidized:
     level: 3
     earliest: 0
     latest: 5
@@ -74,8 +74,8 @@ cards:
       low: 0
       high: 15
       units: [marksman]
-  elite_marksman: {level: 1, earliest: 5, latest: 0, repeated: false, absent_units: [marksman]}
-  extended_range_vulcan:
+  marksman.elite: {level: 1, earliest: 5, latest: 0, repeated: false, absent_units: [marksman]}
+  vulcan.extended_range:
     level: 2
     earliest: 0
     latest: 0
@@ -84,7 +84,7 @@ cards:
       low: 0
       high: 15
       units: [vulcan]
-  assault_vulcan:
+  vulcan.assault:
     level: 1
     earliest: 0
     latest: 0
@@ -93,7 +93,7 @@ cards:
       low: 0
       high: 15
       units: [vulcan]
-  assault_melting_point:
+  melting_point.assault:
     level: 1
     earliest: 0
     latest: 0
@@ -102,8 +102,8 @@ cards:
       low: 0
       high: 15
       units: [melting_point]
-  improved_melting_point: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [melting_point]}
-  mass_produced_melting_point:
+  melting_point.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [melting_point]}
+  melting_point.mass_produced:
     level: 1
     earliest: 0
     latest: 0
@@ -112,7 +112,7 @@ cards:
       low: 0
       high: 15
       units: [melting_point]
-  mass_produced_rhino:
+  rhino.mass_produced:
     level: 1
     earliest: 0
     latest: 0
@@ -121,7 +121,7 @@ cards:
       low: 0
       high: 15
       units: [rhino]
-  berserk_rhino:
+  rhino.berserk:
     level: 1
     earliest: 0
     latest: 0
@@ -130,8 +130,8 @@ cards:
       low: 0
       high: 15
       units: [rhino]
-  elite_rhino: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [rhino]}
-  mass_produced_wasp:
+  rhino.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [rhino]}
+  wasp.mass_produced:
     level: 1
     earliest: 0
     latest: 0
@@ -140,9 +140,9 @@ cards:
       low: 0
       high: 15
       units: [wasp]
-  improved_wasp: {level: 2, earliest: 0, latest: 0, repeated: false, absent_units: [wasp]}
-  elite_wasp: {level: 1, earliest: 4, latest: 0, repeated: false, absent_units: [wasp]}
-  subsidized_mustang:
+  wasp.improved: {level: 2, earliest: 0, latest: 0, repeated: false, absent_units: [wasp]}
+  wasp.elite: {level: 1, earliest: 4, latest: 0, repeated: false, absent_units: [wasp]}
+  mustang.subsidized:
     level: 3
     earliest: 0
     latest: 5
@@ -151,7 +151,7 @@ cards:
       low: 0
       high: 15
       units: [mustang]
-  fortified_mustang:
+  mustang.fortified:
     level: 2
     earliest: 0
     latest: 0
@@ -160,8 +160,8 @@ cards:
       low: 0
       high: 15
       units: [mustang]
-  elite_mustang: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [mustang]}
-  subsidized_steel_ball:
+  mustang.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [mustang]}
+  steel_ball.subsidized:
     level: 3
     earliest: 0
     latest: 5
@@ -170,9 +170,9 @@ cards:
       low: 0
       high: 15
       units: [steel_ball]
-  improved_steel_ball: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [steel_ball]}
-  elite_steel_ball: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [steel_ball]}
-  elite_fang:
+  steel_ball.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [steel_ball]}
+  steel_ball.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [steel_ball]}
+  fang.elite:
     level: 1
     earliest: 0
     latest: 0
@@ -181,7 +181,7 @@ cards:
       low: 0
       high: 15
       units: [fang]
-  assault_fang:
+  fang.assault:
     level: 1
     earliest: 0
     latest: 0
@@ -190,7 +190,7 @@ cards:
       low: 0
       high: 15
       units: [fang]
-  subsidized_crawler:
+  crawler.subsidized:
     level: 3
     earliest: 0
     latest: 5
@@ -199,7 +199,7 @@ cards:
       low: 0
       high: 15
       units: [crawler]
-  elite_crawler:
+  crawler.elite:
     level: 1
     earliest: 4
     latest: 0
@@ -208,7 +208,7 @@ cards:
       low: 0
       high: 15
       units: [crawler]
-  fortified_overlord:
+  overlord.fortified:
     level: 1
     earliest: 0
     latest: 0
@@ -217,7 +217,7 @@ cards:
       low: 0
       high: 15
       units: [overlord]
-  mass_produced_overlord:
+  overlord.mass_produced:
     level: 1
     earliest: 0
     latest: 0
@@ -226,8 +226,8 @@ cards:
       low: 0
       high: 15
       units: [overlord]
-  improved_overlord: {level: 2, earliest: 0, latest: 0, repeated: false, absent_units: [overlord]}
-  assault_stormcaller:
+  overlord.improved: {level: 2, earliest: 0, latest: 0, repeated: false, absent_units: [overlord]}
+  stormcaller.assault:
     level: 1
     earliest: 0
     latest: 0
@@ -236,7 +236,7 @@ cards:
       low: 0
       high: 15
       units: [stormcaller]
-  extended_range_stormcaller:
+  stormcaller.extended_range:
     level: 2
     earliest: 0
     latest: 0
@@ -245,7 +245,7 @@ cards:
       low: 0
       high: 15
       units: [stormcaller]
-  subsidized_stormcaller:
+  stormcaller.subsidized:
     level: 2
     earliest: 0
     latest: 5
@@ -254,8 +254,8 @@ cards:
       low: 0
       high: 15
       units: [stormcaller]
-  elite_stormcaller: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [stormcaller]}
-  mass_produced_sledgehammer:
+  stormcaller.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [stormcaller]}
+  sledgehammer.mass_produced:
     level: 1
     earliest: 0
     latest: 0
@@ -264,17 +264,17 @@ cards:
       low: 0
       high: 15
       units: [sledgehammer]
-  extended_range_sledgehammer:
+  sledgehammer.extended_range:
     level: 1
     earliest: 0
     latest: 0
     repeated: false
     absent_units: [sledgehammer]
-  improved_sledgehammer: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [sledgehammer]}
-  elite_sledgehammer: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [sledgehammer]}
-  fortified_hacker: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [hacker]}
-  elite_hacker: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [hacker]}
-  subsidized_arclight:
+  sledgehammer.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [sledgehammer]}
+  sledgehammer.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [sledgehammer]}
+  hacker.fortified: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [hacker]}
+  hacker.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [hacker]}
+  arclight.subsidized:
     level: 3
     earliest: 0
     latest: 5
@@ -283,7 +283,7 @@ cards:
       low: 0
       high: 15
       units: [arclight]
-  smart_arclight:
+  arclight.smart:
     level: 1
     earliest: 0
     latest: 4
@@ -292,7 +292,7 @@ cards:
       low: 0
       high: 15
       units: [arclight]
-  fortified_arclight:
+  arclight.fortified:
     level: 3
     earliest: 0
     latest: 0
@@ -301,7 +301,7 @@ cards:
       low: 0
       high: 15
       units: [arclight]
-  extended_range_arclight:
+  arclight.extended_range:
     level: 2
     earliest: 0
     latest: 4
@@ -310,8 +310,8 @@ cards:
       low: 0
       high: 15
       units: [arclight]
-  elite_arclight: {level: 1, earliest: 4, latest: 0, repeated: false, absent_units: [arclight]}
-  mass_produced_phoenix:
+  arclight.elite: {level: 1, earliest: 4, latest: 0, repeated: false, absent_units: [arclight]}
+  phoenix.mass_produced:
     level: 1
     earliest: 0
     latest: 0
@@ -320,7 +320,7 @@ cards:
       low: 0
       high: 15
       units: [phoenix]
-  extended_range_phoenix:
+  phoenix.extended_range:
     level: 1
     earliest: 0
     latest: 0
@@ -329,16 +329,16 @@ cards:
       low: 0
       high: 15
       units: [phoenix]
-  improved_phoenix: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [phoenix]}
-  elite_phoenix: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [phoenix]}
-  extended_range_war_factory:
+  phoenix.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [phoenix]}
+  phoenix.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [phoenix]}
+  war_factory.extended_range:
     level: 1
     earliest: 0
     latest: 0
     repeated: false
     absent_units: [war_factory]
-  improved_war_factory: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [war_factory]}
-  mass_produced_wraith:
+  war_factory.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [war_factory]}
+  wraith.mass_produced:
     level: 1
     earliest: 0
     latest: 0
@@ -347,8 +347,8 @@ cards:
       low: 0
       high: 15
       units: [wraith]
-  improved_wraith: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [wraith]}
-  assault_scorpion:
+  wraith.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [wraith]}
+  scorpion.assault:
     level: 2
     earliest: 0
     latest: 0
@@ -357,7 +357,7 @@ cards:
       low: 0
       high: 15
       units: [scorpion]
-  mass_produced_scorpion:
+  scorpion.mass_produced:
     level: 1
     earliest: 0
     latest: 0
@@ -366,8 +366,8 @@ cards:
       low: 0
       high: 15
       units: [scorpion]
-  improved_scorpion: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [scorpion]}
-  extended_range_sabertooth:
+  scorpion.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [scorpion]}
+  sabertooth.extended_range:
     level: 1
     earliest: 0
     latest: 0
@@ -376,7 +376,7 @@ cards:
       low: 0
       high: 15
       units: [sabertooth]
-  mass_produced_sabertooth:
+  sabertooth.mass_produced:
     level: 1
     earliest: 0
     latest: 0
@@ -385,9 +385,9 @@ cards:
       low: 0
       high: 15
       units: [sabertooth]
-  improved_sabertooth: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [sabertooth]}
-  improved_sandworm: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [sandworm]}
-  mass_produced_sandworm:
+  sabertooth.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [sabertooth]}
+  sandworm.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [sandworm]}
+  sandworm.mass_produced:
     level: 1
     earliest: 0
     latest: 0
@@ -396,9 +396,9 @@ cards:
       low: 0
       high: 15
       units: [sandworm]
-  improved_tarantula: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [tarantula]}
-  elite_tarantula: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [tarantula]}
-  extended_range_phantom_ray:
+  tarantula.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [tarantula]}
+  tarantula.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [tarantula]}
+  phantom_ray.extended_range:
     level: 1
     earliest: 0
     latest: 0
@@ -407,11 +407,11 @@ cards:
       low: 0
       high: 15
       units: [phantom_ray]
-  mass_produced_farseer: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [farseer]}
-  fortified_farseer: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [farseer]}
-  assault_raiden: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [raiden]}
-  strike_hound: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [hound]}
-  improved_void_eye: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [void_eye]}
+  farseer.mass_produced: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [farseer]}
+  farseer.fortified: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [farseer]}
+  raiden.assault: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [raiden]}
+  hound.strike: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [hound]}
+  void_eye.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [void_eye]}
   incendiary_bomb: {level: 3, earliest: 0, latest: 0, repeated: false}
   regeneration_barrier: {level: 4, earliest: 0, latest: 0, repeated: true}
   anti_air_radar: {level: 4, earliest: 0, latest: 0, repeated: true}
@@ -1084,29 +1084,29 @@ prevented:
   sabertooth_specialist: [sabertooth]
   fire_badger_specialist: [fire_badger]
   typhoon_specialist: [typhoon]
-  mass_produced_fortress: [fortress]
-  improved_fortress: [fortress]
-  improved_melting_point: [melting_point]
-  mass_produced_melting_point: [melting_point]
-  mass_produced_rhino: [rhino]
-  mass_produced_wasp: [wasp]
-  improved_wasp: [wasp]
-  improved_steel_ball: [steel_ball]
-  mass_produced_overlord: [overlord]
-  improved_overlord: [overlord]
-  mass_produced_sledgehammer: [sledgehammer]
-  improved_sledgehammer: [sledgehammer]
-  mass_produced_phoenix: [phoenix]
-  improved_phoenix: [phoenix]
-  improved_war_factory: [war_factory]
-  mass_produced_wraith: [wraith]
-  improved_wraith: [wraith]
-  mass_produced_scorpion: [scorpion]
-  improved_scorpion: [scorpion]
-  mass_produced_sabertooth: [sabertooth]
-  improved_sabertooth: [sabertooth]
-  improved_sandworm: [sandworm]
-  mass_produced_sandworm: [sandworm]
-  improved_tarantula: [tarantula]
-  mass_produced_farseer: [farseer]
-  improved_void_eye: [void_eye]
+  fortress.mass_produced: [fortress]
+  fortress.improved: [fortress]
+  melting_point.improved: [melting_point]
+  melting_point.mass_produced: [melting_point]
+  rhino.mass_produced: [rhino]
+  wasp.mass_produced: [wasp]
+  wasp.improved: [wasp]
+  steel_ball.improved: [steel_ball]
+  overlord.mass_produced: [overlord]
+  overlord.improved: [overlord]
+  sledgehammer.mass_produced: [sledgehammer]
+  sledgehammer.improved: [sledgehammer]
+  phoenix.mass_produced: [phoenix]
+  phoenix.improved: [phoenix]
+  war_factory.improved: [war_factory]
+  wraith.mass_produced: [wraith]
+  wraith.improved: [wraith]
+  scorpion.mass_produced: [scorpion]
+  scorpion.improved: [scorpion]
+  sabertooth.mass_produced: [sabertooth]
+  sabertooth.improved: [sabertooth]
+  sandworm.improved: [sandworm]
+  sandworm.mass_produced: [sandworm]
+  tarantula.improved: [tarantula]
+  farseer.mass_produced: [farseer]
+  void_eye.improved: [void_eye]

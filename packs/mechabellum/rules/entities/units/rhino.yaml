@@ -140,3 +140,21 @@ technologies:
           distance: 15
           main_skill: true
           extra_skill: true
+variants:
+  berserk:
+    supply: 0
+    effects:
+      - type: behavior
+        template: kill_count_damage_scaling
+        params:
+          damage_rate_per_kill: 0.1
+  elite:
+    supply: 0
+    economy:
+      shop_unit_level: 2
+  mass_produced:
+    supply: 0
+    economy:
+      unit_supply: -100
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.2, damage_rate: -0.2}

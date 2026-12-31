@@ -27,7 +27,8 @@ sides:
     - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
   south:
     team: blue
-    modifiers: [extended_range_arclight]
+    variants:
+      arclight: [extended_range]
     techs:
       arclight: [range_enhancement]
     units:

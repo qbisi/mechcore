@@ -9,7 +9,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, fortified_hacker, high_mobility]
+    modifiers: [advanced_shield_device, high_mobility]
+    variants:
+      hacker: [fortified]
     units:
     - {name: hacker, index: 0, position: {x: -55, y: -295}, level: 9, exp: 1883/3767, equipments: [improved_firepower_control_system]}
     - {name: marksman, index: 1, position: {x: 290, y: -120}, level: 3, source: delivered}
@@ -22,7 +24,9 @@ sides:
     - {name: electromagnetic_impact, positions: [{x: -90, y: -195}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, attack_enhancement_ii, cost_control_specialist, enhanced_range, quick_teleport, smart_marksman]
+    modifiers: [advanced_power_system, attack_enhancement_ii, cost_control_specialist, enhanced_range, quick_teleport]
+    variants:
+      marksman: [smart]
     techs:
       marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
     units:

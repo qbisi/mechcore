@@ -1,0 +1,5 @@
+supply: 0
+filter:
+  non_unit: true
+effects:
+  - {type: stat_modifiers, flank_travel_time_rate: -0.5}

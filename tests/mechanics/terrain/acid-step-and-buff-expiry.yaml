@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement, enhanced_range, extended_range_fortress]
+    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement, enhanced_range]
+    variants:
+      fortress: [extended_range]
     units:
     - {name: fortress, index: 0, position: {x: -140, y: -270}, level: 3, exp: 2849/5699, equipments: [nano_repair_kit]}
     - {name: fire_badger, index: 1, position: {x: -25, y: -210}, source: delivered}
@@ -19,7 +21,9 @@ sides:
     - {name: heavy_missile_strike, positions: [{x: 195, y: 230}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, assault_raiden, defense_enhancement_ii, high_mobility]
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, defense_enhancement_ii, high_mobility]
+    variants:
+      raiden: [assault]
     techs:
       raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
     units:

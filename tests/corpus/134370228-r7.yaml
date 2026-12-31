@@ -13,7 +13,9 @@ round: 7
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, advanced_shield_device, attack_enhancement, defense_enhancement, fortified_specialist, improved_phoenix]
+    modifiers: [advanced_power_system, advanced_shield_device, attack_enhancement, defense_enhancement, fortified_specialist]
+    variants:
+      phoenix: [improved]
     techs:
       phoenix: [range_enhancement]
       tarantula: [high_explosive_ammo, range_enhancement]

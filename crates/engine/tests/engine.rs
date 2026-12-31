@@ -1132,7 +1132,8 @@ round: 2
 sides:
   south:
     team: blue
-    modifiers: [fortified_hacker]
+    variants:
+      hacker: [fortified]
     techs:
       phoenix: [quantum_reassembly]
     units:
@@ -1542,4 +1543,274 @@ sides:
         died_expl.is_some(),
         "expected unit_died with reason=suicide and explosion_radius > 0"
     );
+}
+
+fn mk_crawler_side(source: mechcore_document::UnitSource) -> mechcore_document::r#match::SideState {
+    mechcore_document::r#match::SideState {
+        random_state: [5, 6, 7, 8],
+        reactor_core: 3000,
+        supply: 400,
+        unlocked_units: Vec::new(),
+        tower_strengthen_levels: vec![0, 0],
+        next_index: mechcore_document::r#match::NextIndex {
+            unit: 1,
+            contraption: 0,
+        },
+        units: vec![mechcore_document::r#match::StateUnit {
+            type_name: "crawler".into(),
+            index: 0,
+            value: Some(100),
+            level: Some(1),
+            source,
+            recovered: false,
+            position: Some(mechcore_document::Position { x: 5, y: -100 }),
+            exp: None,
+            rotated: None,
+            equipments: Vec::new(),
+            travelling: None,
+            record_position: None,
+            record_rotated: None,
+        }],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn perks_variants_economy_projection_and_offline_combat_parity() {
+    use mechcore_document::Position;
+    use mechcore_document::r#match::{NextIndex, SideState, State};
+    use mechcore_engine::mode::{project, rules, transition};
+
+    let engine = engine();
+    let mode = engine.mode().unwrap();
+    let speed_spec = mode.rules.ids.perks["speed_specialist"];
+    let adv_power = mode.rules.ids.perks["advanced_power_system"];
+    let adv_off = mode.rules.ids.perks["advanced_offensive_tactics"];
+    let phoenix_mp = mode
+        .rules
+        .ids
+        .variant_id("phoenix", "mass_produced")
+        .unwrap();
+    let rhino_elite = mode.rules.ids.variant_id("rhino", "elite").unwrap();
+    let rhino_berserk = mode.rules.ids.variant_id("rhino", "berserk").unwrap();
+    let phoenix_id = mode.rules.unit_id_from_type("phoenix").unwrap();
+    let rhino_id = mode.rules.unit_id_from_type("rhino").unwrap();
+    let crawler_id = mode.rules.unit_id_from_type("crawler").unwrap();
+
+    // Speed Specialist + stacked Advanced Power System + phoenix.mass_produced +
+    // rhino.elite (economy-only) + rhino.berserk (behavior).
+    let mut blue = SideState {
+        random_state: [1, 2, 3, 4],
+        reactor_core: 3000,
+        supply: 1000,
+        unlocked_units: vec![crawler_id, phoenix_id, rhino_id],
+        tower_strengthen_levels: vec![0, 0],
+        next_index: NextIndex {
+            unit: 0,
+            contraption: 0,
+        },
+        perks: vec![speed_spec, adv_power, adv_off, adv_off],
+        variants: vec![phoenix_mp, rhino_elite, rhino_berserk],
+        ..Default::default()
+    };
+    blue.perks.sort_unstable();
+    blue.variants.sort_unstable();
+    transition::open_allowances(mode, &mut blue);
+
+    let ph_price = rules::unit_shop_price(mode, &blue, phoenix_id).unwrap();
+    assert_eq!(ph_price.buy, 100);
+    assert_eq!(ph_price.level, 1);
+    let rh_price = rules::unit_shop_price(mode, &blue, rhino_id).unwrap();
+    assert_eq!(rh_price.level, 2);
+
+    for (unit, pos) in [
+        (phoenix_id, Position { x: -40, y: -120 }),
+        (rhino_id, Position { x: 45, y: -115 }),
+    ] {
+        blue = transition::step(
+            mode,
+            &blue,
+            &Action::BuyUnit {
+                unit,
+                position: Some(pos),
+                rotated: false,
+            },
+            None,
+        )
+        .unwrap();
+    }
+    assert_eq!(blue.units[0].value, Some(100));
+    assert_eq!(blue.units[1].level, Some(2));
+
+    let state = State {
+        random_state: [9, 10, 11, 12],
+        reinforce_pool: mechcore_document::r#match::PoolDelta::default(),
+        reinforce_offers: None,
+        blue,
+        red: mk_crawler_side(mechcore_document::UnitSource::Joined),
+    };
+    let projected = project::project(mode, &state, &state, 3, mode.default_map_id(), 4242).unwrap();
+    let proj_blue = projected.blue().unwrap();
+    assert_eq!(
+        proj_blue.modifiers,
+        vec![
+            "advanced_offensive_tactics",
+            "advanced_offensive_tactics",
+            "advanced_power_system",
+            "speed_specialist",
+        ]
+    );
+    let mut expected_vars = vec![phoenix_mp, rhino_berserk];
+    expected_vars.sort_unstable();
+    assert_eq!(proj_blue.variants, expected_vars);
+
+    let map_slug = projected.map.as_deref().unwrap();
+    let build_layout = |variants_block: &str| {
+        format!(
+            "kind: layout\nmap: {map_slug}\nseed: 4242\nround: 3\nsides:\n  south:\n    team: blue\n    modifiers: [advanced_offensive_tactics, advanced_offensive_tactics, advanced_power_system, speed_specialist]\n{variants_block}    units:\n    - {{name: phoenix, index: 0, position: {{x: -40, y: -120}}, source: joined}}\n    - {{name: rhino, index: 1, position: {{x: 45, y: -115}}, level: 2, source: joined}}\n  north:\n    team: red\n    units:\n    - {{name: crawler, index: 0, position: {{x: 5, y: -100}}, source: joined}}\n"
+        )
+    };
+    let offline = engine
+        .parse_layout(
+            build_layout("    variants:\n      phoenix: [mass_produced]\n      rhino: [berserk]\n")
+                .as_bytes(),
+        )
+        .unwrap();
+    let baseline = engine.parse_layout(build_layout("").as_bytes()).unwrap();
+    let cancel = AtomicBool::new(false);
+    let (_, rec_proj) = engine
+        .simulate_recording(
+            &projected,
+            None,
+            mechcore_engine::Parallelism::Serial,
+            &cancel,
+        )
+        .unwrap();
+    let (_, rec_off) = engine
+        .simulate_recording(
+            &offline,
+            None,
+            mechcore_engine::Parallelism::Serial,
+            &cancel,
+        )
+        .unwrap();
+    let (_, rec_base) = engine
+        .simulate_recording(
+            &baseline,
+            None,
+            mechcore_engine::Parallelism::Serial,
+            &cancel,
+        )
+        .unwrap();
+    let fight_proj = engine.read_outcome(&rec_proj).unwrap().fight().unwrap();
+    let fight_off = engine.read_outcome(&rec_off).unwrap().fight().unwrap();
+    let fight_base = engine.read_outcome(&rec_base).unwrap().fight().unwrap();
+    assert_eq!(fight_proj.trajectory, fight_off.trajectory);
+    assert_eq!(fight_proj.outcome, fight_off.outcome);
+    assert_ne!(fight_off.trajectory, fight_base.trajectory);
+}
+
+#[test]
+fn round4_specialist_delivery_sell_never_restores_on_resume() {
+    use mechcore_document::r#match::{
+        MatchFormat, NextIndex, PanelSkill, PoolDelta, SideState, SkillTarget, State,
+    };
+    use mechcore_document::standalone::{StandaloneBody, StandaloneRound, StandaloneState};
+    use mechcore_engine::mode::{codec, landing, project, transition};
+
+    let engine = engine();
+    let mode = engine.mode().unwrap();
+    let map_id = mode.default_map_id();
+    let map = mode.resolve_1v1_map(Some(map_id)).unwrap();
+    let field_recovery = mode.rules.ids.tactics["field_recovery"];
+
+    for (spec_slug, expected_unit) in [
+        ("rhino_specialist", "rhino"),
+        ("typhoon_specialist", "typhoon"),
+    ] {
+        let spec_id = mode.rules.ids.perks[spec_slug];
+        let before_r4 = SideState {
+            random_state: [1, 2, 3, 4],
+            reactor_core: 3000,
+            supply: 400,
+            tower_strengthen_levels: vec![0, 0],
+            battle_skills: vec![PanelSkill {
+                index: 0,
+                id: field_recovery,
+                cooldown: 0,
+                standing: Vec::new(),
+                release: None,
+            }],
+            next_index: NextIndex {
+                unit: 0,
+                contraption: 0,
+            },
+            perks: vec![spec_id],
+            ..Default::default()
+        };
+        let mut place = landing::placement_on_map(&mode.rules, map.clone(), false);
+        let opened_r4 = transition::open_round(mode, &before_r4, 4, &mut place, None).unwrap();
+        assert_eq!(opened_r4.units.len(), 1);
+        assert_eq!(opened_r4.units[0].type_name, expected_unit);
+
+        let sold = transition::step(
+            mode,
+            &opened_r4,
+            &Action::ReleaseCommanderSkill {
+                index: 0,
+                id: field_recovery,
+                target: SkillTarget::Unit(opened_r4.units[0].index),
+            },
+            None,
+        )
+        .unwrap();
+        assert!(sold.units[0].recovered);
+
+        let standalone = StandaloneState {
+            build: Some(mode.rules.build.clone()),
+            reinforce: Some(false),
+            max_round: Some(10),
+            map_id: Some(map_id),
+            seed: 42,
+            round: 4,
+            body: StandaloneBody::Round(Box::new(StandaloneRound {
+                state: State {
+                    random_state: [9, 10, 11, 12],
+                    reinforce_pool: PoolDelta::default(),
+                    reinforce_offers: None,
+                    blue: sold,
+                    red: mk_crawler_side(mechcore_document::UnitSource::Legacy),
+                },
+                has_random_state: true,
+                side_has_random_state: [true, true],
+                tech_loadout: [None, None],
+                explicit_shop: [true, false],
+            })),
+        };
+        let json = codec::standalone_to_json_value(mode, &standalone, MatchFormat::Compact, false)
+            .unwrap();
+        let resumed = codec::parse_standalone_json_value(mode, &json).unwrap();
+        let StandaloneBody::Round(resumed_round) = resumed.body else {
+            panic!("expected round 4");
+        };
+        assert_eq!(resumed_round.state.blue.perks, vec![spec_id]);
+        assert_eq!(resumed_round.state.blue.active_units().count(), 0);
+        assert!(resumed_round.state.blue.units[0].recovered);
+
+        let proj = project::project_side(
+            mode,
+            &resumed_round.state.blue,
+            mechcore_document::Team::Blue,
+            "blue",
+        )
+        .unwrap();
+        assert!(proj.units.is_empty());
+        assert!(proj.modifiers.is_empty());
+        assert!(proj.variants.is_empty());
+
+        let mut place5 = landing::placement_on_map(&mode.rules, map.clone(), false);
+        let opened_r5 =
+            transition::open_round(mode, &resumed_round.state.blue, 5, &mut place5, None).unwrap();
+        assert!(opened_r5.units.is_empty());
+    }
 }

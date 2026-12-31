@@ -43,7 +43,9 @@ sides:
     - {name: sticky_oil_bomb, positions: [{x: -263, y: -43}, {x: -162, y: -13}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, aerial_specialist, attack_enhancement, defense_enhancement, enhanced_range, extended_range_phantom_ray, high_mobility]
+    modifiers: [advanced_offensive_tactics, aerial_specialist, attack_enhancement, defense_enhancement, enhanced_range, high_mobility]
+    variants:
+      phantom_ray: [extended_range]
     techs:
       crawler: [mechanical_rage]
       phantom_ray: [high_explosive_ammo]

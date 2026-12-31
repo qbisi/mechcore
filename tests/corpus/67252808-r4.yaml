@@ -13,7 +13,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [cost_control_specialist, improved_wasp]
+    modifiers: [cost_control_specialist]
+    variants:
+      wasp: [improved]
     techs:
       void_eye: [suppression_shots]
     units:

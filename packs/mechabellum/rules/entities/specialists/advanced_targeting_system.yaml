@@ -1,6 +1,0 @@
-card:
-  supply: 400
-filter:
-  attack_kind: ranged
-effects:
-  - {type: stat_modifiers, attack_range_add: 10}

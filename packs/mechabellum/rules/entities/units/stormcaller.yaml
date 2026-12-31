@@ -86,3 +86,20 @@ technologies:
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
+variants:
+  assault:
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: 3, move_speed_add: 5, attack_range_add: -30}
+  elite:
+    supply: 0
+    economy:
+      shop_unit_level: 2
+  extended_range:
+    supply: 50
+    effects:
+      - {type: stat_modifiers, damage_rate: -0.3, attack_range_add: 35}
+  subsidized:
+    supply: 50
+    economy:
+      unit_supply: -50

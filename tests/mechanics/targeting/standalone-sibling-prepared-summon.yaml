@@ -13,7 +13,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_shield_device, enhanced_range, fortified_specialist, high_mobility, mass_produced_overlord]
+    modifiers: [advanced_defensive_tactics, advanced_shield_device, enhanced_range, fortified_specialist, high_mobility]
+    variants:
+      overlord: [mass_produced]
     techs:
       overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
     units:
@@ -25,7 +27,9 @@ sides:
     - {name: shield_airdrop, positions: [{x: 5, y: -300}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, assault_raiden, defense_enhancement_ii, high_mobility, quick_teleport]
+    modifiers: [advanced_missile_device, defense_enhancement_ii, high_mobility, quick_teleport]
+    variants:
+      raiden: [assault]
     units:
     - {name: raiden, index: 0, position: {x: -330, y: 170}, level: 4, equipments: [laser_sights], travelling: true, source: joined}
     - {name: mountain, index: 1, position: {x: 155, y: -105}, level: 4, source: joined}

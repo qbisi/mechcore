@@ -54,7 +54,9 @@ sides:
     - {name: missile, index: 7, position: {x: 188, y: -13}}
   south:
     team: blue
-    modifiers: [attack_enhancement, berserk_rhino, defense_enhancement, enhanced_range]
+    modifiers: [attack_enhancement, defense_enhancement, enhanced_range]
+    variants:
+      rhino: [berserk]
     techs:
       rhino: [armor_enhancement]
       fang: [range_enhancement, mechanical_rage]

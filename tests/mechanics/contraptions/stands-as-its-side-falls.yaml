@@ -29,7 +29,9 @@ sides:
     - {name: photon_emission, positions: [{x: -275, y: 115}]}
   south:
     team: blue
-    modifiers: [advanced_targeting_system, attack_enhancement, cost_control_specialist, enhanced_range, improved_wasp]
+    modifiers: [advanced_targeting_system, attack_enhancement, cost_control_specialist, enhanced_range]
+    variants:
+      wasp: [improved]
     units:
     - {name: wasp, index: 0, position: {x: -85, y: -20}, level: 6, exp: 5219/5219, equipments: [improved_firepower_control_system]}
     - {name: void_eye, index: 1, position: {x: 0, y: -210}, level: 9}

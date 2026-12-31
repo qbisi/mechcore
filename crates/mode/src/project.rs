@@ -374,7 +374,7 @@ impl InitializationHistory {
                 && let Some((_, officer_name)) = meta
                     .air_officers
                     .iter()
-                    .find(|(id, _)| position.officers.contains(id))
+                    .find(|(id, _)| position.all_modifier_ids().any(|held| held == *id))
             {
                 warnings.push(format!(
                     "{} acquired with {officer_name} and travelling {} formations {affected:?}. Native life corrections depend on whether research follows flank deployment. State/layout does not preserve this initialization history, including after match normalization; the projected fight may differ.",
@@ -401,7 +401,7 @@ impl InitializationHistory {
                 && let Some((_, officer_name)) = meta
                     .air_officers
                     .iter()
-                    .find(|(id, _)| position.officers.contains(id))
+                    .find(|(id, _)| position.all_modifier_ids().any(|held| held == *id))
             {
                 let affected = position
                     .active_units()
@@ -676,11 +676,23 @@ pub fn project_side(
     side_name: &str,
 ) -> Result<Side, String> {
     check_side_board(mode, state, false).map_err(|error| format!("side {side_name}: {error}"))?;
-    let mut techs = state.techs.clone();
+    let mut variants: Vec<i32> = state
+        .variants
+        .iter()
+        .copied()
+        .filter(|&id| mode.rules.is_combat_variant(id))
+        .collect();
+    variants.sort_unstable();
+    let mut techs: Vec<i32> = state
+        .techs
+        .iter()
+        .copied()
+        .filter(|&id| mode.rules.is_combat_tech(id))
+        .collect();
     techs.sort_unstable();
     let modifiers = project_modifiers(
         &mode.rules,
-        &state.officers,
+        &state.perks,
         &state.blueprints,
         &state.energy_tower_skills,
     );
@@ -688,6 +700,7 @@ pub fn project_side(
     Ok(Side {
         team,
         modifiers,
+        variants,
         techs,
         units: state
             .active_units()
@@ -699,18 +712,18 @@ pub fn project_side(
     })
 }
 
-/// Projects combat-visible specialists, facility upgrades, and facility actions
+/// Projects combat-visible perks, facility upgrades, and facility actions
 /// into sorted named `modifiers`, filtering out pure-economic entries.
 #[must_use]
 pub fn project_modifiers(
     rules: &CompiledRules,
-    officers: &[i32],
+    perks: &[i32],
     blueprints: &[i32],
     energy_tower_skills: &[i32],
 ) -> Vec<String> {
     let mut modifiers = Vec::new();
-    for &id in officers {
-        if let Some(slug) = rules.side_modifier_for_specialist(id) {
+    for &id in perks {
+        if let Some(slug) = rules.side_modifier_for_perk(id) {
             modifiers.push(slug.to_owned());
         }
     }
@@ -979,7 +992,7 @@ mod tests {
             blue: SideState {
                 supply: 100_000,
                 unlocked_units: vec![30],
-                officers: vec![20021],
+                perks: vec![20021],
                 next_index: NextIndex {
                     unit: 1,
                     ..Default::default()
@@ -1041,7 +1054,7 @@ mod tests {
             check(&opening, vec![research.clone(), bought.clone()]).warnings,
             [] as [String; 0]
         );
-        opening.blue.officers.clear();
+        opening.blue.perks.clear();
         assert_eq!(
             check(
                 &opening,
@@ -1050,7 +1063,7 @@ mod tests {
             .warnings,
             [] as [String; 0]
         );
-        opening.blue.officers.push(20021);
+        opening.blue.perks.push(20021);
         opening.blue.techs.push(4430);
         assert_eq!(
             check(&opening, vec![bought, moved]).warnings,
@@ -1065,7 +1078,7 @@ mod tests {
             blue: SideState {
                 supply: 100_000,
                 unlocked_units: vec![18],
-                officers: vec![20021],
+                perks: vec![20021],
                 techs: vec![4418, 110_181],
                 units: vec![mode.scope(|| {
                     serde_json::from_value(json!({"name": "wraith", "index": 0,
@@ -1092,7 +1105,7 @@ mod tests {
         assert!(warned.warnings[0].contains("round 9 blue: Wraith formations [0]"));
         for absent in [20021, 4418, 110_181] {
             let mut other = opening.clone();
-            other.blue.officers.retain(|id| *id != absent);
+            other.blue.perks.retain(|id| *id != absent);
             other.blue.techs.retain(|id| *id != absent);
             assert_eq!(check(&other, vec![]).warnings, [] as [String; 0]);
         }

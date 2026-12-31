@@ -11,7 +11,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, advanced_targeting_system, defense_enhancement, enhanced_range, extended_range_marksman, fortified_specialist, high_mobility]
+    modifiers: [advanced_power_system, advanced_targeting_system, defense_enhancement, enhanced_range, fortified_specialist, high_mobility]
+    variants:
+      marksman: [extended_range]
     techs:
       marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
     units:
@@ -23,7 +25,9 @@ sides:
     - {name: mobile_beacon, positions: [{x: -200, y: -135}, {x: 0, y: -144}, {x: -176, y: -50}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_power_system, cost_control_specialist, high_mobility, mass_produced_rhino]
+    modifiers: [advanced_defensive_tactics, advanced_power_system, cost_control_specialist, high_mobility]
+    variants:
+      rhino: [mass_produced]
     techs:
       rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
     units:

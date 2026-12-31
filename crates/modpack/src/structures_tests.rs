@@ -364,11 +364,13 @@ fn side_modifiers_auto_derive_from_rules_and_reject_cross_table_collisions() {
     let mut rules = sandbox_builder().rules;
     rules.modes.clear();
     let table = rules.side_modifiers().unwrap();
-    // Combat specialists, combat facility upgrades, and combat facility actions are included.
+    // Combat perks, combat facility upgrades, and combat facility actions are included;
+    // unit variants live separately under `Side.variants`.
     assert_eq!(
         table["tactical_officer"].origin,
-        crate::SideModifierOrigin::Specialist
+        crate::SideModifierOrigin::Perk
     );
+    assert!(!table.contains_key("sniper.elite"));
     assert_eq!(
         table["attack_boost"].origin,
         crate::SideModifierOrigin::FacilityUpgrade

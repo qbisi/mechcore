@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, enhanced_range, extended_range_fortress]
+    modifiers: [advanced_missile_device, enhanced_range]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:
@@ -25,7 +27,9 @@ sides:
     - {name: orbital_javelin, positions: [{x: 10, y: 180}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement, enhanced_range, improved_sabertooth]
+    modifiers: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement, enhanced_range]
+    variants:
+      sabertooth: [improved]
     techs:
       sabertooth: [doubleshot, missile_interceptor, field_entrenchment, range_enhancement, field_maintenance, secondary_armament, anti_air_missile]
     units:

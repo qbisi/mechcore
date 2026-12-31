@@ -22,7 +22,9 @@ sides:
     - {name: orbital_javelin, positions: [{x: 70, y: -5}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, defense_enhancement_ii, enhanced_range, high_mobility, improved_wasp]
+    modifiers: [advanced_offensive_tactics, advanced_shield_device, defense_enhancement_ii, enhanced_range, high_mobility]
+    variants:
+      wasp: [improved]
     techs:
       wasp: [aerial_specialization]
     units:

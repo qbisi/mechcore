@@ -13,7 +13,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement_ii, enhanced_range, extended_range_fortress, speed_specialist]
+    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement_ii, enhanced_range, speed_specialist]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:
@@ -27,7 +29,9 @@ sides:
     - {name: nuke, positions: [{x: -235, y: -245}]}
   south:
     team: blue
-    modifiers: [assault_raiden, attack_enhancement]
+    modifiers: [attack_enhancement]
+    variants:
+      raiden: [assault]
     techs:
       raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
     units:

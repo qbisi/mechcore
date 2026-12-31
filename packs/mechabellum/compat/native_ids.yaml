@@ -351,7 +351,106 @@ equipments:
   super_heavy_armor: 13030006
   tank_production_line: 1306001
   vanguard_module: 13030039
-specialists:
+variants:
+  arclight:
+    elite: 31505
+    extended_range: 31504
+    fortified: 31503
+    smart: 31502
+    subsidized: 31501
+  crawler:
+    elite: 31002
+    subsidized: 31001
+  fang:
+    assault: 30902
+    elite: 30901
+  farseer:
+    fortified: 32602
+    mass_produced: 32601
+  fortress:
+    assault: 30102
+    extended_range: 30105
+    improved: 30104
+    mass_produced: 30101
+  hacker:
+    elite: 31403
+    fortified: 31402
+  hound:
+    strike: 32801
+  marksman:
+    elite: 30204
+    extended_range: 30201
+    smart: 30202
+    subsidized: 30203
+  melting_point:
+    assault: 30401
+    improved: 30402
+    mass_produced: 30403
+  mustang:
+    elite: 30703
+    fortified: 30702
+    subsidized: 30701
+  overlord:
+    fortified: 31101
+    improved: 31104
+    mass_produced: 31102
+  phantom_ray:
+    extended_range: 32501
+  phoenix:
+    elite: 31604
+    extended_range: 31602
+    improved: 31603
+    mass_produced: 31601
+  raiden:
+    assault: 32701
+  rhino:
+    berserk: 30502
+    elite: 30503
+    mass_produced: 30501
+  sabertooth:
+    extended_range: 32101
+    improved: 32103
+    mass_produced: 32102
+  sandworm:
+    improved: 32301
+    mass_produced: 32302
+  scorpion:
+    assault: 31901
+    improved: 31903
+    mass_produced: 31902
+  sledgehammer:
+    elite: 31305
+    extended_range: 31302
+    improved: 31304
+    mass_produced: 31301
+  steel_ball:
+    elite: 30804
+    improved: 30803
+    subsidized: 30801
+  stormcaller:
+    assault: 31201
+    elite: 31205
+    extended_range: 31202
+    subsidized: 31203
+  tarantula:
+    elite: 32402
+    improved: 32401
+  void_eye:
+    improved: 33001
+  vulcan:
+    assault: 30302
+    extended_range: 30301
+  war_factory:
+    extended_range: 31701
+    improved: 31702
+  wasp:
+    elite: 30604
+    improved: 30602
+    mass_produced: 30601
+  wraith:
+    improved: 31802
+    mass_produced: 31801
+perks:
   additional_deployment_slot: 10004
   advanced_defensive_tactics: 20001
   advanced_missile_device: 10008
@@ -360,98 +459,27 @@ specialists:
   advanced_shield_device: 10007
   advanced_targeting_system: 20006
   aerial_specialist: 20021
-  assault_fang: 30902
-  assault_fortress: 30102
-  assault_melting_point: 30401
-  assault_raiden: 32701
-  assault_scorpion: 31901
-  assault_stormcaller: 31201
-  assault_vulcan: 30302
   basic_equipment_specialist: 10015
-  berserk_rhino: 30502
   cost_control_specialist: 20034
   efficient_giant_manufacturing: 20022
   efficient_light_manufacturing: 20023
   efficient_tech_research: 20003
-  elite_arclight: 31505
-  elite_crawler: 31002
-  elite_fang: 30901
-  elite_hacker: 31403
-  elite_marksman: 30204
-  elite_mustang: 30703
-  elite_phoenix: 31604
-  elite_rhino: 30503
-  elite_sledgehammer: 31305
   elite_specialist: 20032
-  elite_steel_ball: 30804
-  elite_stormcaller: 31205
-  elite_tarantula: 32402
-  elite_wasp: 30604
   equipment_expansion: 10540
-  extended_range_arclight: 31504
-  extended_range_fortress: 30105
-  extended_range_marksman: 30201
-  extended_range_phantom_ray: 32501
-  extended_range_phoenix: 31602
-  extended_range_sabertooth: 32101
-  extended_range_sledgehammer: 31302
-  extended_range_stormcaller: 31202
-  extended_range_vulcan: 30301
-  extended_range_war_factory: 31701
   fire_badger_specialist: 20038
-  fortified_arclight: 31503
-  fortified_farseer: 32602
-  fortified_hacker: 31402
-  fortified_mustang: 30702
-  fortified_overlord: 31101
   fortified_specialist: 20035
   giant_specialist: 20005
-  improved_fortress: 30104
-  improved_melting_point: 30402
-  improved_overlord: 31104
-  improved_phoenix: 31603
-  improved_sabertooth: 32103
-  improved_sandworm: 32301
-  improved_scorpion: 31903
-  improved_sledgehammer: 31304
-  improved_steel_ball: 30803
-  improved_tarantula: 32401
-  improved_void_eye: 33001
-  improved_war_factory: 31702
-  improved_wasp: 30602
-  improved_wraith: 31802
   marksman_specialist: 20029
-  mass_produced_farseer: 32601
   mass_produced_fire_control_system: 10525
-  mass_produced_fortress: 30101
   mass_produced_heavy_armor: 10526
   mass_produced_laser_sight: 10524
-  mass_produced_melting_point: 30403
-  mass_produced_overlord: 31102
-  mass_produced_phoenix: 31601
-  mass_produced_rhino: 30501
-  mass_produced_sabertooth: 32102
-  mass_produced_sandworm: 32302
-  mass_produced_scorpion: 31902
-  mass_produced_sledgehammer: 31301
-  mass_produced_wasp: 30601
-  mass_produced_wraith: 31801
   mining_outpost: 10541
   missile_specialist: 10011
   quick_supply_specialist: 10010
   quick_teleport: 10009
   rhino_specialist: 20033
   sabertooth_specialist: 20036
-  smart_arclight: 31502
-  smart_marksman: 30202
   speed_specialist: 20024
-  strike_hound: 32801
-  subsidized_arclight: 31501
-  subsidized_crawler: 31001
-  subsidized_marksman: 30203
-  subsidized_mustang: 30701
-  subsidized_steel_ball: 30801
-  subsidized_stormcaller: 31203
   super_supply_enhancement: 10003
   supply_enhancement: 20007
   supply_specialist: 10002

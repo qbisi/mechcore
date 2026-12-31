@@ -97,10 +97,17 @@ pub struct Layout {
 pub struct Side {
     /// Team allegiance governing friend-or-foe combat relationships.
     pub team: Team,
-    /// Combat side modifiers (combat specialists, facility upgrades, and
+    /// Combat side modifiers (combat perks, facility upgrades, and
     /// facility actions auto-derived from pack rules), preserving stacking counts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modifiers: Vec<String>,
+    /// Combat unit-owned variants, written grouped by the unit type they belong to.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        with = "crate::names::variants"
+    )]
+    pub variants: Vec<i32>,
     /// Unit technologies, written grouped by the unit type they belong to.
     #[serde(
         default,
@@ -119,11 +126,12 @@ pub struct Side {
     pub tactics: Vec<BattleSkillEntry>,
 }
 
-/// A compiled side holds every officer, including those granted by chain
-/// blueprints, and every unit technology.
+/// A compiled side holds every combat perk and chain-blueprint officer ID,
+/// every active combat unit variant ID, and every unit technology ID.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Techs {
     pub officers: Vec<i32>,
+    pub variants: Vec<i32>,
     pub units: Vec<i32>,
 }
 
@@ -856,6 +864,7 @@ pub(crate) fn resolve_blue_red_sides(
 /// new `tactics` ordinals.
 pub(crate) fn normalize_side(side: &mut Side) -> Vec<usize> {
     side.modifiers.sort();
+    side.variants.sort_unstable();
     side.techs.sort_unstable();
     side.units.sort_by_key(|formation| formation.index);
     side.constructions
@@ -1002,8 +1011,8 @@ pub fn parse_json_self_contained(bytes: &[u8]) -> Result<Layout, String> {
     {
         return Err("layout.json is not canonical".into());
     }
-    // Strip catalog-ID-mapped fields (`techs`, `units[].equipments`) and
-    // standing tactic entries (which validate against catalog standing skills)
+    // Strip catalog-ID-mapped fields (`variants`, `techs`, `units[].equipments`)
+    // and standing tactic entries (which validate against catalog standing skills)
     // before deserializing the structural `Layout` so pack-free MCFR readers
     // (`diff`, `query`) never query an active catalog.
     if let Some(sides) = value
@@ -1012,6 +1021,7 @@ pub fn parse_json_self_contained(bytes: &[u8]) -> Result<Layout, String> {
     {
         for side in sides.values_mut() {
             if let Some(side_obj) = side.as_object_mut() {
+                side_obj.remove("variants");
                 side_obj.remove("techs");
                 if let Some(units) = side_obj
                     .get_mut("units")

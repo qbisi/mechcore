@@ -655,7 +655,7 @@ equipments:
     name: "坦克生产线"
   vanguard_module:
     name: "尖兵模块"
-specialists:
+perks:
   additional_deployment_slot:
     name: "额外部署位"
   advanced_defensive_tactics:
@@ -672,24 +672,8 @@ specialists:
     name: "先进瞄准系统"
   aerial_specialist:
     name: "空军专家"
-  assault_fang:
-    name: "突击尖牙"
-  assault_fortress:
-    name: "突击堡垒"
-  assault_melting_point:
-    name: "突击熔点"
-  assault_raiden:
-    name: "突击雷霆"
-  assault_scorpion:
-    name: "突击狂蝎"
-  assault_stormcaller:
-    name: "突击暴雨"
-  assault_vulcan:
-    name: "突击火神"
   basic_equipment_specialist:
     name: "基础装备专家"
-  berserk_rhino:
-    name: "狂暴犀牛"
   cost_control_specialist:
     name: "成本控制专家"
   efficient_giant_manufacturing:
@@ -698,132 +682,24 @@ specialists:
     name: "高效小型制造"
   efficient_tech_research:
     name: "高效科技研发"
-  elite_arclight:
-    name: "精英弧光"
-  elite_crawler:
-    name: "精英爬虫"
-  elite_fang:
-    name: "精英尖牙"
-  elite_hacker:
-    name: "精英骇客"
-  elite_marksman:
-    name: "精英长弓"
-  elite_mustang:
-    name: "精英野马"
-  elite_phoenix:
-    name: "精英凤凰"
-  elite_rhino:
-    name: "精英犀牛"
-  elite_sledgehammer:
-    name: "精英铁锤"
   elite_specialist:
     name: "精英专家"
-  elite_steel_ball:
-    name: "精英钢球"
-  elite_stormcaller:
-    name: "精英暴雨"
-  elite_tarantula:
-    name: "精英狼蛛"
-  elite_wasp:
-    name: "精英兵蜂"
   equipment_expansion:
     name: "装备扩容"
-  extended_range_arclight:
-    name: "增程弧光"
-  extended_range_fortress:
-    name: "增程堡垒"
-  extended_range_marksman:
-    name: "增程长弓"
-  extended_range_phantom_ray:
-    name: "增程鬼鳐"
-  extended_range_phoenix:
-    name: "增程凤凰"
-  extended_range_sabertooth:
-    name: "增程剑齿虎"
-  extended_range_sledgehammer:
-    name: "增程铁锤"
-  extended_range_stormcaller:
-    name: "增程暴雨"
-  extended_range_vulcan:
-    name: "增程火神"
-  extended_range_war_factory:
-    name: "增程战争工厂"
   fire_badger_specialist:
     name: "火獾专家"
-  fortified_arclight:
-    name: "重装弧光"
-  fortified_farseer:
-    name: "重装先知"
-  fortified_hacker:
-    name: "重装骇客"
-  fortified_mustang:
-    name: "重装野马"
-  fortified_overlord:
-    name: "重装霸主"
   fortified_specialist:
     name: "重装专家"
   giant_specialist:
     name: "巨型专家"
-  improved_fortress:
-    name: "改进型堡垒"
-  improved_melting_point:
-    name: "改进型熔点"
-  improved_overlord:
-    name: "改进型霸主"
-  improved_phoenix:
-    name: "改进型凤凰"
-  improved_sabertooth:
-    name: "改进型剑齿虎"
-  improved_sandworm:
-    name: "改进型沙虫"
-  improved_scorpion:
-    name: "改进型狂蝎"
-  improved_sledgehammer:
-    name: "改进型铁锤"
-  improved_steel_ball:
-    name: "改进型钢球"
-  improved_tarantula:
-    name: "改进型狼蛛"
-  improved_void_eye:
-    name: "改进型魔眼"
-  improved_war_factory:
-    name: "改进型战争工厂"
-  improved_wasp:
-    name: "改进型兵蜂"
-  improved_wraith:
-    name: "改进型恶灵"
   marksman_specialist:
     name: "长弓专家"
-  mass_produced_farseer:
-    name: "量产先知"
   mass_produced_fire_control_system:
     name: "量产火控系统"
-  mass_produced_fortress:
-    name: "量产堡垒"
   mass_produced_heavy_armor:
     name: "量产重型装甲"
   mass_produced_laser_sight:
     name: "量产激光瞄具"
-  mass_produced_melting_point:
-    name: "量产熔点"
-  mass_produced_overlord:
-    name: "量产霸主"
-  mass_produced_phoenix:
-    name: "量产凤凰"
-  mass_produced_rhino:
-    name: "量产犀牛"
-  mass_produced_sabertooth:
-    name: "量产剑齿虎"
-  mass_produced_sandworm:
-    name: "量产沙虫"
-  mass_produced_scorpion:
-    name: "量产狂蝎"
-  mass_produced_sledgehammer:
-    name: "量产铁锤"
-  mass_produced_wasp:
-    name: "量产兵蜂"
-  mass_produced_wraith:
-    name: "量产恶灵"
   mining_outpost:
     name: "矿业哨站"
   missile_specialist:
@@ -836,26 +712,8 @@ specialists:
     name: "犀牛专家"
   sabertooth_specialist:
     name: "剑齿虎专家"
-  smart_arclight:
-    name: "智能弧光"
-  smart_marksman:
-    name: "智能长弓"
   speed_specialist:
     name: "速度专家"
-  strike_hound:
-    name: "强击猎犬"
-  subsidized_arclight:
-    name: "弧光补贴"
-  subsidized_crawler:
-    name: "爬虫补贴"
-  subsidized_marksman:
-    name: "长弓补贴"
-  subsidized_mustang:
-    name: "野马补贴"
-  subsidized_steel_ball:
-    name: "钢球补贴"
-  subsidized_stormcaller:
-    name: "暴雨补贴"
   super_supply_enhancement:
     name: "超级补给强化"
   supply_enhancement:
@@ -866,6 +724,176 @@ specialists:
     name: "训练专家"
   typhoon_specialist:
     name: "台风专家"
+variants:
+  arclight:
+    elite:
+      name: "精英弧光"
+    extended_range:
+      name: "增程弧光"
+    fortified:
+      name: "重装弧光"
+    smart:
+      name: "智能弧光"
+    subsidized:
+      name: "弧光补贴"
+  crawler:
+    elite:
+      name: "精英爬虫"
+    subsidized:
+      name: "爬虫补贴"
+  fang:
+    assault:
+      name: "突击尖牙"
+    elite:
+      name: "精英尖牙"
+  farseer:
+    fortified:
+      name: "重装先知"
+    mass_produced:
+      name: "量产先知"
+  fortress:
+    assault:
+      name: "突击堡垒"
+    extended_range:
+      name: "增程堡垒"
+    improved:
+      name: "改进型堡垒"
+    mass_produced:
+      name: "量产堡垒"
+  hacker:
+    elite:
+      name: "精英骇客"
+    fortified:
+      name: "重装骇客"
+  hound:
+    strike:
+      name: "强击猎犬"
+  marksman:
+    elite:
+      name: "精英长弓"
+    extended_range:
+      name: "增程长弓"
+    smart:
+      name: "智能长弓"
+    subsidized:
+      name: "长弓补贴"
+  melting_point:
+    assault:
+      name: "突击熔点"
+    improved:
+      name: "改进型熔点"
+    mass_produced:
+      name: "量产熔点"
+  mustang:
+    elite:
+      name: "精英野马"
+    fortified:
+      name: "重装野马"
+    subsidized:
+      name: "野马补贴"
+  overlord:
+    fortified:
+      name: "重装霸主"
+    improved:
+      name: "改进型霸主"
+    mass_produced:
+      name: "量产霸主"
+  phantom_ray:
+    extended_range:
+      name: "增程鬼鳐"
+  phoenix:
+    elite:
+      name: "精英凤凰"
+    extended_range:
+      name: "增程凤凰"
+    improved:
+      name: "改进型凤凰"
+    mass_produced:
+      name: "量产凤凰"
+  raiden:
+    assault:
+      name: "突击雷霆"
+  rhino:
+    berserk:
+      name: "狂暴犀牛"
+    elite:
+      name: "精英犀牛"
+    mass_produced:
+      name: "量产犀牛"
+  sabertooth:
+    extended_range:
+      name: "增程剑齿虎"
+    improved:
+      name: "改进型剑齿虎"
+    mass_produced:
+      name: "量产剑齿虎"
+  sandworm:
+    improved:
+      name: "改进型沙虫"
+    mass_produced:
+      name: "量产沙虫"
+  scorpion:
+    assault:
+      name: "突击狂蝎"
+    improved:
+      name: "改进型狂蝎"
+    mass_produced:
+      name: "量产狂蝎"
+  sledgehammer:
+    elite:
+      name: "精英铁锤"
+    extended_range:
+      name: "增程铁锤"
+    improved:
+      name: "改进型铁锤"
+    mass_produced:
+      name: "量产铁锤"
+  steel_ball:
+    elite:
+      name: "精英钢球"
+    improved:
+      name: "改进型钢球"
+    subsidized:
+      name: "钢球补贴"
+  stormcaller:
+    assault:
+      name: "突击暴雨"
+    elite:
+      name: "精英暴雨"
+    extended_range:
+      name: "增程暴雨"
+    subsidized:
+      name: "暴雨补贴"
+  tarantula:
+    elite:
+      name: "精英狼蛛"
+    improved:
+      name: "改进型狼蛛"
+  void_eye:
+    improved:
+      name: "改进型魔眼"
+  vulcan:
+    assault:
+      name: "突击火神"
+    extended_range:
+      name: "增程火神"
+  war_factory:
+    extended_range:
+      name: "增程战争工厂"
+    improved:
+      name: "改进型战争工厂"
+  wasp:
+    elite:
+      name: "精英兵蜂"
+    improved:
+      name: "改进型兵蜂"
+    mass_produced:
+      name: "量产兵蜂"
+  wraith:
+    improved:
+      name: "改进型恶灵"
+    mass_produced:
+      name: "量产恶灵"
 tactics:
   acid_blast:
     name: "酸液弹"

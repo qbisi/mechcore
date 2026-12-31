@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, enhanced_range, improved_steel_ball]
+    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, enhanced_range]
+    variants:
+      steel_ball: [improved]
     techs:
       steel_ball: [energy_absorption, damage_sharing, mechanical_division, fortified_target_lock, armor_enhancement, range_enhancement, kinetic_charge]
     units:

@@ -27,7 +27,9 @@ sides:
     - {name: mobile_beacon_card, positions: [{x: 195, y: 170}, {x: -2, y: 136}, {x: 150, y: 160}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, assault_raiden, attack_enhancement, enhanced_range, high_mobility]
+    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement, enhanced_range, high_mobility]
+    variants:
+      raiden: [assault]
     techs:
       raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
     units:

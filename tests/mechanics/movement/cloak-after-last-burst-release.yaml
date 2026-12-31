@@ -12,7 +12,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, assault_fortress, attack_enhancement, enhanced_range, quick_teleport]
+    modifiers: [advanced_power_system, attack_enhancement, enhanced_range, quick_teleport]
+    variants:
+      fortress: [assault]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:

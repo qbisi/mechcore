@@ -60,7 +60,10 @@ struct PersonalShield {
 
 impl PersonalShield {
     const fn affected_by_emp(&self) -> bool {
-        matches!(self.source_kind, RuleSourceKind::Technology) && !self.emp_immune
+        matches!(
+            self.source_kind,
+            RuleSourceKind::Technology | RuleSourceKind::Variant
+        ) && !self.emp_immune
     }
 
     fn state(&self) -> PersonalShieldState {
@@ -88,7 +91,10 @@ struct CarriedController {
 
 impl CarriedController {
     const fn affected_by_emp(&self) -> bool {
-        matches!(self.source_kind, RuleSourceKind::Technology) && !self.emp_immune
+        matches!(
+            self.source_kind,
+            RuleSourceKind::Technology | RuleSourceKind::Variant
+        ) && !self.emp_immune
     }
 
     fn state(&self) -> ShieldControllerState {

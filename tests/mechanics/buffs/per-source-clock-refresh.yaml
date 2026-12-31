@@ -13,7 +13,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [defense_enhancement_ii, mass_produced_melting_point, quick_teleport]
+    modifiers: [defense_enhancement_ii, quick_teleport]
+    variants:
+      melting_point: [mass_produced]
     techs:
       melting_point: [electromagnetic_barrage]
     units:

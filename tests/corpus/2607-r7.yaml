@@ -8,7 +8,9 @@ round: 7
 sides:
   north:
     team: red
-    modifiers: [aerial_specialist, improved_scorpion]
+    modifiers: [aerial_specialist]
+    variants:
+      scorpion: [improved]
     techs:
       marksman: [aerial_specialization, range_enhancement]
       mustang: [missile_interceptor]

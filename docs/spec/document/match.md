@@ -228,7 +228,7 @@ state(R) ──[action(R)]──▶ 部署终态 ──[project → fight]──
 | `unlocked_units` 持续保留 |
 | `tower_strengthen_levels` 各塔等级单调不减 |
 | `blueprints` 持续保留，或被同链更高阶替换（产物军官随同替换） |
-| 其余 `officers` 持续保留（军官多重集不丢失） |
+| 其余 `perks` 与 `variants` 持续保留（可叠加 Perk 多重集不丢失，同单位改型去重保留） |
 | `constructions` 只减不增或保留，第 1 回合初值承自 `state(0)`（技能新建除外） |
 | 除第 0 → 第 1 回合开局按 `core_modify` 增减外，`reactor_core` 只减不增 |
 

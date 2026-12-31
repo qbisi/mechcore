@@ -11,7 +11,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, aerial_specialist, assault_raiden, defense_enhancement, enhanced_range]
+    modifiers: [advanced_missile_device, aerial_specialist, defense_enhancement, enhanced_range]
+    variants:
+      raiden: [assault]
     techs:
       raiden: [energy_shield]
     units:
@@ -25,7 +27,9 @@ sides:
     - {name: incendiary_bomb, positions: [{x: 240, y: 65}, {x: 179, y: -61}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, attack_enhancement, improved_overlord, speed_specialist]
+    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, attack_enhancement, speed_specialist]
+    variants:
+      overlord: [improved]
     techs:
       overlord: [range_enhancement]
     units:

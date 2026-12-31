@@ -15,7 +15,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, attack_enhancement_ii, enhanced_range, extended_range_fortress]
+    modifiers: [advanced_missile_device, attack_enhancement_ii, enhanced_range]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [barrier]
     units:
@@ -28,7 +30,9 @@ sides:
     - {name: lightning_storm, positions: [{x: -255, y: -110}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, defense_enhancement_ii, enhanced_range, extended_range_fortress, high_mobility]
+    modifiers: [advanced_offensive_tactics, defense_enhancement_ii, enhanced_range, high_mobility]
+    variants:
+      fortress: [extended_range]
     units:
     - {name: fortress, index: 0, position: {x: -320, y: 50}, level: 5, exp: 4168/8337, rotated: true, equipments: [basic_amplifying_core]}
     - {name: rhino, index: 1, position: {x: -45, y: -105}, level: 2, source: delivered}

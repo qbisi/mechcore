@@ -12,7 +12,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, advanced_targeting_system, attack_enhancement, extended_range_marksman, speed_specialist]
+    modifiers: [advanced_offensive_tactics, advanced_targeting_system, attack_enhancement, speed_specialist]
+    variants:
+      marksman: [extended_range]
     techs:
       marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
     units:
@@ -24,7 +26,9 @@ sides:
     - {name: orbital_javelin, positions: [{x: 275, y: -150}]}
   south:
     team: blue
-    modifiers: [defense_enhancement, enhanced_range, high_mobility, mass_produced_sandworm, quick_teleport]
+    modifiers: [defense_enhancement, enhanced_range, high_mobility, quick_teleport]
+    variants:
+      sandworm: [mass_produced]
     units:
     - {name: rhino, index: 0, position: {x: 165, y: -245}, level: 2, source: delivered}
     - {name: sandworm, index: 1, position: {x: -320, y: 80}, level: 2, equipments: [mustang_production_line], travelling: true, source: joined}

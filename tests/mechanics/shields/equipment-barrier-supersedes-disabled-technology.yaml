@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, advanced_power_system, attack_enhancement_ii, enhanced_range, extended_range_stormcaller]
+    modifiers: [advanced_offensive_tactics, advanced_power_system, attack_enhancement_ii, enhanced_range]
+    variants:
+      stormcaller: [extended_range]
     techs:
       stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
     units:
@@ -23,7 +25,9 @@ sides:
     - {name: mobilize_battleship, positions: [{x: -15, y: 5}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, attack_enhancement_ii, enhanced_range, extended_range_fortress, quick_teleport]
+    modifiers: [advanced_defensive_tactics, attack_enhancement_ii, enhanced_range, quick_teleport]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [barrier]
     units:

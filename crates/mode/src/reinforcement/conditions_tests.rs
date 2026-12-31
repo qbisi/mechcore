@@ -377,7 +377,7 @@ fn pre_delivery_mode() -> Arc<StandardMode> {
 fn pre_delivery_turns() -> Vec<Turn> {
     let empty = side_with(Vec::new());
     let mut blue_delivered = side_with(vec![formation(0, "trooper", 2)]);
-    blue_delivered.officers.push(OFFICER_DELIVER_TROOPER_R3);
+    blue_delivered.perks.push(OFFICER_DELIVER_TROOPER_R3);
     let decline_unit = refund_action(4, 50);
     let decline_ord = refund_action(2, 50);
     let removed_both = PoolDelta {
@@ -567,7 +567,7 @@ fn fail_closed_invalid_share_bounds_late_unlock_and_out_of_loadout_tech() {
         .add_specialist_card("filler_b", CARD_FILLER_B, 0, card_spec(1, true))
         .build();
     let mut blue_u = empty.clone();
-    blue_u.officers.push(OFFICER_UNLOCK_R2);
+    blue_u.perks.push(OFFICER_UNLOCK_R2);
     let err = deal_r2_err(&unlock_mode, 17, blue_u, empty.clone());
     assert!(
         err.contains("unlocks a unit as round 2 opens"),

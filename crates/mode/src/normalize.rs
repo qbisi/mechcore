@@ -671,7 +671,7 @@ impl Builder<'_> {
             return Ok(());
         }
         let worn = self.position.worn_equipment(index);
-        let slots = economy.equipment_slots(&self.position.officers);
+        let slots = economy.equipment_slots(&self.position.perks, &self.position.variants);
         let free = slots.saturating_sub(worn.len());
         let in_stock = self
             .position
@@ -684,7 +684,7 @@ impl Builder<'_> {
             .map(|id| economy.equipment_upgrade_supply(id))
             .sum();
         let module = economy.equipment_upgrade_supply(ENHANCEMENT_MODULE);
-        let purse = Purse::new(economy, &self.position.officers);
+        let purse = Purse::new(economy, &self.position.perks, &self.position.variants);
         for _ in 0..free.min(in_stock) {
             let price = purse
                 .upgrade_wearing(unit, discount)
@@ -1241,7 +1241,7 @@ mod tests {
     #[test]
     fn other_initialization_warnings_also_retain_history() {
         let mode = mode();
-        for (name, tech, initial_techs, officers, destination) in [
+        for (name, tech, initial_techs, perks, destination) in [
             ("void_eye", 4430, vec![], vec![20021], (330, 50)),
             ("hound", 4228, vec![], vec![], (330, 50)),
             ("wraith", 110_181, vec![4418], vec![20021], (-200, -160)),
@@ -1252,7 +1252,7 @@ mod tests {
             opened.units[0].position.as_mut().unwrap().x = -100;
             opened.units[0].value = None;
             opened.techs = initial_techs;
-            opened.officers = officers;
+            opened.perks = perks;
             let history = vec![
                 moved(0, destination.0, destination.1),
                 Action::UpgradeTechnology { unit, tech },
@@ -1406,7 +1406,7 @@ mod tests {
         let mode = mode();
         let mut opened = side();
         opened.units[0].type_name = "melting_point".into();
-        opened.officers.push(10540);
+        opened.perks.push(10540);
         opened.equipments = vec![ENHANCEMENT_MODULE; 2];
         fill_bar(mode, &mut opened.units[0]);
         let train_first = add_training(&mut opened, 0);

@@ -52,7 +52,9 @@ sides:
     - {name: mobile_beacon, positions: [{x: -145, y: -172}, {x: -143, y: -106}, {x: -143, y: -105}]}
   south:
     team: blue
-    modifiers: [attack_enhancement_ii, defense_enhancement_ii, enhanced_range, mass_produced_rhino]
+    modifiers: [attack_enhancement_ii, defense_enhancement_ii, enhanced_range]
+    variants:
+      rhino: [mass_produced]
     techs:
       rhino: [final_blitz, armor_enhancement, photon_coating]
       mustang: [range_enhancement]

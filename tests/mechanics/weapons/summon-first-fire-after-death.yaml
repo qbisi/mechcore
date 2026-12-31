@@ -11,7 +11,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, attack_enhancement, extended_range_vulcan]
+    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, attack_enhancement]
+    variants:
+      vulcan: [extended_range]
     techs:
       vulcan: [incendiary_bomb, best_partner, armor_enhancement, range_enhancement, scorching_fire, sticky_oil_bomb, ignite]
     units:
@@ -24,7 +26,9 @@ sides:
     - {name: vulcans_descent, positions: [{x: 120, y: -20}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement, enhanced_range, extended_range_fortress]
+    modifiers: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement, enhanced_range]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:

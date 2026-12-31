@@ -14,7 +14,8 @@ sides:
     - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
   south:
     team: blue
-    modifiers: [improved_overlord]
+    variants:
+      overlord: [improved]
     units:
     - {name: overlord, index: 0, position: {x: -5, y: -105}, source: joined}
 outcome:

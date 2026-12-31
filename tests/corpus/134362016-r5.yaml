@@ -49,7 +49,8 @@ sides:
     - {name: electromagnetic_impact, positions: [{x: 144, y: 248}]}
   south:
     team: blue
-    modifiers: [improved_wasp]
+    variants:
+      wasp: [improved]
     techs:
       mustang: [high_explosive_ammo]
       farseer: [electromagnetic_explosion]

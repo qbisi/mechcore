@@ -103,3 +103,8 @@ technologies:
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
+variants:
+  strike:
+    supply: 0
+    effects:
+      - {type: stat_modifiers, damage_rate: 2.7, attack_interval_add: 2.6}

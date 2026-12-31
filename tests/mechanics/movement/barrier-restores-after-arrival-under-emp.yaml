@@ -13,7 +13,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, attack_enhancement, extended_range_fortress, fortified_specialist, quick_teleport]
+    modifiers: [advanced_shield_device, attack_enhancement, fortified_specialist, quick_teleport]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:
@@ -25,7 +27,9 @@ sides:
     - {name: wasp_swarm, positions: [{x: 245, y: -165}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, advanced_targeting_system, defense_enhancement, enhanced_range, fortified_farseer, high_mobility]
+    modifiers: [advanced_shield_device, advanced_targeting_system, defense_enhancement, enhanced_range, high_mobility]
+    variants:
+      farseer: [fortified]
     techs:
       farseer: [burst_mode, electromagnetic_explosion, aerial_specialization, missile_interceptor, range_enhancement, photon_emission, scanning_radar]
     units:

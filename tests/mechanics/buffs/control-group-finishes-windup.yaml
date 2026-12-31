@@ -15,7 +15,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_power_system, enhanced_range, high_mobility, mass_produced_melting_point]
+    modifiers: [advanced_defensive_tactics, advanced_power_system, enhanced_range, high_mobility]
+    variants:
+      melting_point: [mass_produced]
     techs:
       melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
     units:

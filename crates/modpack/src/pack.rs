@@ -1364,7 +1364,14 @@ fn load_rules_tree_from_source(
         assembled.insert("templates".to_owned(), Value::Object(templates));
     }
 
-    for key in ["equipments", "specialists", "tactics"] {
+    if source.has_dir(&rules_dir.join("entities/specialists")) {
+        return Err(
+            "obsolete entities/specialists/: move opening/general perks to entities/perks/ and unit variants to entities/units/<unit>.yaml"
+                .into(),
+        );
+    }
+
+    for key in ["equipments", "perks", "tactics"] {
         if let Some(rows) = load_entity_dir(
             source,
             &rules_dir.join("entities").join(key),

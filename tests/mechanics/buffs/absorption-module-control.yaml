@@ -12,7 +12,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, advanced_offensive_tactics, defense_enhancement_ii, fortified_hacker, high_mobility]
+    modifiers: [advanced_offensive_tactics, advanced_offensive_tactics, defense_enhancement_ii, high_mobility]
+    variants:
+      hacker: [fortified]
     units:
     - {name: hacker, index: 0, position: {x: -195, y: -35}, level: 6, exp: 1623/3247, equipments: [absorption_module]}
     - {name: marksman, index: 1, position: {x: 180, y: -190}, level: 3, source: delivered}
@@ -23,7 +25,9 @@ sides:
     - {name: missile_strike, positions: [{x: 100, y: -295}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, advanced_targeting_system, assault_melting_point, attack_enhancement_ii, enhanced_range]
+    modifiers: [advanced_shield_device, advanced_targeting_system, attack_enhancement_ii, enhanced_range]
+    variants:
+      melting_point: [assault]
     techs:
       melting_point: [crawler_production]
     units:

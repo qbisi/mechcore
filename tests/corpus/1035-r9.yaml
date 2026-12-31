@@ -56,7 +56,9 @@ sides:
     - {name: sticky_oil_bomb, positions: [{x: -144, y: 14}, {x: -40, y: 32}]}
   south:
     team: blue
-    modifiers: [attack_enhancement, defense_enhancement, enhanced_range, extended_range_sabertooth, high_mobility]
+    modifiers: [attack_enhancement, defense_enhancement, enhanced_range, high_mobility]
+    variants:
+      sabertooth: [extended_range]
     techs:
       mustang: [range_enhancement]
       overlord: [overlord_artillery, mothership]

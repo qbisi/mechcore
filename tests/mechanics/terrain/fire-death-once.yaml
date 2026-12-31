@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [defense_enhancement, extended_range_sledgehammer, high_mobility, quick_teleport]
+    modifiers: [defense_enhancement, high_mobility, quick_teleport]
+    variants:
+      sledgehammer: [extended_range]
     units:
     - {name: sledgehammer, index: 0, position: {x: 310, y: 255}, level: 9, equipments: [explosive_ammo], travelling: true, source: joined}
     - {name: crawler, index: 1, position: {x: -265, y: -260}, level: 4, source: joined}

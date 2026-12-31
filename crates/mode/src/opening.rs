@@ -351,8 +351,10 @@ impl Setup {
             let member_ids = members
                 .iter()
                 .map(|m| {
-                    ids.specialists.get(m).copied().ok_or_else(|| {
-                        format!("specialist group {group_slug} references unknown specialist {m:?}")
+                    ids.perk_or_variant_id(m).ok_or_else(|| {
+                        format!(
+                            "specialist group {group_slug} references unknown perk or variant {m:?}"
+                        )
                     })
                 })
                 .collect::<Result<Vec<_>, _>>()?;

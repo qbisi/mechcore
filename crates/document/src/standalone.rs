@@ -288,7 +288,7 @@ fn parse_raw_opening_body(
             offers: side.offers,
             constructions: side.constructions,
             supply: side.supply,
-            officers: side.officers,
+            perks: side.perks,
             shop: side.shop,
             reinforce_chosen: side.reinforce_chosen,
         })
@@ -339,7 +339,7 @@ pub struct StandaloneOpeningSide {
     pub constructions: Vec<StaticPlacement>,
     /// Post-opening runtime fields present after applying round-0 actions via `act`.
     pub supply: Option<i32>,
-    pub officers: Vec<i32>,
+    pub perks: Vec<i32>,
     pub shop: Option<Allowances>,
     pub reinforce_chosen: Option<bool>,
 }
@@ -348,7 +348,7 @@ impl StandaloneOpeningSide {
     /// Whether this side has already chosen its round-0 advance team.
     #[must_use]
     pub fn has_chosen(&self) -> bool {
-        self.supply.is_some() || !self.officers.is_empty() || self.shop.is_some()
+        self.supply.is_some() || !self.perks.is_empty() || self.shop.is_some()
     }
 }
 
@@ -380,8 +380,8 @@ struct OpeningSideWire {
     constructions: Vec<StaticPlacement>,
     #[serde(default)]
     supply: Option<i32>,
-    #[serde(default, with = "crate::names::officer::many")]
-    officers: Vec<i32>,
+    #[serde(default, with = "crate::names::perk::many")]
+    perks: Vec<i32>,
     #[serde(default)]
     shop: Option<Allowances>,
     #[serde(default)]
@@ -666,14 +666,14 @@ fn opening_side_to_json(
             serde_json::to_value(shop).map_err(|e| e.to_string())?,
         );
     }
-    if !side.officers.is_empty() {
-        let mut names = Vec::with_capacity(side.officers.len());
-        for &id in &side.officers {
+    if !side.perks.is_empty() {
+        let mut names = Vec::with_capacity(side.perks.len());
+        for &id in &side.perks {
             let name =
-                crate::names::officer_name(id).ok_or_else(|| format!("unknown officer ID {id}"))?;
+                crate::names::perk_name(id).ok_or_else(|| format!("unknown perk ID {id}"))?;
             names.push(JsonValue::String(name));
         }
-        map.insert("officers".into(), JsonValue::Array(names));
+        map.insert("perks".into(), JsonValue::Array(names));
     }
     map.insert(
         "offers".into(),

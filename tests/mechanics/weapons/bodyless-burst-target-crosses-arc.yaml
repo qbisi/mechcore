@@ -11,7 +11,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, defense_enhancement_ii, extended_range_fortress, high_mobility]
+    modifiers: [advanced_shield_device, defense_enhancement_ii, high_mobility]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [barrier]
     units:
@@ -27,7 +29,9 @@ sides:
     - {name: mobilize_battleship, positions: [{x: -285, y: -285}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement, enhanced_range, extended_range_fortress, high_mobility]
+    modifiers: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement, enhanced_range, high_mobility]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [launcher_overload]
     units:

@@ -26,7 +26,9 @@ sides:
     - {name: underground_threat, positions: [{x: -280, y: 25}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, advanced_targeting_system, high_mobility, smart_marksman, speed_specialist]
+    modifiers: [advanced_shield_device, advanced_targeting_system, high_mobility, speed_specialist]
+    variants:
+      marksman: [smart]
     units:
     - {name: marksman, index: 0, position: {x: 10, y: -110}, level: 6, exp: 1884/3769, equipments: [improved_firepower_control_system]}
     - {name: fortress, index: 1, position: {x: -230, y: -160}, level: 8, source: joined}

@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use crate::pack_rules::{
-    AttackTargets, AttackTiming, StructureSpec, TechInitOrder, TechSpec, UnitSpec, WeaponMount,
+    AttackTargets, AttackTiming, PerkEconomySpec, StructureSpec, TechInitOrder, TechSpec,
+    UnitFilter, UnitSpec, VariantSpec, WeaponMount,
 };
 use crate::skills::{
     DamageAmount, DamageEffect, GroupPolicySpec, ImpactOrigin, ImpactWave, ModifierGroup,
@@ -341,6 +342,7 @@ pub struct AuthorWeaponSpec {
 pub(crate) enum WeaponOrigin {
     MainWeapon,
     TechWeapon,
+    VariantWeapon,
     ExplicitSlot,
 }
 
@@ -422,6 +424,11 @@ impl AuthorWeaponSpec {
                 "{ctx}: `technologies.<id>.weapon` cannot specify `unlock` (bound to its technology)"
             ));
         }
+        if origin == WeaponOrigin::VariantWeapon && self.unlock.is_some() {
+            return Err(format!(
+                "{ctx}: `variants.<id>.weapon` cannot specify `unlock` (bound to its variant)"
+            ));
+        }
 
         let scheduling = match origin {
             WeaponOrigin::MainWeapon => SlotScheduling::Primary,
@@ -430,6 +437,15 @@ impl AuthorWeaponSpec {
                 if s == SlotScheduling::Primary {
                     return Err(format!(
                         "{ctx}: `technologies.<id>.weapon` cannot use `scheduling = \"primary\"`"
+                    ));
+                }
+                s
+            }
+            WeaponOrigin::VariantWeapon => {
+                let s = self.scheduling.unwrap_or(SlotScheduling::Independent);
+                if s == SlotScheduling::Primary {
+                    return Err(format!(
+                        "{ctx}: `variants.<id>.weapon` cannot use `scheduling = \"primary\"`"
                     ));
                 }
                 s
@@ -456,6 +472,11 @@ impl AuthorWeaponSpec {
             WeaponOrigin::MainWeapon => SlotUnlock::Always,
             WeaponOrigin::TechWeapon => SlotUnlock::Tech {
                 tech: tech_slug.expect("tech weapon has tech slug").to_owned(),
+            },
+            WeaponOrigin::VariantWeapon => SlotUnlock::Variant {
+                variant: tech_slug
+                    .expect("variant weapon has variant slug")
+                    .to_owned(),
             },
             WeaponOrigin::ExplicitSlot => self.unlock.unwrap_or(SlotUnlock::Always),
         };
@@ -621,7 +642,7 @@ impl AuthorWeaponSpec {
         let mounts = (!omit_mounts).then(|| MountsSpec::from_topology(&slot.topology));
         let order = match origin {
             WeaponOrigin::MainWeapon => None,
-            WeaponOrigin::TechWeapon | WeaponOrigin::ExplicitSlot => {
+            WeaponOrigin::TechWeapon | WeaponOrigin::VariantWeapon | WeaponOrigin::ExplicitSlot => {
                 let default_order = (slot.scheduling == SlotScheduling::Primary && slot.order == 0)
                     || (single_extra
                         && slot.scheduling != SlotScheduling::Primary
@@ -630,12 +651,14 @@ impl AuthorWeaponSpec {
             }
         };
         let unlock = match origin {
-            WeaponOrigin::MainWeapon | WeaponOrigin::TechWeapon => None,
+            WeaponOrigin::MainWeapon | WeaponOrigin::TechWeapon | WeaponOrigin::VariantWeapon => {
+                None
+            }
             WeaponOrigin::ExplicitSlot => (!slot.unlock.is_always()).then(|| slot.unlock.clone()),
         };
         let scheduling = match origin {
             WeaponOrigin::MainWeapon => None,
-            WeaponOrigin::TechWeapon => {
+            WeaponOrigin::TechWeapon | WeaponOrigin::VariantWeapon => {
                 (slot.scheduling != SlotScheduling::Independent).then_some(slot.scheduling)
             }
             WeaponOrigin::ExplicitSlot => Some(slot.scheduling),
@@ -719,23 +742,57 @@ pub(crate) struct TechSpecWire {
     pub weapon: Option<AuthorWeaponSpec>,
 }
 
-pub(crate) type ExpandedUnitWeapons = (BTreeMap<String, SkillSlotSpec>, BTreeMap<String, TechSpec>);
+/// Wire representation of [`VariantSpec`] including optional inline `weapon`.
+///
+/// Unlike [`TechSpecWire`], `emp_immune` defaults to `true` (variants are EMP-immune
+/// unless explicitly opted into EMP via `emp_immune: false`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VariantSpecWire {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supply: Option<i32>,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub emp_immune: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub deferred: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub economy: Option<PerkEconomySpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<UnitFilter>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<crate::pack_rules::Effect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon: Option<AuthorWeaponSpec>,
+}
 
-/// Expands `main_weapon`, `technologies.<id>.weapon`, and explicit `skill_slots`
-/// into a single canonical `skill_slots` map and normalized `technologies` map.
-pub(crate) fn expand_unit_weapons(
-    main_weapon: Option<AuthorWeaponSpec>,
-    explicit_slots: BTreeMap<String, AuthorWeaponSpec>,
+pub(crate) type ExpandedUnitWeapons = (
+    BTreeMap<String, SkillSlotSpec>,
+    BTreeMap<String, TechSpec>,
+    BTreeMap<String, VariantSpec>,
+);
+
+pub(crate) type ProjectedUnitWeapons = (
+    Option<AuthorWeaponSpec>,
+    BTreeMap<String, AuthorWeaponSpec>,
+    BTreeMap<String, TechSpecWire>,
+    BTreeMap<String, VariantSpecWire>,
+);
+
+type CollectedInlineWeapons = (
+    BTreeMap<String, TechSpec>,
+    Vec<(String, AuthorWeaponSpec)>,
+    BTreeMap<String, VariantSpec>,
+    Vec<(String, AuthorWeaponSpec)>,
+);
+
+fn collect_inline_weapons(
+    explicit_slots: &BTreeMap<String, AuthorWeaponSpec>,
     techs_wire: BTreeMap<String, TechSpecWire>,
-) -> Result<ExpandedUnitWeapons, String> {
-    if main_weapon.is_some() && explicit_slots.contains_key("main") {
-        return Err(
-            "duplicate slot \"main\": declared by both `main_weapon` and `skill_slots`".to_owned(),
-        );
-    }
-
+    variants_wire: BTreeMap<String, VariantSpecWire>,
+) -> Result<CollectedInlineWeapons, String> {
     let mut technologies = BTreeMap::new();
     let mut tech_weapons: Vec<(String, AuthorWeaponSpec)> = Vec::new();
+    let mut tech_weapon_slugs = std::collections::BTreeSet::new();
     for (tech_slug, tw) in techs_wire {
         if let Some(weapon) = tw.weapon {
             if tech_slug == "main" {
@@ -749,6 +806,7 @@ pub(crate) fn expand_unit_weapons(
                     "duplicate slot {tech_slug:?}: declared by both `technologies.{tech_slug}.weapon` and `skill_slots`"
                 ));
             }
+            tech_weapon_slugs.insert(tech_slug.clone());
             tech_weapons.push((tech_slug.clone(), weapon));
         }
         technologies.insert(
@@ -763,11 +821,66 @@ pub(crate) fn expand_unit_weapons(
         );
     }
 
+    let mut variants = BTreeMap::new();
+    let mut variant_weapons: Vec<(String, AuthorWeaponSpec)> = Vec::new();
+    for (variant_slug, vw) in variants_wire {
+        if let Some(weapon) = vw.weapon {
+            if variant_slug == "main" {
+                return Err(
+                    "slot \"main\": `variants.main.weapon` cannot use reserved slot id \"main\""
+                        .to_owned(),
+                );
+            }
+            if explicit_slots.contains_key(&variant_slug) {
+                return Err(format!(
+                    "duplicate slot {variant_slug:?}: declared by both `variants.{variant_slug}.weapon` and `skill_slots`"
+                ));
+            }
+            if tech_weapon_slugs.contains(&variant_slug) {
+                return Err(format!(
+                    "duplicate slot {variant_slug:?}: declared by both `technologies.{variant_slug}.weapon` and `variants.{variant_slug}.weapon` (use an explicit `skill_slots` entry with `unlock: {{variant: {variant_slug:?}}}`)"
+                ));
+            }
+            variant_weapons.push((variant_slug.clone(), weapon));
+        }
+        variants.insert(
+            variant_slug,
+            VariantSpec {
+                supply: vw.supply,
+                emp_immune: vw.emp_immune,
+                deferred: vw.deferred,
+                economy: vw.economy,
+                filter: vw.filter,
+                effects: vw.effects,
+            },
+        );
+    }
+    Ok((technologies, tech_weapons, variants, variant_weapons))
+}
+
+/// Expands `main_weapon`, `technologies.<id>.weapon`, `variants.<id>.weapon`,
+/// and explicit `skill_slots` into a single canonical `skill_slots` map plus
+/// normalized `technologies` and `variants` maps.
+pub(crate) fn expand_unit_weapons(
+    main_weapon: Option<AuthorWeaponSpec>,
+    explicit_slots: BTreeMap<String, AuthorWeaponSpec>,
+    techs_wire: BTreeMap<String, TechSpecWire>,
+    variants_wire: BTreeMap<String, VariantSpecWire>,
+) -> Result<ExpandedUnitWeapons, String> {
+    if main_weapon.is_some() && explicit_slots.contains_key("main") {
+        return Err(
+            "duplicate slot \"main\": declared by both `main_weapon` and `skill_slots`".to_owned(),
+        );
+    }
+
+    let (technologies, tech_weapons, variants, variant_weapons) =
+        collect_inline_weapons(&explicit_slots, techs_wire, variants_wire)?;
+
     let explicit_extra_count = explicit_slots
         .values()
         .filter(|w| w.scheduling != Some(SlotScheduling::Primary))
         .count();
-    let total_extra_count = tech_weapons.len() + explicit_extra_count;
+    let total_extra_count = tech_weapons.len() + variant_weapons.len() + explicit_extra_count;
     let single_extra = total_extra_count == 1;
 
     let mut skill_slots = BTreeMap::new();
@@ -818,18 +931,25 @@ pub(crate) fn expand_unit_weapons(
         skill_slots.insert(tech_slug, slot);
     }
 
-    Ok((skill_slots, technologies))
+    // 4. Expand inline variant weapons.
+    for (variant_slug, w) in variant_weapons {
+        let slot = w.expand(
+            &variant_slug,
+            WeaponOrigin::VariantWeapon,
+            Some(&variant_slug),
+            single_extra,
+            main_skill.as_ref(),
+        )?;
+        skill_slots.insert(variant_slug, slot);
+    }
+
+    Ok((skill_slots, technologies, variants))
 }
 
 /// Projects normalized [`UnitSpec`] slots back into canonical author-facing
-/// `main_weapon`, `technologies.<id>.weapon`, and residual `skill_slots`.
-pub(crate) fn project_unit_weapons(
-    unit: &UnitSpec,
-) -> (
-    Option<AuthorWeaponSpec>,
-    BTreeMap<String, AuthorWeaponSpec>,
-    BTreeMap<String, TechSpecWire>,
-) {
+/// `main_weapon`, `technologies.<id>.weapon`, `variants.<id>.weapon`, and
+/// residual `skill_slots`.
+pub(crate) fn project_unit_weapons(unit: &UnitSpec) -> ProjectedUnitWeapons {
     let extra_count = unit
         .skill_slots
         .values()
@@ -840,6 +960,7 @@ pub(crate) fn project_unit_weapons(
     let mut main_weapon = None;
     let mut explicit_slots = BTreeMap::new();
     let mut tech_weapon_map: BTreeMap<String, AuthorWeaponSpec> = BTreeMap::new();
+    let mut variant_weapon_map: BTreeMap<String, AuthorWeaponSpec> = BTreeMap::new();
 
     for (slot_id, slot) in &unit.skill_slots {
         if slot_id == "main"
@@ -864,6 +985,14 @@ pub(crate) fn project_unit_weapons(
                 slot_id.clone(),
                 AuthorWeaponSpec::from_slot(slot, WeaponOrigin::TechWeapon, single_extra),
             );
+        } else if slot.role() == SkillSlotRole::Extra
+            && slot.unlock.variant_slug() == Some(slot_id.as_str())
+            && unit.variants.contains_key(slot_id)
+        {
+            variant_weapon_map.insert(
+                slot_id.clone(),
+                AuthorWeaponSpec::from_slot(slot, WeaponOrigin::VariantWeapon, single_extra),
+            );
         } else {
             explicit_slots.insert(
                 slot_id.clone(),
@@ -887,7 +1016,23 @@ pub(crate) fn project_unit_weapons(
         );
     }
 
-    (main_weapon, explicit_slots, techs_wire)
+    let mut variants_wire = BTreeMap::new();
+    for (slug, variant) in &unit.variants {
+        variants_wire.insert(
+            slug.clone(),
+            VariantSpecWire {
+                supply: variant.supply,
+                emp_immune: variant.emp_immune,
+                deferred: variant.deferred,
+                economy: variant.economy.clone(),
+                filter: variant.filter.clone(),
+                effects: variant.effects.clone(),
+                weapon: variant_weapon_map.remove(slug),
+            },
+        );
+    }
+
+    (main_weapon, explicit_slots, techs_wire, variants_wire)
 }
 
 /// Expands a fortification's optional `main_weapon` and `skill_slots`.

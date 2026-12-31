@@ -73,19 +73,19 @@ fn flank_round_rules_enforce_round_one_two_and_source() {
     );
     assert!(check_flank_round(&state_with(false, UnitSource::Legacy), 3, &map, false).is_ok());
 
-    let quick_tp = mode.rules.names.officers.id("quick_teleport").unwrap();
-    let supply_spec = mode.rules.names.officers.id("supply_specialist").unwrap();
+    let quick_tp = mode.rules.names.perks.id("quick_teleport").unwrap();
+    let supply_spec = mode.rules.names.perks.id("supply_specialist").unwrap();
     let cost_spec = mode
         .rules
         .names
-        .officers
+        .perks
         .id("cost_control_specialist")
         .unwrap();
     assert!(
         check_side_board(
             mode,
             &SideState {
-                officers: vec![quick_tp, quick_tp],
+                perks: vec![quick_tp, quick_tp],
                 ..Default::default()
             },
             false,
@@ -97,7 +97,7 @@ fn flank_round_rules_enforce_round_one_two_and_source() {
         check_side_board(
             mode,
             &SideState {
-                officers: vec![supply_spec, cost_spec],
+                perks: vec![supply_spec, cost_spec],
                 ..Default::default()
             },
             false,
@@ -310,16 +310,22 @@ fn offers_pool_changes_and_equipments_validate_and_roundtrip() {
         let unit_yaml = format!(
             "kind: state\nround: 2\n{}",
             state_str(
-                "[{type: officer, name: super_supply_enhancement, cost: 250}, \
+                "[{type: perk, name: super_supply_enhancement, cost: 250}, \
+                  {type: variant, name: phoenix.mass_produced, cost: 0}, \
                   {type: unit, name: rhino_1x_lv1, unit: rhino, level: 1, squads: 1, cost: 50}, \
                   {type: supply, name: refund_200, cost: -200}]"
             )
         );
         let unit_state: State = payload(yaml_serde::from_str(&unit_yaml).unwrap()).unwrap();
+        let phoenix_mp = mode
+            .rules
+            .ids
+            .variant_id("phoenix", "mass_produced")
+            .unwrap();
         assert_eq!(
             unit_state.reinforce_offers,
             Some(Offers {
-                dealt: vec![10_003, 102_115],
+                dealt: vec![10_003, phoenix_mp, 102_115],
                 refund: 200
             })
         );
@@ -330,6 +336,9 @@ fn offers_pool_changes_and_equipments_validate_and_roundtrip() {
             "[{type: supply, name: refund_50, cost: 50}]",
             "[{type: equipment, name: photon_coating, cost: 0}]",
             "[{type: equipment, name: photon_coating, cost: 50}, {type: supply, name: refund_50, cost: -50}]",
+            "[{type: officer, name: super_supply_enhancement, cost: 250}, {type: supply, name: refund_50, cost: -50}]",
+            "[{type: perk, name: phoenix.mass_produced, cost: 0}, {type: supply, name: refund_50, cost: -50}]",
+            "[{type: variant, name: super_supply_enhancement, cost: 250}, {type: supply, name: refund_50, cost: -50}]",
         ] {
             assert!(
                 yaml_serde::from_str::<State>(&state_str(refused)).is_err(),
@@ -341,9 +350,9 @@ fn offers_pool_changes_and_equipments_validate_and_roundtrip() {
             "{name: crawler, index: 0, position: {x: 0, y: -160}, equipments: [heavy_armor, laser_sights]}",
         )
         .unwrap();
-        let equip_exp = mode.rules.names.officers.id("equipment_expansion").unwrap();
+        let equip_exp = mode.rules.names.perks.id("equipment_expansion").unwrap();
         let side = SideState {
-            officers: vec![equip_exp],
+            perks: vec![equip_exp],
             equipments: vec![13_030_001, 13_030_001],
             units: vec![unit],
             ..Default::default()

@@ -133,7 +133,7 @@ impl SquadLinkSystem {
 fn link_enabled(link: &BoundSquadLink, tech_disabled: bool) -> bool {
     match link.source_kind {
         RuleSourceKind::Equipment | RuleSourceKind::Specialist => true,
-        RuleSourceKind::Technology => link.emp_immune || !tech_disabled,
+        RuleSourceKind::Technology | RuleSourceKind::Variant => link.emp_immune || !tech_disabled,
     }
 }
 

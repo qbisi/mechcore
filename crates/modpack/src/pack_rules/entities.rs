@@ -8,8 +8,8 @@ use crate::skills::{SkillSlotRole, SkillSlotSpec};
 use crate::types::UnitSize;
 
 use super::{
-    BuffSpec, Effect, FacilityActionSpec, FacilityUpgradeSpec, ScalarOrByLevel,
-    decimal_to_q32_trunc, default_true, is_false, is_true, is_zero_f64, is_zero_i32,
+    BuffSpec, Effect, FacilityActionSpec, FacilityUpgradeSpec, PerkEconomySpec, ScalarOrByLevel,
+    UnitFilter, decimal_to_q32_trunc, default_true, is_false, is_true, is_zero_f64, is_zero_i32,
 };
 
 // ============================================================================
@@ -368,6 +368,7 @@ pub struct UnitSpec {
     pub core_score: ScalarOrByLevel<i32>,
     pub skill_slots: BTreeMap<String, SkillSlotSpec>,
     pub technologies: BTreeMap<String, TechSpec>,
+    pub variants: BTreeMap<String, VariantSpec>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -409,11 +410,14 @@ struct UnitSpecWire {
     skill_slots: BTreeMap<String, crate::skills::AuthorWeaponSpec>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     technologies: BTreeMap<String, crate::skills::TechSpecWire>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    variants: BTreeMap<String, crate::skills::VariantSpecWire>,
 }
 
 impl Serialize for UnitSpec {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let (main_weapon, skill_slots, technologies) = crate::skills::project_unit_weapons(self);
+        let (main_weapon, skill_slots, technologies, variants) =
+            crate::skills::project_unit_weapons(self);
         UnitSpecWire {
             deployable: self.deployable,
             wears_equipment: self.wears_equipment,
@@ -437,6 +441,7 @@ impl Serialize for UnitSpec {
             main_weapon,
             skill_slots,
             technologies,
+            variants,
         }
         .serialize(serializer)
     }
@@ -445,10 +450,11 @@ impl Serialize for UnitSpec {
 impl<'de> Deserialize<'de> for UnitSpec {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let wire = UnitSpecWire::deserialize(deserializer)?;
-        let (skill_slots, technologies) = crate::skills::expand_unit_weapons(
+        let (skill_slots, technologies, variants) = crate::skills::expand_unit_weapons(
             wire.main_weapon,
             wire.skill_slots,
             wire.technologies,
+            wire.variants,
         )
         .map_err(serde::de::Error::custom)?;
         let max_level = wire.max_level.unwrap_or_else(|| {
@@ -478,6 +484,7 @@ impl<'de> Deserialize<'de> for UnitSpec {
             core_score: wire.core_score,
             skill_slots,
             technologies,
+            variants,
         })
     }
 }
@@ -523,6 +530,78 @@ pub struct TechSpec {
     pub init_order: Option<TechInitOrder>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
+}
+
+impl TechSpec {
+    /// Whether this technology participates in combat simulation (carries
+    /// combat effects, unlocks a skill slot, or is explicitly deferred).
+    #[must_use]
+    pub fn has_combat_presence(&self, unit: &UnitSpec, tech_slug: &str) -> bool {
+        self.deferred
+            || self.effects.iter().any(Effect::has_combat_presence)
+            || unit
+                .skill_slots
+                .values()
+                .any(|slot| slot.unlock.tech_slug() == Some(tech_slug))
+    }
+}
+
+/// Unit-owned variant declaration (`rules/entities/units/<unit>.yaml` `variants.<id>`).
+///
+/// Shares effects, inline `weapon`, and economy declarations with technologies
+/// and perks, while defaulting `emp_immune` to `true` and implicitly scoping
+/// filter/economy ownership to the declaring unit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VariantSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supply: Option<i32>,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub emp_immune: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub deferred: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub economy: Option<PerkEconomySpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<UnitFilter>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
+}
+
+impl Default for VariantSpec {
+    fn default() -> Self {
+        Self {
+            supply: None,
+            emp_immune: true,
+            deferred: false,
+            economy: None,
+            filter: None,
+            effects: Vec::new(),
+        }
+    }
+}
+
+impl VariantSpec {
+    /// Returns the effective combat [`UnitFilter`] for this variant, preserving
+    /// any additional filter constraints while scoping `units` to `owner_unit`.
+    #[must_use]
+    pub fn effective_filter(&self, owner_unit: &str) -> UnitFilter {
+        let mut filter = self.filter.clone().unwrap_or_default();
+        filter.units = vec![owner_unit.to_owned()];
+        filter
+    }
+
+    /// Whether this variant carries combat effects, unlocks an extra weapon
+    /// slot on `unit`, or is explicitly deferred.
+    #[must_use]
+    pub fn has_combat_presence(&self, unit: &UnitSpec, variant_slug: &str) -> bool {
+        self.deferred
+            || self.effects.iter().any(Effect::has_combat_presence)
+            || unit
+                .skill_slots
+                .values()
+                .any(|slot| slot.unlock.variant_slug() == Some(variant_slug))
+    }
 }
 
 // ============================================================================

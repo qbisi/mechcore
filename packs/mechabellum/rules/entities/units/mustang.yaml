@@ -80,3 +80,16 @@ technologies:
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
+variants:
+  elite:
+    supply: 0
+    economy:
+      shop_unit_level: 2
+  fortified:
+    supply: 50
+    effects:
+      - {type: stat_modifiers, max_life_rate: 2, attack_range_add: -20}
+  subsidized:
+    supply: 100
+    economy:
+      unit_supply: -50

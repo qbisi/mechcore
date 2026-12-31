@@ -4,7 +4,7 @@ use mechcore_frame::{BuildingKind, Domain, EventPayload, SkillMachineState};
 use mechcore_modpack::pack_rules::{
     self, AttackKind, DeploymentTraitKind, Effect, EffectCondition, EffectSkillScope,
     EquipmentSpec, FacilityActionSpec, InterceptMissileEffect, InterceptSpec, ModifierScope,
-    ScalarOrByLevel, SpecialistSpec, StatModifiersEffect, SweepHitCap, SweepOverrideEffect,
+    PerkSpec, ScalarOrByLevel, StatModifiersEffect, SweepHitCap, SweepOverrideEffect,
     TargetPriority, TargetingRuleEffect, UnitFilter,
 };
 
@@ -83,25 +83,29 @@ fn reference_specialists_upgrades_and_free_redeploy_equipment_apply_cleanly() {
     let base_sniper = Stats::at_level(sniper, 1).unwrap();
     let base_brawler = Stats::at_level(brawler, 1).unwrap();
 
-    let elite_sniper = sim.rules.ids.specialists["elite_sniper_officer"];
-    let tactical = sim.rules.ids.specialists["tactical_officer"];
-    let supply = sim.rules.ids.specialists["supply_officer"];
+    let elite_sniper = sim.rules.ids.variant_id("sniper", "elite").unwrap();
+    let tactical = sim.rules.ids.perks["tactical_officer"];
+    let supply = sim.rules.ids.perks["supply_officer"];
     let attack_boost = sim.rules.ids.facility_upgrade_officers["attack_boost"];
     let defense_boost = sim.rules.ids.facility_upgrade_officers["defense_boost"];
     let jump_thruster = sim.rules.ids.equipments["jump_thruster"];
 
-    for id in [elite_sniper, tactical, supply, attack_boost, defense_boost] {
+    sim.modifiers.check_variant(elite_sniper).unwrap();
+    for id in [tactical, supply, attack_boost, defense_boost] {
         sim.modifiers.check_specialist(id).unwrap();
     }
 
     let mut draft = UnitLoadoutDraft::default();
     sim.modifiers
         .apply_specialists(
-            &[elite_sniper, tactical, supply, attack_boost, defense_boost],
+            &[tactical, supply, attack_boost, defense_boost],
             sniper,
             1,
             &mut draft,
         )
+        .unwrap();
+    sim.modifiers
+        .apply_variants(&[elite_sniper], "sniper", sniper, 1, &mut draft)
         .unwrap();
     sim.modifiers
         .apply_equipments(&[jump_thruster], 1, sniper, 1, &mut draft)
@@ -119,7 +123,7 @@ fn reference_specialists_upgrades_and_free_redeploy_equipment_apply_cleanly() {
 
     let mut brawler_draft = UnitLoadoutDraft::default();
     sim.modifiers
-        .apply_specialists(&[elite_sniper], brawler, 1, &mut brawler_draft)
+        .apply_variants(&[elite_sniper], "brawler", brawler, 1, &mut brawler_draft)
         .unwrap();
     assert_eq!(brawler_draft.corrections.len(), 0);
     assert_eq!(
@@ -314,11 +318,11 @@ fn deferred_flag_fails_closed_for_technologies_equipments_and_specialists() {
                 effects: Vec::new(),
             },
         );
-        rules.specialists.insert(
+        rules.perks.insert(
             "future_spec".to_owned(),
-            SpecialistSpec {
-                opening_core_hp: None,
-                card: None,
+            PerkSpec {
+                core_hp_delta: None,
+                supply: Some(0),
                 economy: None,
                 grants: Vec::new(),
                 filter: None,
@@ -335,7 +339,7 @@ fn deferred_flag_fails_closed_for_technologies_equipments_and_specialists() {
         .technology_id("sniper", "future_tech")
         .unwrap();
     let equip_id = sim.rules.ids.equipments["future_equip"];
-    let spec_id = sim.rules.ids.specialists["future_spec"];
+    let spec_id = sim.rules.ids.perks["future_spec"];
 
     assert!(
         sim.modifiers
@@ -746,11 +750,11 @@ fn sweep_override_switches_corridor_and_fails_closed() {
 fn contraption_missile_scaling_and_retention_work() {
     let mut draft = PackDraft::sandbox();
     draft.rules_mut(|rules| {
-        rules.specialists.insert(
+        rules.perks.insert(
             "boosted_mines".to_owned(),
-            SpecialistSpec {
-                opening_core_hp: None,
-                card: None,
+            PerkSpec {
+                core_hp_delta: None,
+                supply: Some(0),
                 economy: None,
                 grants: Vec::new(),
                 filter: None,
@@ -933,11 +937,11 @@ fn intercept_catalog() -> SimulationCatalog {
                 max_life: 100_000,
                 projectile_strength: 3,
             };
-            rules.specialists.insert(
+            rules.perks.insert(
                 "bad_spec_am".to_owned(),
-                SpecialistSpec {
-                    opening_core_hp: None,
-                    card: None,
+                PerkSpec {
+                    core_hp_delta: None,
+                    supply: Some(0),
                     economy: None,
                     grants: Vec::new(),
                     filter: None,
@@ -1074,11 +1078,11 @@ fn build_modifier_group_pack() -> SimulationCatalog {
                 .insert("extra_grp".into(), slot_json(20, "extra", "1000"));
             g.skill_slots
                 .insert("iso_grp".into(), slot_json(30, "isolated", "1000"));
-            rules.specialists.insert(
+            rules.perks.insert(
                 "spec_default".into(),
-                SpecialistSpec {
-                    opening_core_hp: None,
-                    card: None,
+                PerkSpec {
+                    core_hp_delta: None,
+                    supply: Some(0),
                     economy: None,
                     grants: Vec::new(),
                     filter: None,
@@ -1210,6 +1214,7 @@ fn modifier_group_tech_scope_and_rate_of_main_apply_once() {
             None,
             &[],
             &[],
+            &[],
             &techs,
             &mut extras,
         )
@@ -1235,7 +1240,7 @@ fn modifier_group_routes_equipment_allied_aura_specialist_and_facility_uniformly
         .unwrap();
     let (equip_id, spec_id, fac_id) = (
         sim.rules.ids.equipments["equip_split_aura"],
-        sim.rules.ids.specialists["spec_default"],
+        sim.rules.ids.perks["spec_default"],
         sim.rules.ids.facility_actions["fac_range_all"],
     );
     let side = [(1_usize, &[equip_id][..]), (1, &[equip_id][..])];
@@ -1279,6 +1284,7 @@ fn modifier_group_routes_equipment_allied_aura_specialist_and_facility_uniformly
             Some((0, &side)),
             &[fac_id],
             &[spec_id],
+            &[],
             &[],
             &mut extras,
         )

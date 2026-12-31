@@ -22,7 +22,9 @@ sides:
     - {name: wasp_swarm, positions: [{x: 185, y: -270}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, defense_enhancement_ii, enhanced_range, smart_marksman]
+    modifiers: [advanced_missile_device, defense_enhancement_ii, enhanced_range]
+    variants:
+      marksman: [smart]
     techs:
       marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
     units:

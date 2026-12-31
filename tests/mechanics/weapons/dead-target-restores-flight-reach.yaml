@@ -11,7 +11,9 @@ round: 1
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement, improved_overlord]
+    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement]
+    variants:
+      overlord: [improved]
     techs:
       overlord: [mothership]
     units:
@@ -22,7 +24,9 @@ sides:
     - {name: mobilize_battleship, positions: [{x: 130, y: -270}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, advanced_shield_device, attack_enhancement_ii, high_mobility, mass_produced_wraith]
+    modifiers: [advanced_power_system, advanced_shield_device, attack_enhancement_ii, high_mobility]
+    variants:
+      wraith: [mass_produced]
     techs:
       wraith: [high_explosive_ammo, field_maintenance, armor_enhancement, land_cruiser, range_enhancement, floating_artillery_array, degeneration_beam]
     units:

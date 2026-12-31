@@ -505,11 +505,11 @@ fn kill_scaling_catalog() -> crate::SimulationCatalog {
     });
     draft
         .rules_mut(|rules| {
-            rules.specialists.insert(
+            rules.perks.insert(
                 "kill_scaler".to_owned(),
-                pack_rules::SpecialistSpec {
-                    opening_core_hp: None,
-                    card: None,
+                pack_rules::PerkSpec {
+                    core_hp_delta: None,
+                    supply: Some(0),
                     economy: None,
                     grants: Vec::new(),
                     filter,

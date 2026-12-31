@@ -103,3 +103,20 @@ technologies:
             - {x: 0, z: 20}
             - {x: -10, z: 20}
             - {x: -20, z: 20}
+variants:
+  elite:
+    supply: 0
+    economy:
+      shop_unit_level: 2
+  extended_range:
+    supply: 50
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.2, damage_rate: -0.2, attack_range_add: 30}
+  smart:
+    supply: 0
+    effects:
+      - {type: stat_modifiers, exp_rate: 0.75}
+  subsidized:
+    supply: 100
+    economy:
+      unit_supply: -50

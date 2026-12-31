@@ -12,7 +12,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_targeting_system, defense_enhancement, enhanced_range, improved_void_eye, speed_specialist]
+    modifiers: [advanced_targeting_system, defense_enhancement, enhanced_range, speed_specialist]
+    variants:
+      void_eye: [improved]
     techs:
       void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
     units:
@@ -24,7 +26,9 @@ sides:
     - {name: mobile_beacon, positions: [{x: 225, y: -5}, {x: 130, y: -80}, {x: -44, y: 17}]}
   south:
     team: blue
-    modifiers: [attack_enhancement, enhanced_range, high_mobility, improved_wasp]
+    modifiers: [attack_enhancement, enhanced_range, high_mobility]
+    variants:
+      wasp: [improved]
     techs:
       wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
     units:

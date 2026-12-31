@@ -9,7 +9,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, advanced_targeting_system, attack_enhancement_ii, enhanced_range, high_mobility, improved_sabertooth, speed_specialist]
+    modifiers: [advanced_power_system, advanced_targeting_system, attack_enhancement_ii, enhanced_range, high_mobility, speed_specialist]
+    variants:
+      sabertooth: [improved]
     units:
     - {name: sabertooth, index: 0, position: {x: -285, y: -135}, level: 3, exp: 4630/4630, rotated: true, equipments: [improved_firepower_control_system]}
     - {name: crawler, index: 1, position: {x: -115, y: -210}, level: 6, source: joined}
@@ -19,7 +21,9 @@ sides:
     - {name: photon_emission, positions: [{x: -210, y: -90}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, assault_vulcan, attack_enhancement, high_mobility]
+    modifiers: [advanced_power_system, attack_enhancement, high_mobility]
+    variants:
+      vulcan: [assault]
     techs:
       vulcan: [incendiary_bomb, best_partner, armor_enhancement, range_enhancement, scorching_fire, sticky_oil_bomb, ignite]
     units:

@@ -1,0 +1,4 @@
+core_hp_delta: -400
+grants:
+  - {round: 1, unlock: rhino}
+  - {round: 4, unit: rhino, level: 2}
