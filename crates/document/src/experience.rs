@@ -1,44 +1,14 @@
-//! How much experience fills a formation's level.
-//!
-//! Each unit's `experience` in [`PackRules`] holds its level table. A
-//! level's bar is full at the threshold for advancing to the next level, which
-//! is the `maximum` in a formation's `exp: current/maximum`.
-
-use std::collections::BTreeMap;
+//! How much experience fills a formation's level, backed by [`mechcore_modpack::experience`].
 
 use crate::CompiledCatalog;
-use mechcore_modpack::PackRules;
 
-pub(crate) fn from_pack_rules(rules: &PackRules) -> Result<BTreeMap<String, Vec<i32>>, String> {
-    let mut table = BTreeMap::new();
-    for (name, unit) in &rules.units {
-        let levels = unit
-            .experience
-            .upgrade_exp
-            .iter()
-            .map(|&value| {
-                i32::try_from(value)
-                    .map_err(|_| format!("unit {name} upgrade_exp {value} overflows i32"))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        table.insert(name.clone(), levels);
-    }
-    Ok(table)
-}
-
-#[cfg(all(test, feature = "mechabellum-tests"))]
-fn table() -> &'static BTreeMap<String, Vec<i32>> {
-    &crate::CompiledCatalog::test_mechabellum().experience
-}
-
-/// The highest level a formation reaches.
-pub const MAX_LEVEL: i32 = 9;
+pub use mechcore_modpack::experience::{ExperienceTable, MAX_LEVEL};
 
 /// The experience that fills a formation's bar at `level`.
 ///
 /// The game asks for the next level's experience, and reading past the last
 /// level stays on the last one, so level 9 fills at level 8's amount. Absent
-/// for a unit the table does not name and for a level outside 1 through 9.
+/// for a unit the table does not name and for a level outside 1 through `max_level`.
 #[must_use]
 pub fn full(type_name: &str, level: i32) -> Option<i32> {
     CompiledCatalog::with_current(|catalog| catalog.experience_full(type_name, level))
@@ -46,18 +16,17 @@ pub fn full(type_name: &str, level: i32) -> Option<i32> {
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
-    use super::{full, table};
+    use super::full;
 
-    /// Every unit a standard match sells has a row, and so do the Spider
-    /// Mine a Tarantula's support skill makes and the Larva a Sandworm's
-    /// technologies make; every row holds the eight levels that have a next
-    /// one.
     #[test]
     fn every_sold_unit_has_eight_levels() {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        assert_eq!(table().len(), 35);
-        assert!(table().values().all(|row| row.len() == 8));
+        let table = crate::CompiledCatalog::test_mechabellum()
+            .experience
+            .as_map();
+        assert_eq!(table.len(), 35);
+        assert!(table.values().all(|row| row.len() == 8));
         assert_eq!(full("marksman", 1), Some(650));
         assert_eq!(full("marksman", 4), Some(2919));
         assert_eq!(full("marksman", 8), Some(4373));
@@ -67,8 +36,6 @@ mod tests {
         assert_eq!(full("interceptor", 1), None);
     }
 
-    /// Each level needs the first level's experience times that level's factor,
-    /// rounded half up. Vulcan is the one row it does not produce.
     #[test]
     fn every_row_but_vulcans_follows_the_formula() {
         const FACTORS: [(i64, i64); 8] = [
@@ -83,6 +50,9 @@ mod tests {
         ];
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let table = crate::CompiledCatalog::test_mechabellum()
+            .experience
+            .as_map();
         let predict = |base: i64| -> Vec<i32> {
             FACTORS
                 .iter()
@@ -91,7 +61,7 @@ mod tests {
                 })
                 .collect()
         };
-        for (type_name, row) in table() {
+        for (type_name, row) in table {
             let base = i64::from(row[0]);
             if type_name == "vulcan" {
                 assert_ne!(predict(base), *row);

@@ -754,8 +754,8 @@ impl Builder<'_> {
                     held.index
                 ));
             }
-            if Region::of(from) == Region::of(to)
-                && Region::of(to).is_flank()
+            if crate::territory::region_of(from) == crate::territory::region_of(to)
+                && crate::territory::region_of(to).is_flank()
                 && wanted.travelling == Some(true)
                 && held.travelling != Some(true)
             {
@@ -983,7 +983,7 @@ fn step_aside(
         if stepped_aside.contains(index) || pending[..at].iter().any(|earlier| matches!(earlier, Action::MoveUnit { index: other, .. } if other == index)) { return None; }
         let standing = position.active_units().find(|entry| entry.index == *index)?;
         let rotated = standing.rotated.unwrap_or(false);
-        crate::landing::free_spot(position, &standing.type_name, rotated, Region::of(standing.position?), red, Some(*index), &needed)
+        crate::landing::free_spot(position, &standing.type_name, rotated, crate::territory::region_of(standing.position?), red, Some(*index), &needed)
             .map(|position| Action::MoveUnit { index: *index, position, rotated })
     })
 }

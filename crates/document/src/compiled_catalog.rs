@@ -38,6 +38,7 @@ use mechcore_modpack::{
 use crate::catalog::{BattleSkillMapRule, BattleSkillShape, BattleSkillSpec, NativeFormation};
 use crate::compile::EquipmentRow;
 use crate::economy::Economy;
+use crate::experience::ExperienceTable;
 use crate::names::Names;
 use crate::opening::Setup as OpeningSetup;
 use crate::reactor_damage::Table as ReactorDamageTable;
@@ -84,29 +85,7 @@ pub struct ContraptionCatalogEntry {
     pub shield_radius: Option<i64>,
 }
 
-/// Static oil-power geometry derived from its `deployment.shape` radius via
-/// [`crate::skill_effects::circle_grid_template`] and its `effect.count`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OilTacticSpec {
-    pub count: u32,
-    pub radius_metres: i64,
-    pub grid_size_x: u32,
-    pub grid_size_y: u32,
-    pub rounds: u32,
-    pub recoverable: bool,
-}
-
-impl OilTacticSpec {
-    /// Bitmask covering valid cell bits (`0..grid_size_y`) in one recorded row.
-    #[must_use]
-    pub const fn row_mask(self) -> u32 {
-        if self.grid_size_y >= 32 {
-            u32::MAX
-        } else {
-            (1_u32 << self.grid_size_y) - 1
-        }
-    }
-}
+pub use mechcore_modpack::tactics::{OilTacticSpec, SkillPresentation, SkillPresentationGeometry};
 
 /// One technology and owning unit whose activation order relative to flank
 /// deployment affects runtime initialization.
@@ -166,25 +145,6 @@ pub struct TowerCardCatalog {
     pub blueprints: Vec<TowerCardChoiceEntry>,
 }
 
-/// Shape of a committed commander skill deployment preview.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SkillPresentationGeometry {
-    Line,
-    Circle,
-    Path,
-}
-
-/// Presentation timing and radius (in raw Q32.32 units) for one battle skill.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SkillPresentation {
-    pub id: i32,
-    pub geometry: SkillPresentationGeometry,
-    pub radius_q32: i64,
-    pub start_time_q32: i64,
-    pub interval_time_q32: i64,
-    pub count: u32,
-}
-
 /// Auto-derived combat side modifier compiled from a specialist, tower-hosted
 /// facility upgrade, or tower-hosted facility action with non-empty `effects`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -226,7 +186,7 @@ pub struct CompiledCatalog {
     pub(crate) opening: OpeningSetup,
     pub(crate) reinforcement: ReinforcementConfig,
     pub(crate) maps: MapRegistry,
-    pub(crate) experience: BTreeMap<String, Vec<i32>>,
+    pub(crate) experience: ExperienceTable,
     pub(crate) reactor_damage: ReactorDamageTable,
     pub(crate) skill_effects: SkillEffectsTable,
     pub(crate) equipment_targets: Vec<EquipmentRow>,
@@ -975,7 +935,7 @@ impl CompiledCatalog {
         let opening = OpeningSetup::from_pack_rules(&rules, &ids)?;
         let reinforcement = ReinforcementConfig::from_pack_rules(&rules, &ids)?;
         let maps = MapRegistry::from_pack_rules(&rules, &ids)?;
-        let experience = crate::experience::from_pack_rules(&rules)?;
+        let experience = ExperienceTable::from_pack_rules(&rules)?;
         let reactor_damage = ReactorDamageTable::from_pack_rules(&rules, &ids)?;
         let skill_effects = SkillEffectsTable::from_pack_rules(&rules, &ids)?;
         let equipment_targets = crate::compile::equipment_rows_from_rules(&rules, &ids);
@@ -1899,14 +1859,7 @@ impl CompiledCatalog {
     #[must_use]
     pub fn experience_full(&self, type_name: &str, level: i32) -> Option<i32> {
         let max_level = self.unit_max_level(type_name)?;
-        if !(1..=max_level).contains(&level) {
-            return None;
-        }
-        let row = self.experience.get(type_name)?;
-        let at = usize::try_from(level - 1)
-            .ok()?
-            .min(row.len().checked_sub(1)?);
-        row.get(at).copied()
+        self.experience.full(type_name, level, max_level)
     }
 
     /// Evaluates one surviving unit's reactor score against this catalog.

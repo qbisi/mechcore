@@ -3,7 +3,9 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use mechcore_document::{CompiledCatalog, Layout};
+use mechcore_document::CompiledCatalog;
+#[cfg(feature = "archive")]
+use mechcore_document::Layout;
 #[cfg(feature = "archive")]
 use mechcore_mcfr::{AbortReason, McfrReader, McfrWriter, TeeSink};
 use mechcore_mcfr::{

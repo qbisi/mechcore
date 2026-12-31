@@ -13,8 +13,8 @@ use crate::catalog::{
 };
 use crate::compiled_catalog::OilTacticSpec;
 use crate::layout::{
-    BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, Layout, OilArea, Position, Region,
-    Side, Standing, StandingBattleSkill, StaticPlacement, Techs, UnitPlacement, UnitSource,
+    BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, Layout, OilArea, Position, Side,
+    Standing, StandingBattleSkill, StaticPlacement, Techs, UnitPlacement, UnitSource,
     require_layout_kind,
 };
 use crate::territory::{Rect, Standard1v1Map, Territory};
@@ -356,29 +356,17 @@ fn validate_sources(side_name: &str, units: &[Placement]) -> Result<(), String> 
     Ok(())
 }
 
-pub(crate) struct EquipmentRow {
-    id: i32,
-    name: String,
-    filter: Option<mechcore_modpack::pack_rules::UnitFilter>,
-}
-
-pub(crate) fn equipment_rows_from_rules(
-    rules: &mechcore_modpack::PackRules,
-    ids: &mechcore_modpack::ResolvedIds,
-) -> Vec<EquipmentRow> {
-    rules
-        .equipments
-        .iter()
-        .filter_map(|(slug, spec)| {
-            let &id = ids.equipments.get(slug)?;
-            Some(EquipmentRow {
-                id,
-                name: slug.clone(),
-                filter: spec.filter.clone(),
-            })
-        })
-        .collect()
-}
+pub(crate) use mechcore_modpack::grid_center_remainder;
+pub(crate) use mechcore_modpack::tactics::project_battle_skill_positions;
+pub use mechcore_modpack::tactics::project_line_endpoints;
+pub(crate) use mechcore_modpack::tactics::{
+    EquipmentTargetRow as EquipmentRow, equipment_rows_from_rules,
+};
+use mechcore_modpack::tactics::{
+    battle_skill_margin, battle_skill_overlaps_map, is_within_line_truncation_cell,
+    validate_battle_skill_path_for_shape,
+};
+use mechcore_modpack::{position_within, rect_within};
 
 /// Whether a unit of `type_name` may wear item `equipment` besides having a
 /// free slot: its card must allow equipment and the item's own target filter
@@ -824,122 +812,12 @@ fn compile_battle_skills(
 
 /// Checks a waypoint release against the native mouse-placement range.
 ///
-/// Integer grid quantization truncates each world coordinate towards zero after
-/// the client clamps it. Test the endpoint's truncation cell, so real
-/// recordings just beyond the nominal radius remain representable.
-///
 /// # Errors
 /// Returns an error for an unknown skill or an unreachable waypoint segment.
 pub fn validate_battle_skill_path(type_name: &str, positions: &[Position]) -> Result<(), String> {
     let spec = resolve_battle_skill_type(type_name)
         .ok_or_else(|| format!("unknown battle skill {type_name:?}"))?;
-    let BattleSkillShape::Path { max_segment, .. } = spec.shape else {
-        return Ok(());
-    };
-    for (index, pair) in positions.windows(2).enumerate() {
-        let [from, to] = pair else { unreachable!() };
-        let dx = i64::from(to.x) - i64::from(from.x);
-        let dy = i64::from(to.y) - i64::from(from.y);
-        let squared = i128::from(dx) * i128::from(dx) + i128::from(dy) * i128::from(dy);
-        let limit = i128::from(max_segment) * i128::from(max_segment);
-        let (nx, _) = truncation_axis_bounds(from.x, to.x);
-        let (ny, _) = truncation_axis_bounds(from.y, to.y);
-        let nearest_squared = nx * nx + ny * ny;
-        // A diagonal float normalization can cross an open truncation edge
-        // even when its cell only touches the disc. Axis-aligned normalization
-        // is exact, so a full extra metre on that axis remains unreachable.
-        let float_tangent = nearest_squared == limit && nx != 0 && ny != 0;
-        if squared > limit && nearest_squared >= limit && !float_tangent {
-            return Err(format!(
-                "battle skill {type_name:?} segment {} from ({}, {}) to ({}, {}) exceeds its {max_segment} m placement range after coordinate truncation",
-                index + 1,
-                from.x,
-                from.y,
-                to.x,
-                to.y
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// Projects a fixed-length line skill's aim point onto the native client
-/// placement length `length` (mirroring `InteractiveController.CalculateEffectPosition`).
-///
-/// If `aim` already falls within the toward-zero integer truncation cell of a
-/// real endpoint at distance `length` from `from` (for instance, endpoints
-/// imported from a recorded replay), `aim` is returned verbatim so recorded
-/// coordinates never drift by 1 m on re-projection. When `|aim - from| < 0.1`,
-/// the projection defaults to `+y` (`Vector3.forward`), matching the client.
-#[must_use]
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_precision_loss,
-    reason = "mirrors native float32 projection and toward-zero integer MapVector truncation"
-)]
-pub fn project_line_endpoints(from: Position, aim: Position, length: i64) -> Position {
-    if length <= 0 || is_within_line_truncation_cell(from, aim, length) {
-        return aim;
-    }
-    let dx = (i64::from(aim.x) - i64::from(from.x)) as f32;
-    let dy = (i64::from(aim.y) - i64::from(from.y)) as f32;
-    let dist = dx.hypot(dy);
-    let (dir_x, dir_y) = if dist < 0.1_f32 {
-        (0.0_f32, 1.0_f32)
-    } else {
-        (dx / dist, dy / dist)
-    };
-    let len = length as f32;
-    Position {
-        x: (from.x as f32 + dir_x * len) as i32,
-        y: (from.y as f32 + dir_y * len) as i32,
-    }
-}
-
-/// Returns the closed `[lo, hi]` interval of real coordinates that truncate
-/// toward zero to integer `v`.
-fn truncation_cell(v: i32) -> (i64, i64) {
-    let v = i64::from(v);
-    match v.cmp(&0) {
-        std::cmp::Ordering::Greater => (v, v + 1),
-        std::cmp::Ordering::Less => (v - 1, v),
-        std::cmp::Ordering::Equal => (-1, 1),
-    }
-}
-
-/// Returns `(min_distance, max_distance)` from `origin` to the toward-zero
-/// truncation cell of `target`.
-fn truncation_axis_bounds(origin: i32, target: i32) -> (i128, i128) {
-    let origin = i64::from(origin);
-    let (lo, hi) = truncation_cell(target);
-    let near = if (lo..=hi).contains(&origin) {
-        0
-    } else {
-        (origin - lo).abs().min((origin - hi).abs())
-    };
-    let far = (origin - lo).abs().max((origin - hi).abs());
-    (i128::from(near), i128::from(far))
-}
-
-fn is_within_line_truncation_cell(from: Position, aim: Position, length: i64) -> bool {
-    let (near_x, far_x) = truncation_axis_bounds(from.x, aim.x);
-    let (near_y, far_y) = truncation_axis_bounds(from.y, aim.y);
-    let min_sq = near_x * near_x + near_y * near_y;
-    let max_sq = far_x * far_x + far_y * far_y;
-    let target_sq = i128::from(length) * i128::from(length);
-    min_sq <= target_sq && target_sq <= max_sq
-}
-
-pub(crate) fn project_battle_skill_positions(
-    positions: &[Position],
-    shape: BattleSkillShape,
-) -> Vec<Position> {
-    match (shape, positions) {
-        (BattleSkillShape::Line { length, .. }, [from, aim]) if length > 0 => {
-            vec![*from, project_line_endpoints(*from, *aim, length)]
-        }
-        _ => positions.to_vec(),
-    }
+    validate_battle_skill_path_for_shape(type_name, spec.shape, positions)
 }
 
 pub(crate) fn project_battle_skill_positions_by_id(
@@ -1076,157 +954,6 @@ fn validate_battle_skill_positions(
     Ok(())
 }
 
-const fn battle_skill_margin(shape: BattleSkillShape) -> i64 {
-    match shape {
-        BattleSkillShape::Circle { radius } => radius,
-        BattleSkillShape::RandomCircle {
-            outer_radius,
-            radius,
-        } => outer_radius + radius,
-        BattleSkillShape::Line { width, .. } | BattleSkillShape::Path { width, .. } => width / 2,
-    }
-}
-
-fn battle_skill_overlaps_map(
-    positions: &[Position],
-    shape: BattleSkillShape,
-    battlefield: Rect,
-) -> bool {
-    match shape {
-        BattleSkillShape::Circle { radius } => positions
-            .iter()
-            .any(|&position| circle_overlaps_map(position, radius, battlefield)),
-        BattleSkillShape::RandomCircle {
-            outer_radius,
-            radius,
-        } => positions
-            .iter()
-            .any(|&position| circle_overlaps_map(position, outer_radius + radius, battlefield)),
-        BattleSkillShape::Line { width, .. } | BattleSkillShape::Path { width, .. } => {
-            positions.windows(2).any(|segment| {
-                thick_segment_overlaps_map(segment[0], segment[1], width / 2, battlefield)
-            })
-        }
-    }
-}
-
-fn circle_overlaps_map(position: Position, radius: i64, battlefield: Rect) -> bool {
-    let x = i64::from(position.x);
-    let y = i64::from(position.y);
-    let nearest_x = x.clamp(battlefield.min_x, battlefield.max_x);
-    let nearest_y = y.clamp(battlefield.min_y, battlefield.max_y);
-    let dx = i128::from(x - nearest_x);
-    let dy = i128::from(y - nearest_y);
-    dx * dx + dy * dy <= i128::from(radius).pow(2)
-}
-
-fn thick_segment_overlaps_map(
-    start: Position,
-    end: Position,
-    radius: i64,
-    battlefield: Rect,
-) -> bool {
-    let start = (i64::from(start.x), i64::from(start.y));
-    let end = (i64::from(end.x), i64::from(end.y));
-    let corners = [
-        (battlefield.min_x, battlefield.min_y),
-        (battlefield.min_x, battlefield.max_y),
-        (battlefield.max_x, battlefield.max_y),
-        (battlefield.max_x, battlefield.min_y),
-    ];
-    if point_in_battlefield(start, battlefield)
-        || point_in_battlefield(end, battlefield)
-        || corners
-            .iter()
-            .copied()
-            .zip(corners.iter().copied().cycle().skip(1))
-            .take(4)
-            .any(|(left, right)| segments_intersect(start, end, left, right))
-    {
-        return true;
-    }
-
-    let radius_squared = i128::from(radius).pow(2);
-    point_to_map_distance_squared(start, battlefield) <= radius_squared
-        || point_to_map_distance_squared(end, battlefield) <= radius_squared
-        || corners
-            .iter()
-            .copied()
-            .any(|corner| point_within_segment_distance(corner, start, end, radius_squared))
-}
-
-fn point_in_battlefield((x, y): (i64, i64), battlefield: Rect) -> bool {
-    (battlefield.min_x..=battlefield.max_x).contains(&x)
-        && (battlefield.min_y..=battlefield.max_y).contains(&y)
-}
-
-fn point_to_map_distance_squared((x, y): (i64, i64), battlefield: Rect) -> i128 {
-    let nearest_x = x.clamp(battlefield.min_x, battlefield.max_x);
-    let nearest_y = y.clamp(battlefield.min_y, battlefield.max_y);
-    let dx = i128::from(x - nearest_x);
-    let dy = i128::from(y - nearest_y);
-    dx * dx + dy * dy
-}
-
-fn point_within_segment_distance(
-    point: (i64, i64),
-    start: (i64, i64),
-    end: (i64, i64),
-    radius_squared: i128,
-) -> bool {
-    let dx = i128::from(end.0 - start.0);
-    let dy = i128::from(end.1 - start.1);
-    let offset_x = i128::from(point.0 - start.0);
-    let offset_y = i128::from(point.1 - start.1);
-    let length_squared = dx * dx + dy * dy;
-    if length_squared == 0 {
-        return offset_x * offset_x + offset_y * offset_y <= radius_squared;
-    }
-    let projection = offset_x * dx + offset_y * dy;
-    if projection <= 0 {
-        return offset_x * offset_x + offset_y * offset_y <= radius_squared;
-    }
-    if projection >= length_squared {
-        let end_x = i128::from(point.0 - end.0);
-        let end_y = i128::from(point.1 - end.1);
-        return end_x * end_x + end_y * end_y <= radius_squared;
-    }
-    let perpendicular = offset_x * dy - offset_y * dx;
-    perpendicular
-        .checked_mul(perpendicular)
-        .is_some_and(|distance| distance <= radius_squared * length_squared)
-}
-
-fn segments_intersect(
-    first_start: (i64, i64),
-    first_end: (i64, i64),
-    second_start: (i64, i64),
-    second_end: (i64, i64),
-) -> bool {
-    let first_left = cross(first_start, first_end, second_start);
-    let first_right = cross(first_start, first_end, second_end);
-    let second_left = cross(second_start, second_end, first_start);
-    let second_right = cross(second_start, second_end, first_end);
-    if first_left == 0 && point_on_segment(second_start, first_start, first_end)
-        || first_right == 0 && point_on_segment(second_end, first_start, first_end)
-        || second_left == 0 && point_on_segment(first_start, second_start, second_end)
-        || second_right == 0 && point_on_segment(first_end, second_start, second_end)
-    {
-        return true;
-    }
-    first_left.signum() != first_right.signum() && second_left.signum() != second_right.signum()
-}
-
-fn cross(origin: (i64, i64), left: (i64, i64), right: (i64, i64)) -> i128 {
-    i128::from(left.0 - origin.0) * i128::from(right.1 - origin.1)
-        - i128::from(left.1 - origin.1) * i128::from(right.0 - origin.0)
-}
-
-fn point_on_segment(point: (i64, i64), start: (i64, i64), end: (i64, i64)) -> bool {
-    (start.0.min(end.0)..=start.0.max(end.0)).contains(&point.0)
-        && (start.1.min(end.1)..=start.1.max(end.1)).contains(&point.1)
-}
-
 fn validate_record_positions(
     side_name: &str,
     placements: &[Placement],
@@ -1327,10 +1054,6 @@ pub(crate) fn validate_placement_footprints(
     Ok(())
 }
 
-const fn rect_within(min_x: i64, max_x: i64, min_y: i64, max_y: i64, bound: Rect) -> bool {
-    min_x >= bound.min_x && max_x <= bound.max_x && min_y >= bound.min_y && max_y <= bound.max_y
-}
-
 fn validate_shield_position(
     side_name: &str,
     placement: &Placement,
@@ -1380,20 +1103,6 @@ fn validate_missile_position(
             deployment.min_y,
             deployment.max_y,
         ))
-    }
-}
-
-fn position_within(position: Position, min_x: i64, max_x: i64, min_y: i64, max_y: i64) -> bool {
-    let x = i64::from(position.x);
-    let y = i64::from(position.y);
-    (min_x..=max_x).contains(&x) && (min_y..=max_y).contains(&y)
-}
-
-pub(crate) fn grid_center_remainder(extent: i64) -> Option<i64> {
-    match extent.rem_euclid(20) {
-        0 => Some(0),
-        10 => Some(5),
-        _ => None,
     }
 }
 
@@ -1558,7 +1267,7 @@ pub fn unit_footprint_with(
 
 /// A unit formation turns a quarter when rotated, and again in a flank.
 fn turned(rotated: bool, position: Position) -> bool {
-    rotated ^ Region::of(position).is_flank()
+    rotated ^ crate::territory::region_of(position).is_flank()
 }
 
 fn is_ambush_unit_on(placement: &Placement, territory: Territory) -> bool {
