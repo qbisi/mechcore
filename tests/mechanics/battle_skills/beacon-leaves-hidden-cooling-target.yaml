@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, enhanced_range, high_mobility, improved_sledgehammer]
+    modifiers: [advanced_defensive_tactics, enhanced_range, high_mobility]
+    variants:
+      sledgehammer: [improved]
     techs:
       sledgehammer: [armor_piercing_bullets]
     units:

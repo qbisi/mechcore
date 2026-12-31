@@ -11,7 +11,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [attack_enhancement, cost_control_specialist, fortified_overlord, quick_teleport]
+    modifiers: [attack_enhancement, cost_control_specialist, quick_teleport]
+    variants:
+      overlord: [fortified]
     units:
     - {name: overlord, index: 0, position: {x: -335, y: 185}, level: 6, rotated: true, equipments: [mustang_production_line], travelling: true, source: joined}
     - {name: marksman, index: 1, position: {x: -50, y: -70}, level: 9, source: joined}
@@ -19,7 +21,9 @@ sides:
     - {name: underground_threat, positions: [{x: 275, y: -70}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_power_system, defense_enhancement, high_mobility, improved_steel_ball]
+    modifiers: [advanced_missile_device, advanced_power_system, defense_enhancement, high_mobility]
+    variants:
+      steel_ball: [improved]
     techs:
       steel_ball: [fortified_target_lock]
     units:

@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, assault_raiden, defense_enhancement_ii, quick_teleport, speed_specialist]
+    modifiers: [advanced_shield_device, defense_enhancement_ii, quick_teleport, speed_specialist]
+    variants:
+      raiden: [assault]
     techs:
       raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
     units:
@@ -22,7 +24,9 @@ sides:
     - {name: rhino_assault, positions: [{x: 180, y: -200}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, enhanced_range, extended_range_marksman, high_mobility]
+    modifiers: [advanced_defensive_tactics, advanced_targeting_system, enhanced_range, high_mobility]
+    variants:
+      marksman: [extended_range]
     techs:
       marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
     units:

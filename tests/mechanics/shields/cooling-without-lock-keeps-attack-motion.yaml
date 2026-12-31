@@ -11,7 +11,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_shield_device, defense_enhancement, enhanced_range, improved_scorpion, speed_specialist]
+    modifiers: [advanced_defensive_tactics, advanced_shield_device, defense_enhancement, enhanced_range, speed_specialist]
+    variants:
+      scorpion: [improved]
     techs:
       scorpion: [acid_attack]
     units:

@@ -361,30 +361,28 @@ mod tests {
     #[test]
     fn flank_travel_time_rate_halves_transit_duration_and_doubles_each_heal() {
         let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
-        std::sync::Arc::make_mut(&mut pack.rules)
-            .specialists
-            .insert(
-                "fast_flank".to_owned(),
-                mechcore_modpack::pack_rules::SpecialistSpec {
-                    opening_core_hp: None,
-                    card: None,
-                    economy: None,
-                    grants: Vec::new(),
-                    filter: Some(mechcore_modpack::pack_rules::UnitFilter {
-                        non_unit: true,
-                        ..mechcore_modpack::pack_rules::UnitFilter::default()
-                    }),
-                    deferred: false,
-                    effects: vec![mechcore_modpack::pack_rules::Effect::StatModifiers(
-                        mechcore_modpack::pack_rules::StatModifiersEffect {
-                            flank_travel_time_rate: Some(
-                                mechcore_modpack::pack_rules::ScalarOrByLevel::Scalar(-0.5),
-                            ),
-                            ..mechcore_modpack::pack_rules::StatModifiersEffect::default()
-                        },
-                    )],
-                },
-            );
+        std::sync::Arc::make_mut(&mut pack.rules).perks.insert(
+            "fast_flank".to_owned(),
+            mechcore_modpack::pack_rules::PerkSpec {
+                core_hp_delta: None,
+                supply: Some(0),
+                economy: None,
+                grants: Vec::new(),
+                filter: Some(mechcore_modpack::pack_rules::UnitFilter {
+                    non_unit: true,
+                    ..mechcore_modpack::pack_rules::UnitFilter::default()
+                }),
+                deferred: false,
+                effects: vec![mechcore_modpack::pack_rules::Effect::StatModifiers(
+                    mechcore_modpack::pack_rules::StatModifiersEffect {
+                        flank_travel_time_rate: Some(
+                            mechcore_modpack::pack_rules::ScalarOrByLevel::Scalar(-0.5),
+                        ),
+                        ..mechcore_modpack::pack_rules::StatModifiersEffect::default()
+                    },
+                )],
+            },
+        );
         let sim = SimulationCatalog::from_pack(&pack).expect("reference pack with fast_flank");
         let yaml = br"kind: layout
 round: 2

@@ -9,7 +9,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, advanced_shield_device, enhanced_range, extended_range_marksman]
+    modifiers: [advanced_power_system, advanced_shield_device, enhanced_range]
+    variants:
+      marksman: [extended_range]
     techs:
       marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
     units:
@@ -25,7 +27,9 @@ sides:
     - {name: photon_emission, positions: [{x: -155, y: -65}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, improved_overlord]
+    modifiers: [advanced_missile_device, advanced_offensive_tactics]
+    variants:
+      overlord: [improved]
     techs:
       overlord: [launcher_overload]
     units:

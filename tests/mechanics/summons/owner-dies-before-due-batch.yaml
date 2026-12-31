@@ -9,7 +9,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, enhanced_range, fortified_overlord, high_mobility, quick_teleport]
+    modifiers: [advanced_shield_device, enhanced_range, high_mobility, quick_teleport]
+    variants:
+      overlord: [fortified]
     units:
     - {name: rhino, index: 0, position: {x: 155, y: -275}, level: 2, source: delivered}
     - {name: overlord, index: 1, position: {x: 335, y: 55}, level: 7, equipments: [mustang_production_line], travelling: true, source: joined}
@@ -23,7 +25,9 @@ sides:
     - {name: lightning_storm, positions: [{x: -60, y: 170}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, cost_control_specialist, enhanced_range, high_mobility, improved_wasp]
+    modifiers: [advanced_defensive_tactics, cost_control_specialist, enhanced_range, high_mobility]
+    variants:
+      wasp: [improved]
     techs:
       wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
     units:

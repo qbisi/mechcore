@@ -22,7 +22,9 @@ sides:
     - {name: sticky_oil_bomb, positions: [{x: 165, y: -55}, {x: 80, y: 7}]}
   south:
     team: blue
-    modifiers: [defense_enhancement, improved_sledgehammer, quick_teleport, speed_specialist]
+    modifiers: [defense_enhancement, quick_teleport, speed_specialist]
+    variants:
+      sledgehammer: [improved]
     units:
     - {name: sledgehammer, index: 0, position: {x: -310, y: 235}, level: 4, equipments: [dominion_core], travelling: true, source: joined}
     - {name: mountain, index: 1, position: {x: 245, y: -115}, level: 6, source: joined}

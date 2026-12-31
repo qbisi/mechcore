@@ -24,7 +24,9 @@ sides:
     - {name: nuke, positions: [{x: -240, y: 10}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement, fortified_hacker, speed_specialist]
+    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement, speed_specialist]
+    variants:
+      hacker: [fortified]
     techs:
       hacker: [multi_control]
     units:

@@ -1789,6 +1789,22 @@ pub enum Effect {
     Rebirth(Box<RebirthEffect>),
 }
 
+impl Effect {
+    /// Returns whether this effect participates in combat simulation.
+    ///
+    /// Deployment-only traits (currently `free_redeploy`) do not affect
+    /// tick-by-tick combat and are omitted from combat projection.
+    #[must_use]
+    pub const fn has_combat_presence(&self) -> bool {
+        !matches!(
+            self,
+            Self::DeploymentTrait {
+                trait_kind: DeploymentTraitKind::FreeRedeploy
+            }
+        )
+    }
+}
+
 fn validate_scalar_or_by_level_f64(
     who: &str,
     field: &str,

@@ -19,8 +19,8 @@ pub use wire::{
     AuthorWeaponSpec, DamageShorthand, DeliveryOrMain, MountsSpec, RangeSpec, TimingOrMain,
 };
 pub(crate) use wire::{
-    TechSpecWire, deserialize_named_map, expand_structure_weapons, expand_unit_weapons,
-    project_structure_weapons, project_unit_weapons,
+    TechSpecWire, VariantSpecWire, deserialize_named_map, expand_structure_weapons,
+    expand_unit_weapons, project_structure_weapons, project_unit_weapons,
 };
 
 #[allow(
@@ -761,13 +761,17 @@ pub enum SkillSlotRole {
     Extra,
 }
 
-/// Unlock condition for a skill slot (`"always"` or `{"tech": "<tech_slug>"}`).
+/// Unlock condition for a skill slot (`"always"`, `{"tech": "<tech_slug>"}`,
+/// or `{"variant": "<variant_slug>"}`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum SlotUnlock {
     #[default]
     Always,
     Tech {
         tech: String,
+    },
+    Variant {
+        variant: String,
     },
 }
 
@@ -780,8 +784,16 @@ impl SlotUnlock {
     #[must_use]
     pub fn tech_slug(&self) -> Option<&str> {
         match self {
-            Self::Always => None,
             Self::Tech { tech } => Some(tech.as_str()),
+            Self::Always | Self::Variant { .. } => None,
+        }
+    }
+
+    #[must_use]
+    pub fn variant_slug(&self) -> Option<&str> {
+        match self {
+            Self::Variant { variant } => Some(variant.as_str()),
+            Self::Always | Self::Tech { .. } => None,
         }
     }
 }
@@ -792,9 +804,14 @@ impl Serialize for SlotUnlock {
         struct TechUnlock<'a> {
             tech: &'a str,
         }
+        #[derive(Serialize)]
+        struct VariantUnlock<'a> {
+            variant: &'a str,
+        }
         match self {
             Self::Always => serializer.serialize_str("always"),
             Self::Tech { tech } => TechUnlock { tech }.serialize(serializer),
+            Self::Variant { variant } => VariantUnlock { variant }.serialize(serializer),
         }
     }
 }
@@ -806,7 +823,9 @@ impl<'de> Deserialize<'de> for SlotUnlock {
             type Value = SlotUnlock;
 
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("\"always\" or {\"tech\": \"<tech_slug>\"}")
+                f.write_str(
+                    "\"always\", {\"tech\": \"<tech_slug>\"}, or {\"variant\": \"<variant_slug>\"}",
+                )
             }
 
             fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
@@ -819,18 +838,34 @@ impl<'de> Deserialize<'de> for SlotUnlock {
 
             fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
                 let mut tech: Option<String> = None;
+                let mut variant: Option<String> = None;
                 while let Some(key) = map.next_key::<String>()? {
-                    if key == "tech" {
-                        if tech.is_some() {
-                            return Err(de::Error::duplicate_field("tech"));
+                    match key.as_str() {
+                        "tech" => {
+                            if tech.is_some() {
+                                return Err(de::Error::duplicate_field("tech"));
+                            }
+                            tech = Some(map.next_value()?);
                         }
-                        tech = Some(map.next_value()?);
-                    } else {
-                        return Err(de::Error::unknown_field(&key, &["tech"]));
+                        "variant" => {
+                            if variant.is_some() {
+                                return Err(de::Error::duplicate_field("variant"));
+                            }
+                            variant = Some(map.next_value()?);
+                        }
+                        _ => return Err(de::Error::unknown_field(&key, &["tech", "variant"])),
                     }
                 }
-                let tech = tech.ok_or_else(|| de::Error::missing_field("tech"))?;
-                Ok(SlotUnlock::Tech { tech })
+                match (tech, variant) {
+                    (Some(tech), None) => Ok(SlotUnlock::Tech { tech }),
+                    (None, Some(variant)) => Ok(SlotUnlock::Variant { variant }),
+                    (Some(_), Some(_)) => Err(de::Error::custom(
+                        "unlock object cannot specify both `tech` and `variant`",
+                    )),
+                    (None, None) => Err(de::Error::custom(
+                        "unlock object must specify either `tech` or `variant`",
+                    )),
+                }
             }
         }
         deserializer.deserialize_any(Visitor)
@@ -1302,6 +1337,25 @@ pub fn resolve_unit_skill_slots<'a, S: std::hash::BuildHasher>(
     unit_slug: &str,
     researched_techs: &HashSet<i32, S>,
 ) -> Vec<ResolvedSkillSlot<'a>> {
+    let no_variants: HashSet<i32> = HashSet::new();
+    resolve_unit_skill_slots_with_variants(rules, ids, unit_slug, researched_techs, &no_variants)
+}
+
+/// Resolves the deterministic runtime skill slot table for `unit_slug` under
+/// researched technology IDs `researched_techs` and active variant IDs
+/// `active_variants`.
+#[must_use]
+pub fn resolve_unit_skill_slots_with_variants<
+    'a,
+    S1: std::hash::BuildHasher,
+    S2: std::hash::BuildHasher,
+>(
+    rules: &'a PackRules,
+    ids: &ResolvedIds,
+    unit_slug: &str,
+    researched_techs: &HashSet<i32, S1>,
+    active_variants: &HashSet<i32, S2>,
+) -> Vec<ResolvedSkillSlot<'a>> {
     let Some(unit) = rules.units.get(unit_slug) else {
         return Vec::new();
     };
@@ -1349,6 +1403,19 @@ pub fn resolve_unit_skill_slots<'a, S: std::hash::BuildHasher>(
                         slot_spec: slot,
                         tech_slug: Some(tech.as_str()),
                         tech_id: Some(tech_id),
+                        emp_immune,
+                    })
+            }
+            SlotUnlock::Variant { variant } => {
+                let variant_id = ids.variant_id(unit_slug, variant)?;
+                let emp_immune = unit.variants.get(variant).is_some_and(|v| v.emp_immune);
+                active_variants
+                    .contains(&variant_id)
+                    .then_some(UnlockedExtra {
+                        slot_id: slot_id.as_str(),
+                        slot_spec: slot,
+                        tech_slug: Some(variant.as_str()),
+                        tech_id: Some(variant_id),
                         emp_immune,
                     })
             }
@@ -2021,12 +2088,22 @@ fn validate_unit_slots(unit_slug: &str, unit: &UnitSpec, rules: &PackRules) -> R
                 }
             }
             SkillSlotRole::Extra => {
-                if let SlotUnlock::Tech { tech } = &slot.unlock
-                    && !unit.technologies.contains_key(tech)
-                {
-                    return Err(format!(
-                        "{ctx}: `unlock.tech` references unknown tech {unit_slug}.{tech}"
-                    ));
+                match &slot.unlock {
+                    SlotUnlock::Always => {}
+                    SlotUnlock::Tech { tech } => {
+                        if !unit.technologies.contains_key(tech) {
+                            return Err(format!(
+                                "{ctx}: `unlock.tech` references unknown tech {unit_slug}.{tech}"
+                            ));
+                        }
+                    }
+                    SlotUnlock::Variant { variant } => {
+                        if !unit.variants.contains_key(variant) {
+                            return Err(format!(
+                                "{ctx}: `unlock.variant` references unknown variant {unit_slug}.{variant}"
+                            ));
+                        }
+                    }
                 }
                 if skill.rate_of_main().is_some()
                     && !matches!(

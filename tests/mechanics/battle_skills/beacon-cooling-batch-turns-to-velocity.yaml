@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, attack_enhancement, enhanced_range, high_mobility, improved_phoenix, quick_teleport]
+    modifiers: [advanced_missile_device, attack_enhancement, enhanced_range, high_mobility, quick_teleport]
+    variants:
+      phoenix: [improved]
     units:
     - {name: rhino, index: 0, position: {x: 245, y: -255}, level: 2, source: delivered}
     - {name: phoenix, index: 1, position: {x: -320, y: 40}, level: 5, equipments: [dominion_core], travelling: true, source: joined}
@@ -21,7 +23,9 @@ sides:
     - {name: mobile_beacon, positions: [{x: -50, y: -110}, {x: 93, y: 28}, {x: -45, y: -20}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, attack_enhancement_ii, high_mobility, quick_teleport, strike_hound]
+    modifiers: [advanced_offensive_tactics, attack_enhancement_ii, high_mobility, quick_teleport]
+    variants:
+      hound: [strike]
     techs:
       hound: [armor_enhancement, fire_extinguisher, range_enhancement, mechanical_rage, incendiary_bomb, chamber_compression]
     units:

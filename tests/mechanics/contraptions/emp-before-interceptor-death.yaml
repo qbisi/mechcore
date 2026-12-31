@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, defense_enhancement_ii, enhanced_range, extended_range_stormcaller, high_mobility, speed_specialist]
+    modifiers: [advanced_missile_device, defense_enhancement_ii, enhanced_range, high_mobility, speed_specialist]
+    variants:
+      stormcaller: [extended_range]
     techs:
       stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
     units:

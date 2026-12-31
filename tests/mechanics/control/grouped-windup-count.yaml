@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_targeting_system, attack_enhancement, fortified_specialist, mass_produced_melting_point, quick_teleport]
+    modifiers: [advanced_targeting_system, attack_enhancement, fortified_specialist, quick_teleport]
+    variants:
+      melting_point: [mass_produced]
     techs:
       melting_point: [electromagnetic_barrage]
     units:
@@ -20,7 +22,9 @@ sides:
     - {name: vulcans_descent, positions: [{x: -135, y: -75}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_power_system, defense_enhancement_ii, fortified_hacker, high_mobility]
+    modifiers: [advanced_defensive_tactics, advanced_power_system, defense_enhancement_ii, high_mobility]
+    variants:
+      hacker: [fortified]
     techs:
       hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
     units:

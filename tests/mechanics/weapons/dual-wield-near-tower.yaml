@@ -22,7 +22,9 @@ sides:
     - {name: orbital_bombardment, positions: [{x: 170, y: -145}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, attack_enhancement_ii, cost_control_specialist, mass_produced_fortress]
+    modifiers: [advanced_defensive_tactics, attack_enhancement_ii, cost_control_specialist]
+    variants:
+      fortress: [mass_produced]
     techs:
       fortress: [fang_production]
     units:

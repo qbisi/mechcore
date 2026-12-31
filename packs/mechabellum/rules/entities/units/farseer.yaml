@@ -122,3 +122,14 @@ technologies:
           step_time: 0.5
           clear_on_emp: true
           attack_range_value: 10
+variants:
+  fortified:
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.8, damage_rate: -0.3}
+  mass_produced:
+    supply: 0
+    economy:
+      unit_supply: -100
+    effects:
+      - {type: stat_modifiers, damage_rate: -0.4, attack_range_add: -20}

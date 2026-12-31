@@ -11,7 +11,8 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [improved_void_eye]
+    variants:
+      void_eye: [improved]
     techs:
       sabertooth: [field_maintenance]
     units:

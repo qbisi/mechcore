@@ -33,7 +33,9 @@ sides:
     - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   south:
     team: blue
-    modifiers: [assault_scorpion, fortified_specialist]
+    modifiers: [fortified_specialist]
+    variants:
+      scorpion: [assault]
     techs:
       fang: [range_enhancement]
     units:

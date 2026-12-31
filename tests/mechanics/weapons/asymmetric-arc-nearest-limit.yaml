@@ -24,7 +24,9 @@ sides:
     - {name: wasp_swarm, positions: [{x: 135, y: -90}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_power_system, defense_enhancement, enhanced_range, high_mobility, improved_sabertooth]
+    modifiers: [advanced_missile_device, advanced_power_system, defense_enhancement, enhanced_range, high_mobility]
+    variants:
+      sabertooth: [improved]
     techs:
       sabertooth: [doubleshot, missile_interceptor, field_entrenchment, range_enhancement, field_maintenance, secondary_armament, anti_air_missile]
     units:

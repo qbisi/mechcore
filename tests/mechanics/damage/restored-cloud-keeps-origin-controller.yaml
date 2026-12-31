@@ -22,7 +22,9 @@ sides:
     - {name: orbital_bombardment, positions: [{x: 230, y: -150}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_power_system, enhanced_range, fortified_farseer, speed_specialist]
+    modifiers: [advanced_missile_device, advanced_power_system, enhanced_range, speed_specialist]
+    variants:
+      farseer: [fortified]
     techs:
       farseer: [burst_mode, electromagnetic_explosion, aerial_specialization, missile_interceptor, range_enhancement, photon_emission, scanning_radar]
     units:

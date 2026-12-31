@@ -144,6 +144,53 @@ pub(crate) struct BuffKeyTable {
     by_tech_id: HashMap<u32, Option<String>>,
 }
 
+fn register_unit_buffs(
+    catalog: &CompiledRules,
+    unit_slug: &str,
+    unit: &mechcore_modpack::pack_rules::UnitSpec,
+    by_buff_id: &mut HashMap<u32, Option<String>>,
+    by_tech_id: &mut HashMap<u32, Option<String>>,
+) {
+    for (tech_slug, tech) in &unit.technologies {
+        if let Some(raw_tid) = catalog.ids.technology_id(unit_slug, tech_slug)
+            && let Ok(tid) = u32::try_from(raw_tid)
+        {
+            insert_unique_key(by_tech_id, tid, tech_slug);
+        }
+        register_effect_buffs(catalog, by_buff_id, &tech.effects, tech_slug, |idx| {
+            BehaviorOwnerKey::Technology {
+                unit: unit_slug.to_owned(),
+                tech: tech_slug.clone(),
+                effect_index: idx,
+            }
+        });
+    }
+    for (variant_slug, variant) in &unit.variants {
+        register_effect_buffs(catalog, by_buff_id, &variant.effects, variant_slug, |idx| {
+            BehaviorOwnerKey::Variant {
+                unit: unit_slug.to_owned(),
+                variant: variant_slug.clone(),
+                effect_index: idx,
+            }
+        });
+    }
+    for (slot_id, slot) in &unit.skill_slots {
+        let Some(skill) = &slot.skill else {
+            continue;
+        };
+        let semantic_key = slot
+            .unlock
+            .tech_slug()
+            .or_else(|| slot.unlock.variant_slug())
+            .unwrap_or(slot_id.as_str());
+        for buff in skill.all_buffs() {
+            if let Some(id) = catalog.buff_id(&buff.slug) {
+                insert_unique_key(by_buff_id, id, semantic_key);
+            }
+        }
+    }
+}
+
 impl BuffKeyTable {
     #[must_use]
     pub(crate) fn from_catalog(catalog: &CompiledRules) -> Self {
@@ -187,9 +234,9 @@ impl BuffKeyTable {
             });
         }
 
-        for (slug, specialist) in &rules.specialists {
-            register_effect_buffs(catalog, &mut by_buff_id, &specialist.effects, slug, |idx| {
-                BehaviorOwnerKey::Specialist {
+        for (slug, perk) in &rules.perks {
+            register_effect_buffs(catalog, &mut by_buff_id, &perk.effects, slug, |idx| {
+                BehaviorOwnerKey::Perk {
                     slug: slug.clone(),
                     effect_index: idx,
                 }
@@ -197,32 +244,7 @@ impl BuffKeyTable {
         }
 
         for (unit_slug, unit) in &rules.units {
-            for (tech_slug, tech) in &unit.technologies {
-                if let Some(raw_tid) = catalog.ids.technology_id(unit_slug, tech_slug)
-                    && let Ok(tid) = u32::try_from(raw_tid)
-                {
-                    insert_unique_key(&mut by_tech_id, tid, tech_slug);
-                }
-                register_effect_buffs(catalog, &mut by_buff_id, &tech.effects, tech_slug, |idx| {
-                    BehaviorOwnerKey::Technology {
-                        unit: unit_slug.clone(),
-                        tech: tech_slug.clone(),
-                        effect_index: idx,
-                    }
-                });
-            }
-
-            for (slot_id, slot) in &unit.skill_slots {
-                let Some(skill) = &slot.skill else {
-                    continue;
-                };
-                let semantic_key = slot.unlock.tech_slug().unwrap_or(slot_id.as_str());
-                for buff in skill.all_buffs() {
-                    if let Some(id) = catalog.buff_id(&buff.slug) {
-                        insert_unique_key(&mut by_buff_id, id, semantic_key);
-                    }
-                }
-            }
+            register_unit_buffs(catalog, unit_slug, unit, &mut by_buff_id, &mut by_tech_id);
         }
 
         for (slug, structure) in &rules.structures {

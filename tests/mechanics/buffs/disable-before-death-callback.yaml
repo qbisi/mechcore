@@ -11,7 +11,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, defense_enhancement, improved_void_eye, quick_teleport]
+    modifiers: [advanced_shield_device, defense_enhancement, quick_teleport]
+    variants:
+      void_eye: [improved]
     techs:
       void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
     units:

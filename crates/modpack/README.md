@@ -17,11 +17,11 @@ This crate owns
 - thin `assets/` manifest validation, source-pack path rebasing, RFC 7396
   overlay merging, and uniform directory/`.mpack` file byte reading (`assets`),
 - zero-ID `ModPack` v2 rule schemas, flattened declarative weapon syntax
-  (`main_weapon`, `technologies.<id>.weapon`, explicit `skill_slots`) with
-  compile-time expansion (`skills`, `skills_wire`), shared value types,
-  deterministic ID resolution, semantic bindings, and `blake3` catalog
-  fingerprinting (`pack_rules/{mod,world,entities,effects,tactics,modes,compat}`,
-  `types`),
+  (`main_weapon`, `technologies.<id>.weapon`, `variants.<id>.weapon`, explicit
+  `skill_slots`) with compile-time expansion (`skills`, `skills_wire`),
+  `perks` and unit-owned `variants`, shared value types, deterministic ID
+  resolution, semantic bindings, and `blake3` catalog fingerprinting
+  (`pack_rules/{mod,world,entities,effects,tactics,modes,compat}`, `types`),
 - compile-time typed behavior templates (`rules/behaviors/*.fsm`),
   with state-centric `skill` and `movement` sources lowered to full typed JSON
   (explicit declarative movement state machines with `states`, `transitions`,

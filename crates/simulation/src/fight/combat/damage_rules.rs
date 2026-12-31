@@ -101,8 +101,10 @@ impl DamageRuleSystem {
         }
         if self.rules_by_unit.get(&unit_id).is_some_and(|rules| {
             rules.iter().any(|rule| {
-                rule.source_kind == RuleSourceKind::Technology
-                    && !rule.emp_immune
+                matches!(
+                    rule.source_kind,
+                    RuleSourceKind::Technology | RuleSourceKind::Variant
+                ) && !rule.emp_immune
                     && matches!(
                         rule.action,
                         BoundDamageAction::SecondarySplash {
@@ -125,8 +127,10 @@ impl DamageRuleSystem {
             self.buff_triggers_restored_after_emp.insert(unit_id);
             if self.rules_by_unit.get(&unit_id).is_some_and(|rules| {
                 rules.iter().any(|rule| {
-                    rule.source_kind == RuleSourceKind::Technology
-                        && !rule.emp_immune
+                    matches!(
+                        rule.source_kind,
+                        RuleSourceKind::Technology | RuleSourceKind::Variant
+                    ) && !rule.emp_immune
                         && matches!(
                             rule.action,
                             BoundDamageAction::SecondarySplash {
@@ -154,7 +158,7 @@ impl DamageRuleSystem {
 fn rule_enabled(rule: &BoundDamageRule, tech_disabled: bool) -> bool {
     match rule.source_kind {
         RuleSourceKind::Equipment | RuleSourceKind::Specialist => true,
-        RuleSourceKind::Technology => rule.emp_immune || !tech_disabled,
+        RuleSourceKind::Technology | RuleSourceKind::Variant => rule.emp_immune || !tech_disabled,
     }
 }
 

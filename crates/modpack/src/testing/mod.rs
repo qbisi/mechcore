@@ -20,11 +20,11 @@ use crate::pack_rules::{
     AttackTargets, AttackTiming, CoreScoreRatesSpec, EconomyModeSpec, EquipmentSpec,
     ExperienceSpec, Footprint, FormationConfig, FormationFootprint, GroundFireSpec, MapRegionSpec,
     MapRegionType, MapSlotSpec, MapSpec, MapStructureSpec, ModeRulesSpec, OpeningModeSpec,
-    OpeningStructureSpec, PACK_RULES_SCHEMA_VERSION, PackRules, ReinforcementCardSpec,
+    OpeningStructureSpec, PACK_RULES_SCHEMA_VERSION, PackRules, PerkSpec, ReinforcementCardSpec,
     ReinforcementModeSpec, RvoConfig, RvoSize, ScalarOrByLevel, ScenarioDefaultsSpec, ScenarioSpec,
-    SlotFacing, SpecialistSpec, StarterSpec, StructureSpec, SuperDeploymentSpec, TacticSpec,
-    TechSpec, TowerDestroyedBuffSpec, TowerLevelSpec, UnitCardSpec, UnitDomain, UnitExperienceSpec,
-    UnitLocomotionSpec, UnitPoolSpec, UnitPriceSpec, UnitSpec, WorldSpec,
+    SlotFacing, StarterSpec, StructureSpec, SuperDeploymentSpec, TacticSpec, TechSpec,
+    TowerDestroyedBuffSpec, TowerLevelSpec, UnitCardSpec, UnitDomain, UnitExperienceSpec,
+    UnitLocomotionSpec, UnitPoolSpec, UnitPriceSpec, UnitSpec, VariantSpec, WorldSpec,
 };
 use crate::skills::{
     DamageAmount, DamageEffect, ImpactOrigin, RangeSource, SkillDelivery, SkillEffectEntry,
@@ -150,12 +150,12 @@ impl TestPackBuilder {
         let mut modes = BTreeMap::new();
         modes.insert("standard_1v1".to_owned(), default_mode());
 
-        let mut specialists = BTreeMap::new();
-        specialists.insert(
+        let mut perks = BTreeMap::new();
+        perks.insert(
             "tactical_officer".to_owned(),
-            SpecialistSpec {
-                opening_core_hp: None,
-                card: None,
+            PerkSpec {
+                core_hp_delta: None,
+                supply: Some(100),
                 economy: None,
                 grants: Vec::new(),
                 filter: None,
@@ -188,7 +188,7 @@ impl TestPackBuilder {
             structures,
             contraptions: BTreeMap::new(),
             equipments: BTreeMap::new(),
-            specialists,
+            perks,
             tactics: BTreeMap::new(),
             behaviors: BTreeMap::new(),
             maps,
@@ -362,10 +362,28 @@ state emerging_visible {
     }
 
     #[must_use]
-    pub fn with_specialist_json(mut self, slug: impl Into<String>, raw_json: &str) -> Self {
-        let spec: SpecialistSpec = serde_json::from_str(raw_json)
-            .unwrap_or_else(|e| panic!("invalid test specialist JSON: {e}"));
-        self.rules.specialists.insert(slug.into(), spec);
+    pub fn with_perk_json(mut self, slug: impl Into<String>, raw_json: &str) -> Self {
+        let spec: PerkSpec = serde_json::from_str(raw_json)
+            .unwrap_or_else(|e| panic!("invalid test perk JSON: {e}"));
+        self.rules.perks.insert(slug.into(), spec);
+        self
+    }
+
+    #[must_use]
+    pub fn with_variant_json(
+        mut self,
+        unit_slug: &str,
+        variant_slug: impl Into<String>,
+        raw_json: &str,
+    ) -> Self {
+        let spec: VariantSpec = serde_json::from_str(raw_json)
+            .unwrap_or_else(|e| panic!("invalid test variant JSON: {e}"));
+        let unit = self
+            .rules
+            .units
+            .get_mut(unit_slug)
+            .unwrap_or_else(|| panic!("unknown test unit {unit_slug:?}"));
+        unit.variants.insert(variant_slug.into(), spec);
         self
     }
 
@@ -447,10 +465,10 @@ state emerging_visible {
                 item,
             )?;
         }
-        for (slug, item) in &self.rules.specialists {
+        for (slug, item) in &self.rules.perks {
             write_yaml(
                 &rules_dir
-                    .join("entities/specialists")
+                    .join("entities/perks")
                     .join(format!("{slug}.yaml")),
                 item,
             )?;
@@ -644,6 +662,7 @@ impl TestUnitBuilder {
                     ),
                 )]),
                 technologies: BTreeMap::new(),
+                variants: BTreeMap::new(),
             },
         }
     }
@@ -702,6 +721,7 @@ impl TestUnitBuilder {
                     ),
                 )]),
                 technologies: BTreeMap::new(),
+                variants: BTreeMap::new(),
             },
         }
     }
@@ -1608,6 +1628,7 @@ fn default_mode() -> ModeRulesSpec {
                     core_hp_delta: 0,
                 },
             )]),
+            specialists: BTreeMap::new(),
             specialist_groups: BTreeMap::from([(
                 "group_1".to_owned(),
                 vec!["tactical_officer".to_owned()],

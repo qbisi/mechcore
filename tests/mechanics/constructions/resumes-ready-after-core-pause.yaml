@@ -6,7 +6,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, advanced_power_system, attack_enhancement, fortified_overlord, high_mobility]
+    modifiers: [advanced_missile_device, advanced_power_system, attack_enhancement, high_mobility]
+    variants:
+      overlord: [fortified]
     techs:
       overlord: [mothership]
     units:
@@ -21,7 +23,9 @@ sides:
     - {name: lightning_storm, positions: [{x: -50, y: -155}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, advanced_targeting_system, assault_stormcaller, cost_control_specialist, defense_enhancement, high_mobility]
+    modifiers: [advanced_power_system, advanced_targeting_system, cost_control_specialist, defense_enhancement, high_mobility]
+    variants:
+      stormcaller: [assault]
     techs:
       stormcaller: [heavy_missile]
     units:

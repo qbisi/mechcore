@@ -18,7 +18,8 @@ sides:
     - {name: marksman, index: 1, position: {x: 40, y: -60}, source: joined}
   south:
     team: blue
-    modifiers: [berserk_rhino]
+    variants:
+      rhino: [berserk]
     units:
     - {name: rhino, index: 0, position: {x: 5, y: -145}, source: joined}
     - {name: marksman, index: 1, position: {x: -40, y: -150}, source: joined}

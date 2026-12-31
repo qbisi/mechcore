@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, attack_enhancement, enhanced_range, improved_sledgehammer]
+    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, attack_enhancement, enhanced_range]
+    variants:
+      sledgehammer: [improved]
     techs:
       sledgehammer: [range_enhancement]
     units:
@@ -23,7 +25,9 @@ sides:
     - {name: missile_strike, positions: [{x: 275, y: 105}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement, enhanced_range, fortified_specialist, mass_produced_melting_point]
+    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement, enhanced_range, fortified_specialist]
+    variants:
+      melting_point: [mass_produced]
     techs:
       melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
     units:

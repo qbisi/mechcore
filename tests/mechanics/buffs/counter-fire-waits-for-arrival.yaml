@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, cost_control_specialist, enhanced_range, mass_produced_rhino]
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, cost_control_specialist, enhanced_range]
+    variants:
+      rhino: [mass_produced]
     techs:
       rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
     units:

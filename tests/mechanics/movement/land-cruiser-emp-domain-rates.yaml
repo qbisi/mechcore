@@ -12,7 +12,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, attack_enhancement, fortified_farseer]
+    modifiers: [advanced_missile_device, attack_enhancement]
+    variants:
+      farseer: [fortified]
     techs:
       farseer: [burst_mode, electromagnetic_explosion, aerial_specialization, missile_interceptor, range_enhancement, photon_emission, scanning_radar]
     units:
@@ -25,7 +27,9 @@ sides:
     - {name: orbital_javelin, positions: [{x: -300, y: -285}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_shield_device, aerial_specialist, defense_enhancement_ii, enhanced_range, high_mobility, improved_wraith]
+    modifiers: [advanced_defensive_tactics, advanced_shield_device, aerial_specialist, defense_enhancement_ii, enhanced_range, high_mobility]
+    variants:
+      wraith: [improved]
     techs:
       wraith: [high_explosive_ammo, field_maintenance, armor_enhancement, land_cruiser, range_enhancement, floating_artillery_array, degeneration_beam]
     units:

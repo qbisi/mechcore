@@ -21,7 +21,9 @@ sides:
     - {name: wasp_swarm, positions: [{x: -135, y: -75}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_shield_device, defense_enhancement, enhanced_range, high_mobility, mass_produced_phoenix]
+    modifiers: [advanced_defensive_tactics, advanced_shield_device, defense_enhancement, enhanced_range, high_mobility]
+    variants:
+      phoenix: [mass_produced]
     techs:
       phoenix: [energy_shield, jump_drive, electromagnetic_shot, quantum_reassembly, range_enhancement, launcher_overload, elite_marksman, charged_shot]
     units:

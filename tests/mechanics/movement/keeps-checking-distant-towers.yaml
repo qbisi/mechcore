@@ -11,12 +11,16 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, attack_enhancement_ii, fortified_specialist, high_mobility, improved_overlord, quick_teleport]
+    modifiers: [advanced_power_system, attack_enhancement_ii, fortified_specialist, high_mobility, quick_teleport]
+    variants:
+      overlord: [improved]
     units:
     - {name: sandworm, index: 0, position: {x: 10, y: -60}, level: 9, source: joined}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, advanced_power_system, attack_enhancement, extended_range_fortress, high_mobility]
+    modifiers: [advanced_offensive_tactics, advanced_power_system, attack_enhancement, high_mobility]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot]
     units:

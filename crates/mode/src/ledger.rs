@@ -20,7 +20,13 @@ pub(crate) const RECOVERY_SKILLS: [i32; 4] = [900_001, 900_002, 900_003, 900_004
 /// start add to it. An officer taken later in the round cannot have raised an
 /// income that was already granted.
 #[must_use]
-pub fn round_income(economy: &Economy, round: i32, officers: &[i32], map: RoundSupply) -> i32 {
+pub fn round_income(
+    economy: &Economy,
+    round: i32,
+    perks: &[i32],
+    variants: &[i32],
+    map: RoundSupply,
+) -> i32 {
     if round < 1 {
         return 0;
     }
@@ -28,9 +34,10 @@ pub fn round_income(economy: &Economy, round: i32, officers: &[i32], map: RoundS
         .first
         .saturating_add((round - 1).saturating_mul(map.increase))
         .min(map.max);
-    let extra: i32 = officers
+    let extra: i32 = perks
         .iter()
-        .filter_map(|officer| economy.officer(*officer))
+        .chain(variants)
+        .filter_map(|id| economy.officer(*id))
         .map(|row| {
             row.round_supply
                 + if round == 1 {
@@ -52,12 +59,13 @@ pub(crate) struct Purse<'a> {
 }
 
 impl<'a> Purse<'a> {
-    pub(crate) fn new(economy: &'a Economy, officers: &[i32]) -> Self {
+    pub(crate) fn new(economy: &'a Economy, perks: &[i32], variants: &[i32]) -> Self {
         Self {
             economy,
-            officers: officers
+            officers: perks
                 .iter()
-                .filter_map(|officer| economy.officer(*officer).cloned())
+                .chain(variants)
+                .filter_map(|id| economy.officer(*id).cloned())
                 .collect(),
             raised: 0,
         }
@@ -66,7 +74,7 @@ impl<'a> Purse<'a> {
     /// Builds a [`Purse`] for `state`, including any round-scoped shop level
     /// raises from active energy tower skills (such as Elite Recruitment).
     pub(crate) fn for_side(economy: &'a Economy, state: &SideState) -> Self {
-        let mut purse = Self::new(economy, &state.officers);
+        let mut purse = Self::new(economy, &state.perks, &state.variants);
         purse.raised = state
             .energy_tower_skills
             .iter()

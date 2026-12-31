@@ -11,7 +11,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [aerial_specialist, improved_scorpion]
+    modifiers: [aerial_specialist]
+    variants:
+      scorpion: [improved]
     techs:
       arclight: [range_enhancement]
       fire_badger: [scorching_charge]

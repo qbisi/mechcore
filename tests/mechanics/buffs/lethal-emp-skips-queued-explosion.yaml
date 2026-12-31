@@ -32,7 +32,9 @@ sides:
     - {name: mobile_beacon, positions: [{x: 205, y: -30}, {x: 28, y: 63}, {x: -164, y: 9}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, assault_raiden, attack_enhancement, quick_teleport, speed_specialist]
+    modifiers: [advanced_offensive_tactics, attack_enhancement, quick_teleport, speed_specialist]
+    variants:
+      raiden: [assault]
     techs:
       raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
     units:

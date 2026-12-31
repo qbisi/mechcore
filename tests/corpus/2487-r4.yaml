@@ -9,7 +9,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [attack_enhancement, cost_control_specialist, defense_enhancement, extended_range_phantom_ray]
+    modifiers: [attack_enhancement, cost_control_specialist, defense_enhancement]
+    variants:
+      phantom_ray: [extended_range]
     techs:
       steel_ball: [energy_absorption]
       crawler: [mechanical_rage]

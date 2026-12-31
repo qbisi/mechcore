@@ -11,7 +11,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, advanced_targeting_system, extended_range_stormcaller]
+    modifiers: [advanced_power_system, advanced_targeting_system]
+    variants:
+      stormcaller: [extended_range]
     techs:
       stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
     units:
@@ -24,7 +26,9 @@ sides:
     - {name: photon_emission, positions: [{x: -210, y: -295}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, attack_enhancement, high_mobility, improved_void_eye, quick_teleport]
+    modifiers: [advanced_defensive_tactics, attack_enhancement, high_mobility, quick_teleport]
+    variants:
+      void_eye: [improved]
     techs:
       void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
     units:

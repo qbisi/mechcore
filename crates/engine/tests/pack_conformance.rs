@@ -232,16 +232,31 @@ fn engine_compiles_all_catalog_entities_and_exports_valid_json() {
         assert_eq!(catalog.equipment_key(equip_id), Some(equip_slug.as_str()));
     }
 
-    for (spec_slug, spec) in &pack.rules.specialists {
-        if spec.deferred {
+    for (perk_slug, perk) in &pack.rules.perks {
+        if perk.deferred {
             continue;
         }
-        let spec_id = *catalog
+        let perk_id = *catalog
             .ids
-            .specialists
-            .get(spec_slug)
-            .unwrap_or_else(|| panic!("resolved IDs missing specialist {spec_slug}"));
-        assert_eq!(catalog.specialist_key(spec_id), Some(spec_slug.as_str()));
+            .perks
+            .get(perk_slug)
+            .unwrap_or_else(|| panic!("resolved IDs missing perk {perk_slug}"));
+        assert_eq!(catalog.perk_key(perk_id), Some(perk_slug.as_str()));
+        assert_eq!(catalog.specialist_key(perk_id), Some(perk_slug.as_str()));
+    }
+    for (unit_slug, variant_slug, variant) in pack.rules.all_variants() {
+        if variant.deferred {
+            continue;
+        }
+        let variant_id = catalog
+            .ids
+            .variant_id(unit_slug, variant_slug)
+            .unwrap_or_else(|| panic!("resolved IDs missing variant {unit_slug}.{variant_slug}"));
+        let expected_ref = format!("{unit_slug}.{variant_slug}");
+        assert_eq!(
+            catalog.specialist_key(variant_id),
+            Some(expected_ref.as_str())
+        );
     }
 }
 

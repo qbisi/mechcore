@@ -13,7 +13,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, extended_range_sabertooth]
+    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics]
+    variants:
+      sabertooth: [extended_range]
     units:
     - {name: sabertooth, index: 0, position: {x: -95, y: -295}, level: 3, exp: 2315/4630, rotated: true, equipments: [heavy_armor]}
     - {name: centurion, index: 1, position: {x: 285, y: -205}, level: 8, source: joined}

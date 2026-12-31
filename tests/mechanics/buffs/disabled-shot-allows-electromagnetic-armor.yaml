@@ -12,7 +12,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, attack_enhancement, extended_range_arclight, quick_teleport, speed_specialist]
+    modifiers: [advanced_shield_device, attack_enhancement, quick_teleport, speed_specialist]
+    variants:
+      arclight: [extended_range]
     techs:
       arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
     units:
@@ -27,7 +29,9 @@ sides:
     - {name: rhino_assault, positions: [{x: -255, y: -15}]}
   south:
     team: blue
-    modifiers: [attack_enhancement, improved_void_eye, quick_teleport]
+    modifiers: [attack_enhancement, quick_teleport]
+    variants:
+      void_eye: [improved]
     techs:
       void_eye: [electromagnetic_armor]
     units:

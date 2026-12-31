@@ -13,7 +13,9 @@ round: 1
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, aerial_specialist, attack_enhancement_ii, improved_overlord]
+    modifiers: [advanced_missile_device, aerial_specialist, attack_enhancement_ii]
+    variants:
+      overlord: [improved]
     techs:
       overlord: [armor_enhancement]
     units:
@@ -28,7 +30,9 @@ sides:
     - {name: shield_airdrop, positions: [{x: -135, y: -215}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, assault_raiden, cost_control_specialist, defense_enhancement_ii, enhanced_range]
+    modifiers: [advanced_offensive_tactics, advanced_shield_device, cost_control_specialist, defense_enhancement_ii, enhanced_range]
+    variants:
+      raiden: [assault]
     techs:
       raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
     units:

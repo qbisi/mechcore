@@ -81,8 +81,10 @@ pub enum CardKind {
     CommanderSkill,
     /// Grants the equipment its own ID names.
     Equipment,
-    /// Grants the officer its own ID names.
-    Officer,
+    /// Grants the global perk its own ID names.
+    Perk,
+    /// Grants the unit-owned variant its own ID names.
+    Variant,
     /// Hands out the units [`Economy::advance_team`] states.
     AdvanceTeam,
 }
@@ -339,39 +341,27 @@ impl Economy {
 
         let mut officers = BTreeMap::new();
         let mut advance_teams = BTreeMap::new();
-        for (slug, specialist) in &rules.specialists {
-            let &spec_id = ids
-                .specialists
+        for (slug, perk) in &rules.perks {
+            let &perk_id = ids
+                .perks
                 .get(slug)
-                .ok_or_else(|| format!("missing resolved id for specialist {slug:?}"))?;
-            if let Some(card) = specialist.card {
+                .ok_or_else(|| format!("missing resolved id for perk {slug:?}"))?;
+            if let Some(supply) = perk.supply {
                 cards.insert(
-                    spec_id,
+                    perk_id,
                     Card {
-                        kind: CardKind::Officer,
-                        supply: card.supply,
+                        kind: CardKind::Perk,
+                        supply,
                     },
                 );
             }
-            if let Some(reactor_core) = specialist.opening_core_hp {
-                advance_teams.insert(
-                    spec_id,
-                    AdvanceTeam {
-                        kind: OpeningKind::Officer,
-                        units: Vec::new(),
-                        reactor_core,
-                    },
-                );
-            }
-            if specialist.economy.is_some() || !specialist.grants.is_empty() {
-                let grants = specialist
+            if perk.economy.is_some() || !perk.grants.is_empty() {
+                let grants = perk
                     .grants
                     .iter()
-                    .map(|grant| {
-                        compile_grant(grant, ids, &unit_i32, &format!("specialist {slug}"))
-                    })
+                    .map(|grant| compile_grant(grant, ids, &unit_i32, &format!("perk {slug}")))
                     .collect::<Result<Vec<_>, _>>()?;
-                let econ = specialist.economy.as_ref();
+                let econ = perk.economy.as_ref();
                 let econ_units = econ
                     .map(|e| {
                         e.units
@@ -382,7 +372,7 @@ impl Economy {
                     .transpose()?
                     .unwrap_or_default();
                 officers.insert(
-                    spec_id,
+                    perk_id,
                     Officer {
                         unit_supply: econ.map_or(0, |e| e.unit_supply),
                         unlock_supply: econ.map_or(0, |e| e.unlock_supply),
@@ -399,8 +389,62 @@ impl Economy {
                 );
             }
         }
+        for (unit_slug, variant_slug, variant) in rules.all_variants() {
+            let variant_id = ids.variant_id(unit_slug, variant_slug).ok_or_else(|| {
+                format!("missing resolved id for variant {unit_slug}.{variant_slug}")
+            })?;
+            if let Some(supply) = variant.supply {
+                cards.insert(
+                    variant_id,
+                    Card {
+                        kind: CardKind::Variant,
+                        supply,
+                    },
+                );
+            }
+            if let Some(econ) = &variant.economy {
+                let owner_unit_id = unit_i32(unit_slug)?;
+                officers.insert(
+                    variant_id,
+                    Officer {
+                        unit_supply: econ.unit_supply,
+                        unlock_supply: econ.unlock_supply,
+                        technology_supply: econ.technology_supply,
+                        upgrade_supply: econ.upgrade_supply,
+                        shop_unit_level: econ.shop_unit_level,
+                        shop_buy_count: econ.shop_buy_count,
+                        round_supply: econ.round_supply,
+                        first_round_supply: econ.first_round_supply,
+                        equipment_slots: econ.equipment_slots,
+                        grants: Vec::new(),
+                        units: vec![owner_unit_id],
+                    },
+                );
+            }
+        }
         let mut unit_reinforcements = BTreeMap::new();
         if let Some((mode, mode_ids)) = single_mode {
+            for (slug, entry) in &mode.opening.specialists {
+                let perk = rules.perks.get(slug).ok_or_else(|| {
+                    format!("opening.specialists references unknown perk {slug:?}")
+                })?;
+                let &perk_id = ids
+                    .perks
+                    .get(slug)
+                    .ok_or_else(|| format!("missing resolved id for perk {slug:?}"))?;
+                let reactor_core = entry
+                    .core_hp_delta
+                    .or(perk.core_hp_delta)
+                    .ok_or_else(|| format!("opening specialist {slug:?} has no core_hp_delta"))?;
+                advance_teams.insert(
+                    perk_id,
+                    AdvanceTeam {
+                        kind: OpeningKind::Officer,
+                        units: Vec::new(),
+                        reactor_core,
+                    },
+                );
+            }
             for (slug, starter) in &mode.opening.starters {
                 let &team_id = mode_ids
                     .starters
@@ -690,13 +734,14 @@ impl Economy {
         self.officers.get(&officer)
     }
 
-    /// How many equipment items a formation of a side holding `officers` can
-    /// wear: one base slot plus whatever the active officers add.
+    /// How many equipment items a formation of a side holding `perks` and
+    /// `variants` can wear: one base slot plus whatever active modifiers add.
     #[must_use]
-    pub fn equipment_slots(&self, officers: &[i32]) -> usize {
-        let added: i32 = officers
+    pub fn equipment_slots(&self, perks: &[i32], variants: &[i32]) -> usize {
+        let added: i32 = perks
             .iter()
-            .filter_map(|officer| self.officer(*officer))
+            .chain(variants)
+            .filter_map(|id| self.officer(*id))
             .map(|row| row.equipment_slots)
             .sum();
         usize::try_from(1 + added).unwrap_or(1)
@@ -913,7 +958,7 @@ mod tests {
         assert_eq!(economy.card(1_072_213), Some(50));
         assert_eq!(economy.card_kind(300_001), Some(CardKind::CommanderSkill));
         assert_eq!(economy.card_kind(13_030_001), Some(CardKind::Equipment));
-        assert_eq!(economy.card_kind(20023), Some(CardKind::Officer));
+        assert_eq!(economy.card_kind(20023), Some(CardKind::Perk));
         assert_eq!(economy.card_kind(9871), Some(CardKind::AdvanceTeam));
         // A unit card is named by its own table instead.
         assert_eq!(economy.card_kind(1_072_213), None);

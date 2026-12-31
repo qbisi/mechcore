@@ -10,7 +10,9 @@ round: 8
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, attack_enhancement, defense_enhancement, mass_produced_rhino]
+    modifiers: [advanced_defensive_tactics, attack_enhancement, defense_enhancement]
+    variants:
+      rhino: [mass_produced]
     techs:
       marksman: [doubleshot]
       rhino: [field_maintenance]

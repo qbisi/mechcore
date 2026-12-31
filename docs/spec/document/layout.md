@@ -59,7 +59,9 @@ sides:
     - {name: marksman, index: 0, position: {x: 0, y: -100}}
   south:
     team: blue
-    modifiers: [attack_enhancement, enhanced_range, extended_range_marksman, high_mobility]
+    modifiers: [attack_enhancement, enhanced_range, high_mobility]
+    variants:
+      marksman: [extended_range]
     techs:
       marksman: [range_enhancement, quick_reload]
     units:
@@ -168,7 +170,7 @@ red:  native(x, y) = local(-x, -y)
 
 ## 席位阵营定义（`sides`）与建筑等级（`structure_levels`）
 
-`sides` 以所选物理地图 `slots` 的席位 slug 为键；每个席位独立持有 `team`（`blue` / `red`，决定敌我关系）、`modifiers`、`techs`、`units`、`constructions`、`contraptions` 与 `tactics`。当前标准 1v1 执行器要求 `sides` 恰好包含一个 `team: blue` 席位（朝向 `north`）与一个 `team: red` 席位（朝向 `south`），且键名均属于所选物理地图的已声明席位；非法席位名、缺失或重复阵营、以及多席位组合均在编译与执行绑定处 fail-closed 拒绝。
+`sides` 以所选物理地图 `slots` 的席位 slug 为键；每个席位独立持有 `team`（`blue` / `red`，决定敌我关系）、`modifiers`、`variants`、`techs`、`units`、`constructions`、`contraptions` 与 `tactics`。当前标准 1v1 执行器要求 `sides` 恰好包含一个 `team: blue` 席位（朝向 `north`）与一个 `team: red` 席位（朝向 `south`），且键名均属于所选物理地图的已声明席位；非法席位名、缺失或重复阵营、以及多席位组合均在编译与执行绑定处 fail-closed 拒绝。
 
 每个席位的 `team` 与 `units` 为必填（可执行战斗布局每侧至少包含 1 支有效编队）；其余所有可选字段在缺省时均取下表基准值：
 
@@ -176,7 +178,7 @@ red:  native(x, y) = local(-x, -y)
 | --- | --- | --- |
 | 根级 | `structure_levels` | `{}`（地图中全部固定塔均为 `0` 级） |
 | 席位级 | `modifiers`、`constructions`、`contraptions`、`tactics` | `[]` |
-| 席位级 | `techs` | `{}`（无已研发科技） |
+| 席位级 | `variants`、`techs` | `{}`（无已激活改型 / 科技） |
 | 编队级 | `index` | **无默认值（必填）** |
 | 编队级 | `level` / `exp` / `rotated` / `travelling` | `1` / `0` / `false` / `false` |
 | 编队级 | `equipments` / `source` | `[]` / `legacy` |
@@ -189,22 +191,25 @@ red:  native(x, y) = local(-x, -y)
 - **单位词表**：来自当前规则包 `rules/entities/units/` 中定义的全部可部署标准单位（标准 1v1 规则包涵盖 33 种单位）；
 - **建筑词表**：来自当前规则包 `rules/entities/structures/` 中的 `fortification` 建筑（如 `defensive_wall`、`anti_armor_turret`、`rapid_fire_turret`）；
 - **装置词表**：来自当前规则包 `rules/entities/contraptions/` 中的装置（如 `shield`、`interceptor`、`missile`）；
-- **命名阵营修正词表（`modifiers`）**：由当前规则包 `specialists`、`structures.*.upgrades` 与 `structures.*.actions` 中所有 `effects` 非空的条目自动导出（规则校验保证跨表战斗 slug 全局唯一，暂缓 Layout 内联效果）。
+- **命名阵营修正词表（`modifiers`）**：由当前规则包 `perks`、`structures.*.upgrades` 与 `structures.*.actions` 中所有具备战斗效果的条目自动导出（规则校验保证跨表战斗 slug 全局唯一，暂缓 Layout 内联效果）；单位改型由 `variants` 字段独立承载，不进入 `modifiers`。
 
 ### 命名阵营修正（`modifiers`）
 
-`modifiers` 统一合并旧布局的 `officers`、`blueprints` 与 `energy_tower_skills`，仅承载对战斗有实际效果的命名修正（按规范 slug 字典序排列的多重集）：
+`modifiers` 统一合并旧布局中的战斗 Perk、设施升级与设施战斗行动，仅承载对战斗有实际效果的阵营级命名修正（按规范 slug 字典序排列的多重集）：
 
-- **自动导出与纯经济过滤**：仅接受在规则树中声明了非空 `effects` 的专家（含单位专项改造）、设施研发升级（如 `attack_enhancement`、`attack_enhancement_ii`、`defense_enhancement`、`defense_enhancement_ii`）与设施战斗行动（如 `enhanced_range`、`high_mobility`）。纯经济实体（如 `supply_specialist`、`equipment_expansion`、`rapid_resupply`、或仅授予战术的蓝图）在布局中出现一律按名 fail-closed 拒绝；未知名称同样拒绝。
+- **自动导出与纯经济过滤**：仅接受在规则树中具备战斗效果的全局 Perk（`rules/entities/perks/`）、设施研发升级（如 `attack_enhancement`、`attack_enhancement_ii`、`defense_enhancement`、`defense_enhancement_ii`）与设施战斗行动（如 `enhanced_range`、`high_mobility`）。纯经济实体（如 `supply_specialist`、`equipment_expansion`、`rapid_resupply`、或仅授予战术的蓝图）与单位改型（应声明在 `variants` 下）在 `modifiers` 中出现一律按名 fail-closed 拒绝；未知名称同样拒绝。
 - **叠加与互斥规则**：
-  - 来自 `specialists` 的战斗修正允许按需重复出现并线性叠加（卡池是否可重复发放、开局专家至多一名等赛制约束归 Mode 层校验，不限制独立布局）；
+  - 来自 `perks` 的战斗修正允许按需重复出现并线性叠加（卡池是否可重复发放、开局专家至多一名等赛制约束归 Mode 层校验，不限制独立布局）；
   - 来自 `structures.*.upgrades` 的研发升级不可重复，且同一条升级链中二阶替换一阶（同时出现前驱与后继一律拒绝）；
   - 来自 `structures.*.actions` 的设施行动不可重复。
-- **编译与装配保序**：编译器将 `modifiers` 还原回对应来源分组（专家与设施升级按解析 ID 升序、设施行动按解析 ID 升序），严格保持科技、装备、专家/升级、设施行动的装配先后、作用组（专家默认主武器组、设施行动默认所有组）与 Behavior 来源身份，不因文本排序改变战斗数值或来源 ID。
+- **编译与装配保序**：编译器将 `modifiers` 还原回对应来源分组（全局 Perk 与设施升级按解析 ID 升序、设施行动按解析 ID 升序），严格保持 Perk/升级 → 单位改型 → 单位科技 → 装备 → 设施行动的装配先后、作用组与 Behavior 来源身份，不因文本排序改变战斗数值或来源 ID。
 
-### 单位科技（`techs`）
+### 单位改型（`variants`）与单位科技（`techs`）
 
-`techs` 按所属单位名称分组声明已激活的单位科技，每项名称仅在其归属单位名下唯一。布局中写出的所有科技均视为**已购买并处于激活状态**（标准 1v1 无已购未启用的中间态），不允许同单位下重复声明同一科技。编译器将其解析为原生 `TechnologyData.ID` 并对照运行时目录校验归属与版本一致性；规范序下外层按单位 ID 升序、内层按科技 ID 升序排列，该拍平序即为执行器添加与激活的确定性顺序。
+`variants` 与 `techs` 并列，均按所属单位名称分组声明（`{<unit>: [<slug>, ...]}`），内层名称仅在其归属单位名下唯一，**同名科技与改型归属各自命名空间，互不串用**：
+
+- **`variants`**：声明该阵营已激活的战斗可见单位改型（如 `phoenix: [mass_produced]`、`rhino: [berserk]`）。纯经济改型（如 `rhino.elite`）在布局中出现一律按名拒绝；同一改型不可重复声明；独立静态布局允许同单位同时声明多个不同战斗改型（标准模式改型组互斥仅由发牌逻辑约束）。规范序下外层按单位 ID 升序、内层按改型 ID 升序排列。
+- **`techs`**：声明已激活的单位科技。布局中写出的所有科技均视为**已购买并处于激活状态**（标准 1v1 无已购未启用的中间态），不允许同单位下重复声明同一科技。编译器将其解析为原生 `TechnologyData.ID` 并对照运行时目录校验归属与版本一致性；规范序下外层按单位 ID 升序、内层按科技 ID 升序排列，该拍平序即为执行器添加与激活的确定性顺序。
 
 ### 固定建筑等级（`structure_levels`）
 

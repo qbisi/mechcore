@@ -12,7 +12,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, enhanced_range, fortified_arclight]
+    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, enhanced_range]
+    variants:
+      arclight: [fortified]
     techs:
       arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
     units:

@@ -6,7 +6,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement_ii, fortified_hacker]
+    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement_ii]
+    variants:
+      hacker: [fortified]
     techs:
       hacker: [barrier]
     units:

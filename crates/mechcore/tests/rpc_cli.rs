@@ -1236,7 +1236,15 @@ fn assert_exported_rules_entities(cat: &Value) {
         cat["contraptions"]["interceptor"]["footprint"],
         json!({"width": 30, "depth": 30})
     );
-    assert_eq!(cat["specialists"].as_object().unwrap().len(), 105);
+    assert_eq!(cat["perks"].as_object().unwrap().len(), 34);
+    let variant_count: usize = cat["units"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter_map(|u| u.get("variants").and_then(|v| v.as_object()))
+        .map(serde_json::Map::len)
+        .sum();
+    assert_eq!(variant_count, 71);
     assert_eq!(cat["equipments"].as_object().unwrap().len(), 28);
     assert_eq!(cat["tactics"].as_object().unwrap().len(), 25);
 }

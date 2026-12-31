@@ -9,7 +9,9 @@ round: 1
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, advanced_targeting_system, aerial_specialist, assault_stormcaller, defense_enhancement_ii]
+    modifiers: [advanced_power_system, advanced_targeting_system, aerial_specialist, defense_enhancement_ii]
+    variants:
+      stormcaller: [assault]
     techs:
       stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
     units:

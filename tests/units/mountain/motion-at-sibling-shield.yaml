@@ -10,7 +10,9 @@ round: 1
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, advanced_targeting_system, enhanced_range, high_mobility, mass_produced_farseer]
+    modifiers: [advanced_shield_device, advanced_targeting_system, enhanced_range, high_mobility]
+    variants:
+      farseer: [mass_produced]
     techs:
       farseer: [aerial_specialization]
     units:

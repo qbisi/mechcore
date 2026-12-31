@@ -23,7 +23,9 @@ sides:
     - {name: underground_threat, positions: [{x: 95, y: -230}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, improved_overlord]
+    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii]
+    variants:
+      overlord: [improved]
     techs:
       overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
     units:

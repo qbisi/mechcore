@@ -87,51 +87,68 @@ starters:
   vortex-tarantula:
     units: [vortex, vortex, vortex, tarantula, tarantula]
     core_hp_delta: 500
+specialists:
+  aerial_specialist: {}
+  basic_equipment_specialist: {}
+  cost_control_specialist: {}
+  elite_specialist: {}
+  fire_badger_specialist: {}
+  fortified_specialist: {}
+  giant_specialist: {}
+  marksman_specialist: {}
+  missile_specialist: {}
+  quick_supply_specialist: {}
+  rhino_specialist: {}
+  sabertooth_specialist: {}
+  speed_specialist: {}
+  supply_specialist: {}
+  training_specialist: {}
+  typhoon_specialist: {}
 specialist_groups:
   group_1:
-    - mass_produced_fortress
-    - assault_fortress
-    - improved_fortress
-    - extended_range_fortress
-  group_2: [extended_range_marksman, smart_marksman, subsidized_marksman, elite_marksman]
-  group_3: [extended_range_vulcan, assault_vulcan]
-  group_4: [assault_melting_point, improved_melting_point, mass_produced_melting_point]
-  group_5: [mass_produced_rhino, berserk_rhino, elite_rhino]
-  group_6: [mass_produced_wasp, improved_wasp, elite_wasp]
-  group_7: [subsidized_mustang, fortified_mustang, elite_mustang]
-  group_8: [subsidized_steel_ball, improved_steel_ball, elite_steel_ball]
-  group_9: [elite_fang, assault_fang]
-  group_10: [subsidized_crawler, elite_crawler]
-  group_11: [fortified_overlord, mass_produced_overlord, improved_overlord]
+    - fortress.mass_produced
+    - fortress.assault
+    - fortress.improved
+    - fortress.extended_range
+  group_2: [marksman.extended_range, marksman.smart, marksman.subsidized, marksman.elite]
+  group_3: [vulcan.extended_range, vulcan.assault]
+  group_4: [melting_point.assault, melting_point.improved, melting_point.mass_produced]
+  group_5: [rhino.mass_produced, rhino.berserk, rhino.elite]
+  group_6: [wasp.mass_produced, wasp.improved, wasp.elite]
+  group_7: [mustang.subsidized, mustang.fortified, mustang.elite]
+  group_8: [steel_ball.subsidized, steel_ball.improved, steel_ball.elite]
+  group_9: [fang.elite, fang.assault]
+  group_10: [crawler.subsidized, crawler.elite]
+  group_11: [overlord.fortified, overlord.mass_produced, overlord.improved]
   group_12:
-    - assault_stormcaller
-    - extended_range_stormcaller
-    - subsidized_stormcaller
-    - elite_stormcaller
+    - stormcaller.assault
+    - stormcaller.extended_range
+    - stormcaller.subsidized
+    - stormcaller.elite
   group_13:
-    - mass_produced_sledgehammer
-    - extended_range_sledgehammer
-    - improved_sledgehammer
-    - elite_sledgehammer
-  group_14: [fortified_hacker, elite_hacker]
+    - sledgehammer.mass_produced
+    - sledgehammer.extended_range
+    - sledgehammer.improved
+    - sledgehammer.elite
+  group_14: [hacker.fortified, hacker.elite]
   group_15:
-    - subsidized_arclight
-    - smart_arclight
-    - fortified_arclight
-    - extended_range_arclight
-    - elite_arclight
-  group_16: [mass_produced_phoenix, extended_range_phoenix, improved_phoenix, elite_phoenix]
-  group_17: [extended_range_war_factory, improved_war_factory]
-  group_18: [mass_produced_wraith, improved_wraith]
-  group_19: [assault_scorpion, mass_produced_scorpion, improved_scorpion]
-  group_21: [extended_range_sabertooth, mass_produced_sabertooth, improved_sabertooth]
-  group_23: [improved_sandworm, mass_produced_sandworm]
-  group_24: [improved_tarantula, elite_tarantula]
-  group_25: [extended_range_phantom_ray]
-  group_26: [mass_produced_farseer, fortified_farseer]
-  group_27: [assault_raiden]
-  group_28: [strike_hound]
-  group_30: [improved_void_eye]
+    - arclight.subsidized
+    - arclight.smart
+    - arclight.fortified
+    - arclight.extended_range
+    - arclight.elite
+  group_16: [phoenix.mass_produced, phoenix.extended_range, phoenix.improved, phoenix.elite]
+  group_17: [war_factory.extended_range, war_factory.improved]
+  group_18: [wraith.mass_produced, wraith.improved]
+  group_19: [scorpion.assault, scorpion.mass_produced, scorpion.improved]
+  group_21: [sabertooth.extended_range, sabertooth.mass_produced, sabertooth.improved]
+  group_23: [sandworm.improved, sandworm.mass_produced]
+  group_24: [tarantula.improved, tarantula.elite]
+  group_25: [phantom_ray.extended_range]
+  group_26: [farseer.mass_produced, farseer.fortified]
+  group_27: [raiden.assault]
+  group_28: [hound.strike]
+  group_30: [void_eye.improved]
 scenario_defaults:
   slots: [south, north]
   structure_groups: [group_71]

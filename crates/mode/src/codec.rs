@@ -99,37 +99,53 @@ fn check_modifiers_and_equipment(mode: &StandardMode, side: &SideState) -> Resul
     }) {
         return Err("blueprints holds a superseded upgrade alongside its successor".into());
     }
-    for (index, &officer) in side.officers.iter().enumerate() {
-        if mode.rules.chain_blueprint(officer).is_some() {
+    for (index, &perk) in side.perks.iter().enumerate() {
+        if mode.rules.chain_blueprint(perk).is_some() {
             return Err(format!(
-                "officers[{index}] is a chain blueprint's officer; name its blueprint in blueprints instead"
+                "perks[{index}] is a chain blueprint's officer; name its blueprint in blueprints instead"
             ));
         }
-        if side.officers[..index].contains(&officer) && !reinforcement::repeatable(mode, officer) {
-            let name = mode.rules.specialist_key(officer).unwrap_or("?");
+        if mode.rules.perk_key(perk).is_none() {
+            return Err(format!("perks[{index}] ({perk}) is not a valid perk"));
+        }
+        if side.perks[..index].contains(&perk) && !reinforcement::repeatable(mode, perk) {
+            let name = mode.rules.perk_key(perk).unwrap_or("?");
             return Err(format!(
-                "side holds officer {name} ({officer}) more than once: the pool deals it once"
+                "side holds perk {name} ({perk}) more than once: the pool deals it once"
+            ));
+        }
+    }
+    for (index, &variant) in side.variants.iter().enumerate() {
+        if mode.rules.variant_owner(variant).is_none() {
+            return Err(format!(
+                "variants[{index}] ({variant}) is not a valid unit variant"
+            ));
+        }
+        if side.variants[..index].contains(&variant) {
+            let name = mode.rules.variant_ref_key(variant).unwrap_or("?");
+            return Err(format!(
+                "side holds unit variant {name} ({variant}) more than once"
             ));
         }
     }
     let opening_specialists: Vec<i32> = side
-        .officers
+        .perks
         .iter()
         .copied()
-        .filter(|officer| {
+        .filter(|perk| {
             mode.economy
-                .advance_team(*officer)
+                .advance_team(*perk)
                 .is_some_and(|team| team.kind == OpeningKind::Officer)
         })
         .collect();
     if let [first, second, ..] = opening_specialists[..] {
-        let first_name = mode.rules.specialist_key(first).unwrap_or("?");
-        let second_name = mode.rules.specialist_key(second).unwrap_or("?");
+        let first_name = mode.rules.perk_key(first).unwrap_or("?");
+        let second_name = mode.rules.perk_key(second).unwrap_or("?");
         return Err(format!(
             "side holds opening specialists {first_name} ({first}) and {second_name} ({second}): a side picks one opening"
         ));
     }
-    let slots = mode.economy.equipment_slots(&side.officers);
+    let slots = mode.economy.equipment_slots(&side.perks, &side.variants);
     for unit in side.active_units() {
         if unit.equipments.len() > slots {
             return Err(format!(
@@ -747,7 +763,7 @@ pub fn standalone_is_round_opening(mode: &StandardMode, state: &StandaloneState)
     match &state.body {
         StandaloneBody::Opening(opening) => [&opening.blue, &opening.red].into_iter().all(|side| {
             side.supply.is_none()
-                && side.officers.is_empty()
+                && side.perks.is_empty()
                 && side.shop.is_none()
                 && side.reinforce_chosen.is_none()
         }),
@@ -803,7 +819,7 @@ pub fn standalone_from_match_round(
                     offers: side.opening.offers.clone(),
                     constructions: side.constructions.clone(),
                     supply: None,
-                    officers: Vec::new(),
+                    perks: Vec::new(),
                     shop: None,
                     reinforce_chosen: None,
                 })

@@ -24,7 +24,9 @@ sides:
     - {name: ion_blast, positions: [{x: 119, y: -339}, {x: -8, y: -211}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, attack_enhancement, cost_control_specialist, enhanced_range, extended_range_fortress]
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, attack_enhancement, cost_control_specialist, enhanced_range]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:

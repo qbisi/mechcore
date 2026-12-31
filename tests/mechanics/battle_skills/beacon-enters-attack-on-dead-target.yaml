@@ -11,7 +11,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, advanced_targeting_system, defense_enhancement_ii, extended_range_arclight]
+    modifiers: [advanced_missile_device, advanced_targeting_system, defense_enhancement_ii]
+    variants:
+      arclight: [extended_range]
     techs:
       arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
     units:
@@ -26,7 +28,9 @@ sides:
     - {name: missile_strike, positions: [{x: 150, y: 175}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, attack_enhancement_ii, enhanced_range, high_mobility, mass_produced_melting_point]
+    modifiers: [advanced_offensive_tactics, attack_enhancement_ii, enhanced_range, high_mobility]
+    variants:
+      melting_point: [mass_produced]
     techs:
       melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
     units:

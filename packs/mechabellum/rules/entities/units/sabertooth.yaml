@@ -126,3 +126,20 @@ technologies:
       delivery: main
       splash_radius: 3
       damage: [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 18000]
+variants:
+  extended_range:
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.4, damage_rate: -0.2, attack_range_add: 30}
+  improved:
+    supply: 0
+    economy:
+      unit_supply: 50
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.2, attack_interval_add: -0.9}
+  mass_produced:
+    supply: 0
+    economy:
+      unit_supply: -100
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.4, damage_rate: -0.4}

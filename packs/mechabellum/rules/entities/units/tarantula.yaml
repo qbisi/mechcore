@@ -99,3 +99,14 @@ technologies:
           offsets:
             - {x: 20, y: 40}
             - {x: -20, y: 40}
+variants:
+  elite:
+    supply: 0
+    economy:
+      shop_unit_level: 2
+  improved:
+    supply: 0
+    economy:
+      unit_supply: 50
+    effects:
+      - {type: stat_modifiers, move_speed_add: 3, splash_range_add: 4}

@@ -655,7 +655,7 @@ equipments:
     name: "Tank Production Line"
   vanguard_module:
     name: "Vanguard Module"
-specialists:
+perks:
   additional_deployment_slot:
     name: "Additional Deployment Slot"
   advanced_defensive_tactics:
@@ -672,24 +672,8 @@ specialists:
     name: "Advanced Targeting System"
   aerial_specialist:
     name: "Aerial Specialist"
-  assault_fang:
-    name: "Assault Fang"
-  assault_fortress:
-    name: "Assault Fortress"
-  assault_melting_point:
-    name: "Assault Melting Point"
-  assault_raiden:
-    name: "Assault Raiden"
-  assault_scorpion:
-    name: "Assault Scorpion"
-  assault_stormcaller:
-    name: "Assault Stormcaller"
-  assault_vulcan:
-    name: "Assault Vulcan"
   basic_equipment_specialist:
     name: "Basic Equipment Specialist"
-  berserk_rhino:
-    name: "Berserk Rhino"
   cost_control_specialist:
     name: "Cost Control Specialist"
   efficient_giant_manufacturing:
@@ -698,132 +682,24 @@ specialists:
     name: "Efficient Light Manufacturing"
   efficient_tech_research:
     name: "Efficient Tech Research"
-  elite_arclight:
-    name: "Elite Arclight"
-  elite_crawler:
-    name: "Elite Crawler"
-  elite_fang:
-    name: "Elite Fang"
-  elite_hacker:
-    name: "Elite Hacker"
-  elite_marksman:
-    name: "Elite Marksman"
-  elite_mustang:
-    name: "Elite Mustang"
-  elite_phoenix:
-    name: "Elite Phoenix"
-  elite_rhino:
-    name: "Elite Rhino"
-  elite_sledgehammer:
-    name: "Elite Sledgehammer"
   elite_specialist:
     name: "Elite Specialist"
-  elite_steel_ball:
-    name: "Elite Steel Ball"
-  elite_stormcaller:
-    name: "Elite Stormcaller"
-  elite_tarantula:
-    name: "Elite Tarantula"
-  elite_wasp:
-    name: "Elite Wasp"
   equipment_expansion:
     name: "Equipment Expansion"
-  extended_range_arclight:
-    name: "Extended Range Arclight"
-  extended_range_fortress:
-    name: "Extended Range Fortress"
-  extended_range_marksman:
-    name: "Extended Range Marksman"
-  extended_range_phantom_ray:
-    name: "Extended Range Phantom Ray"
-  extended_range_phoenix:
-    name: "Extended Range Phoenix"
-  extended_range_sabertooth:
-    name: "Extended Range Sabertooth"
-  extended_range_sledgehammer:
-    name: "Extended Range Sledgehammer"
-  extended_range_stormcaller:
-    name: "Extended Range Stormcaller"
-  extended_range_vulcan:
-    name: "Extended Range Vulcan"
-  extended_range_war_factory:
-    name: "Extended Range War Factory"
   fire_badger_specialist:
     name: "Fire Badger Specialist"
-  fortified_arclight:
-    name: "Fortified Arclight"
-  fortified_farseer:
-    name: "Fortified Farseer"
-  fortified_hacker:
-    name: "Fortified Hacker"
-  fortified_mustang:
-    name: "Fortified Mustang"
-  fortified_overlord:
-    name: "Fortified Overlord"
   fortified_specialist:
     name: "Fortified Specialist"
   giant_specialist:
     name: "Giant Specialist"
-  improved_fortress:
-    name: "Improved Fortress"
-  improved_melting_point:
-    name: "Improved Melting Point"
-  improved_overlord:
-    name: "Improved Overlord"
-  improved_phoenix:
-    name: "Improved Phoenix"
-  improved_sabertooth:
-    name: "Improved Sabertooth"
-  improved_sandworm:
-    name: "Improved Sandworm"
-  improved_scorpion:
-    name: "Improved Scorpion"
-  improved_sledgehammer:
-    name: "Improved Sledgehammer"
-  improved_steel_ball:
-    name: "Improved Steel Ball"
-  improved_tarantula:
-    name: "Improved Tarantula"
-  improved_void_eye:
-    name: "Improved Void Eye"
-  improved_war_factory:
-    name: "Improved War Factory"
-  improved_wasp:
-    name: "Improved Wasp"
-  improved_wraith:
-    name: "Improved Wraith"
   marksman_specialist:
     name: "Marksman Specialist"
-  mass_produced_farseer:
-    name: "Mass-Produced Farseer"
   mass_produced_fire_control_system:
     name: "Mass-Produced Fire Control System"
-  mass_produced_fortress:
-    name: "Mass-Produced Fortress"
   mass_produced_heavy_armor:
     name: "Mass-Produced Heavy Armor"
   mass_produced_laser_sight:
     name: "Mass-Produced Laser Sight"
-  mass_produced_melting_point:
-    name: "Mass-Produced Melting Point"
-  mass_produced_overlord:
-    name: "Mass-Produced Overlord"
-  mass_produced_phoenix:
-    name: "Mass-Produced Phoenix"
-  mass_produced_rhino:
-    name: "Mass-Produced Rhino"
-  mass_produced_sabertooth:
-    name: "Mass-Produced Sabertooth"
-  mass_produced_sandworm:
-    name: "Mass-Produced Sandworm"
-  mass_produced_scorpion:
-    name: "Mass-Produced Scorpion"
-  mass_produced_sledgehammer:
-    name: "Mass-Produced Sledgehammer"
-  mass_produced_wasp:
-    name: "Mass-Produced Wasp"
-  mass_produced_wraith:
-    name: "Mass-Produced Wraith"
   mining_outpost:
     name: "Mining Outpost"
   missile_specialist:
@@ -836,26 +712,8 @@ specialists:
     name: "Rhino Specialist"
   sabertooth_specialist:
     name: "Sabertooth Specialist"
-  smart_arclight:
-    name: "Smart Arclight"
-  smart_marksman:
-    name: "Smart Marksman"
   speed_specialist:
     name: "Speed Specialist"
-  strike_hound:
-    name: "Strike Hound"
-  subsidized_arclight:
-    name: "Subsidized Arclight"
-  subsidized_crawler:
-    name: "Subsidized Crawler"
-  subsidized_marksman:
-    name: "Subsidized Marksman"
-  subsidized_mustang:
-    name: "Subsidized Mustang"
-  subsidized_steel_ball:
-    name: "Subsidized Steel Ball"
-  subsidized_stormcaller:
-    name: "Subsidized Stormcaller"
   super_supply_enhancement:
     name: "Super Supply Enhancement"
   supply_enhancement:
@@ -866,6 +724,176 @@ specialists:
     name: "Training Specialist"
   typhoon_specialist:
     name: "Typhoon Specialist"
+variants:
+  arclight:
+    elite:
+      name: "Elite Arclight"
+    extended_range:
+      name: "Extended Range Arclight"
+    fortified:
+      name: "Fortified Arclight"
+    smart:
+      name: "Smart Arclight"
+    subsidized:
+      name: "Subsidized Arclight"
+  crawler:
+    elite:
+      name: "Elite Crawler"
+    subsidized:
+      name: "Subsidized Crawler"
+  fang:
+    assault:
+      name: "Assault Fang"
+    elite:
+      name: "Elite Fang"
+  farseer:
+    fortified:
+      name: "Fortified Farseer"
+    mass_produced:
+      name: "Mass-Produced Farseer"
+  fortress:
+    assault:
+      name: "Assault Fortress"
+    extended_range:
+      name: "Extended Range Fortress"
+    improved:
+      name: "Improved Fortress"
+    mass_produced:
+      name: "Mass-Produced Fortress"
+  hacker:
+    elite:
+      name: "Elite Hacker"
+    fortified:
+      name: "Fortified Hacker"
+  hound:
+    strike:
+      name: "Strike Hound"
+  marksman:
+    elite:
+      name: "Elite Marksman"
+    extended_range:
+      name: "Extended Range Marksman"
+    smart:
+      name: "Smart Marksman"
+    subsidized:
+      name: "Subsidized Marksman"
+  melting_point:
+    assault:
+      name: "Assault Melting Point"
+    improved:
+      name: "Improved Melting Point"
+    mass_produced:
+      name: "Mass-Produced Melting Point"
+  mustang:
+    elite:
+      name: "Elite Mustang"
+    fortified:
+      name: "Fortified Mustang"
+    subsidized:
+      name: "Subsidized Mustang"
+  overlord:
+    fortified:
+      name: "Fortified Overlord"
+    improved:
+      name: "Improved Overlord"
+    mass_produced:
+      name: "Mass-Produced Overlord"
+  phantom_ray:
+    extended_range:
+      name: "Extended Range Phantom Ray"
+  phoenix:
+    elite:
+      name: "Elite Phoenix"
+    extended_range:
+      name: "Extended Range Phoenix"
+    improved:
+      name: "Improved Phoenix"
+    mass_produced:
+      name: "Mass-Produced Phoenix"
+  raiden:
+    assault:
+      name: "Assault Raiden"
+  rhino:
+    berserk:
+      name: "Berserk Rhino"
+    elite:
+      name: "Elite Rhino"
+    mass_produced:
+      name: "Mass-Produced Rhino"
+  sabertooth:
+    extended_range:
+      name: "Extended Range Sabertooth"
+    improved:
+      name: "Improved Sabertooth"
+    mass_produced:
+      name: "Mass-Produced Sabertooth"
+  sandworm:
+    improved:
+      name: "Improved Sandworm"
+    mass_produced:
+      name: "Mass-Produced Sandworm"
+  scorpion:
+    assault:
+      name: "Assault Scorpion"
+    improved:
+      name: "Improved Scorpion"
+    mass_produced:
+      name: "Mass-Produced Scorpion"
+  sledgehammer:
+    elite:
+      name: "Elite Sledgehammer"
+    extended_range:
+      name: "Extended Range Sledgehammer"
+    improved:
+      name: "Improved Sledgehammer"
+    mass_produced:
+      name: "Mass-Produced Sledgehammer"
+  steel_ball:
+    elite:
+      name: "Elite Steel Ball"
+    improved:
+      name: "Improved Steel Ball"
+    subsidized:
+      name: "Subsidized Steel Ball"
+  stormcaller:
+    assault:
+      name: "Assault Stormcaller"
+    elite:
+      name: "Elite Stormcaller"
+    extended_range:
+      name: "Extended Range Stormcaller"
+    subsidized:
+      name: "Subsidized Stormcaller"
+  tarantula:
+    elite:
+      name: "Elite Tarantula"
+    improved:
+      name: "Improved Tarantula"
+  void_eye:
+    improved:
+      name: "Improved Void Eye"
+  vulcan:
+    assault:
+      name: "Assault Vulcan"
+    extended_range:
+      name: "Extended Range Vulcan"
+  war_factory:
+    extended_range:
+      name: "Extended Range War Factory"
+    improved:
+      name: "Improved War Factory"
+  wasp:
+    elite:
+      name: "Elite Wasp"
+    improved:
+      name: "Improved Wasp"
+    mass_produced:
+      name: "Mass-Produced Wasp"
+  wraith:
+    improved:
+      name: "Improved Wraith"
+    mass_produced:
+      name: "Mass-Produced Wraith"
 tactics:
   acid_blast:
     name: "Acid Blast"

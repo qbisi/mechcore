@@ -22,7 +22,9 @@ sides:
     - {name: lightning_storm, positions: [{x: 95, y: -200}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, assault_raiden, defense_enhancement, high_mobility, speed_specialist]
+    modifiers: [advanced_missile_device, defense_enhancement, high_mobility, speed_specialist]
+    variants:
+      raiden: [assault]
     techs:
       raiden: [range_enhancement]
     units:

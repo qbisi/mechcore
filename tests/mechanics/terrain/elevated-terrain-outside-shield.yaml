@@ -13,7 +13,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, advanced_shield_device, assault_vulcan, defense_enhancement, enhanced_range, high_mobility]
+    modifiers: [advanced_power_system, advanced_shield_device, defense_enhancement, enhanced_range, high_mobility]
+    variants:
+      vulcan: [assault]
     techs:
       vulcan: [incendiary_bomb, best_partner, armor_enhancement, range_enhancement, scorching_fire, sticky_oil_bomb, ignite]
     units:
@@ -27,7 +29,9 @@ sides:
     - {name: incendiary_bomb, positions: [{x: 145, y: 70}, {x: 138, y: -69}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, attack_enhancement_ii, extended_range_arclight]
+    modifiers: [advanced_shield_device, attack_enhancement_ii]
+    variants:
+      arclight: [extended_range]
     units:
     - {name: arclight, index: 0, position: {x: -110, y: -60}, level: 7, exp: 2361/4722, equipments: [explosive_ammo]}
     - {name: marksman, index: 1, position: {x: -270, y: -150}, level: 3, source: delivered}

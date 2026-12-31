@@ -1,5 +1,0 @@
-opening_core_hp: 100
-economy:
-  round_supply: 100
-effects:
-  - {type: stat_modifiers, max_life_rate: -0.11, damage_rate: -0.11}

@@ -661,17 +661,14 @@ fn root_mode_and_entity_overlays_are_merged_by_slug() {
         tmp.path(),
         "entity",
         &ref_overlay_manifest("entity"),
-        &[(
-            "rules/entities/specialists/test_card.yaml",
-            "card:\n  supply: 23\n",
-        )],
+        &[("rules/entities/perks/test_card.yaml", "supply: 23\n")],
     );
     let pack = ModPack::load_with_overlays(sandbox_dir(), &[mode, entity]).unwrap();
     assert_eq!(
         pack.rules.modes["standard_1v1"].economy.reinforce_decline,
         71
     );
-    assert_eq!(pack.rules.specialists["test_card"].card.unwrap().supply, 23);
+    assert_eq!(pack.rules.perks["test_card"].supply, Some(23));
 }
 
 #[test]
@@ -679,6 +676,11 @@ fn rejects_retired_paths_and_unknown_mode_driver() {
     for (path, body, token) in [
         ("rules/tactics/powers.json", "{}", "obsolete"),
         ("rules/tactics/powers.yaml", "{}", "obsolete"),
+        (
+            "rules/entities/specialists/legacy_spec.yaml",
+            "supply: 0\n",
+            "obsolete entities/specialists/",
+        ),
         ("rules/modes/duel/mode.yaml", "{}", "pack root"),
         (
             "modes/standard_1v1/mode.yaml",
@@ -766,12 +768,12 @@ fn overlay_deleting_referenced_entities_fails_closed() {
             "reinforcement card \"vital_core\" does not exist",
         ),
         (
-            "rules/entities/specialists/supply_officer.yaml",
+            "rules/entities/perks/supply_officer.yaml",
             "null",
-            "unknown specialist \"supply_officer\"",
+            "unknown perk \"supply_officer\"",
         ),
         (
-            "rules/entities/specialists/tactical_officer.yaml",
+            "rules/entities/perks/tactical_officer.yaml",
             "null",
             "reinforcement card \"tactical_officer\" does not exist",
         ),

@@ -25,7 +25,9 @@ sides:
     - {name: mobile_beacon_card, positions: [{x: 5, y: -150}, {x: -97, y: 21}, {x: 4, y: 193}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, defense_enhancement_ii, fortified_specialist, high_mobility, mass_produced_melting_point, quick_teleport]
+    modifiers: [advanced_shield_device, defense_enhancement_ii, fortified_specialist, high_mobility, quick_teleport]
+    variants:
+      melting_point: [mass_produced]
     techs:
       melting_point: [energy_diffraction]
     units:

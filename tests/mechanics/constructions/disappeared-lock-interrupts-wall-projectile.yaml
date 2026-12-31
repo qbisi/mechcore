@@ -12,7 +12,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, advanced_targeting_system, attack_enhancement_ii, enhanced_range, fortified_specialist, high_mobility, improved_overlord]
+    modifiers: [advanced_shield_device, advanced_targeting_system, attack_enhancement_ii, enhanced_range, fortified_specialist, high_mobility]
+    variants:
+      overlord: [improved]
     units:
     - {name: overlord, index: 0, position: {x: -185, y: -55}, level: 5, exp: 9118/9118, equipments: [basic_fire_control_system]}
     - {name: wraith, index: 1, position: {x: -255, y: -95}, level: 4, source: joined}
@@ -22,7 +24,9 @@ sides:
     - {name: vulcans_descent, positions: [{x: 15, y: -225}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, aerial_specialist, attack_enhancement, extended_range_phantom_ray, high_mobility]
+    modifiers: [advanced_missile_device, aerial_specialist, attack_enhancement, high_mobility]
+    variants:
+      phantom_ray: [extended_range]
     techs:
       phantom_ray: [energy_shield, high_explosive_ammo, burst_mode, armor_enhancement, ground_targeting, stealth_cloak, range_enhancement, sticky_oil_bomb]
     units:

@@ -11,7 +11,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, advanced_targeting_system, defense_enhancement, mass_produced_sabertooth]
+    modifiers: [advanced_power_system, advanced_targeting_system, defense_enhancement]
+    variants:
+      sabertooth: [mass_produced]
     techs:
       sabertooth: [missile_interceptor]
     units:
@@ -22,7 +24,9 @@ sides:
     - {name: vulcans_descent, positions: [{x: -200, y: -95}]}
   south:
     team: blue
-    modifiers: [advanced_targeting_system, advanced_targeting_system, assault_fang, enhanced_range, high_mobility]
+    modifiers: [advanced_targeting_system, advanced_targeting_system, enhanced_range, high_mobility]
+    variants:
+      fang: [assault]
     techs:
       fang: [ignite]
     units:

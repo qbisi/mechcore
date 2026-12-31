@@ -41,7 +41,8 @@ sides:
     - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   south:
     team: blue
-    modifiers: [fortified_mustang]
+    variants:
+      mustang: [fortified]
     techs:
       mustang: [armor_piercing_bullets]
     units:

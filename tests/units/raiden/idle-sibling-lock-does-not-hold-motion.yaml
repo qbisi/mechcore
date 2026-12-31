@@ -13,7 +13,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, berserk_rhino, defense_enhancement_ii, high_mobility, quick_teleport]
+    modifiers: [advanced_offensive_tactics, defense_enhancement_ii, high_mobility, quick_teleport]
+    variants:
+      rhino: [berserk]
     techs:
       rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
     units:

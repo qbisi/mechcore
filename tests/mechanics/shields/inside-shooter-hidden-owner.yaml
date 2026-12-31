@@ -13,7 +13,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, attack_enhancement, mass_produced_sandworm, speed_specialist]
+    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, attack_enhancement, speed_specialist]
+    variants:
+      sandworm: [mass_produced]
     techs:
       sandworm: [replicate]
     units:

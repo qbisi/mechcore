@@ -25,7 +25,9 @@ sides:
     - {name: ion_blast, positions: [{x: -170, y: -285}, {x: -4, y: -214}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, advanced_targeting_system, assault_stormcaller, defense_enhancement_ii, speed_specialist]
+    modifiers: [advanced_power_system, advanced_targeting_system, defense_enhancement_ii, speed_specialist]
+    variants:
+      stormcaller: [assault]
     techs:
       stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
     units:

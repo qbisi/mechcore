@@ -75,7 +75,7 @@ red: []
 状态在**每执行一条决策后**均须保持良定义：对位置 $S$ 依次应用每条决策必须能够推导出合法中间态（这也是逐动作校验比回合端到端对比更严格的原因）。同时，以下四项规则不体现在动作名中，却直接决定转移结果：
 
 1. **确定性落点与分配器占位**：开局先遣队、增援小队卡牌及军官按周期交付的小队，均以地图主部署区中心为基准按确定性顺序在 10 米对齐网格上寻找首个无碰撞空位落盘，并依次占用 `next_index.unit`。若忽略军官在回合开启时的前置交付，后续所有购买与回收的 `index` 均会错位。
-2. **军官的延迟交付与多重集叠加**：军官不一定在获取当回合交付物资，其小队、战场技能或装备分别在 `active_round` 发放，单位则在 `unlock_round` 进入商店；`officers` 列表按多重集存储，可重复获取并叠加。
+2. **Perk 的延迟交付与多重集叠加**：全局 Perk 不一定在获取当回合交付物资，其小队、战场技能或装备分别在 `active_round` / 指定回合发放，单位则在 `unlock_round` 进入商店；`perks` 列表按多重集存储，可重复获取并叠加；`variants` 按所属单位分组存储，同一改型不可重复获取。
 3. **蓝图链替换**：高阶连锁蓝图激活时直接替换 `blueprints` 中同链前驱条目。
 4. **回合次数限额与核心/经验特殊入口**：商店每回合存在购买、解锁与装置部署次数限额（其中能源塔技能 `3` 与军官 `10004` 各永久或本回合增加 1 次购买机会；`10004` 作为军官会持续至后续回合）。`reactor_core` 仅在开局决策按 `core_modify` 移动一次；`units[].exp` 仅在升级清空、或被 `intensive_training` 填满时由决策改动。
 
@@ -104,7 +104,7 @@ red: []
 
 - 仅在头文件 `reinforce: true` 且该回合存在 `reinforce_offers`（普通回合第 2 回合起）时合法；当 `reinforce: false` 或第 1 回合出现此动作时直接拒绝。
 - 必须在除 `concede` 外的首条决策执行，每回合最多一次；`index` 与 `name` 必须同时匹配 `reinforce_offers` 对应槽位（卡牌名或末尾的 `refund_<amount>` 拒绝项）。
-- 效果：写入 `reinforce_choice`；拿取卡牌时按卡牌价格扣补给（叠加军官即时返利），分别向 `officers`、`battle_skills`、`equipments` 发放对象或向棋盘与 `unlocked_units` 发放小队；选择末尾拒绝项则按该回合发牌给出的退款额（由规则包地图或单位增援配置决定，负 `cost` 计为补给收入）增加 `supply`。
+- 效果：写入 `reinforce_choice`；拿取卡牌时按卡牌价格扣补给（叠加 Perk / 改型即时返利），分别向 `perks`、`variants`、`battle_skills`、`equipments` 发放对象或向棋盘与 `unlocked_units` 发放小队；选择末尾拒绝项则按该回合发牌给出的退款额（由规则包地图或单位增援配置决定，负 `cost` 计为补给收入）增加 `supply`。
 
 ### 2. 商店、编队与科技
 
@@ -192,7 +192,7 @@ stock(R+1) = stock(R) + 本回合增援卡获得 + 本回合军官交付 + 回�
 ```
 
 - 激活 `blueprints` 中的一项研发中心蓝图并扣除费用；若提供战场技能则同步写入 `battle_skills`。不可重复激活，连锁蓝图须先激活前驱，且二阶激活后会替换一阶条目。
-- 文档特意区分状态层的 `blueprints` 与投影到 `layout` 中的 `officers`（见 [state.md](state.md)）。
+- 文档特意区分状态层的 `blueprints` 与投影到 `layout` 中的 `modifiers`（见 [state.md](state.md)）。
 
 #### `active_energy_tower_skill`
 

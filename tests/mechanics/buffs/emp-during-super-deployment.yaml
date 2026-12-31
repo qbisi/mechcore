@@ -8,7 +8,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [attack_enhancement_ii, mass_produced_melting_point, quick_teleport]
+    modifiers: [attack_enhancement_ii, quick_teleport]
+    variants:
+      melting_point: [mass_produced]
     techs:
       melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
     units:
@@ -19,7 +21,9 @@ sides:
     - {name: electromagnetic_blast, positions: [{x: 280, y: 215}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, advanced_targeting_system, defense_enhancement_ii, enhanced_range, high_mobility, mass_produced_melting_point]
+    modifiers: [advanced_shield_device, advanced_targeting_system, defense_enhancement_ii, enhanced_range, high_mobility]
+    variants:
+      melting_point: [mass_produced]
     techs:
       melting_point: [energy_diffraction]
     units:

@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, defense_enhancement, extended_range_phantom_ray, high_mobility]
+    modifiers: [advanced_power_system, defense_enhancement, high_mobility]
+    variants:
+      phantom_ray: [extended_range]
     techs:
       phantom_ray: [energy_shield, high_explosive_ammo, burst_mode, armor_enhancement, ground_targeting, stealth_cloak, range_enhancement, sticky_oil_bomb]
     units:
@@ -23,7 +25,9 @@ sides:
     - {name: mobilize_battleship, positions: [{x: 290, y: 40}]}
   south:
     team: blue
-    modifiers: [advanced_targeting_system, attack_enhancement_ii, extended_range_arclight]
+    modifiers: [advanced_targeting_system, attack_enhancement_ii]
+    variants:
+      arclight: [extended_range]
     techs:
       arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
     units:

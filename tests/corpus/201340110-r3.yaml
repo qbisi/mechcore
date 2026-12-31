@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [attack_enhancement, mass_produced_wraith]
+    modifiers: [attack_enhancement]
+    variants:
+      wraith: [mass_produced]
     units:
     - {name: vortex, index: 0, position: {x: 150, y: -70}, exp: 302/750}
     - {name: vortex, index: 1, position: {x: 170, y: -70}, exp: 203/750}

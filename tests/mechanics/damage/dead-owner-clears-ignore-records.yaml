@@ -27,7 +27,9 @@ sides:
     - {name: photon_emission, positions: [{x: -210, y: -195}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, assault_melting_point, attack_enhancement, high_mobility, quick_teleport]
+    modifiers: [advanced_shield_device, attack_enhancement, high_mobility, quick_teleport]
+    variants:
+      melting_point: [assault]
     units:
     - {name: rhino, index: 0, position: {x: -255, y: -165}, level: 2, source: delivered}
     - {name: melting_point, index: 1, position: {x: -330, y: 40}, level: 7, equipments: [mustang_production_line], travelling: true, source: joined}

@@ -12,7 +12,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, advanced_power_system, enhanced_range, fortified_farseer]
+    modifiers: [advanced_offensive_tactics, advanced_power_system, enhanced_range]
+    variants:
+      farseer: [fortified]
     techs:
       farseer: [range_enhancement]
     units:
@@ -25,7 +27,9 @@ sides:
     - {name: underground_threat, positions: [{x: 80, y: -5}]}
   south:
     team: blue
-    modifiers: [attack_enhancement, improved_phoenix]
+    modifiers: [attack_enhancement]
+    variants:
+      phoenix: [improved]
     units:
     - {name: phoenix, index: 0, position: {x: 310, y: 60}, level: 2, exp: 1464/2929, equipments: [haste_module]}
     - {name: sabertooth, index: 1, position: {x: 65, y: -45}, source: delivered}

@@ -1,6 +1,0 @@
-card:
-  supply: 0
-filter:
-  units: [stormcaller]
-effects:
-  - {type: stat_modifiers, max_life_rate: 3, move_speed_add: 5, attack_range_add: -30}

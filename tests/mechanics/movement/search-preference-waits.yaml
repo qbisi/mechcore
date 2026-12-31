@@ -12,7 +12,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_targeting_system, attack_enhancement_ii, improved_wasp]
+    modifiers: [advanced_targeting_system, attack_enhancement_ii]
+    variants:
+      wasp: [improved]
     techs:
       wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
     units:

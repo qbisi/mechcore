@@ -11,7 +11,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, aerial_specialist, defense_enhancement, high_mobility, mass_produced_scorpion]
+    modifiers: [advanced_power_system, aerial_specialist, defense_enhancement, high_mobility]
+    variants:
+      scorpion: [mass_produced]
     techs:
       scorpion: [doubleshot, field_maintenance, armor_enhancement, siege_mode, range_enhancement, convergent_fire, acid_attack]
     units:
@@ -23,7 +25,9 @@ sides:
     - {name: electromagnetic_blast, positions: [{x: -35, y: 85}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, enhanced_range, mass_produced_sandworm, speed_specialist]
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, enhanced_range, speed_specialist]
+    variants:
+      sandworm: [mass_produced]
     techs:
       sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
     units:

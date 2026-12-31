@@ -9,7 +9,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, advanced_power_system, high_mobility, mass_produced_wasp]
+    modifiers: [advanced_missile_device, advanced_power_system, high_mobility]
+    variants:
+      wasp: [mass_produced]
     techs:
       wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
     units:

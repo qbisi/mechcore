@@ -21,7 +21,9 @@ sides:
     - {name: electromagnetic_blast, positions: [{x: 60, y: 245}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, advanced_shield_device, defense_enhancement, fortified_hacker, high_mobility, speed_specialist]
+    modifiers: [advanced_power_system, advanced_shield_device, defense_enhancement, high_mobility, speed_specialist]
+    variants:
+      hacker: [fortified]
     techs:
       hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
     units:

@@ -11,7 +11,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_targeting_system, enhanced_range, extended_range_fortress, high_mobility, quick_teleport]
+    modifiers: [advanced_targeting_system, enhanced_range, high_mobility, quick_teleport]
+    variants:
+      fortress: [extended_range]
     units:
     - {name: typhoon, index: 0, position: {x: 180, y: -160}, source: delivered}
     - {name: fortress, index: 1, position: {x: 330, y: 80}, level: 8, rotated: true, equipments: [explosive_ammo], travelling: true, source: joined}
@@ -25,7 +27,9 @@ sides:
     - {name: orbital_bombardment, positions: [{x: -205, y: 115}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement, enhanced_range, high_mobility, mass_produced_overlord]
+    modifiers: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement, enhanced_range, high_mobility]
+    variants:
+      overlord: [mass_produced]
     techs:
       overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
     units:

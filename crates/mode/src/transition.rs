@@ -157,7 +157,7 @@ pub fn technology_price(economy: &Economy, state: &SideState, tech: i32) -> Opti
             .count(),
     )
     .ok()?;
-    Purse::new(economy, &state.officers).technology(tech, unit, count)
+    Purse::new(economy, &state.perks, &state.variants).technology(tech, unit, count)
 }
 
 /// [`step`], told where the formations a decision hands out arrive.
@@ -313,7 +313,7 @@ fn step_placing_inner(
             // it an effect: the list is what the side holds, and only the
             // supply it hands over comes from the effects table.
             match economy.card_kind(*card) {
-                Some(CardKind::Officer) => {
+                Some(CardKind::Perk) => {
                     if let Some(officer) = economy.officer(*card) {
                         apply_acquire_grants(mode, &mut next, officer, placement, granted)?;
                         if officer.shop_buy_count != 0 {
@@ -321,8 +321,21 @@ fn step_placing_inner(
                                 (next.shop.buys_remaining + officer.shop_buy_count).max(0);
                         }
                     }
-                    next.officers.push(*card);
-                    next.officers.sort_unstable();
+                    next.perks.push(*card);
+                    next.perks.sort_unstable();
+                }
+                Some(CardKind::Variant) => {
+                    if next.variants.contains(card) {
+                        return Err(Unsettled::Refused("side already holds this unit variant"));
+                    }
+                    if let Some(officer) = economy.officer(*card)
+                        && officer.shop_buy_count != 0
+                    {
+                        next.shop.buys_remaining =
+                            (next.shop.buys_remaining + officer.shop_buy_count).max(0);
+                    }
+                    next.variants.push(*card);
+                    next.variants.sort_unstable();
                 }
                 Some(CardKind::CommanderSkill) => panel_add(economy, &mut next, *card)?,
                 Some(CardKind::Equipment) => {
@@ -366,8 +379,8 @@ fn step_placing_inner(
             // The team delivers nothing now. Its squads and the shop rows they
             // unlock arrive when the first deployment round opens, which is
             // not a decision and so not a step.
-            next.officers.push(*specialist);
-            next.officers.sort_unstable();
+            next.perks.push(*specialist);
+            next.perks.sort_unstable();
         }
         Action::BuyUnit {
             unit,
@@ -545,7 +558,7 @@ fn step_placing_inner(
                 .iter()
                 .position(|id| *id == *equipment)
                 .ok_or(Unsettled::Missing("equipment"))?;
-            let slots = economy.equipment_slots(&next.officers);
+            let slots = economy.equipment_slots(&next.perks, &next.variants);
             let formation = formation_mut(&mut next, *index)?;
             if formation.equipments.len() >= slots {
                 return Err(Unsettled::Refused(
@@ -826,7 +839,7 @@ fn recover_formation(
     index: i32,
 ) -> Result<(), Unsettled> {
     let economy = &mode.economy;
-    let purse = Purse::new(economy, &next.officers);
+    let purse = Purse::new(economy, &next.perks, &next.variants);
     let entry = next
         .units
         .iter_mut()
@@ -1207,8 +1220,8 @@ pub(crate) fn open_round_with_spent(
     let economy = &mode.economy;
     let mut next = state.clone();
     reset(mode, &mut next, round, spent)?;
-    for officer in state.officers.clone() {
-        let Some(row) = economy.officer(officer) else {
+    for perk in state.perks.clone() {
+        let Some(row) = economy.officer(perk) else {
             continue;
         };
         for grant in &row.grants {
@@ -1317,9 +1330,8 @@ pub fn player_draws(economy: &Economy, officers: &[i32], round: i32) -> u32 {
 /// match does not write them and a reader sets them this way.
 pub fn open_allowances(mode: &StandardMode, next: &mut SideState) {
     let delta: i32 = next
-        .officers
-        .iter()
-        .map(|&officer| mode.officer_shop_buy_count(officer))
+        .all_modifier_ids()
+        .map(|id| mode.officer_shop_buy_count(id))
         .sum();
     next.shop.buys_remaining = (BUY_COUNT_PER_ROUND + delta).max(0);
     next.shop.unlocks_remaining = UNLOCK_COUNT_PER_ROUND;
@@ -1362,7 +1374,13 @@ fn reset(
         .flat_map(|unit| unit.equipments.iter().copied())
         .map(|id| economy.equipment_round_supply(id))
         .sum();
-    let income = ledger::round_income(economy, round, &next.officers, economy.round_supply());
+    let income = ledger::round_income(
+        economy,
+        round,
+        &next.perks,
+        &next.variants,
+        economy.round_supply(),
+    );
     next.supply += income + worn - owed;
     next.energy_tower_skills.clear();
     next.units.retain(|unit| !unit.recovered);
@@ -1989,12 +2007,14 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
             position: Some(Position { x: 0, y: -160 }),
             rotated: false,
         };
-        for (officers, energy_tower_skills) in
-            [(vec![31_001, 20_032], vec![]), (vec![31_001], vec![4])]
-        {
+        for (perks, variants, energy_tower_skills) in [
+            (vec![20_032], vec![31_001], vec![]),
+            (vec![], vec![31_001], vec![4]),
+        ] {
             let state = SideState {
                 energy_tower_skills,
-                officers,
+                perks,
+                variants,
                 ..solvent()
             };
             let bought = step(mode, &state, &buy).unwrap();
@@ -2002,7 +2022,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
             assert_eq!(bought.units[0].value, Some(100));
         }
         let state = SideState {
-            officers: vec![31_001],
+            variants: vec![31_001],
             ..solvent()
         };
         let bought = step(
@@ -2068,7 +2088,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     fn a_repeatable_officer_card_stacks() {
         let mode = mode();
         let state = SideState {
-            officers: vec![20022],
+            perks: vec![20022],
             ..solvent()
         };
         let taken = Action::ChooseReinforceItem {
@@ -2079,7 +2099,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         let opened = super::open_round(mode, &next, 4, &mut |_, _| None, None).unwrap();
         assert_eq!(opened.reinforce_choice, None);
         let next = fold(mode, &opened, &[taken]).unwrap();
-        assert_eq!(next.officers, vec![20022, 20022, 20022]);
+        assert_eq!(next.perks, vec![20022, 20022, 20022]);
     }
 
     #[test]
@@ -2262,7 +2282,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
                 contraptions_remaining: 0,
             },
             energy_tower_skills: vec![1],
-            officers: vec![EXTRA_DEPLOYMENT_CARD, EXTRA_DEPLOYMENT_CARD],
+            perks: vec![EXTRA_DEPLOYMENT_CARD, EXTRA_DEPLOYMENT_CARD],
             ..SideState::default()
         };
         let opened = super::open_round(mode, &state, 4, &mut |_, _| None, None).unwrap();
@@ -2327,7 +2347,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     fn opening_sources_survive_serialization_and_preserve_movement() {
         let mode = mode();
         let state = SideState {
-            officers: vec![20_029],
+            perks: vec![20_029],
             next_index: NextIndex {
                 unit: 1,
                 ..Default::default()
@@ -2411,7 +2431,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         units[1].equipments = vec![13_030_010];
         let state = SideState {
             supply: 10,
-            officers: vec![10002],
+            perks: vec![10002],
             units,
             energy_tower_skills: vec![1, 3],
             ..SideState::default()
@@ -2434,7 +2454,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         assert_eq!(opened.reactor_core, 4500 - 300 - 600);
         assert_eq!(opened.unlocked_units, [10, 24]);
         assert_eq!(opened.next_index.unit, 5);
-        assert_eq!(opened.officers, [10002]);
+        assert_eq!(opened.perks, [10002]);
         let team: Vec<_> = opened
             .units
             .iter()
@@ -2485,7 +2505,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     fn an_officer_delivers_on_its_own_schedule() {
         let mode = mode();
         let state = SideState {
-            officers: vec![10011],
+            perks: vec![10011],
             ..SideState::default()
         };
         let panel = |round| {
@@ -2518,7 +2538,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
             },
         ];
         let next = fold(mode, &state, &taken).unwrap();
-        assert_eq!(next.officers, vec![10_524]);
+        assert_eq!(next.perks, vec![10_524]);
         assert_eq!(next.equipments, vec![13_030_521; 2]);
         assert_eq!(next.worn_equipment(0), [13_030_521]);
     }
@@ -2527,7 +2547,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     fn an_officer_that_draws_hands_out_one_item_from_the_side_stream() {
         let mode = mode();
         let state = SideState {
-            officers: vec![10_015],
+            perks: vec![10_015],
             ..SideState::default()
         };
         let mut stream = Stream::seeded(846_184_650);
@@ -2537,7 +2557,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
                 .equipments
         };
         assert_eq!(handed(stream, 1), vec![13_030_009]);
-        assert_eq!(super::player_draws(&mode.economy, &state.officers, 1), 1);
+        assert_eq!(super::player_draws(&mode.economy, &state.perks, 1), 1);
         stream.skip(1);
         assert_eq!(handed(stream, 2), vec![13_030_522]);
         let first = super::open_round(
@@ -2846,7 +2866,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         assert_eq!(next.reactor_core, 100);
         assert_eq!(next.units.as_slice(), []);
         assert_eq!(next.next_index.unit, 0);
-        assert_eq!(next.officers, vec![20005]);
+        assert_eq!(next.perks, vec![20005]);
     }
 
     #[test]
@@ -3380,7 +3400,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         let opened = super::open_round(
             mode,
             &SideState {
-                officers: vec![mining_outpost],
+                perks: vec![mining_outpost],
                 ..solvent()
             },
             3,
@@ -3393,7 +3413,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         let clamped = super::open_round(
             mode,
             &SideState {
-                officers: vec![mining_outpost, mining_outpost, mining_outpost],
+                perks: vec![mining_outpost, mining_outpost, mining_outpost],
                 ..solvent()
             },
             3,

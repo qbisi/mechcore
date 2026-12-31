@@ -22,7 +22,8 @@ sides:
     - {name: crawler, index: 0, position: {x: 5, y: -40}, source: joined}
   south:
     team: blue
-    modifiers: [berserk_rhino]
+    variants:
+      rhino: [berserk]
     units:
     - {name: rhino, index: 0, position: {x: 5, y: -145}, source: joined}
 outcome:

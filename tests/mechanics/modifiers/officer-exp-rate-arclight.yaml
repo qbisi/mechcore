@@ -17,7 +17,8 @@ sides:
     - {name: crawler, index: 0, position: {x: 5, y: -40}, source: joined}
   south:
     team: blue
-    modifiers: [smart_arclight]
+    variants:
+      arclight: [smart]
     units:
     - {name: marksman, index: 0, position: {x: -20, y: -150}, source: joined}
     - {name: arclight, index: 1, position: {x: 20, y: -150}, source: joined}

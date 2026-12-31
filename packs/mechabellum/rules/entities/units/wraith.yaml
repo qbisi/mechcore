@@ -113,3 +113,16 @@ technologies:
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
+variants:
+  improved:
+    supply: 0
+    economy:
+      unit_supply: 50
+    effects:
+      - {type: stat_modifiers, damage_rate: 0.3, attack_range_add: 5}
+  mass_produced:
+    supply: 0
+    economy:
+      unit_supply: -100
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.2, damage_rate: -0.2}

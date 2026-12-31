@@ -12,7 +12,9 @@ round: 1
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, enhanced_range, fortified_mustang]
+    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, enhanced_range]
+    variants:
+      mustang: [fortified]
     techs:
       mustang: [culling_rounds]
     units:
@@ -24,7 +26,9 @@ sides:
     - {name: heavy_missile_strike, positions: [{x: 135, y: -275}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, aerial_specialist, defense_enhancement, high_mobility, improved_void_eye]
+    modifiers: [advanced_shield_device, aerial_specialist, defense_enhancement, high_mobility]
+    variants:
+      void_eye: [improved]
     techs:
       void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
     units:

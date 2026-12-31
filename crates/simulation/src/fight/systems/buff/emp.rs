@@ -204,7 +204,12 @@ impl Simulation {
             sources.sort_by_key(|source| source.changes_domain != enabling);
             for source in sources {
                 if enabling {
-                    self.on_behaviors_tech_overlay_boundary(actor_id, source.source_id, true)?;
+                    self.on_behaviors_tech_overlay_boundary(
+                        actor_id,
+                        source.source_kind,
+                        source.source_id,
+                        true,
+                    )?;
                 }
                 for (channel, entry) in source.corrections {
                     {
@@ -244,7 +249,12 @@ impl Simulation {
                     }
                 }
                 if now_disabled {
-                    self.on_behaviors_tech_overlay_boundary(actor_id, source.source_id, false)?;
+                    self.on_behaviors_tech_overlay_boundary(
+                        actor_id,
+                        source.source_kind,
+                        source.source_id,
+                        false,
+                    )?;
                 }
                 self.refresh_unit_life_data(actor_id)?;
                 self.refresh_skill_attack_intervals_for_emp(

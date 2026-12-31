@@ -6,7 +6,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, defense_enhancement, enhanced_range, extended_range_fortress]
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, defense_enhancement, enhanced_range]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:
@@ -21,7 +23,9 @@ sides:
     - {name: electromagnetic_blast, positions: [{x: 205, y: 55}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_power_system, attack_enhancement, fortified_specialist, high_mobility, mass_produced_melting_point]
+    modifiers: [advanced_missile_device, advanced_power_system, attack_enhancement, fortified_specialist, high_mobility]
+    variants:
+      melting_point: [mass_produced]
     techs:
       melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
     units:

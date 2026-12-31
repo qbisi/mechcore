@@ -25,7 +25,9 @@ sides:
     - {name: orbital_bombardment, positions: [{x: -80, y: 305}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, assault_stormcaller, cost_control_specialist, defense_enhancement_ii, high_mobility]
+    modifiers: [advanced_shield_device, cost_control_specialist, defense_enhancement_ii, high_mobility]
+    variants:
+      stormcaller: [assault]
     techs:
       stormcaller: [range_enhancement]
     units:

@@ -22,7 +22,9 @@ sides:
     - {name: shield, index: 0, position: {x: -60, y: -90}}
   south:
     team: blue
-    modifiers: [advanced_shield_device, attack_enhancement_ii, enhanced_range, fortified_mustang, high_mobility, quick_teleport]
+    modifiers: [advanced_shield_device, attack_enhancement_ii, enhanced_range, high_mobility, quick_teleport]
+    variants:
+      mustang: [fortified]
     techs:
       mustang: [culling_rounds]
     units:

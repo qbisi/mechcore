@@ -16,7 +16,8 @@ sides:
     - {name: crawler, index: 1, position: {x: 5, y: -140}, source: joined}
   south:
     team: blue
-    modifiers: [berserk_rhino]
+    variants:
+      rhino: [berserk]
     techs:
       rhino: [whirlwind]
     units:

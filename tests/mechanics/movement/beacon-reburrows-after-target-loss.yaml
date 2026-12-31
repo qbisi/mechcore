@@ -14,7 +14,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, enhanced_range, high_mobility, improved_sandworm]
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, enhanced_range, high_mobility]
+    variants:
+      sandworm: [improved]
     units:
     - {name: sandworm, index: 0, position: {x: 170, y: -180}, level: 9, exp: 6727/13455, rotated: true, equipments: [barrier]}
     - {name: fire_badger, index: 1, position: {x: -165, y: -20}, source: delivered}

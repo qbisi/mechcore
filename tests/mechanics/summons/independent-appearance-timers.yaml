@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement, enhanced_range, extended_range_fortress]
+    modifiers: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement, enhanced_range]
+    variants:
+      fortress: [extended_range]
     units:
     - {name: fortress, index: 0, position: {x: -90, y: -150}, level: 5, exp: 4168/8337, equipments: [mustang_production_line]}
     - {name: rhino, index: 1, position: {x: -5, y: -255}, level: 2, source: delivered}
@@ -21,7 +23,9 @@ sides:
     - {name: incendiary_bomb, positions: [{x: 55, y: -305}, {x: 42, y: -165}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, advanced_targeting_system, attack_enhancement, high_mobility, improved_tarantula, speed_specialist]
+    modifiers: [advanced_power_system, advanced_targeting_system, attack_enhancement, high_mobility, speed_specialist]
+    variants:
+      tarantula: [improved]
     techs:
       tarantula: [high_explosive_ammo, field_maintenance, armor_enhancement, anti_aircraft_ammunition, range_enhancement, mechanical_rage, armor_piercing_bullets, spider_mine]
     units:

@@ -9,7 +9,9 @@ round: 1
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, attack_enhancement, cost_control_specialist, enhanced_range, improved_void_eye]
+    modifiers: [advanced_missile_device, attack_enhancement, cost_control_specialist, enhanced_range]
+    variants:
+      void_eye: [improved]
     techs:
       void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
     units:

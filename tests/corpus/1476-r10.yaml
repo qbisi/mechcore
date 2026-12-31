@@ -38,7 +38,9 @@ sides:
     - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
   south:
     team: blue
-    modifiers: [attack_enhancement, defense_enhancement, mass_produced_overlord]
+    modifiers: [attack_enhancement, defense_enhancement]
+    variants:
+      overlord: [mass_produced]
     techs:
       fortress: [solid_shot]
       steel_ball: [energy_absorption, kinetic_charge]

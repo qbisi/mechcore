@@ -9,7 +9,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, attack_enhancement_ii, enhanced_range, improved_wasp]
+    modifiers: [advanced_power_system, attack_enhancement_ii, enhanced_range]
+    variants:
+      wasp: [improved]
     techs:
       wasp: [jump_drive]
     units:

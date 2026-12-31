@@ -12,7 +12,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, defense_enhancement, enhanced_range, high_mobility, improved_overlord]
+    modifiers: [advanced_shield_device, defense_enhancement, enhanced_range, high_mobility]
+    variants:
+      overlord: [improved]
     techs:
       overlord: [range_enhancement]
     units:

@@ -21,7 +21,9 @@ sides:
     - {name: mobilize_battleship, positions: [{x: -205, y: -280}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, fortified_hacker, high_mobility]
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, high_mobility]
+    variants:
+      hacker: [fortified]
     techs:
       hacker: [electromagnetic_interference]
     units:

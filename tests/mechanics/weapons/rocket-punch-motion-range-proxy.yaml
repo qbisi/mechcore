@@ -11,7 +11,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, attack_enhancement, extended_range_fortress, high_mobility, quick_teleport]
+    modifiers: [advanced_shield_device, attack_enhancement, high_mobility, quick_teleport]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:
@@ -26,7 +28,9 @@ sides:
     - {name: vulcans_descent, positions: [{x: 280, y: 30}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement, cost_control_specialist, high_mobility, mass_produced_sandworm]
+    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement, cost_control_specialist, high_mobility]
+    variants:
+      sandworm: [mass_produced]
     techs:
       sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
     units:

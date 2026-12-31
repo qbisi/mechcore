@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement, high_mobility, mass_produced_sandworm]
+    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement, high_mobility]
+    variants:
+      sandworm: [mass_produced]
     techs:
       sandworm: [anti_aerial]
     units:
@@ -26,7 +28,9 @@ sides:
     - {name: incendiary_bomb, positions: [{x: 170, y: 265}, {x: 268, y: 166}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, attack_enhancement, enhanced_range, fortified_hacker]
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, attack_enhancement, enhanced_range]
+    variants:
+      hacker: [fortified]
     units:
     - {name: hacker, index: 0, position: {x: 335, y: 85}, level: 3, exp: 1995/1995, equipments: [absorption_module]}
     - {name: rhino, index: 1, position: {x: 35, y: -55}, level: 2, source: delivered}

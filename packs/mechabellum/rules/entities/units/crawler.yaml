@@ -80,3 +80,12 @@ technologies:
         params:
           amplify_damage_rate: -0.35
           relieve_distance: 50
+variants:
+  elite:
+    supply: 0
+    economy:
+      shop_unit_level: 5
+  subsidized:
+    supply: 100
+    economy:
+      upgrade_supply: -50

@@ -24,7 +24,9 @@ sides:
     - {name: orbital_bombardment, positions: [{x: -225, y: 210}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, attack_enhancement, berserk_rhino, enhanced_range, fortified_specialist]
+    modifiers: [advanced_defensive_tactics, attack_enhancement, enhanced_range, fortified_specialist]
+    variants:
+      rhino: [berserk]
     techs:
       rhino: [combat_evolvement]
     units:

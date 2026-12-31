@@ -15,7 +15,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [defense_enhancement_ii, enhanced_range, fortified_hacker, high_mobility]
+    modifiers: [defense_enhancement_ii, enhanced_range, high_mobility]
+    variants:
+      hacker: [fortified]
     techs:
       hacker: [multi_control]
     units:

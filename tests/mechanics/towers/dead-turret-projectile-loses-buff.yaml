@@ -28,7 +28,9 @@ sides:
     - {name: missile_strike, positions: [{x: -120, y: 225}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, defense_enhancement_ii, enhanced_range, fortified_specialist, improved_overlord, quick_teleport]
+    modifiers: [advanced_offensive_tactics, defense_enhancement_ii, enhanced_range, fortified_specialist, quick_teleport]
+    variants:
+      overlord: [improved]
     techs:
       overlord: [armor_enhancement]
     units:

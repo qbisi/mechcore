@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, attack_enhancement, fortified_mustang, high_mobility]
+    modifiers: [advanced_power_system, attack_enhancement, high_mobility]
+    variants:
+      mustang: [fortified]
     techs:
       mustang: [armor_piercing_bullets]
     units:
@@ -26,7 +28,9 @@ sides:
     - {name: wasp_swarm, positions: [{x: -265, y: -75}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, defense_enhancement_ii, enhanced_range, quick_teleport, strike_hound]
+    modifiers: [advanced_defensive_tactics, defense_enhancement_ii, enhanced_range, quick_teleport]
+    variants:
+      hound: [strike]
     units:
     - {name: typhoon, index: 0, position: {x: -30, y: -230}, source: delivered}
     - {name: hound, index: 1, position: {x: 340, y: 150}, level: 6, rotated: true, equipments: [amplifying_core], travelling: true, source: joined}

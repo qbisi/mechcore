@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, advanced_power_system, cost_control_specialist, defense_enhancement_ii, improved_void_eye]
+    modifiers: [advanced_offensive_tactics, advanced_power_system, cost_control_specialist, defense_enhancement_ii]
+    variants:
+      void_eye: [improved]
     techs:
       void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
     units:
@@ -20,7 +22,9 @@ sides:
     - {name: electromagnetic_blast, positions: [{x: -155, y: -235}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, aerial_specialist, attack_enhancement, enhanced_range, extended_range_phantom_ray]
+    modifiers: [advanced_offensive_tactics, advanced_shield_device, aerial_specialist, attack_enhancement, enhanced_range]
+    variants:
+      phantom_ray: [extended_range]
     techs:
       phantom_ray: [burst_mode]
     units:

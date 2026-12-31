@@ -150,3 +150,18 @@ technologies:
           frame: parent
           offsets:
             - {x: 0, z: 40}
+variants:
+  extended_range:
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.4, damage_rate: -0.2, attack_range_add: 20}
+  improved:
+    supply: 0
+    economy:
+      unit_supply: 200
+    effects:
+      - type: stat_modifiers
+        max_life_rate: 0.4
+        damage_rate: 0.15
+        attack_range_add: 10
+        attack_interval_add: -0.2

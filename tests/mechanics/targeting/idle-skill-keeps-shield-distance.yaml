@@ -18,7 +18,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, attack_enhancement, enhanced_range, fortified_hacker, quick_teleport, speed_specialist]
+    modifiers: [advanced_missile_device, attack_enhancement, enhanced_range, quick_teleport, speed_specialist]
+    variants:
+      hacker: [fortified]
     techs:
       hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
     units:

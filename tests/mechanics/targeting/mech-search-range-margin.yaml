@@ -9,7 +9,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, assault_fang, defense_enhancement_ii, fortified_specialist, high_mobility, quick_teleport]
+    modifiers: [advanced_shield_device, defense_enhancement_ii, fortified_specialist, high_mobility, quick_teleport]
+    variants:
+      fang: [assault]
     techs:
       fang: [portable_shield, grenade_launcher, range_enhancement, mechanical_rage, armor_piercing_bullets, ignite]
     units:

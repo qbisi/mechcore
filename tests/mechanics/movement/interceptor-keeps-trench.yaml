@@ -13,7 +13,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, assault_melting_point, attack_enhancement_ii]
+    modifiers: [advanced_offensive_tactics, attack_enhancement_ii]
+    variants:
+      melting_point: [assault]
     techs:
       melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
     units:
@@ -26,7 +28,9 @@ sides:
     - {name: wasp_swarm, positions: [{x: 5, y: -30}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, defense_enhancement_ii, enhanced_range, fortified_specialist, high_mobility, improved_sabertooth]
+    modifiers: [advanced_offensive_tactics, defense_enhancement_ii, enhanced_range, fortified_specialist, high_mobility]
+    variants:
+      sabertooth: [improved]
     techs:
       sabertooth: [doubleshot, missile_interceptor, field_entrenchment, range_enhancement, field_maintenance, secondary_armament, anti_air_missile]
     units:

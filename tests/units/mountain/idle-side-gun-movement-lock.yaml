@@ -23,7 +23,9 @@ sides:
     - {name: rhino_assault, positions: [{x: -295, y: 290}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, assault_raiden, high_mobility]
+    modifiers: [advanced_offensive_tactics, advanced_shield_device, high_mobility]
+    variants:
+      raiden: [assault]
     techs:
       raiden: [fork]
     units:

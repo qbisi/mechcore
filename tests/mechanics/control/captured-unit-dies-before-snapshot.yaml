@@ -10,7 +10,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, attack_enhancement_ii, cost_control_specialist, fortified_hacker]
+    modifiers: [advanced_missile_device, advanced_offensive_tactics, attack_enhancement_ii, cost_control_specialist]
+    variants:
+      hacker: [fortified]
     techs:
       hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
     units:
@@ -24,7 +26,9 @@ sides:
     - {name: ion_blast, positions: [{x: -60, y: 60}, {x: -179, y: -74}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, advanced_shield_device, defense_enhancement, enhanced_range, high_mobility, improved_overlord]
+    modifiers: [advanced_power_system, advanced_shield_device, defense_enhancement, enhanced_range, high_mobility]
+    variants:
+      overlord: [improved]
     techs:
       overlord: [field_maintenance]
     units:

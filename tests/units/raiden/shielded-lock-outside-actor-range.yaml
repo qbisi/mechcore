@@ -12,7 +12,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, assault_raiden, attack_enhancement_ii, enhanced_range]
+    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement_ii, enhanced_range]
+    variants:
+      raiden: [assault]
     techs:
       raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
     units:
@@ -24,7 +26,9 @@ sides:
     - {name: mobile_beacon_card, positions: [{x: -285, y: 260}, {x: -157, y: 106}, {x: -120, y: -40}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, advanced_shield_device, extended_range_fortress, fortified_specialist]
+    modifiers: [advanced_power_system, advanced_shield_device, fortified_specialist]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:

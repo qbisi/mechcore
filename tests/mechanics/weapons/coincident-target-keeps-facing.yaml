@@ -12,7 +12,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, advanced_offensive_tactics, cost_control_specialist, defense_enhancement, high_mobility, improved_sandworm]
+    modifiers: [advanced_offensive_tactics, advanced_offensive_tactics, cost_control_specialist, defense_enhancement, high_mobility]
+    variants:
+      sandworm: [improved]
     techs:
       sandworm: [replicate]
     units:

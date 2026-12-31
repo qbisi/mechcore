@@ -18,6 +18,8 @@ pub mod transition;
 #[cfg(test)]
 mod codec_tests;
 #[cfg(test)]
+mod entities_tests;
+#[cfg(test)]
 mod grants_tests;
 #[cfg(test)]
 mod parity_tests;

@@ -1,4 +1,4 @@
-//! Tactical cards, equipments, specialists, battlefield tactics, and tower-hosted facility rules (`rules/entities/*/*.yaml`).
+//! Tactical cards, equipments, perks, battlefield tactics, and tower-hosted facility rules (`rules/entities/*/*.yaml`).
 
 use std::collections::BTreeMap;
 
@@ -69,7 +69,7 @@ pub enum GrantPayload {
 /// Maximum number of equipment copies allowed in a single [`GrantSpec`].
 pub const MAX_GRANT_EQUIPMENT_COUNT: u32 = 64;
 
-/// Strongly-typed timed grant shared by specialists and facility upgrades.
+/// Strongly-typed timed grant shared by perks and facility upgrades.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct GrantSpec {
     pub timing: GrantTiming,
@@ -351,9 +351,10 @@ impl GrantSpec {
     }
 }
 
+/// Economic modifiers shared by perks and unit variants.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SpecialistEconomySpec {
+pub struct PerkEconomySpec {
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub round_supply: i32,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
@@ -376,15 +377,19 @@ pub struct SpecialistEconomySpec {
     pub units: Vec<String>,
 }
 
+/// Global opening specialist or ordinary reinforcement perk (`rules/entities/perks/<id>.yaml`).
+///
+/// Must declare exactly one of `core_hp_delta` (opening specialist) or `supply`
+/// (ordinary reinforcement card); explicit `0` is valid for either field.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SpecialistSpec {
+pub struct PerkSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub opening_core_hp: Option<i32>,
+    pub core_hp_delta: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub card: Option<CardEconomy>,
+    pub supply: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub economy: Option<SpecialistEconomySpec>,
+    pub economy: Option<PerkEconomySpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grants: Vec<GrantSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -393,6 +398,27 @@ pub struct SpecialistSpec {
     pub deferred: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
+}
+
+impl PerkSpec {
+    /// Whether this perk represents an opening specialist (`core_hp_delta` present).
+    #[must_use]
+    pub const fn is_opening(&self) -> bool {
+        self.core_hp_delta.is_some()
+    }
+
+    /// Whether this perk is eligible as an ordinary reinforcement card (`supply` present).
+    #[must_use]
+    pub const fn is_ordinary_card(&self) -> bool {
+        self.supply.is_some()
+    }
+
+    /// Whether this perk participates in combat simulation (carries combat
+    /// effects or is explicitly deferred).
+    #[must_use]
+    pub fn has_combat_presence(&self) -> bool {
+        self.deferred || self.effects.iter().any(Effect::has_combat_presence)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

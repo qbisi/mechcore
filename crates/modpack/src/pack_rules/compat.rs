@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     DeploymentActionKind, DeploymentTraitKind, Effect, ModeRulesSpec, PackRules, StructureSpec,
-    TacticEffectSpec,
+    TacticEffectSpec, format_variant_ref, parse_variant_ref,
 };
 
 // ============================================================================
@@ -50,6 +50,8 @@ pub struct NativeIds {
     #[serde(default)]
     pub technologies: BTreeMap<String, BTreeMap<String, i32>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub variants: BTreeMap<String, BTreeMap<String, i32>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub skill_production_sources: BTreeMap<String, BTreeMap<String, i32>>,
     #[serde(default)]
     pub structures: StructureNativeIds,
@@ -58,7 +60,7 @@ pub struct NativeIds {
     #[serde(default)]
     pub equipments: BTreeMap<String, i32>,
     #[serde(default)]
-    pub specialists: BTreeMap<String, i32>,
+    pub perks: BTreeMap<String, i32>,
     #[serde(default)]
     pub tactics: BTreeMap<String, i32>,
     #[serde(default)]
@@ -92,9 +94,15 @@ pub struct AliasesCatalog {
     #[serde(default)]
     pub technologies: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default)]
+    pub variants: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default)]
     pub equipments: BTreeMap<String, String>,
     #[serde(default)]
-    pub specialists: BTreeMap<String, String>,
+    pub perks: BTreeMap<String, String>,
+    /// Legacy flat specialist slugs mapped to canonical perk slugs or
+    /// `<unit>.<variant>` references for historical document migration.
+    #[serde(default)]
+    pub legacy_specialists: BTreeMap<String, String>,
     #[serde(default)]
     pub tactics: BTreeMap<String, String>,
     #[serde(default)]
@@ -124,19 +132,36 @@ impl AliasesCatalog {
     }
 
     #[must_use]
+    pub fn variant<'a>(&'a self, unit: &str, variant: &'a str) -> &'a str {
+        self.variants
+            .get(unit)
+            .and_then(|map| map.get(variant))
+            .map_or(variant, String::as_str)
+    }
+
+    #[must_use]
     pub fn equipment<'a>(&'a self, name: &'a str) -> &'a str {
         self.equipments.get(name).map_or(name, String::as_str)
     }
 
     #[must_use]
-    pub fn specialist<'a>(&'a self, name: &'a str) -> &'a str {
-        self.specialists.get(name).map_or(name, String::as_str)
+    pub fn perk<'a>(&'a self, name: &'a str) -> &'a str {
+        self.perks.get(name).map_or(name, String::as_str)
     }
 
-    /// Alias for [`Self::specialist`] used by document migration code.
+    #[must_use]
+    pub fn legacy_specialist<'a>(&'a self, name: &'a str) -> &'a str {
+        self.perks
+            .get(name)
+            .or_else(|| self.legacy_specialists.get(name))
+            .map_or(name, String::as_str)
+    }
+
+    /// Resolves a historical officer/specialist alias to its current perk slug
+    /// or `<unit>.<variant>` reference.
     #[must_use]
     pub fn officer<'a>(&'a self, name: &'a str) -> &'a str {
-        self.specialist(name)
+        self.legacy_specialist(name)
     }
 
     #[must_use]
@@ -212,6 +237,7 @@ pub struct SemanticBindings {
     pub chain_blueprints: Vec<(i32, i32)>,
     pub mobility_equipments: Vec<i32>,
     pub mobility_techs: Vec<(i32, String)>,
+    pub mobility_variants: Vec<(i32, String)>,
     pub redeploy_skills: Vec<i32>,
     pub recovery_skills: Vec<i32>,
     pub training_skills: Vec<i32>,
@@ -238,9 +264,12 @@ pub struct ResolvedIds {
     pub buffs_by_id: BTreeMap<u32, String>,
     pub technologies: BTreeMap<(String, String), i32>,
     pub technologies_by_id: BTreeMap<i32, (String, String)>,
+    pub variants: BTreeMap<(String, String), i32>,
+    pub variants_by_id: BTreeMap<i32, (String, String)>,
     pub skill_production_sources: BTreeMap<(String, String), i32>,
     pub equipments: BTreeMap<String, i32>,
-    pub specialists: BTreeMap<String, i32>,
+    pub perks: BTreeMap<String, i32>,
+    pub perks_by_id: BTreeMap<i32, String>,
     pub facility_upgrade_officers: BTreeMap<String, i32>,
     pub tactics: BTreeMap<String, i32>,
     pub facility_actions: BTreeMap<String, i32>,
@@ -462,34 +491,27 @@ impl ResolvedIds {
         )?;
 
         // Shared card/officer/opening ID space: keep synthesized IDs mutually
-        // disjoint across specialists, facility_upgrade_officers,
-        // starters, equipments, and tactics so Economy.cards, Economy.officers,
-        // Economy.advance_teams, and ReinforcementConfig.cards never collide.
+        // disjoint across perks, variants, facility_upgrade_officers,
+        // starters, equipments, tactics, and unit_cards so Economy.cards,
+        // Economy.officers, Economy.advance_teams, and ReinforcementConfig.cards
+        // never collide.
         let mut shared_used = BTreeSet::new();
         let mut shared_next: i32 = 1;
 
-        out.specialists = resolve_i32_shared(
-            "specialists",
-            rules.specialists.keys(),
-            native.map(|n| &n.specialists),
+        out.perks = resolve_i32_shared(
+            "perks",
+            rules.perks.keys(),
+            native.map(|n| &n.perks),
             &mut shared_used,
             &mut shared_next,
         )?;
-        let chain_upgrade_slugs: Vec<String> = facility_upgrades
-            .iter()
-            .filter(|(_, (_, v))| v.grants_chain_officer())
-            .map(|(k, _)| (*k).to_owned())
-            .collect();
-        out.facility_upgrade_officers = resolve_i32_shared(
-            "facility_upgrade_officers",
-            chain_upgrade_slugs.iter(),
-            native.map(|n| &n.facility_upgrade_officers),
-            &mut shared_used,
-            &mut shared_next,
-        )?;
+        for (slug, &id) in &out.perks {
+            out.perks_by_id.insert(id, slug.clone());
+        }
         // Track production source IDs across actual producing technologies,
-        // producing equipments, and `gate_production` skill slots so distinct
-        // production sources never collide in MCFR snapshots or conversion caches.
+        // producing variants, producing equipments, and `gate_production` skill
+        // slots so distinct production sources never collide in MCFR snapshots
+        // or conversion caches.
         let mut used_prod_sources: BTreeSet<i32> = BTreeSet::new();
         for (unit_slug, unit) in &rules.units {
             for (tech_slug, tech) in &unit.technologies {
@@ -505,6 +527,29 @@ impl ResolvedIds {
                 }
             }
         }
+        out.variants = resolve_variants_shared(
+            rules,
+            native.map(|n| &n.variants),
+            &mut shared_used,
+            &mut shared_next,
+            &mut used_prod_sources,
+        )?;
+        for ((unit_slug, variant_slug), &id) in &out.variants {
+            out.variants_by_id
+                .insert(id, (unit_slug.clone(), variant_slug.clone()));
+        }
+        let chain_upgrade_slugs: Vec<String> = facility_upgrades
+            .iter()
+            .filter(|(_, (_, v))| v.grants_chain_officer())
+            .map(|(k, _)| (*k).to_owned())
+            .collect();
+        out.facility_upgrade_officers = resolve_i32_shared(
+            "facility_upgrade_officers",
+            chain_upgrade_slugs.iter(),
+            native.map(|n| &n.facility_upgrade_officers),
+            &mut shared_used,
+            &mut shared_next,
+        )?;
         out.equipments = resolve_equipments_with_production_sources(
             rules,
             native.map(|n| &n.equipments),
@@ -559,6 +604,11 @@ impl ResolvedIds {
                         && used_prod_sources.insert(tid)
                     {
                         tid
+                    } else if let crate::skills::SlotUnlock::Variant { variant } = &slot.unlock
+                        && let Some(&vid) = out.variants.get(&(unit_slug.clone(), variant.clone()))
+                        && used_prod_sources.insert(vid)
+                    {
+                        vid
                     } else {
                         while used_prod_sources.contains(&next_synth)
                             || out.technologies_by_id.contains_key(&next_synth)
@@ -605,6 +655,63 @@ impl ResolvedIds {
         self.technologies
             .get(&(unit_slug.to_owned(), tech_slug.to_owned()))
             .copied()
+    }
+
+    /// Resolves a perk slug to its numeric ID.
+    #[must_use]
+    pub fn perk_id(&self, perk_slug: &str) -> Option<i32> {
+        self.perks.get(perk_slug).copied()
+    }
+
+    /// Resolves a numeric perk ID to its canonical perk slug.
+    #[must_use]
+    pub fn perk_slug(&self, id: i32) -> Option<&str> {
+        self.perks_by_id.get(&id).map(String::as_str)
+    }
+
+    /// Resolves a `(unit_slug, variant_slug)` pair to its numeric variant ID.
+    #[must_use]
+    pub fn variant_id(&self, unit_slug: &str, variant_slug: &str) -> Option<i32> {
+        self.variants
+            .get(&(unit_slug.to_owned(), variant_slug.to_owned()))
+            .copied()
+    }
+
+    /// Resolves a numeric variant ID to its `(unit_slug, variant_slug)` pair.
+    #[must_use]
+    pub fn variant_slug(&self, id: i32) -> Option<(&str, &str)> {
+        self.variants_by_id
+            .get(&id)
+            .map(|(u, v)| (u.as_str(), v.as_str()))
+    }
+
+    /// Resolves a canonical `<unit>.<variant>` reference to its numeric ID.
+    #[must_use]
+    pub fn variant_ref_id(&self, variant_ref: &str) -> Option<i32> {
+        let (unit, variant) = parse_variant_ref(variant_ref)?;
+        self.variant_id(unit, variant)
+    }
+
+    /// Resolves either a `<perk>` slug or a `<unit>.<variant>` reference to its
+    /// numeric ID.
+    #[must_use]
+    pub fn perk_or_variant_id(&self, reference: &str) -> Option<i32> {
+        if let Some((unit, variant)) = parse_variant_ref(reference) {
+            self.variant_id(unit, variant)
+        } else {
+            self.perk_id(reference)
+        }
+    }
+
+    /// Resolves a numeric perk or variant ID to its canonical `<perk>` or
+    /// `<unit>.<variant>` reference string.
+    #[must_use]
+    pub fn perk_or_variant_ref(&self, id: i32) -> Option<String> {
+        if let Some(slug) = self.perk_slug(id) {
+            return Some(slug.to_owned());
+        }
+        let (unit, variant) = self.variant_slug(id)?;
+        Some(format_variant_ref(unit, variant))
     }
 
     /// Resolves a `(unit_slug, slot_id)` pair to its production-line source ID
@@ -680,6 +787,11 @@ fn resolve_i32_shared<'a>(
     if let Some(map) = native {
         for slug in &sorted {
             if let Some(&id) = map.get(*slug) {
+                if id <= 0 {
+                    return Err(format!(
+                        "invalid non-positive id {id} for {slug:?} in native_ids.{namespace}"
+                    ));
+                }
                 if !used.insert(id) {
                     return Err(format!("duplicate id {id} in native_ids.{namespace}"));
                 }
@@ -697,6 +809,82 @@ fn resolve_i32_shared<'a>(
         used.insert(*next_id);
         out.insert(slug.clone(), *next_id);
         *next_id += 1;
+    }
+    Ok(out)
+}
+
+fn resolve_variants_shared(
+    rules: &PackRules,
+    native: Option<&BTreeMap<String, BTreeMap<String, i32>>>,
+    shared_used: &mut BTreeSet<i32>,
+    shared_next: &mut i32,
+    used_prod_sources: &mut BTreeSet<i32>,
+) -> Result<BTreeMap<(String, String), i32>, String> {
+    let mut out = BTreeMap::new();
+    // First register all pinned IDs so synthesized fallbacks skip them.
+    if let Some(native_units) = native {
+        for (unit_slug, unit) in &rules.units {
+            let Some(native_variants) = native_units.get(unit_slug) else {
+                continue;
+            };
+            for (variant_slug, variant) in &unit.variants {
+                if let Some(&id) = native_variants.get(variant_slug) {
+                    if id <= 0 {
+                        return Err(format!(
+                            "invalid non-positive id {id} for {unit_slug}.{variant_slug} in native_ids.variants"
+                        ));
+                    }
+                    if !shared_used.insert(id) {
+                        return Err(format!(
+                            "duplicate id {id} on variant {unit_slug}.{variant_slug} in native_ids.variants"
+                        ));
+                    }
+                    let has_prod = variant
+                        .effects
+                        .iter()
+                        .any(|e| matches!(e, Effect::Production(_)));
+                    if has_prod && !used_prod_sources.insert(id) {
+                        return Err(format!(
+                            "production source_id conflict: variant {unit_slug}.{variant_slug} pinned id {id} collides with another production source"
+                        ));
+                    }
+                    out.insert((unit_slug.clone(), variant_slug.clone()), id);
+                }
+            }
+        }
+    }
+    for (unit_slug, unit) in &rules.units {
+        for (variant_slug, variant) in &unit.variants {
+            let key = (unit_slug.clone(), variant_slug.clone());
+            if out.contains_key(&key) {
+                continue;
+            }
+            let has_prod = variant
+                .effects
+                .iter()
+                .any(|e| matches!(e, Effect::Production(_)));
+            let id = if has_prod {
+                let mut candidate = *shared_next;
+                while shared_used.contains(&candidate) || used_prod_sources.contains(&candidate) {
+                    candidate = candidate.saturating_add(1);
+                }
+                if candidate == *shared_next {
+                    *shared_next = candidate.saturating_add(1);
+                }
+                shared_used.insert(candidate);
+                used_prod_sources.insert(candidate);
+                candidate
+            } else {
+                while shared_used.contains(shared_next) {
+                    *shared_next = shared_next.saturating_add(1);
+                }
+                let assigned = *shared_next;
+                shared_used.insert(assigned);
+                *shared_next = assigned.saturating_add(1);
+                assigned
+            };
+            out.insert(key, id);
+        }
     }
     Ok(out)
 }
@@ -800,6 +988,7 @@ pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> Semanti
     mobility_equipments.sort_unstable();
 
     let mut mobility_techs: Vec<(i32, String)> = Vec::new();
+    let mut mobility_variants: Vec<(i32, String)> = Vec::new();
     for (unit_slug, unit) in &rules.units {
         for (tech_slug, tech) in &unit.technologies {
             let has_mobility = tech.effects.iter().any(|e| {
@@ -814,8 +1003,22 @@ pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> Semanti
                 mobility_techs.push((tid, unit_slug.clone()));
             }
         }
+        for (variant_slug, variant) in &unit.variants {
+            let has_mobility = variant.effects.iter().any(|e| {
+                matches!(
+                    e,
+                    Effect::DeploymentTrait {
+                        trait_kind: DeploymentTraitKind::FreeRedeploy
+                    }
+                )
+            });
+            if has_mobility && let Some(vid) = ids.variant_id(unit_slug, variant_slug) {
+                mobility_variants.push((vid, unit_slug.clone()));
+            }
+        }
     }
     mobility_techs.sort();
+    mobility_variants.sort();
 
     let mut redeploy_skills = Vec::new();
     let mut recovery_skills = ids.legacy.recovery_powers_extra.clone();
@@ -863,6 +1066,7 @@ pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> Semanti
         chain_blueprints,
         mobility_equipments,
         mobility_techs,
+        mobility_variants,
         redeploy_skills,
         recovery_skills,
         training_skills,

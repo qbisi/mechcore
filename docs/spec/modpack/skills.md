@@ -4,8 +4,8 @@
 
 本契约定义 [`ModPack` v2](pack.md) 中两套相互配合的战斗声明 Schema：
 
-1. **声明式武器与槽位挂载（`main_weapon` / `technologies.<id>.weapon` / `skill_slots`）**：单位（`rules/entities/units/<unit>.yaml`）与防御建筑（`rules/entities/structures/<structure>.yaml`）通过扁平化的 `main_weapon`、`technologies.<id>.weapon` 与可选显式 `skill_slots` 声明武器挂点拓扑、组协作策略、调度策略与投射管线；编译期展开为统一的规范 `skill_slots` 表，不再维护独立顶层 `skills.json` 分片。
-2. **统一效果原语（`effects: Effect[]`）与共享结构**：单位科技、装备、专精、设施行动与设施升级共享同一套正交的 `Effect` 联合类型与共享结构（`UnitFilter`、`BuffSpec`、`TerrainKind`），彻底取代旧版按内部类名切分的 `effect.kind` 结构。
+1. **声明式武器与槽位挂载（`main_weapon` / `technologies.<id>.weapon` / `variants.<id>.weapon` / `skill_slots`）**：单位（`rules/entities/units/<unit>.yaml`）与防御建筑（`rules/entities/structures/<structure>.yaml`）通过扁平化的 `main_weapon`、`technologies.<id>.weapon`、`variants.<id>.weapon` 与可选显式 `skill_slots` 声明武器挂点拓扑、组协作策略、调度策略与投射管线；编译期展开为统一的规范 `skill_slots` 表，不再维护独立顶层 `skills.json` 分片。
+2. **统一效果原语（`effects: Effect[]`）与共享结构**：单位科技、单位改型、装备、通用特长（`perks`）、设施行动与设施升级共享同一套正交的 `Effect` 联合类型与共享结构（`UnitFilter`、`BuffSpec`、`TerrainKind`），彻底取代旧版按内部类名切分的 `effect.kind` 结构。
 
 与相邻契约的职责边界：
 
@@ -62,20 +62,21 @@
 
 ---
 
-### 声明式武器（`main_weapon`、`technologies.<id>.weapon` 与 `skill_slots`）
+### 声明式武器（`main_weapon`、`technologies.<id>.weapon`、`variants.<id>.weapon` 与 `skill_slots`）
 
 单位与防御建筑通过扁平作者语法声明武器，加载期静态展开为宿主内唯一键映射的规范槽位表（禁止重复定义同一槽位）：
 
 - **`main_weapon`**：固定绑定槽位 `"main"`、主角色（`scheduling = "primary"`）、`order = 0`、`unlock = "always"`；普通主炮 `mounts` 省略时默认 `[0]`（允许显式 `[]`），不得使用 `main_plus` 射程或自引用 `"timing": "main"` / `"delivery": "main"`。
-- **`technologies.<tech_slug>.weapon`**：默认绑定同名槽位 `<tech_slug>`、由该科技解锁并继承其 `emp_immune`，默认 `scheduling = "independent"`；若单位仅有 1 门副武器则 `order` 默认 `10`，存在多门副武器时全部副槽必须显式声明 `order`（与本局研发顺序无关）。
-- **`skill_slots`**（可选对象，禁止数组）：用于常驻副武器、异名槽或单科技多槽显式挂载，与 `main_weapon` / `technologies.<id>.weapon` 共享同一套扁平武器字段；若省略 `main_weapon`，则 `skill_slots` 中必须包含键为 `"main"` 的 `primary` 槽位。单位有且仅有 1 个主槽 `"main"`，防御建筑至多 1 个主槽 `"main"` 且无副槽。
+- **`technologies.<tech_slug>.weapon`**：默认绑定同名槽位 `<tech_slug>`、由该科技解锁并继承其 `emp_immune`（默认 `false`），默认 `scheduling = "independent"`；若单位仅有 1 门副武器则 `order` 默认 `10`，存在多门副武器时全部副槽必须显式声明 `order`（与本局研发顺序无关）。
+- **`variants.<variant_slug>.weapon`**：默认绑定同名槽位 `<variant_slug>`、由该改型解锁（`unlock: { "variant": "<variant_slug>" }`）并继承其 `emp_immune`（默认 `true`），默认 `scheduling = "independent"`；不得使用保留槽名 `"main"`，若与同名科技的内联武器冲突则改用显式 `skill_slots.<slot_id>` 绑定。
+- **`skill_slots`**（可选对象，禁止数组）：用于常驻副武器、异名槽或单科技/单改型多槽显式挂载，与 `main_weapon` / `technologies.<id>.weapon` / `variants.<id>.weapon` 共享同一套扁平武器字段；若省略 `main_weapon`，则 `skill_slots` 中必须包含键为 `"main"` 的 `primary` 槽位。单位有且仅有 1 个主槽 `"main"`，防御建筑至多 1 个主槽 `"main"` 且无副槽。
 
 #### 武器槽位与扁平字段
 
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `order` | `i32` | 主槽 `0`；单副槽 `10`；多副槽必填 | 同宿主内全序键（不得重复），决定单步更新分段、初始间隔抽样顺序、同阶段抢占决胜与 MCFR 槽位投影顺序。 |
-| `unlock` | `"always"` \| `{ "tech": "<tech_slug>" }` | `"always"`（科技内联武器固定绑定所属科技） | 装配条件；主槽固定为 `"always"`。 |
+| `unlock` | `"always"` \| `{ "tech": "<tech_slug>" }` \| `{ "variant": "<variant_slug>" }` | `"always"`（科技/改型内联武器固定绑定所属条目） | 装配条件；主槽固定为 `"always"`。 |
 | `scheduling` | `"primary"` \| `"independent"` \| `"join_group"` \| `"transient_preemptive"` \| `"fsm_controlled"` | 主槽 `"primary"`；副槽 `"independent"` | 跨槽宏观调度策略（全字符串枚举）；`join_group` 与 `transient_preemptive` 固定绑定唯一主槽 `"main"`。 |
 | `initially_locked` | `bool` | `false` | 副槽开战是否处于锁定态（由 FSM 解锁）；主槽与 `join_group` 不得为 `true`。 |
 | `deferred_on_travel` | `bool` | `false` | 仅对非 `join_group` 副槽在宿主传送/行进期间延迟注册。 |

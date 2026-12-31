@@ -180,7 +180,7 @@ struct OpeningOfferWire {
     /// Written as the team's name, its two unit types.
     #[serde(with = "crate::names::advance_team::one")]
     team: i32,
-    #[serde(with = "crate::names::officer::one")]
+    #[serde(with = "crate::names::perk::one")]
     specialist: i32,
     core_modify: i32,
 }
@@ -482,9 +482,21 @@ pub struct SideState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub battle_skills: Vec<PanelSkill>,
     pub next_index: NextIndex,
-    /// The officers the side holds, a multiset in ascending ID, by name.
-    #[serde(default, with = "crate::names::officer::many")]
-    pub officers: Vec<i32>,
+    /// The global perks the side holds, a multiset in ascending ID, by name.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        with = "crate::names::perk::many"
+    )]
+    pub perks: Vec<i32>,
+    /// The unit-owned variants the side holds, unique per variant ID in
+    /// ascending ID order, written grouped by the unit they belong to.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        with = "crate::names::variants"
+    )]
+    pub variants: Vec<i32>,
     /// The unit technologies the side has researched, in ascending ID,
     /// written grouped by the unit they belong to.
     #[serde(
@@ -607,6 +619,11 @@ impl StateUnit {
 impl SideState {
     pub fn active_units(&self) -> impl Iterator<Item = &StateUnit> {
         self.units.iter().filter(|unit| !unit.recovered)
+    }
+
+    /// Iterates every held perk and unit variant ID (perks first, then variants).
+    pub fn all_modifier_ids(&self) -> impl Iterator<Item = i32> + '_ {
+        self.perks.iter().chain(&self.variants).copied()
     }
 
     /// What a formation wears, in fitting order, including duplicate items.
@@ -770,7 +787,7 @@ pub enum Action {
         index: i32,
         #[serde(rename = "name", with = "crate::names::advance_team::one")]
         id: i32,
-        #[serde(with = "crate::names::officer::one")]
+        #[serde(with = "crate::names::perk::one")]
         specialist: i32,
     },
     /// A purchase at the default landing or coupled with its immediate move.
@@ -896,7 +913,7 @@ enum ActionReader {
         index: i32,
         #[serde(rename = "name", with = "crate::names::advance_team::one")]
         id: i32,
-        #[serde(with = "crate::names::officer::one")]
+        #[serde(with = "crate::names::perk::one")]
         specialist: i32,
     },
     BuyUnit {

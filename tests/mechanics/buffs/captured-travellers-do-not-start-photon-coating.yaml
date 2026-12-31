@@ -23,7 +23,9 @@ sides:
     - {name: electromagnetic_impact, positions: [{x: -185, y: -30}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, attack_enhancement, enhanced_range, extended_range_stormcaller, quick_teleport]
+    modifiers: [advanced_defensive_tactics, attack_enhancement, enhanced_range, quick_teleport]
+    variants:
+      stormcaller: [extended_range]
     units:
     - {name: marksman, index: 0, position: {x: -240, y: -70}, level: 3, source: delivered}
     - {name: stormcaller, index: 1, position: {x: 325, y: 90}, rotated: true, equipments: [photon_coating], travelling: true, source: joined}

@@ -11,7 +11,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, advanced_targeting_system, attack_enhancement_ii, fortified_mustang, high_mobility]
+    modifiers: [advanced_offensive_tactics, advanced_targeting_system, attack_enhancement_ii, high_mobility]
+    variants:
+      mustang: [fortified]
     techs:
       mustang: [high_explosive_ammo, aerial_specialization, missile_interceptor, culling_rounds, range_enhancement, armor_piercing_bullets]
     units:
@@ -26,7 +28,9 @@ sides:
     - {name: smoke_bomb, positions: [{x: 235, y: -100}, {x: 116, y: 7}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, defense_enhancement_ii, improved_sandworm]
+    modifiers: [advanced_defensive_tactics, advanced_missile_device, defense_enhancement_ii]
+    variants:
+      sandworm: [improved]
     techs:
       sandworm: [sandstorm]
     units:

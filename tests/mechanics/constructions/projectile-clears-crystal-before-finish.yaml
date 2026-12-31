@@ -6,7 +6,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, attack_enhancement_ii, enhanced_range, extended_range_fortress]
+    modifiers: [advanced_power_system, attack_enhancement_ii, enhanced_range]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:
@@ -21,7 +23,9 @@ sides:
     - {name: missile_strike, positions: [{x: -295, y: 70}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, defense_enhancement, high_mobility, improved_void_eye, quick_teleport]
+    modifiers: [advanced_offensive_tactics, defense_enhancement, high_mobility, quick_teleport]
+    variants:
+      void_eye: [improved]
     techs:
       void_eye: [charged_shot]
     units:

@@ -741,6 +741,7 @@ sides:
                     crate::Side {
                         team: crate::Team::Blue,
                         modifiers: Vec::new(),
+                        variants: Vec::new(),
                         techs: Vec::new(),
                         units: Vec::new(),
                         constructions: Vec::new(),
@@ -784,6 +785,7 @@ sides:
         crate::Side {
             team,
             modifiers: Vec::new(),
+            variants: Vec::new(),
             techs: Vec::new(),
             units: Vec::new(),
             constructions: Vec::new(),
@@ -1076,11 +1078,16 @@ mod tests {
                 record(format!("tech:{unit}.{tech}"), &technology.effects);
             }
         }
+        for (unit, spec) in &rules.rules.units {
+            for (variant, var_spec) in &spec.variants {
+                record(format!("variant:{unit}.{variant}"), &var_spec.effects);
+            }
+        }
         for (slug, equipment) in &rules.rules.equipments {
             record(format!("equipment:{slug}"), &equipment.effects);
         }
-        for (slug, specialist) in &rules.rules.specialists {
-            record(format!("specialist:{slug}"), &specialist.effects);
+        for (slug, perk) in &rules.rules.perks {
+            record(format!("perk:{slug}"), &perk.effects);
         }
         for (slug, (_, action)) in rules.rules.facility_actions() {
             record(format!("facility_action:{slug}"), &action.effects);
@@ -1122,7 +1129,8 @@ mod tests {
         assert_eq!(parsed.contraptions.len(), 3);
         assert_eq!(parsed.tactics.len(), 25);
         assert_eq!(parsed.equipments.len(), 28);
-        assert_eq!(parsed.specialists.len(), 105);
+        assert_eq!(parsed.perks.len(), 34);
+        assert_eq!(parsed.all_variants().count(), 71);
         assert_eq!(parsed.facility_upgrades().len(), 7);
         assert_eq!(parsed.facility_actions().len(), 5);
         let mode = parsed.primary_mode().unwrap();

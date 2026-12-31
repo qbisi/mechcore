@@ -272,6 +272,7 @@ pub(crate) fn prepare(
     let mut plan = mechcore_document::compile_layout_with(&catalog.rules, parsed.clone())
         .map_err(Error::new)?;
     for side in [&mut plan.blue, &mut plan.red] {
+        side.techs.variants.sort_unstable();
         side.techs.units.sort_unstable();
         side.energy_tower_skills.sort_unstable();
     }
@@ -737,6 +738,14 @@ fn refuse_deferred_side_features(
                 .map_err(|error| error.context(format!("side {side_name}"))),
         );
     }
+    for &variant_id in &side.techs.variants {
+        let _ = refused.hold(
+            catalog
+                .modifiers
+                .check_variant(variant_id)
+                .map_err(|error| error.context(format!("side {side_name}"))),
+        );
+    }
     for &tech_id in &side.techs.units {
         let _ = refused.hold(
             catalog
@@ -808,9 +817,11 @@ fn supersede_tech_by_equipment(draft: &mut UnitLoadoutDraft) {
                     .is_some_and(|tpl| equip_behavior_templates.contains(tpl)))
         });
     }
-    draft
-        .emp_tech_sources
-        .retain(|src| match &src.superseded_if {
+    draft.emp_tech_sources.retain(|src| {
+        if src.source_kind != crate::modifier::RuleSourceKind::Technology {
+            return true;
+        }
+        match &src.superseded_if {
             Some(crate::modifier::EmpSingleSourceKind::PersonalShield) => !equip_personal_shield,
             Some(crate::modifier::EmpSingleSourceKind::CarriedShield) => !equip_carried_shield,
             Some(crate::modifier::EmpSingleSourceKind::HealAttacker) => !equip_heal_attacker,
@@ -818,7 +829,8 @@ fn supersede_tech_by_equipment(draft: &mut UnitLoadoutDraft) {
                 !equip_behavior_templates.contains(tpl.as_str())
             }
             None => true,
-        });
+        }
+    });
 }
 
 fn bind_behaviors_to_movement(
@@ -860,12 +872,20 @@ fn resolve_domain_corrections(
     refused: &mut Refusals,
 ) -> Option<Vec<DomainCorrection>> {
     if behaviors.iter().any(|b| b.machine.changes_domain()) {
-        refused.hold(
+        let mut out = refused.hold(
             catalog
                 .modifiers
                 .specialist_domain_corrections(&side.techs.officers, rules, level)
                 .map_err(|error| error.context(format!("side {side_name}"))),
-        )
+        )?;
+        let variants = refused.hold(
+            catalog
+                .modifiers
+                .variant_domain_corrections(&side.techs.variants, rules, level)
+                .map_err(|error| error.context(format!("side {side_name}"))),
+        )?;
+        out.extend(variants);
+        Some(out)
     } else {
         Some(Vec::new())
     }
@@ -910,6 +930,7 @@ fn apply_side_and_extra_modifiers(
                     equip.map(|eq| (eq.index, eq.side_equipments)),
                     &side.energy_tower_skills,
                     &side.techs.officers,
+                    &side.techs.variants,
                     &side.techs.units,
                     &mut draft.extra_skills,
                 )
@@ -937,9 +958,9 @@ fn apply_side_and_extra_modifiers(
 }
 
 /// Shared pre-battle modifier assembly for deployed formations and mid-battle
-/// joining units. Preserves exact overlay insertion order: specialists ->
-/// unit technologies -> worn equipments -> facility actions -> allied-aura
-/// equipments -> caller extra corrections.
+/// joining units. Preserves exact overlay insertion order: perks/upgrades ->
+/// unit variants -> unit technologies -> worn equipments -> facility actions ->
+/// allied-aura equipments -> caller extra corrections.
 #[allow(clippy::too_many_arguments)]
 fn assemble_unit_loadout(
     side_name: &str,
@@ -958,6 +979,20 @@ fn assemble_unit_loadout(
             catalog
                 .modifiers
                 .apply_specialists(&side.techs.officers, rules, level, &mut draft)
+                .map_err(|error| error.context(format!("side {side_name}"))),
+        )
+        .is_some();
+    applied_ok &= refused
+        .hold(
+            catalog
+                .modifiers
+                .apply_variants(
+                    &side.techs.variants,
+                    &rules.type_name,
+                    rules,
+                    level,
+                    &mut draft,
+                )
                 .map_err(|error| error.context(format!("side {side_name}"))),
         )
         .is_some();

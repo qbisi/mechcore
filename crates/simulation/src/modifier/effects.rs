@@ -709,6 +709,7 @@ fn push_behavior_raw(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum RuleSourceKind {
     Technology,
+    Variant,
     Equipment,
     Specialist,
 }
@@ -1570,7 +1571,10 @@ pub(crate) struct BoundBuffTrigger {
 impl BoundBuffTrigger {
     #[inline]
     pub(crate) const fn affected_by_emp(&self) -> bool {
-        matches!(self.source_kind, RuleSourceKind::Technology) && !self.emp_immune
+        matches!(
+            self.source_kind,
+            RuleSourceKind::Technology | RuleSourceKind::Variant
+        ) && !self.emp_immune
     }
 }
 
@@ -1672,7 +1676,10 @@ pub(crate) struct BoundBuffImmunity {
 impl BoundBuffImmunity {
     #[inline]
     pub(crate) const fn affected_by_emp(&self) -> bool {
-        matches!(self.source_kind, RuleSourceKind::Technology) && !self.emp_immune
+        matches!(
+            self.source_kind,
+            RuleSourceKind::Technology | RuleSourceKind::Variant
+        ) && !self.emp_immune
     }
 }
 

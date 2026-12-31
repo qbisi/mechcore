@@ -11,7 +11,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_targeting_system, assault_raiden, defense_enhancement_ii, enhanced_range, high_mobility, quick_teleport]
+    modifiers: [advanced_targeting_system, defense_enhancement_ii, enhanced_range, high_mobility, quick_teleport]
+    variants:
+      raiden: [assault]
     units:
     - {name: raiden, index: 0, position: {x: -320, y: 180}, level: 8, equipments: [laser_sights], travelling: true, source: joined}
     - {name: scorpion, index: 1, position: {x: -215, y: -135}, level: 6, source: joined}
@@ -23,7 +25,9 @@ sides:
     - {name: lightning_storm, positions: [{x: -240, y: -15}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, extended_range_sledgehammer]
+    modifiers: [advanced_missile_device, advanced_targeting_system]
+    variants:
+      sledgehammer: [extended_range]
     techs:
       sledgehammer: [field_maintenance]
     units:

@@ -4,7 +4,7 @@
 
 本契约定义 [`ModPack` v2](pack.md) 中 `rules/entities/` 下三类可参战实体目录的静态规则 Schema：
 
-- `rules/entities/units/<unit>.yaml`：所有可部署与衍生单位（Units）的底盘、编队、避障、经济、经验、核心分值、内联技能槽（`skill_slots`）与单位科技（`technologies`）；
+- `rules/entities/units/<unit>.yaml`：所有可部署与衍生单位（Units）的底盘、编队、避障、经济、经验、核心分值、内联技能槽（`skill_slots`）、单位科技（`technologies`）与单位改型（`variants`）；
 - `rules/entities/structures/<structure>.yaml`：基地能量塔（`kind: "tower"`）与可部署防御建筑（`kind: "fortification"`）；
 - `rules/entities/contraptions/<contraption>.yaml`：战场装置（护盾发生器 `shield`、哨戒导弹 `missile`、反导拦截器 `interceptor`）。
 
@@ -98,6 +98,7 @@ technologies:
 | `main_weapon` | `AuthorWeaponSpec` | 主武器推荐声明 | 展开为固定槽位 `"main"`（`primary`、`order = 0`，默认 `mounts = [0]`，允许显式 `[]`），不得与 `skill_slots.main` 重复定义。详见 [`skills.md`](skills.md)。 |
 | `skill_slots` | `Map<slot_id, AuthorWeaponSpec>` | 可选 | 常驻副武器、异名槽或单科技多槽的显式挂载映射；若省略 `main_weapon` 则须包含 `"main"` 主槽。详见 [`skills.md`](skills.md)。 |
 | `technologies` | `Map<tech_slug, TechSpec>` | 可选 | 本单位可研发的科技表，每条声明 `supply: i32`、可选 `emp_immune: bool`（默认 `false`）、可选 `deferred: bool`（默认 `false`；为 `true` 时保留元规则经济与名称元数据，并要求仿真器在战斗编译阶段 fail-closed 拒绝该条目）、可选 `init_order`（`"cloak"` \| `"domain_transition"` \| `"terrain_clear"` \| `"extra_weapon"`）、可选 `effects: Effect[]`（默认 `[]`）及可选内联副武器 `weapon`（默认绑定同名槽与本科技解锁，见 [`skills.md`](skills.md)）。 |
+| `variants` | `Map<variant_slug, VariantSpec>` | 可选 | 本单位专属改型表，与 `technologies` 为独立局部命名空间（允许同名共存，单位外以 `<unit>.<variant>` 引用，不占研发上限或 `tech_loadout`）；每条声明可选 `supply: i32`（非负，显式 `0` 有效）、可选 `emp_immune: bool`（**默认 `true`**，可显式设 `false` 接受 EMP）、可选 `deferred: bool`（默认 `false`）、可选 `economy`（自动限定所属单位，禁止 `economy.units` 声明矛盾归属）、可选 `filter`（自动附加所属单位条件，保留其他筛选并拒绝 `non_unit: true` 或矛盾 `filter.units`）、可选 `effects: Effect[]` 及可选内联副武器 `weapon`（绑定 `unlock: { "variant": "<variant_slug>" }`，见 [`skills.md`](skills.md)）。 |
 
 #### 特殊过渡运动配置（`locomotion`）
 

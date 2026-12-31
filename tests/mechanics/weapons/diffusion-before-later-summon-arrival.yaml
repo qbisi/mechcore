@@ -11,7 +11,9 @@ round: 1
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_power_system, defense_enhancement_ii, improved_overlord]
+    modifiers: [advanced_defensive_tactics, advanced_power_system, defense_enhancement_ii]
+    variants:
+      overlord: [improved]
     techs:
       overlord: [range_enhancement]
     units:

@@ -21,7 +21,8 @@ sides:
     - {name: sledgehammer, index: 0, position: {x: 5, y: -40}, level: 2, source: joined}
   south:
     team: blue
-    modifiers: [berserk_rhino]
+    variants:
+      rhino: [berserk]
     units:
     - {name: rhino, index: 0, position: {x: -25, y: -145}, source: joined}
     - {name: rhino, index: 1, position: {x: 35, y: -145}, source: joined}

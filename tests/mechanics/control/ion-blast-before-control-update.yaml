@@ -10,7 +10,9 @@ round: 3
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, aerial_specialist, assault_raiden, attack_enhancement_ii, enhanced_range]
+    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, aerial_specialist, attack_enhancement_ii, enhanced_range]
+    variants:
+      raiden: [assault]
     techs:
       raiden: [fork]
     units:
@@ -25,7 +27,9 @@ sides:
     - {name: lightning_storm, positions: [{x: 225, y: 25}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, advanced_targeting_system, defense_enhancement, enhanced_range, extended_range_sledgehammer]
+    modifiers: [advanced_shield_device, advanced_targeting_system, defense_enhancement, enhanced_range]
+    variants:
+      sledgehammer: [extended_range]
     techs:
       sledgehammer: [damage_sharing, field_maintenance, electromagnetic_shot, armor_enhancement, range_enhancement, mechanical_rage, armor_piercing_bullets]
     units:

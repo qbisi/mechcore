@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_defensive_tactics, advanced_power_system, aerial_specialist, enhanced_range, high_mobility, improved_wasp]
+    modifiers: [advanced_defensive_tactics, advanced_power_system, aerial_specialist, enhanced_range, high_mobility]
+    variants:
+      wasp: [improved]
     techs:
       wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
     units:
@@ -23,7 +25,9 @@ sides:
     - {name: incendiary_bomb, positions: [{x: 295, y: -75}, {x: 163, y: -27}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, attack_enhancement, cost_control_specialist, mass_produced_farseer]
+    modifiers: [advanced_shield_device, attack_enhancement, cost_control_specialist]
+    variants:
+      farseer: [mass_produced]
     techs:
       farseer: [burst_mode, electromagnetic_explosion, aerial_specialization, missile_interceptor, range_enhancement, photon_emission, scanning_radar]
     units:

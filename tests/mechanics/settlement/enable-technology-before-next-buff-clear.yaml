@@ -6,7 +6,9 @@ round: 2
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, advanced_targeting_system, defense_enhancement, fortified_farseer, fortified_specialist, high_mobility]
+    modifiers: [advanced_power_system, advanced_targeting_system, defense_enhancement, fortified_specialist, high_mobility]
+    variants:
+      farseer: [fortified]
     techs:
       farseer: [burst_mode, electromagnetic_explosion, aerial_specialization, missile_interceptor, range_enhancement, photon_emission, scanning_radar]
     units:
@@ -19,7 +21,9 @@ sides:
     - {name: mobile_beacon, positions: [{x: -155, y: -35}, {x: -40, y: 128}, {x: 147, y: 57}]}
   south:
     team: blue
-    modifiers: [attack_enhancement_ii, berserk_rhino, fortified_specialist, high_mobility, quick_teleport]
+    modifiers: [attack_enhancement_ii, fortified_specialist, high_mobility, quick_teleport]
+    variants:
+      rhino: [berserk]
     techs:
       rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
     units:

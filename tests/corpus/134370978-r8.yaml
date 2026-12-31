@@ -14,7 +14,9 @@ round: 8
 sides:
   north:
     team: red
-    modifiers: [attack_enhancement_ii, defense_enhancement, enhanced_range, high_mobility, improved_sabertooth]
+    modifiers: [attack_enhancement_ii, defense_enhancement, enhanced_range, high_mobility]
+    variants:
+      sabertooth: [improved]
     techs:
       arclight: [range_enhancement]
       fire_badger: [range_enhancement]

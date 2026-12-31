@@ -13,7 +13,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_shield_device, advanced_targeting_system, improved_void_eye]
+    modifiers: [advanced_shield_device, advanced_targeting_system]
+    variants:
+      void_eye: [improved]
     techs:
       void_eye: [energy_shield, energy_absorption, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
     units:
@@ -29,7 +31,9 @@ sides:
     - {name: heavy_missile_strike, positions: [{x: -170, y: -150}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, attack_enhancement, high_mobility, mass_produced_wasp, speed_specialist]
+    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, attack_enhancement, high_mobility, speed_specialist]
+    variants:
+      wasp: [mass_produced]
     techs:
       wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
     units:

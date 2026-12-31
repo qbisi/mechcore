@@ -27,7 +27,9 @@ sides:
     - {name: electromagnetic_blast, positions: [{x: -205, y: 60}]}
   south:
     team: blue
-    modifiers: [advanced_offensive_tactics, advanced_power_system, enhanced_range, improved_wasp]
+    modifiers: [advanced_offensive_tactics, advanced_power_system, enhanced_range]
+    variants:
+      wasp: [improved]
     techs:
       wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
     units:

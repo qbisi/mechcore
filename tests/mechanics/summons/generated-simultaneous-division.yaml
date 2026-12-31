@@ -23,7 +23,9 @@ sides:
     - {name: electromagnetic_blast, positions: [{x: 200, y: 0}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_power_system, defense_enhancement_ii, enhanced_range, fortified_specialist, improved_steel_ball]
+    modifiers: [advanced_missile_device, advanced_power_system, defense_enhancement_ii, enhanced_range, fortified_specialist]
+    variants:
+      steel_ball: [improved]
     techs:
       steel_ball: [energy_absorption, damage_sharing, mechanical_division, fortified_target_lock, armor_enhancement, range_enhancement, kinetic_charge]
     units:

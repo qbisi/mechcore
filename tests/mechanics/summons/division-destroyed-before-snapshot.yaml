@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_missile_device, attack_enhancement_ii, extended_range_war_factory, high_mobility]
+    modifiers: [advanced_missile_device, attack_enhancement_ii, high_mobility]
+    variants:
+      war_factory: [extended_range]
     techs:
       war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
     units:
@@ -25,7 +27,9 @@ sides:
     - {name: heavy_missile_strike, positions: [{x: -150, y: 35}]}
   south:
     team: blue
-    modifiers: [advanced_targeting_system, attack_enhancement_ii, improved_steel_ball, quick_teleport]
+    modifiers: [advanced_targeting_system, attack_enhancement_ii, quick_teleport]
+    variants:
+      steel_ball: [improved]
     techs:
       steel_ball: [energy_absorption, damage_sharing, mechanical_division, fortified_target_lock, armor_enhancement, range_enhancement, kinetic_charge]
     units:

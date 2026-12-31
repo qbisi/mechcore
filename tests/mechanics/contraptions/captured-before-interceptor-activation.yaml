@@ -25,7 +25,9 @@ sides:
     - {name: mobile_beacon_card, positions: [{x: -150, y: -35}, {x: 49, y: -16}, {x: -137, y: -87}]}
   south:
     team: blue
-    modifiers: [advanced_shield_device, attack_enhancement, fortified_hacker]
+    modifiers: [advanced_shield_device, attack_enhancement]
+    variants:
+      hacker: [fortified]
     techs:
       hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
     units:

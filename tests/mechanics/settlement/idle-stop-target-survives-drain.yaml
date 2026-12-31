@@ -25,7 +25,9 @@ sides:
     - {name: lightning_storm, positions: [{x: -215, y: 0}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_power_system, defense_enhancement, enhanced_range, improved_wasp]
+    modifiers: [advanced_defensive_tactics, advanced_power_system, defense_enhancement, enhanced_range]
+    variants:
+      wasp: [improved]
     techs:
       wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
     units:

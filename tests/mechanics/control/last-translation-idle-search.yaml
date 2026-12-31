@@ -11,7 +11,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_offensive_tactics, attack_enhancement_ii, fortified_hacker, high_mobility, quick_teleport]
+    modifiers: [advanced_offensive_tactics, attack_enhancement_ii, high_mobility, quick_teleport]
+    variants:
+      hacker: [fortified]
     techs:
       hacker: [range_enhancement]
     units:
@@ -27,7 +29,9 @@ sides:
     - {name: mobilize_battleship, positions: [{x: 115, y: -40}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement_ii, fortified_arclight]
+    modifiers: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement_ii]
+    variants:
+      arclight: [fortified]
     techs:
       arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
     units:

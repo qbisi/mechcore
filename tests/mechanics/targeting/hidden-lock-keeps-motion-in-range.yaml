@@ -11,7 +11,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, advanced_shield_device, attack_enhancement_ii, extended_range_war_factory, fortified_specialist, high_mobility]
+    modifiers: [advanced_power_system, advanced_shield_device, attack_enhancement_ii, fortified_specialist, high_mobility]
+    variants:
+      war_factory: [extended_range]
     techs:
       war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
     units:
@@ -26,7 +28,9 @@ sides:
     - {name: underground_threat, positions: [{x: -250, y: -255}]}
   south:
     team: blue
-    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, enhanced_range, high_mobility, mass_produced_sandworm]
+    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, enhanced_range, high_mobility]
+    variants:
+      sandworm: [mass_produced]
     techs:
       sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
     units:

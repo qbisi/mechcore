@@ -97,3 +97,10 @@ technologies:
           duration: 3.5
           clear_on_emp: true
           attack_range_rate: -0.3
+variants:
+  improved:
+    supply: 0
+    economy:
+      unit_supply: 50
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.4, damage_rate: 0.4, attack_range_add: 5}

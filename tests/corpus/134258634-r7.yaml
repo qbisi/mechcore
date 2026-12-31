@@ -42,7 +42,9 @@ sides:
     - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   south:
     team: blue
-    modifiers: [assault_scorpion, attack_enhancement, defense_enhancement, enhanced_range, fortified_specialist]
+    modifiers: [attack_enhancement, defense_enhancement, enhanced_range, fortified_specialist]
+    variants:
+      scorpion: [assault]
     techs:
       marksman: [aerial_specialization]
       melting_point: [energy_diffraction, range_enhancement]

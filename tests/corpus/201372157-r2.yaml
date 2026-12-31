@@ -27,7 +27,8 @@ sides:
     - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
   south:
     team: blue
-    modifiers: [improved_phoenix]
+    variants:
+      phoenix: [improved]
     units:
     - {name: marksman, index: 0, position: {x: 100, y: -170}, exp: 193/650}
     - {name: marksman, index: 1, position: {x: -100, y: -170}, exp: 165/650}

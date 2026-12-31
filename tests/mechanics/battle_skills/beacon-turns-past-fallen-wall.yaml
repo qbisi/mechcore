@@ -10,7 +10,9 @@ round: 4
 sides:
   north:
     team: red
-    modifiers: [advanced_power_system, advanced_targeting_system, attack_enhancement_ii, fortified_specialist, high_mobility, improved_steel_ball]
+    modifiers: [advanced_power_system, advanced_targeting_system, attack_enhancement_ii, fortified_specialist, high_mobility]
+    variants:
+      steel_ball: [improved]
     techs:
       steel_ball: [fortified_target_lock]
     units:

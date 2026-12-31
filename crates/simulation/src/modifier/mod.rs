@@ -67,10 +67,12 @@ pub(crate) enum EmpSingleSourceKind {
     BehaviorTemplate(String),
 }
 
-/// Per-technology stat and targeting overlay group suppressed and restored as
-/// an atomic source when EMP disables or re-enables a unit's technologies.
+/// Per-technology or non-`emp_immune` unit-variant stat and targeting overlay
+/// group suppressed and restored as an atomic source when EMP disables or
+/// re-enables a unit's technologies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EmpTechSource {
+    pub(crate) source_kind: RuleSourceKind,
     pub(crate) source_id: i32,
     pub(crate) changes_domain: bool,
     pub(crate) corrections: Vec<(Channel, Entry)>,
@@ -283,6 +285,14 @@ struct CompiledTechnology {
 }
 
 #[derive(Debug, Clone)]
+struct CompiledVariant {
+    unit_slug: String,
+    emp_immune: bool,
+    filter: Option<UnitFilter>,
+    outcome: std::result::Result<CompiledTechnologyBody, String>,
+}
+
+#[derive(Debug, Clone)]
 struct AlliedAura {
     exclude_equipment_id: Option<i32>,
     condition: Option<EffectCondition>,
@@ -335,110 +345,24 @@ struct CompiledFacilityAction {
 #[derive(Debug, Clone)]
 pub(crate) struct ModifierTable {
     technologies: BTreeMap<i32, CompiledTechnology>,
+    variants: BTreeMap<i32, CompiledVariant>,
     equipments: BTreeMap<i32, CompiledEquipment>,
     specialists: BTreeMap<i32, CompiledSpecialist>,
     facility_actions: BTreeMap<i32, CompiledFacilityAction>,
 }
 
 impl ModifierTable {
-    /// Compiles all technologies, equipments, specialists, chain facility
-    /// upgrades, and facility actions declared by `doc`.
+    /// Compiles all technologies, unit variants, equipments, perks, chain
+    /// facility upgrades, and facility actions declared by `doc`.
     pub(crate) fn from_rules(doc: &CompiledRules, units: &crate::rules::UnitConfigs) -> Self {
-        let mut technologies = BTreeMap::new();
-        for (unit_slug, unit) in &doc.rules.units {
-            let unit_movement = units
-                .get(unit_slug)
-                .and_then(|u| u.movement_ability.as_deref());
-            let mut unlocked_by_tech: BTreeMap<
-                &str,
-                Vec<(&str, &mechcore_modpack::skills::SkillSlotSpec)>,
-            > = BTreeMap::new();
-            for (slot_id, slot) in &unit.skill_slots {
-                if slot.role() == SkillSlotRole::Extra
-                    && let SlotUnlock::Tech { tech } = &slot.unlock
-                {
-                    unlocked_by_tech
-                        .entry(tech.as_str())
-                        .or_default()
-                        .push((slot_id.as_str(), slot));
-                }
-            }
-            for slots in unlocked_by_tech.values_mut() {
-                slots.sort_by_key(|(slot_id, slot)| (slot.order, *slot_id));
-            }
-
-            for (tech_slug, tech) in &unit.technologies {
-                let Some(tech_id) = doc.ids.technology_id(unit_slug, tech_slug) else {
-                    continue;
-                };
-                let unlocked_slots = unlocked_by_tech
-                    .get(tech_slug.as_str())
-                    .map_or(&[][..], Vec::as_slice);
-                let outcome = if tech.deferred {
-                    Err(format!(
-                        "technology {unit_slug}.{tech_slug} is deferred and not enabled in this simulator stage"
-                    ))
-                } else {
-                    compile_technology_body(
-                        TechCompileTarget {
-                            who: &format!("technology {unit_slug}.{tech_slug}"),
-                            unit_slug,
-                            tech_slug,
-                            tech_id,
-                            emp_immune: tech.emp_immune,
-                            unit_movement,
-                        },
-                        &tech.effects,
-                        unlocked_slots,
-                        doc,
-                        &doc.behaviors,
-                    )
-                };
-                technologies.insert(
-                    tech_id,
-                    CompiledTechnology {
-                        unit_slug: unit_slug.clone(),
-                        emp_immune: tech.emp_immune,
-                        outcome,
-                    },
-                );
-            }
-        }
-
-        let mut equipments = BTreeMap::new();
-        for (slug, equip) in &doc.rules.equipments {
-            let Some(&equip_id) = doc.ids.equipments.get(slug) else {
-                continue;
-            };
-            let outcome = if equip.deferred {
-                Err(format!(
-                    "equipment {slug:?} is deferred and not enabled in this simulator stage"
-                ))
-            } else {
-                compile_equipment_effects(
-                    &format!("equipment {slug:?}"),
-                    slug,
-                    equip_id,
-                    &equip.effects,
-                    doc,
-                    &doc.ids.equipments,
-                    &doc.behaviors,
-                )
-            };
-            equipments.insert(
-                equip_id,
-                CompiledEquipment {
-                    filter: equip.filter.clone(),
-                    outcome,
-                },
-            );
-        }
-
+        let (technologies, variants) = compile_unit_technologies_and_variants(doc, units);
+        let equipments = compile_equipments(doc);
         let specialists = compile_specialists(doc);
         let facility_actions = compile_facility_actions(doc);
 
         Self {
             technologies,
+            variants,
             equipments,
             specialists,
             facility_actions,
@@ -451,6 +375,16 @@ impl ModifierTable {
         let Some(entry) = self.specialists.get(&specialist_id) else {
             return Err(Error::new(format!(
                 "specialist {specialist_id} is not defined in the loaded catalog"
+            )));
+        };
+        entry.outcome.as_ref().map(|_| ()).map_err(Error::new)
+    }
+
+    /// Validates that unit variant `variant_id` is supported in this stage.
+    pub(crate) fn check_variant(&self, variant_id: i32) -> Result<()> {
+        let Some(entry) = self.variants.get(&variant_id) else {
+            return Err(Error::new(format!(
+                "variant {variant_id} is not defined in the loaded catalog"
             )));
         };
         entry.outcome.as_ref().map(|_| ()).map_err(Error::new)
@@ -663,6 +597,121 @@ impl ModifierTable {
         Ok(written)
     }
 
+    /// Evaluates domain-conditional unit-variant corrections for `rules` at
+    /// `level` when a variant carries a domain-restricted filter.
+    pub(crate) fn variant_domain_corrections(
+        &self,
+        variant_ids: &[i32],
+        rules: &UnitConfig,
+        level: i64,
+    ) -> Result<Vec<(crate::rules::UnitDomain, Channel, Entry)>> {
+        let base_category = rules.category();
+        let mut written = Vec::new();
+        for &variant_id in variant_ids {
+            let Some(entry) = self.variants.get(&variant_id) else {
+                return Err(Error::new(format!(
+                    "variant {variant_id} is not defined in the loaded catalog"
+                )));
+            };
+            if entry.unit_slug != rules.type_name {
+                continue;
+            }
+            let body = entry.outcome.as_ref().map_err(Error::new)?;
+            let Some(filter) = entry.filter.as_ref() else {
+                continue;
+            };
+            if body.stat_modifiers.is_empty() || !filter.by_domain() {
+                continue;
+            }
+            let reaches = |ground: bool| {
+                let category = mechcore_modpack::Category {
+                    ground,
+                    ..base_category
+                };
+                filter.matches(&category)
+            };
+            let domain = match (reaches(true), reaches(false)) {
+                (true, false) => crate::rules::UnitDomain::Ground,
+                (false, true) => crate::rules::UnitDomain::Air,
+                _ => continue,
+            };
+            let source = if entry.emp_immune {
+                MODIFIER_SOURCE
+            } else {
+                TECH_MODIFIER_SOURCE
+            };
+            let mut raw = Vec::new();
+            let mut ignored_exp = ExperienceRate::default();
+            for modifier in &body.stat_modifiers {
+                modifier.evaluate_for_main(
+                    level,
+                    effects::DefaultSkillScope::MainOnly,
+                    &mut raw,
+                    &mut ignored_exp,
+                );
+            }
+            written.extend(raw.into_iter().map(|(channel, index, correction)| {
+                (
+                    domain,
+                    channel,
+                    Entry {
+                        index,
+                        source: source.into(),
+                        correction,
+                    },
+                )
+            }));
+        }
+        Ok(written)
+    }
+
+    /// Evaluates active unit variants belonging to `unit_slug` at `level`,
+    /// populating overlays, traits, side-table rules, extra skills, and
+    /// EMP-suppression metadata in `draft`.
+    ///
+    /// Variants default to `emp_immune = true`, writing `MODIFIER_SOURCE` and
+    /// formation `experience_rate` (EMP-immune). Variants that explicitly opt
+    /// into `emp_immune = false` write `TECH_MODIFIER_SOURCE`, record
+    /// `EmpTechSource`, and route `exp_rate` through EMP-suppressible
+    /// `unit_experience_rate`.
+    pub(crate) fn apply_variants(
+        &self,
+        variant_ids: &[i32],
+        unit_slug: &str,
+        rules: &UnitConfig,
+        level: i64,
+        draft: &mut UnitLoadoutDraft,
+    ) -> Result<()> {
+        let category = rules.category();
+        for &variant_id in variant_ids {
+            let Some(entry) = self.variants.get(&variant_id) else {
+                return Err(Error::new(format!(
+                    "variant {variant_id} is not defined in the loaded catalog"
+                )));
+            };
+            if entry.unit_slug != unit_slug
+                || entry
+                    .filter
+                    .as_ref()
+                    .is_some_and(|filter| !filter.matches(&category))
+            {
+                continue;
+            }
+            let body = entry.outcome.as_ref().map_err(Error::new)?;
+            apply_unit_body(
+                RuleSourceKind::Variant,
+                variant_id,
+                unit_slug,
+                entry.emp_immune,
+                body,
+                rules,
+                level,
+                draft,
+            )?;
+        }
+        Ok(())
+    }
+
     /// Evaluates researched technologies belonging to `unit_slug` at `level`,
     /// populating overlays, traits, side-table rules, extra skills, and
     /// EMP-suppression metadata in `draft`.
@@ -684,88 +733,16 @@ impl ModifierTable {
                 continue;
             }
             let body = entry.outcome.as_ref().map_err(Error::new)?;
-            let emp_affected = !entry.emp_immune;
-            let mut raw = Vec::new();
-            for modifier in &body.stat_modifiers {
-                modifier.evaluate_for_main(
-                    level,
-                    effects::DefaultSkillScope::MainOnly,
-                    &mut raw,
-                    &mut draft.unit_experience_rate,
-                );
-            }
-            let inverse_air_extra_skills =
-                body.common
-                    .apply_traits(rules, emp_affected, &mut raw, &mut draft.traits)?;
-            let source = if emp_affected {
-                TECH_MODIFIER_SOURCE
-            } else {
-                MODIFIER_SOURCE
-            };
-            let to_entry = |(channel, index, correction)| {
-                (
-                    channel,
-                    Entry {
-                        index,
-                        source: source.into(),
-                        correction,
-                    },
-                )
-            };
-            let entries: Vec<(Channel, Entry)> = raw.into_iter().map(to_entry).collect();
-            let tech_damage_reduce_rate_base: Vec<Entry> = entries
-                .iter()
-                .filter(|(c, e)| *c == Channel::Skill && e.index == Index::DamageReduceRateBase)
-                .map(|(_, e)| *e)
-                .collect();
-            if emp_affected {
-                record_emp_tech_source(
-                    tech_id,
-                    body,
-                    &entries,
-                    inverse_air_extra_skills,
-                    &mut draft.emp_tech_sources,
-                );
-            }
-            draft.corrections.extend(entries);
-            body.common.bind(
+            apply_unit_body(
                 RuleSourceKind::Technology,
                 tech_id,
+                unit_slug,
                 entry.emp_immune,
+                body,
+                rules,
                 level,
                 draft,
             )?;
-            for &intercept in &body.intercept_missiles {
-                draft
-                    .unit_interceptors
-                    .push(intercept.bind(tech_id, entry.emp_immune));
-            }
-            for extra in &body.extra_skills {
-                let mut bound = extra.clone();
-                bound
-                    .tech_damage_reduce_rate_base
-                    .extend_from_slice(&tech_damage_reduce_rate_base);
-                draft.extra_skills.push(bound);
-            }
-            draft
-                .movement_event_lines
-                .extend(body.movement_event_productions.iter().cloned());
-            if let Some(ds) = &body.death_summon {
-                if draft.death_summon.is_some() {
-                    return Err(Error::new(format!(
-                        "unit {unit_slug:?} has multiple on_death production technologies"
-                    )));
-                }
-                draft.death_summon = Some(ds.bind(level));
-            }
-            if let Some(reb) = body.rebirth {
-                if draft.rebirth.is_some() {
-                    return Err(Error::new(format!(
-                        "unit {unit_slug:?} has multiple rebirth technologies"
-                    )));
-                }
-                draft.rebirth = Some(reb);
-            }
         }
         Ok(())
     }
@@ -948,6 +925,7 @@ impl ModifierTable {
         related_equipments: Option<RelatedEquipments<'_>>,
         facility_action_ids: &[i32],
         specialist_ids: &[i32],
+        variant_ids: &[i32],
         tech_ids: &[i32],
         extra_skills: &mut [ExtraSkillConfig],
     ) -> Result<()> {
@@ -1130,6 +1108,46 @@ impl ModifierTable {
                         }
                     }
 
+                    for &variant_id in variant_ids {
+                        let Some(entry) = self.variants.get(&variant_id) else {
+                            continue;
+                        };
+                        if entry.unit_slug != unit_slug
+                            || entry
+                                .filter
+                                .as_ref()
+                                .is_some_and(|filter| !filter.matches(&category))
+                        {
+                            continue;
+                        }
+                        let Ok(body) = entry.outcome.as_ref() else {
+                            continue;
+                        };
+                        let source = if entry.emp_immune {
+                            MODIFIER_SOURCE
+                        } else {
+                            TECH_MODIFIER_SOURCE
+                        };
+                        let mut raw = Vec::new();
+                        for modifier in &body.stat_modifiers {
+                            if modifier.reaches_group(group, DefaultSkillScope::MainOnly) {
+                                modifier.evaluate(level, &mut raw, &mut dummy_exp);
+                            }
+                        }
+                        let on_skill = raw
+                            .into_iter()
+                            .filter(|(channel, _, _)| *channel == Channel::Skill)
+                            .map(|(_, index, correction)| Entry {
+                                index,
+                                source: source.into(),
+                                correction,
+                            })
+                            .collect::<Vec<_>>();
+                        if !on_skill.is_empty() {
+                            sources.push((format!("variant {variant_id}"), on_skill));
+                        }
+                    }
+
                     for &tech_id in tech_ids {
                         let Some(entry) = self.technologies.get(&tech_id) else {
                             continue;
@@ -1207,29 +1225,221 @@ fn condition_holds(condition: Option<&EffectCondition>, same_type_count: usize) 
     }
 }
 
-fn compile_specialists(doc: &CompiledRules) -> BTreeMap<i32, CompiledSpecialist> {
-    let mut specialists = BTreeMap::new();
-    for (slug, spec) in &doc.rules.specialists {
-        let Some(&spec_id) = doc.ids.specialists.get(slug) else {
+fn compile_unit_technologies_and_variants(
+    doc: &CompiledRules,
+    units: &crate::rules::UnitConfigs,
+) -> (
+    BTreeMap<i32, CompiledTechnology>,
+    BTreeMap<i32, CompiledVariant>,
+) {
+    let mut technologies = BTreeMap::new();
+    let mut variants = BTreeMap::new();
+    for (unit_slug, unit) in &doc.rules.units {
+        let unit_movement = units
+            .get(unit_slug)
+            .and_then(|u| u.movement_ability.as_deref());
+        let (unlocked_by_tech, unlocked_by_variant) = collect_extra_slot_unlocks(unit);
+        compile_one_unit_technologies(
+            doc,
+            unit_slug,
+            unit,
+            unit_movement,
+            &unlocked_by_tech,
+            &mut technologies,
+        );
+        compile_one_unit_variants(
+            doc,
+            unit_slug,
+            unit,
+            unit_movement,
+            &unlocked_by_variant,
+            &mut variants,
+        );
+    }
+    (technologies, variants)
+}
+
+type ExtraSlotUnlockMap<'a> =
+    BTreeMap<&'a str, Vec<(&'a str, &'a mechcore_modpack::skills::SkillSlotSpec)>>;
+
+fn collect_extra_slot_unlocks(
+    unit: &mechcore_modpack::pack_rules::UnitSpec,
+) -> (ExtraSlotUnlockMap<'_>, ExtraSlotUnlockMap<'_>) {
+    let mut by_tech: ExtraSlotUnlockMap<'_> = BTreeMap::new();
+    let mut by_variant: ExtraSlotUnlockMap<'_> = BTreeMap::new();
+    for (slot_id, slot) in &unit.skill_slots {
+        if slot.role() != SkillSlotRole::Extra {
+            continue;
+        }
+        match &slot.unlock {
+            SlotUnlock::Tech { tech } => {
+                by_tech
+                    .entry(tech.as_str())
+                    .or_default()
+                    .push((slot_id.as_str(), slot));
+            }
+            SlotUnlock::Variant { variant } => {
+                by_variant
+                    .entry(variant.as_str())
+                    .or_default()
+                    .push((slot_id.as_str(), slot));
+            }
+            SlotUnlock::Always => {}
+        }
+    }
+    for slots in by_tech.values_mut().chain(by_variant.values_mut()) {
+        slots.sort_by_key(|(slot_id, slot)| (slot.order, *slot_id));
+    }
+    (by_tech, by_variant)
+}
+
+fn compile_one_unit_technologies(
+    doc: &CompiledRules,
+    unit_slug: &str,
+    unit: &mechcore_modpack::pack_rules::UnitSpec,
+    unit_movement: Option<&crate::rules::MovementAbilityDef>,
+    unlocked_by_tech: &ExtraSlotUnlockMap<'_>,
+    out: &mut BTreeMap<i32, CompiledTechnology>,
+) {
+    for (tech_slug, tech) in &unit.technologies {
+        let Some(tech_id) = doc.ids.technology_id(unit_slug, tech_slug) else {
             continue;
         };
-        let outcome = if spec.deferred {
+        let unlocked_slots = unlocked_by_tech
+            .get(tech_slug.as_str())
+            .map_or(&[][..], Vec::as_slice);
+        let outcome = if tech.deferred {
             Err(format!(
-                "specialist {slug:?} is deferred and not enabled in this simulator stage"
+                "technology {unit_slug}.{tech_slug} is deferred and not enabled in this simulator stage"
             ))
         } else {
-            compile_specialist_effects(
-                &format!("specialist {slug:?}"),
-                Some(slug.as_str()),
-                &spec.effects,
+            compile_technology_body(
+                TechCompileTarget {
+                    who: &format!("technology {unit_slug}.{tech_slug}"),
+                    unit_slug,
+                    owner_id: tech_id,
+                    emp_immune: tech.emp_immune,
+                    unit_movement,
+                },
+                &tech.effects,
+                unlocked_slots,
                 doc,
+                |idx| doc.behaviors.technology_behavior(unit_slug, tech_slug, idx),
+            )
+        };
+        out.insert(
+            tech_id,
+            CompiledTechnology {
+                unit_slug: unit_slug.to_owned(),
+                emp_immune: tech.emp_immune,
+                outcome,
+            },
+        );
+    }
+}
+
+fn compile_one_unit_variants(
+    doc: &CompiledRules,
+    unit_slug: &str,
+    unit: &mechcore_modpack::pack_rules::UnitSpec,
+    unit_movement: Option<&crate::rules::MovementAbilityDef>,
+    unlocked_by_variant: &ExtraSlotUnlockMap<'_>,
+    out: &mut BTreeMap<i32, CompiledVariant>,
+) {
+    for (variant_slug, variant) in &unit.variants {
+        let Some(variant_id) = doc.ids.variant_id(unit_slug, variant_slug) else {
+            continue;
+        };
+        let unlocked_slots = unlocked_by_variant
+            .get(variant_slug.as_str())
+            .map_or(&[][..], Vec::as_slice);
+        let outcome = if variant.deferred {
+            Err(format!(
+                "variant {unit_slug}.{variant_slug} is deferred and not enabled in this simulator stage"
+            ))
+        } else if !variant.has_combat_presence(unit, variant_slug) {
+            Ok(CompiledTechnologyBody::default())
+        } else {
+            compile_technology_body(
+                TechCompileTarget {
+                    who: &format!("variant {unit_slug}.{variant_slug}"),
+                    unit_slug,
+                    owner_id: variant_id,
+                    emp_immune: variant.emp_immune,
+                    unit_movement,
+                },
+                &variant.effects,
+                unlocked_slots,
+                doc,
+                |idx| doc.behaviors.variant_behavior(unit_slug, variant_slug, idx),
+            )
+        };
+        out.insert(
+            variant_id,
+            CompiledVariant {
+                unit_slug: unit_slug.to_owned(),
+                emp_immune: variant.emp_immune,
+                filter: Some(variant.effective_filter(unit_slug)),
+                outcome,
+            },
+        );
+    }
+}
+
+fn compile_equipments(doc: &CompiledRules) -> BTreeMap<i32, CompiledEquipment> {
+    let mut equipments = BTreeMap::new();
+    for (slug, equip) in &doc.rules.equipments {
+        let Some(&equip_id) = doc.ids.equipments.get(slug) else {
+            continue;
+        };
+        let outcome = if equip.deferred {
+            Err(format!(
+                "equipment {slug:?} is deferred and not enabled in this simulator stage"
+            ))
+        } else {
+            compile_equipment_effects(
+                &format!("equipment {slug:?}"),
+                slug,
+                equip_id,
+                &equip.effects,
+                doc,
+                &doc.ids.equipments,
                 &doc.behaviors,
             )
         };
+        equipments.insert(
+            equip_id,
+            CompiledEquipment {
+                filter: equip.filter.clone(),
+                outcome,
+            },
+        );
+    }
+    equipments
+}
+
+fn compile_specialists(doc: &CompiledRules) -> BTreeMap<i32, CompiledSpecialist> {
+    let mut specialists = BTreeMap::new();
+    for (slug, perk) in &doc.rules.perks {
+        let Some(&perk_id) = doc.ids.perks.get(slug) else {
+            continue;
+        };
+        let outcome = if perk.deferred {
+            Err(format!(
+                "perk {slug:?} is deferred and not enabled in this simulator stage"
+            ))
+        } else {
+            compile_specialist_effects(
+                &format!("perk {slug:?}"),
+                |idx| doc.behaviors.perk_behavior(slug, idx),
+                &perk.effects,
+                doc,
+            )
+        };
         specialists.insert(
-            spec_id,
+            perk_id,
             CompiledSpecialist {
-                filter: spec.filter.clone(),
+                filter: perk.filter.clone(),
                 outcome,
             },
         );
@@ -1238,10 +1448,9 @@ fn compile_specialists(doc: &CompiledRules) -> BTreeMap<i32, CompiledSpecialist>
         let outcome = match doc.rules.facility_upgrade(slug) {
             Some((_, upgrade)) if upgrade.grants_chain_officer() => compile_specialist_effects(
                 &format!("facility upgrade {slug:?}"),
-                None,
+                |_| None,
                 &upgrade.effects,
                 doc,
-                &doc.behaviors,
             ),
             _ => Err(format!(
                 "facility upgrade {slug:?} is not a supported chain enhancement"
@@ -1284,7 +1493,106 @@ fn validate_behavior_terrain_buffs(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+fn apply_unit_body(
+    source_kind: RuleSourceKind,
+    source_id: i32,
+    unit_slug: &str,
+    emp_immune: bool,
+    body: &CompiledTechnologyBody,
+    rules: &UnitConfig,
+    level: i64,
+    draft: &mut UnitLoadoutDraft,
+) -> Result<()> {
+    let emp_affected = !emp_immune;
+    let mut raw = Vec::new();
+    let exp_target = match source_kind {
+        RuleSourceKind::Variant if emp_immune => &mut draft.experience_rate,
+        _ => &mut draft.unit_experience_rate,
+    };
+    for modifier in &body.stat_modifiers {
+        modifier.evaluate_for_main(
+            level,
+            effects::DefaultSkillScope::MainOnly,
+            &mut raw,
+            exp_target,
+        );
+    }
+    let inverse_air_extra_skills =
+        body.common
+            .apply_traits(rules, emp_affected, &mut raw, &mut draft.traits)?;
+    let source = if emp_affected {
+        TECH_MODIFIER_SOURCE
+    } else {
+        MODIFIER_SOURCE
+    };
+    let entries: Vec<(Channel, Entry)> = raw
+        .into_iter()
+        .map(|(channel, index, correction)| {
+            (
+                channel,
+                Entry {
+                    index,
+                    source: source.into(),
+                    correction,
+                },
+            )
+        })
+        .collect();
+    let tech_damage_reduce_rate_base: Vec<Entry> = entries
+        .iter()
+        .filter(|(c, e)| *c == Channel::Skill && e.index == Index::DamageReduceRateBase)
+        .map(|(_, e)| *e)
+        .collect();
+    if emp_affected {
+        record_emp_tech_source(
+            source_kind,
+            source_id,
+            body,
+            &entries,
+            inverse_air_extra_skills,
+            &mut draft.emp_tech_sources,
+        );
+    }
+    draft.corrections.extend(entries);
+    body.common
+        .bind(source_kind, source_id, emp_immune, level, draft)?;
+    for &intercept in &body.intercept_missiles {
+        draft
+            .unit_interceptors
+            .push(intercept.bind(source_id, emp_immune));
+    }
+    for extra in &body.extra_skills {
+        let mut bound = extra.clone();
+        bound
+            .tech_damage_reduce_rate_base
+            .extend_from_slice(&tech_damage_reduce_rate_base);
+        draft.extra_skills.push(bound);
+    }
+    draft
+        .movement_event_lines
+        .extend(body.movement_event_productions.iter().cloned());
+    if let Some(ds) = &body.death_summon {
+        if draft.death_summon.is_some() {
+            return Err(Error::new(format!(
+                "unit {unit_slug:?} has multiple on_death production effects"
+            )));
+        }
+        draft.death_summon = Some(ds.bind(level));
+    }
+    if let Some(reb) = body.rebirth {
+        if draft.rebirth.is_some() {
+            return Err(Error::new(format!(
+                "unit {unit_slug:?} has multiple rebirth effects"
+            )));
+        }
+        draft.rebirth = Some(reb);
+    }
+    Ok(())
+}
+
 fn record_emp_tech_source(
+    source_kind: RuleSourceKind,
     source_id: i32,
     body: &CompiledTechnologyBody,
     entries: &[(Channel, Entry)],
@@ -1297,6 +1605,7 @@ fn record_emp_tech_source(
         .iter()
         .any(|(_, m)| m.changes_domain());
     out.push(EmpTechSource {
+        source_kind,
         source_id,
         changes_domain,
         corrections: entries.to_vec(),
@@ -1371,12 +1680,11 @@ fn compile_behavior_effect(
     Ok((template, std::sync::Arc::new(compiled.clone())))
 }
 
-fn compile_specialist_effects(
+fn compile_specialist_effects<'a>(
     who: &str,
-    specialist_slug: Option<&str>,
+    mut lookup_behavior: impl FnMut(usize) -> Option<&'a CompiledBehavior>,
     effects: &[Effect],
     doc: &CompiledRules,
-    compiled_behaviors: &CompiledBehaviorSet,
 ) -> std::result::Result<CompiledSpecialistBody, String> {
     if effects.is_empty() {
         return Ok(CompiledSpecialistBody::default());
@@ -1401,18 +1709,13 @@ fn compile_specialist_effects(
                 }
             }
             Effect::Behavior(beh) => {
-                let Some(slug) = specialist_slug else {
+                let Some(compiled) = lookup_behavior(idx) else {
                     return Err(format!(
                         "{who} uses behavior effect, which is not enabled on facility upgrades in this simulator stage"
                     ));
                 };
-                body.behaviors.push(compile_behavior_effect(
-                    who,
-                    idx,
-                    beh,
-                    compiled_behaviors.specialist_behavior(slug, idx),
-                    doc,
-                )?);
+                body.behaviors
+                    .push(compile_behavior_effect(who, idx, beh, Some(compiled), doc)?);
             }
             Effect::InterceptMissile(_) => {
                 return Err(format!(
@@ -1543,24 +1846,22 @@ fn compile_equipment_effects(
 struct TechCompileTarget<'a> {
     who: &'a str,
     unit_slug: &'a str,
-    tech_slug: &'a str,
-    tech_id: i32,
+    owner_id: i32,
     emp_immune: bool,
     unit_movement: Option<&'a crate::rules::MovementAbilityDef>,
 }
 
-fn compile_technology_body(
+fn compile_technology_body<'a>(
     target: TechCompileTarget<'_>,
     effects: &[Effect],
     unlocked_slots: &[(&str, &mechcore_modpack::skills::SkillSlotSpec)],
     doc: &CompiledRules,
-    compiled_behaviors: &CompiledBehaviorSet,
+    mut lookup_behavior: impl FnMut(usize) -> Option<&'a CompiledBehavior>,
 ) -> std::result::Result<CompiledTechnologyBody, String> {
     let TechCompileTarget {
         who,
         unit_slug,
-        tech_slug,
-        tech_id,
+        owner_id,
         emp_immune,
         unit_movement,
     } = target;
@@ -1572,7 +1873,7 @@ fn compile_technology_body(
     let mut body = CompiledTechnologyBody::default();
     for &(slot_id, slot) in unlocked_slots {
         let extra =
-            compile_extra_skill_slot(doc, unit_slug, slot_id, slot, Some(tech_id), emp_immune)?;
+            compile_extra_skill_slot(doc, unit_slug, slot_id, slot, Some(owner_id), emp_immune)?;
         body.extra_skills.push(extra);
     }
     for (idx, effect) in effects.iter().enumerate() {
@@ -1592,13 +1893,8 @@ fn compile_technology_body(
                 body.intercept_missiles.push(compiled);
             }
             Effect::Behavior(beh) => {
-                let (template, compiled) = compile_behavior_effect(
-                    who,
-                    idx,
-                    beh,
-                    compiled_behaviors.technology_behavior(unit_slug, tech_slug, idx),
-                    doc,
-                )?;
+                let (template, compiled) =
+                    compile_behavior_effect(who, idx, beh, lookup_behavior(idx), doc)?;
                 let bind_who = match template.as_deref() {
                     Some(tpl) => format!("{who} effect[{idx}] (template {tpl:?})"),
                     None => format!("{who} effect[{idx}]"),
@@ -1612,9 +1908,9 @@ fn compile_technology_body(
                     .map_err(|_| format!("{who}: production effect index exceeds u16"))?;
                 let compiled = CompiledProduction::compile(
                     prod,
-                    tech_id,
+                    owner_id,
                     decl_index,
-                    Some(tech_id),
+                    Some(owner_id),
                     emp_immune,
                     doc,
                 )
@@ -1763,3 +2059,5 @@ fn compile_effect_list(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod variants_tests;

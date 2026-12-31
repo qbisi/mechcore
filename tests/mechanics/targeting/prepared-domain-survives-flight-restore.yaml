@@ -28,7 +28,9 @@ sides:
     - {name: photon_emission, positions: [{x: 115, y: 125}]}
   south:
     team: blue
-    modifiers: [advanced_power_system, advanced_targeting_system, defense_enhancement_ii, extended_range_sledgehammer]
+    modifiers: [advanced_power_system, advanced_targeting_system, defense_enhancement_ii]
+    variants:
+      sledgehammer: [extended_range]
     techs:
       sledgehammer: [damage_sharing, field_maintenance, electromagnetic_shot, armor_enhancement, range_enhancement, mechanical_rage, armor_piercing_bullets]
     units:

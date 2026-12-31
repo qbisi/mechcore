@@ -18,7 +18,7 @@ use crate::pack_rules::{
     AliasesCatalog, BattleSkillMapRuleSpec, BattleSkillShapeSpec, ContraptionKind, ModeResolvedIds,
     NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds, SemanticBindings,
     SideModifierOrigin, StructureSpec, TacticEffectSpec, TechInitOrder, TerrainKind, UnitDomain,
-    decimal_to_q32_trunc, derive_semantic_bindings, int_to_q32,
+    decimal_to_q32_trunc, derive_semantic_bindings, format_variant_ref, int_to_q32,
 };
 use crate::reactor_damage::{ReactorDamageTable, Survivor};
 use crate::skills::{ResolvedSkillSlot, SkillSlotRole, SlotUnlock, resolve_unit_skill_slots};
@@ -128,14 +128,16 @@ pub struct TowerCardCatalog {
     pub blueprints: Vec<TowerCardChoiceEntry>,
 }
 
-/// Auto-derived combat side modifier compiled from a specialist, tower-hosted
-/// facility upgrade, or tower-hosted facility action with non-empty `effects`.
+/// Auto-derived combat side modifier compiled from a perk,
+/// tower-hosted facility upgrade, or tower-hosted facility action with
+/// non-empty combat effects.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompiledSideModifier {
     pub slug: String,
     pub origin: SideModifierOrigin,
-    /// Stable numeric source ID (`ids.specialists`, `ids.facility_upgrade_officers`,
-    /// or `ids.facility_actions`) preserving behavior source identity and overlay order.
+    /// Stable numeric source ID (`ids.perks`,
+    /// `ids.facility_upgrade_officers`, or `ids.facility_actions`) preserving
+    /// behavior source identity and overlay order.
     pub source_id: i32,
     /// Facility upgrade ID (`ids.facility_upgrades`) when `origin == FacilityUpgrade`.
     pub upgrade_id: Option<i32>,
@@ -168,7 +170,14 @@ impl Named {
 /// Static bidirectional entity name tables (independent of any game mode).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StaticNames {
+    /// Combined perk (`<perk>`) and variant (`<unit>.<variant>`) name lookup.
     pub officers: Named,
+    /// Global perk names keyed by perk ID.
+    pub perks: Named,
+    /// A unit's variants by unit ID: a local variant slug is only unique within one unit.
+    pub variants: BTreeMap<i32, Named>,
+    /// Which unit ID each variant ID belongs to.
+    pub variant_owners: BTreeMap<i32, i32>,
     pub blueprints: Named,
     pub energy_tower_skills: Named,
     pub commander_skills: Named,
@@ -186,33 +195,17 @@ impl StaticNames {
         deployable_unit_ids: &BTreeMap<String, i32>,
     ) -> Result<Self, String> {
         let mut officers = Named::default();
-        for name in rules.specialists.keys() {
+        let mut perks = Named::default();
+        for name in rules.perks.keys() {
             let &id = ids
-                .specialists
+                .perks
                 .get(name)
-                .ok_or_else(|| format!("missing resolved id for specialist {name:?}"))?;
+                .ok_or_else(|| format!("missing resolved id for perk {name:?}"))?;
+            perks.insert(id, name.clone());
             officers.insert(id, name.clone());
         }
-        let mut technologies = BTreeMap::new();
-        let mut owners = BTreeMap::new();
-        for (unit_slug, unit) in &rules.units {
-            if unit.technologies.is_empty() {
-                continue;
-            }
-            let unit_id = deployable_unit_ids
-                .get(unit_slug)
-                .copied()
-                .ok_or_else(|| format!("{unit_slug} is not a deployable unit type"))?;
-            let mut named = Named::default();
-            for tech_slug in unit.technologies.keys() {
-                let tech_id = ids.technology_id(unit_slug, tech_slug).ok_or_else(|| {
-                    format!("missing resolved id for technology {unit_slug}.{tech_slug}")
-                })?;
-                owners.insert(tech_id, unit_id);
-                named.insert(tech_id, tech_slug.clone());
-            }
-            technologies.insert(unit_id, named);
-        }
+        let (technologies, owners, variants, variant_owners) =
+            collect_unit_static_names(rules, ids, deployable_unit_ids, &mut officers)?;
         let mut blueprints = Named::default();
         for name in rules.facility_upgrades().keys() {
             let &id = ids
@@ -258,6 +251,9 @@ impl StaticNames {
         }
         Ok(Self {
             officers,
+            perks,
+            variants,
+            variant_owners,
             blueprints,
             energy_tower_skills,
             commander_skills,
@@ -291,9 +287,11 @@ pub struct CompiledRules {
     pub battle_skills: BTreeMap<String, BattleSkillSpec>,
     battle_skills_by_id: BTreeMap<i32, String>,
     side_modifiers: BTreeMap<String, CompiledSideModifier>,
-    specialist_modifier_by_id: BTreeMap<i32, String>,
+    perk_modifier_by_id: BTreeMap<i32, String>,
     upgrade_modifier_by_id: BTreeMap<i32, String>,
     action_modifier_by_id: BTreeMap<i32, String>,
+    combat_variants: BTreeSet<i32>,
+    combat_techs: BTreeSet<i32>,
     pub bindings: SemanticBindings,
     pub names: StaticNames,
     pub maps: PhysicalMapRegistry,
@@ -695,48 +693,68 @@ impl CompiledRules {
             blueprints: blueprint_cards,
         };
 
-        // 7. Side modifiers.
+        // 7. Side modifiers and combat-visible unit variants / technologies.
         let mut side_modifiers = BTreeMap::new();
-        let mut specialist_modifier_by_id = BTreeMap::new();
+        let mut perk_modifier_by_id = BTreeMap::new();
         let mut upgrade_modifier_by_id = BTreeMap::new();
         let mut action_modifier_by_id = BTreeMap::new();
         for (slug, entry) in rules.side_modifiers()? {
             let (source_id, upgrade_id) = match entry.origin {
-                SideModifierOrigin::Specialist => {
+                SideModifierOrigin::Perk => {
                     let &id = ids
-                        .specialists
-                        .get(slug)
-                        .ok_or_else(|| format!("missing resolved id for specialist {slug:?}"))?;
-                    specialist_modifier_by_id.insert(id, slug.to_owned());
+                        .perks
+                        .get(&slug)
+                        .ok_or_else(|| format!("missing resolved id for perk {slug:?}"))?;
+                    perk_modifier_by_id.insert(id, slug.clone());
                     (id, None)
                 }
                 SideModifierOrigin::FacilityUpgrade => {
-                    let &officer_id = ids.facility_upgrade_officers.get(slug).ok_or_else(|| {
-                        format!("missing resolved officer id for facility upgrade {slug:?}")
-                    })?;
-                    let &upg_id = ids.facility_upgrades.get(slug).ok_or_else(|| {
+                    let &officer_id =
+                        ids.facility_upgrade_officers.get(&slug).ok_or_else(|| {
+                            format!("missing resolved officer id for facility upgrade {slug:?}")
+                        })?;
+                    let &upg_id = ids.facility_upgrades.get(&slug).ok_or_else(|| {
                         format!("missing resolved id for facility upgrade {slug:?}")
                     })?;
-                    upgrade_modifier_by_id.insert(upg_id, slug.to_owned());
+                    upgrade_modifier_by_id.insert(upg_id, slug.clone());
                     (officer_id, Some(upg_id))
                 }
                 SideModifierOrigin::FacilityAction => {
-                    let &id = ids.facility_actions.get(slug).ok_or_else(|| {
+                    let &id = ids.facility_actions.get(&slug).ok_or_else(|| {
                         format!("missing resolved id for facility action {slug:?}")
                     })?;
-                    action_modifier_by_id.insert(id, slug.to_owned());
+                    action_modifier_by_id.insert(id, slug.clone());
                     (id, None)
                 }
             };
             side_modifiers.insert(
-                slug.to_owned(),
+                slug.clone(),
                 CompiledSideModifier {
-                    slug: slug.to_owned(),
+                    slug,
                     origin: entry.origin,
                     source_id,
                     upgrade_id,
                 },
             );
+        }
+
+        let mut combat_variants = BTreeSet::new();
+        let mut combat_techs = BTreeSet::new();
+        for (unit_slug, unit) in &rules.units {
+            for (variant_slug, variant) in &unit.variants {
+                if variant.has_combat_presence(unit, variant_slug)
+                    && let Some(variant_id) = ids.variant_id(unit_slug, variant_slug)
+                {
+                    combat_variants.insert(variant_id);
+                }
+            }
+            for (tech_slug, tech) in &unit.technologies {
+                if tech.has_combat_presence(unit, tech_slug)
+                    && let Some(tech_id) = ids.technology_id(unit_slug, tech_slug)
+                {
+                    combat_techs.insert(tech_id);
+                }
+            }
         }
 
         Ok(Self {
@@ -758,9 +776,11 @@ impl CompiledRules {
             battle_skills,
             battle_skills_by_id,
             side_modifiers,
-            specialist_modifier_by_id,
+            perk_modifier_by_id,
             upgrade_modifier_by_id,
             action_modifier_by_id,
+            combat_variants,
+            combat_techs,
             bindings,
             names,
             maps,
@@ -878,8 +898,8 @@ impl CompiledRules {
     }
 
     #[must_use]
-    pub fn side_modifier_for_specialist(&self, id: i32) -> Option<&str> {
-        self.specialist_modifier_by_id.get(&id).map(String::as_str)
+    pub fn side_modifier_for_perk(&self, id: i32) -> Option<&str> {
+        self.perk_modifier_by_id.get(&id).map(String::as_str)
     }
 
     #[must_use]
@@ -895,6 +915,21 @@ impl CompiledRules {
     #[must_use]
     pub fn is_economy_only_side_entity(&self, slug: &str) -> bool {
         self.rules.is_economy_only_side_entity(slug)
+    }
+
+    #[must_use]
+    pub fn is_combat_variant(&self, id: i32) -> bool {
+        self.combat_variants.contains(&id)
+    }
+
+    #[must_use]
+    pub fn is_economy_only_variant(&self, id: i32) -> bool {
+        self.names.variant_owners.contains_key(&id) && !self.combat_variants.contains(&id)
+    }
+
+    #[must_use]
+    pub fn is_combat_tech(&self, id: i32) -> bool {
+        self.combat_techs.contains(&id)
     }
 
     #[must_use]
@@ -1121,6 +1156,14 @@ impl CompiledRules {
     }
 
     #[must_use]
+    pub fn is_mobility_variant_for(&self, variant_id: i32, unit_type_name: &str) -> bool {
+        self.bindings
+            .mobility_variants
+            .iter()
+            .any(|(id, unit)| *id == variant_id && unit == unit_type_name)
+    }
+
+    #[must_use]
     pub fn is_redeploy_skill(&self, skill_id: i32) -> bool {
         self.bindings.redeploy_skills.contains(&skill_id)
     }
@@ -1289,6 +1332,30 @@ impl CompiledRules {
     #[must_use]
     pub fn unit_timeline_profile(&self, unit_slug: &str) -> Option<&UnitTimelineProfile> {
         self.unit_timeline_profiles.get(unit_slug)
+    }
+
+    #[must_use]
+    pub fn perk_key(&self, id: i32) -> Option<&str> {
+        self.names.perks.name(id)
+    }
+
+    #[must_use]
+    pub fn variant_key(&self, unit_id: i32, variant_id: i32) -> Option<&str> {
+        self.names.variants.get(&unit_id)?.name(variant_id)
+    }
+
+    #[must_use]
+    pub fn variant_owner(&self, variant_id: i32) -> Option<i32> {
+        self.names.variant_owners.get(&variant_id).copied()
+    }
+
+    #[must_use]
+    pub fn variant_ref_key(&self, variant_id: i32) -> Option<&str> {
+        self.names
+            .variant_owners
+            .contains_key(&variant_id)
+            .then(|| self.names.officers.name(variant_id))
+            .flatten()
     }
 
     #[must_use]
@@ -1462,17 +1529,92 @@ pub fn build_init_order_metadata(rules: &PackRules, ids: &ResolvedIds) -> InitOr
     meta.terrain_clear_techs.sort_by_key(|entry| entry.tech_id);
     meta.landed_extra_weapon_pairs
         .sort_by_key(|entry| (entry.land_tech_id, entry.extra_weapon_tech_id));
+    meta.air_officers = collect_air_officers(rules, ids);
+    meta
+}
 
-    for (slug, specialist) in &rules.specialists {
-        if specialist
+fn collect_air_officers(rules: &PackRules, ids: &ResolvedIds) -> Vec<(i32, String)> {
+    let mut air_officers = Vec::new();
+    for (slug, perk) in &rules.perks {
+        if perk
             .filter
             .as_ref()
             .is_some_and(|filter| filter.domain == Some(UnitDomain::Air))
-            && let Some(&id) = ids.specialists.get(slug)
+            && let Some(&id) = ids.perks.get(slug)
         {
-            meta.air_officers.push((id, slug_to_display_label(slug)));
+            air_officers.push((id, slug_to_display_label(slug)));
         }
     }
-    meta.air_officers.sort_by_key(|(id, _)| *id);
-    meta
+    for (unit_slug, variant_slug, variant) in rules.all_variants() {
+        if variant
+            .filter
+            .as_ref()
+            .is_some_and(|filter| filter.domain == Some(UnitDomain::Air))
+            && let Some(id) = ids.variant_id(unit_slug, variant_slug)
+        {
+            air_officers.push((
+                id,
+                format!(
+                    "{} {}",
+                    slug_to_display_label(variant_slug),
+                    slug_to_display_label(unit_slug)
+                ),
+            ));
+        }
+    }
+    air_officers.sort_by_key(|(id, _)| *id);
+    air_officers
+}
+
+type UnitStaticNameMaps = (
+    BTreeMap<i32, Named>,
+    BTreeMap<i32, i32>,
+    BTreeMap<i32, Named>,
+    BTreeMap<i32, i32>,
+);
+
+fn collect_unit_static_names(
+    rules: &PackRules,
+    ids: &ResolvedIds,
+    deployable_unit_ids: &BTreeMap<String, i32>,
+    officers: &mut Named,
+) -> Result<UnitStaticNameMaps, String> {
+    let mut technologies = BTreeMap::new();
+    let mut owners = BTreeMap::new();
+    let mut variants = BTreeMap::new();
+    let mut variant_owners = BTreeMap::new();
+    for (unit_slug, unit) in &rules.units {
+        if !unit.technologies.is_empty() {
+            let unit_id = deployable_unit_ids
+                .get(unit_slug)
+                .copied()
+                .ok_or_else(|| format!("{unit_slug} is not a deployable unit type"))?;
+            let mut named = Named::default();
+            for tech_slug in unit.technologies.keys() {
+                let tech_id = ids.technology_id(unit_slug, tech_slug).ok_or_else(|| {
+                    format!("missing resolved id for technology {unit_slug}.{tech_slug}")
+                })?;
+                owners.insert(tech_id, unit_id);
+                named.insert(tech_id, tech_slug.clone());
+            }
+            technologies.insert(unit_id, named);
+        }
+        if !unit.variants.is_empty() {
+            let unit_id = deployable_unit_ids
+                .get(unit_slug)
+                .copied()
+                .ok_or_else(|| format!("{unit_slug} is not a deployable unit type"))?;
+            let mut named = Named::default();
+            for variant_slug in unit.variants.keys() {
+                let variant_id = ids.variant_id(unit_slug, variant_slug).ok_or_else(|| {
+                    format!("missing resolved id for variant {unit_slug}.{variant_slug}")
+                })?;
+                variant_owners.insert(variant_id, unit_id);
+                named.insert(variant_id, variant_slug.clone());
+                officers.insert(variant_id, format_variant_ref(unit_slug, variant_slug));
+            }
+            variants.insert(unit_id, named);
+        }
+    }
+    Ok((technologies, owners, variants, variant_owners))
 }

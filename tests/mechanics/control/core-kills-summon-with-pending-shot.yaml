@@ -22,7 +22,9 @@ sides:
     - {name: orbital_javelin, positions: [{x: -170, y: -55}]}
   south:
     team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, enhanced_range, extended_range_fortress]
+    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, enhanced_range]
+    variants:
+      fortress: [extended_range]
     techs:
       fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
     units:
