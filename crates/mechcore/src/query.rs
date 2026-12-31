@@ -723,10 +723,10 @@ fn make(
         insert.execute((key, text)).map_err(sqlite)?;
     }
     let layout = match engine {
-        Some(engine) => engine
-            .catalog()
-            .canonical_layout_json(recording.layout())
-            .map_err(Failure::failed)?,
+        Some(engine) => {
+            mechcore_document::canonical_layout_json_with(engine.rules(), recording.layout())
+                .map_err(Failure::failed)?
+        }
         None => recording
             .layout_json()
             .map_err(|error| Failure::failed(error.to_string()))?,
@@ -826,7 +826,7 @@ impl Attached {
         let (kind, _) = Kind::read(input)?;
         kind.require("query")?;
         let recording = match engine {
-            Some(engine) => McfrTables::open_with(input, engine.catalog()),
+            Some(engine) => McfrTables::open_with(input, engine.rules()),
             None => McfrTables::open_self_contained(input),
         }
         .map_err(|error| Failure::failed(format!("{}: {error}", input.display())))?;

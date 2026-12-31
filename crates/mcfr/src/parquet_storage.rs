@@ -17,7 +17,7 @@ use arrow_array::{
 use arrow_buffer::{NullBuffer, OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
 use bytes::Bytes;
-use mechcore_document::{CompiledCatalog, Layout};
+use mechcore_document::{CompiledRules, Layout};
 use parquet::{
     arrow::{
         ArrowWriter, arrow_reader::ParquetRecordBatchReaderBuilder,
@@ -282,7 +282,7 @@ impl StorageWriter {
 
     pub(crate) fn finish(
         mut self,
-        catalog: &Arc<CompiledCatalog>,
+        catalog: &Arc<CompiledRules>,
         meta: &Meta,
         layout: &Layout,
         identities: &Identities,
@@ -308,8 +308,7 @@ impl StorageWriter {
             ("meta.json", encode_json(meta)?),
             (
                 "layout.json",
-                catalog
-                    .canonical_layout_json(layout)
+                mechcore_document::canonical_layout_json_with(catalog, layout)
                     .map_err(Error::invalid)?
                     .into_bytes(),
             ),
@@ -1773,13 +1772,12 @@ fn read_meta(members: &BTreeMap<String, MemberSlice>) -> Result<Meta> {
 
 fn read_headers(
     members: &BTreeMap<String, MemberSlice>,
-    catalog: Option<&Arc<CompiledCatalog>>,
+    catalog: Option<&Arc<CompiledRules>>,
 ) -> Result<(Meta, Layout, Identities)> {
     let meta = read_meta(members)?;
     let layout_bytes = read_json(members, "layout.json")?;
     let layout = match catalog {
-        Some(catalog) => catalog
-            .parse_layout_json(&layout_bytes)
+        Some(catalog) => mechcore_document::parse_layout_json_with(catalog, &layout_bytes)
             .map_err(Error::invalid)?,
         None => mechcore_document::layout::parse_json_self_contained(&layout_bytes)
             .map_err(Error::invalid)?,
@@ -1847,7 +1845,7 @@ pub(crate) fn published(path: &Path) -> Result<(Hashes, BTreeMap<String, u64>)> 
 }
 
 impl StorageReader {
-    pub(crate) fn open_with(path: &Path, catalog: &Arc<CompiledCatalog>) -> Result<Self> {
+    pub(crate) fn open_with(path: &Path, catalog: &Arc<CompiledRules>) -> Result<Self> {
         Self::read(path, Some(catalog), true)
     }
 
@@ -1856,15 +1854,11 @@ impl StorageReader {
     }
 
     /// Publication checks the entire timeline but has no subsequent reader.
-    pub(crate) fn verify_with(path: &Path, catalog: &Arc<CompiledCatalog>) -> Result<Hashes> {
+    pub(crate) fn verify_with(path: &Path, catalog: &Arc<CompiledRules>) -> Result<Hashes> {
         Self::read(path, Some(catalog), false).map(|storage| storage.metadata.hashes())
     }
 
-    fn read(
-        path: &Path,
-        catalog: Option<&Arc<CompiledCatalog>>,
-        retain_units: bool,
-    ) -> Result<Self> {
+    fn read(path: &Path, catalog: Option<&Arc<CompiledRules>>, retain_units: bool) -> Result<Self> {
         let members = open_members(path)?;
         let member_sizes = members
             .iter()
@@ -3227,16 +3221,13 @@ mod tests {
         f()
     }
 
-    fn ref_catalog() -> &'static std::sync::Arc<mechcore_document::CompiledCatalog> {
-        static CATALOG: std::sync::OnceLock<std::sync::Arc<mechcore_document::CompiledCatalog>> =
+    fn ref_catalog() -> &'static std::sync::Arc<mechcore_document::CompiledRules> {
+        static CATALOG: std::sync::OnceLock<std::sync::Arc<mechcore_document::CompiledRules>> =
             std::sync::OnceLock::new();
         CATALOG.get_or_init(|| {
-            std::sync::Arc::new(
-                mechcore_document::CompiledCatalog::from_pack(
-                    mechcore_modpack::testing::sandbox_pack(),
-                )
-                .expect("sandbox pack compiles"),
-            )
+            mechcore_modpack::testing::sandbox_pack()
+                .try_compiled_rules()
+                .expect("sandbox pack compiles")
         })
     }
 
@@ -3258,7 +3249,7 @@ mod tests {
             "kind: layout\ngame_build: {}\nseed: 42\nround: 1\nsides:\n  south:\n    team: blue\n    units:\n    - {{name: sniper, index: 0, position: {{x: 0, y: -50}}}}\n  north:\n    team: red\n    units:\n    - {{name: trooper, index: 0, position: {{x: 5, y: -50}}}}\n",
             catalog.build
         );
-        catalog.parse_layout_yaml(yaml.as_bytes()).unwrap()
+        mechcore_document::parse_layout_yaml_with(catalog, yaml.as_bytes()).unwrap()
     }
 
     fn sample_unit(unit_id: u64, team_id: u32, unit_type_id: u32) -> crate::LiveUnitState {

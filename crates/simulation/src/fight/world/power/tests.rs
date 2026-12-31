@@ -374,7 +374,7 @@ fn buff_and_shield_powers_respect_team_domes_standing_shields_and_fail_closed() 
         .blue_power("{name: test_deployment_action, positions: [{x: 0, y: 0}]}")
         .red("guardian", 0, -50)
         .to_yaml();
-    let parsed = catalog.document.parse_layout_yaml(bad.as_bytes()).unwrap();
+    let parsed = mechcore_document::parse_layout_yaml_with(&catalog.rules, bad.as_bytes()).unwrap();
     assert!(
         prepare(parsed, &catalog)
             .unwrap_err()
@@ -470,9 +470,7 @@ fn waypoint_power_validates_positions_guides_unit_and_cancels_cleanly() {
             .blue_power(&format!("{{name: waypoint_beacon, positions: {bad}}}"))
             .red("guardian", 0, -250)
             .to_yaml();
-        let rejected = catalog
-            .document
-            .parse_layout_yaml(yaml.as_bytes())
+        let rejected = mechcore_document::parse_layout_yaml_with(&catalog.rules, yaml.as_bytes())
             .map_err(crate::Error::new)
             .and_then(|p| prepare(p, &catalog).map(|_| ()));
         assert!(rejected.is_err());

@@ -1,13 +1,15 @@
 //! Battle simulation, MCFR recording/comparison orchestration, and settlement
 //! extraction.
 
+#[cfg(feature = "archive")]
+use std::ops::ControlFlow;
 use std::{
-    ops::ControlFlow,
     path::Path,
     sync::{Arc, atomic::AtomicBool},
 };
 
 use mechcore_document::{Fight, Layout};
+#[cfg(feature = "archive")]
 use mechcore_frame::{AbortReason, FrameHeader, FrameSink, Identities, Settlement, TickFrame};
 use mechcore_mcfr::{HashSink, Hashes, MemoryRecording, MemorySink, Recording, TickSlice};
 #[cfg(feature = "archive")]
@@ -101,26 +103,9 @@ fn build_simulation_result<T>(
     output: Option<&Path>,
     hashes: Hashes,
     recording: Option<MemoryRecording>,
-) -> Result<SimulationResult> {
-    let verify_started = std::time::Instant::now();
-    #[cfg(feature = "archive")]
-    let (file_size_bytes, member_sizes_bytes) = if let Some(path) = output {
-        let published = McfrReader::published(path).map_err(|e| Error::from_mcfr(&e))?;
-        if published.hashes != hashes {
-            return Err(Error::failed(
-                "published MCFR hashes changed after reopening",
-            ));
-        }
-        (
-            Some(published.file_size_bytes),
-            Some(published.member_sizes_bytes),
-        )
-    } else {
-        (None, None)
-    };
-    #[cfg(not(feature = "archive"))]
-    let (file_size_bytes, member_sizes_bytes) = (None, None);
-
+    verify_started: std::time::Instant,
+    file_sizes: (Option<u64>, Option<std::collections::BTreeMap<String, u64>>),
+) -> SimulationResult {
     let mut profiling = streamed.profiling;
     if output.is_some() {
         let verify_ms = verify_started.elapsed().as_secs_f64() * 1_000.0;
@@ -138,10 +123,10 @@ fn build_simulation_result<T>(
             }
         }
     }
-    profiling.file_size_bytes = file_size_bytes;
-    profiling.member_sizes_bytes = member_sizes_bytes;
+    profiling.file_size_bytes = file_sizes.0;
+    profiling.member_sizes_bytes = file_sizes.1;
 
-    Ok(SimulationResult {
+    SimulationResult {
         schema: "mechcore.simulation-result",
         game_build: streamed.game_build,
         seed: streamed.seed,
@@ -156,7 +141,7 @@ fn build_simulation_result<T>(
         hashes,
         profiling,
         recording,
-    })
+    }
 }
 
 /// Simulates `layout` against an explicit [`SimulationCatalog`].
@@ -173,7 +158,7 @@ pub(crate) fn simulate_with(
     options: &SimulationOptions<'_>,
 ) -> Result<SimulationResult> {
     catalog
-        .document
+        .rules
         .require_build(Some(&layout.game_build))
         .map_err(Error::refused)?;
     match record {
@@ -189,7 +174,14 @@ pub(crate) fn simulate_with(
                 .output
                 .take()
                 .ok_or_else(|| Error::failed("hash sink stopped early"))?;
-            build_simulation_result(streamed, None, hashes, None)
+            Ok(build_simulation_result(
+                streamed,
+                None,
+                hashes,
+                None,
+                std::time::Instant::now(),
+                (None, None),
+            ))
         }
         Record::Memory => {
             let mut layout_for_sink = layout.clone();
@@ -200,7 +192,7 @@ pub(crate) fn simulate_with(
                 catalog,
                 layout,
                 options,
-                MemorySink::new(Arc::clone(&catalog.document), layout_for_sink),
+                MemorySink::new(Arc::clone(&catalog.rules), layout_for_sink),
             )
             .map_err(|error| Error::from_simulation(&error))?;
             let recording = streamed
@@ -208,7 +200,14 @@ pub(crate) fn simulate_with(
                 .take()
                 .ok_or_else(|| Error::failed("memory sink stopped early"))?;
             let hashes = recording.hashes().clone();
-            build_simulation_result(streamed, None, hashes, Some(recording))
+            Ok(build_simulation_result(
+                streamed,
+                None,
+                hashes,
+                Some(recording),
+                std::time::Instant::now(),
+                (None, None),
+            ))
         }
         Record::File(path) => {
             #[cfg(feature = "archive")]
@@ -221,14 +220,31 @@ pub(crate) fn simulate_with(
                     catalog,
                     layout,
                     options,
-                    McfrWriter::for_archive(path, Arc::clone(&catalog.document), layout_for_sink),
+                    McfrWriter::for_archive(path, Arc::clone(&catalog.rules), layout_for_sink),
                 )
                 .map_err(|error| Error::from_simulation(&error))?;
                 let hashes = streamed
                     .output
                     .take()
                     .ok_or_else(|| Error::failed("archive writer stopped early"))?;
-                build_simulation_result(streamed, Some(path), hashes, None)
+                let verify_started = std::time::Instant::now();
+                let published = McfrReader::published(path).map_err(|e| Error::from_mcfr(&e))?;
+                if published.hashes != hashes {
+                    return Err(Error::failed(
+                        "published MCFR hashes changed after reopening",
+                    ));
+                }
+                Ok(build_simulation_result(
+                    streamed,
+                    Some(path),
+                    hashes,
+                    None,
+                    verify_started,
+                    (
+                        Some(published.file_size_bytes),
+                        Some(published.member_sizes_bytes),
+                    ),
+                ))
             }
             #[cfg(not(feature = "archive"))]
             {
@@ -256,7 +272,7 @@ pub(crate) fn fight_outcome_with(
     cancel: &AtomicBool,
 ) -> Result<Fight> {
     catalog
-        .document
+        .rules
         .require_build(Some(&layout.game_build))
         .map_err(Error::refused)?;
     let plan = ObservationPlan::parse(None, None).map_err(Error::failed)?;
@@ -266,7 +282,7 @@ pub(crate) fn fight_outcome_with(
     let evidence = observation
         .evidence
         .ok_or_else(|| Error::failed("fight did not settle"))?;
-    outcome::observed_with(&catalog.document, layout, evidence, observation.tick)
+    outcome::observed_with(&catalog.rules, layout, evidence, observation.tick)
 }
 
 /// Simulates `layout` to completion in memory against an explicit
@@ -419,7 +435,7 @@ pub(crate) fn compare_recording_with(
         return Err(Error::cancelled("simulation cancelled"));
     }
     catalog
-        .document
+        .rules
         .require_build(Some(recording.game_build()))
         .map_err(Error::refused)?;
     let seed = recording.layout().seed.ok_or_else(|| {
@@ -493,14 +509,14 @@ pub(crate) fn simulate_observed_with(
     parallelism: Parallelism,
 ) -> Result<ObservationOutput> {
     catalog
-        .document
+        .rules
         .require_build(Some(&layout.game_build))
         .map_err(Error::refused)?;
 
     if is_tick_zero {
-        catalog.document.compile_placement_layout(layout.clone())
+        mechcore_document::compile_placement_layout_with(&catalog.rules, layout.clone())
     } else {
-        catalog.document.compile_layout(layout.clone())
+        mechcore_document::compile_layout_with(&catalog.rules, layout.clone())
     }
     .map_err(Error::refused)?;
 
@@ -519,7 +535,7 @@ pub(crate) fn simulate_observed_with(
         && let Some(evidence) = observation.evidence.take()
     {
         let fight =
-            outcome::observed_expanded_with(&catalog.document, layout, evidence, observation.tick)?;
+            outcome::observed_expanded_with(&catalog.rules, layout, evidence, observation.tick)?;
         let value = serde_json::to_value(&fight.outcome)
             .map_err(|error| Error::failed(format!("cannot serialize outcome: {error}")))?;
         for name in outcome_names {

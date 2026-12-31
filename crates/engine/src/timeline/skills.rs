@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use mechcore_document::CompiledCatalog;
+use mechcore_document::CompiledRules;
 use mechcore_frame::{
     AttackPhase, EnabledSkill, ObjectRef, SkillMachineState, SkillState,
     annotations::{SkillSlotRoleTag, SweepAnnotation, UnitSkillBinding},
@@ -236,7 +236,7 @@ pub struct PreemptiveSpan {
 /// Collects every catalog `BuffDataKind::Buff` ID whose `disable_technology`
 /// flag is `true` (used to project `Unit.tech_disabled` intervals).
 #[must_use]
-pub(crate) fn collect_emp_buff_ids(catalog: &CompiledCatalog) -> HashSet<u32> {
+pub(crate) fn collect_emp_buff_ids(catalog: &CompiledRules) -> HashSet<u32> {
     catalog.emp_buff_ids().iter().copied().collect()
 }
 
@@ -249,7 +249,7 @@ pub(crate) fn collect_emp_buff_ids(catalog: &CompiledCatalog) -> HashSet<u32> {
 /// contiguous ascending flat slot indices (`0..n`) or contains duplicate
 /// `(slot_id, subslot_index)` identities.
 pub(crate) fn build_skill_slot_metas(
-    catalog: &CompiledCatalog,
+    catalog: &CompiledRules,
     unit_kind: &str,
     binding: &UnitSkillBinding,
 ) -> mechcore_frame::Result<Vec<SkillSlotMeta>> {

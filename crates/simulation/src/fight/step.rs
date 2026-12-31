@@ -820,7 +820,7 @@ impl Simulation {
             .filter(|actor| actor.placement.team == team && actor.alive())
         {
             total += self
-                .document
+                .rules
                 .reactor_damage_score(mechcore_document::reactor_damage::Survivor {
                     unit_type: actor.rules.unit_type_id,
                     level: i32::try_from(actor.placement.level).ok(),

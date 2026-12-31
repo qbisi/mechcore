@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock, atomic::AtomicBool};
 
 use mechcore_document::{
-    CompiledCatalog, Fight, Layout, Position,
+    Fight, Layout, Position,
     r#match::{Match, MatchFormat, MatchSegmentsJson, SideState, State, Stated, TurnActions},
     migrate::MigrationReport,
     standalone::StandaloneState,
@@ -18,7 +18,7 @@ use mechcore_document::{
 #[cfg(feature = "archive")]
 use mechcore_mcfr::McfrReader;
 use mechcore_mcfr::{MemoryRecording, Recording, SettlementEvidence};
-use mechcore_modpack::{AssetsManifest, LoadedAssets, ModPack, ResolvedProfile};
+use mechcore_modpack::{AssetsManifest, CompiledRules, LoadedAssets, ModPack, ResolvedProfile};
 use mechcore_simulation::SimulationCatalog;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -137,12 +137,12 @@ impl MechEngine {
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] if compilation fails.
     pub fn from_pack(pack: &ModPack) -> Result<Self> {
-        let simulation = SimulationCatalog::from_pack(pack)
+        let rules = pack.try_compiled_rules().map_err(Error::refused)?;
+        StandardMode::validate_all_modes(&rules).map_err(Error::refused)?;
+        let simulation = SimulationCatalog::from_compiled_rules(Arc::clone(&rules))
             .map(Arc::new)
             .map_err(|error| Error::refused(error.to_string()))?;
-        let rules = &simulation.document.static_rules;
-        StandardMode::validate_all_modes(rules).map_err(Error::refused)?;
-        let mode = StandardMode::from_compiled_rules(Arc::clone(rules)).map(Arc::new);
+        let mode = StandardMode::from_compiled_rules(rules).map(Arc::new);
         Ok(Self {
             simulation,
             mode,
@@ -190,12 +190,12 @@ impl MechEngine {
             aliases_json,
         )
         .map_err(Error::refused)?;
-        let simulation = SimulationCatalog::from_pack(&pack)
+        let rules = pack.try_compiled_rules().map_err(Error::refused)?;
+        StandardMode::validate_all_modes(&rules).map_err(Error::refused)?;
+        let simulation = SimulationCatalog::from_compiled_rules(Arc::clone(&rules))
             .map(Arc::new)
             .map_err(|error| Error::refused(error.to_string()))?;
-        let rules = &simulation.document.static_rules;
-        StandardMode::validate_all_modes(rules).map_err(Error::refused)?;
-        let mode = StandardMode::from_compiled_rules(Arc::clone(rules)).map(Arc::new);
+        let mode = StandardMode::from_compiled_rules(rules).map(Arc::new);
         Ok(Self {
             simulation,
             mode,
@@ -206,7 +206,7 @@ impl MechEngine {
     /// Wraps an already-compiled [`SimulationCatalog`].
     #[must_use]
     pub fn from_simulation_catalog(simulation: Arc<SimulationCatalog>) -> Self {
-        let rules = &simulation.document.static_rules;
+        let rules = &simulation.rules;
         let mode = StandardMode::validate_all_modes(rules)
             .and_then(|()| StandardMode::from_compiled_rules(Arc::clone(rules)))
             .map(Arc::new);
@@ -309,10 +309,10 @@ impl MechEngine {
         Self::serialize_loaded_assets_json(&loaded).map(Some)
     }
 
-    /// Document catalog bound to this engine.
+    /// Shared immutable static rules bound to this engine.
     #[must_use]
-    pub fn catalog(&self) -> &Arc<CompiledCatalog> {
-        &self.simulation.document
+    pub fn rules(&self) -> &Arc<CompiledRules> {
+        &self.simulation.rules
     }
 
     /// Simulation catalog bound to this engine.
@@ -324,7 +324,7 @@ impl MechEngine {
     /// Effective `game_build` string targeted by this engine's loaded pack.
     #[must_use]
     pub fn game_build(&self) -> &str {
-        &self.simulation.document.build
+        &self.simulation.rules.build
     }
 
     /// Active single-mode [`StandardMode`] context, if this pack declares
@@ -353,10 +353,10 @@ impl MechEngine {
         self.try_mode()
             .map(|mode| mode.default_map_id())
             .or_else(|| {
-                self.catalog()
+                self.rules()
                     .ids
                     .maps
-                    .get(self.catalog().default_physical_map())
+                    .get(self.rules().default_physical_map())
                     .copied()
             })
     }
@@ -364,14 +364,14 @@ impl MechEngine {
     /// Identity and content fingerprint of the loaded pack.
     #[must_use]
     pub fn pack_info(&self) -> PackInfo {
-        let doc = &self.simulation.document;
+        let rules = self.rules();
         PackInfo {
-            id: doc.pack_id.clone(),
-            version: doc.pack_version.clone(),
-            schema_version: doc.rules.schema_version,
-            compat_build: doc.build.clone(),
-            fingerprint: doc.fingerprint.clone(),
-            behavior_machines: doc.behaviors.machine_ids().to_vec(),
+            id: rules.pack_id.clone(),
+            version: rules.pack_version.clone(),
+            schema_version: rules.rules.schema_version,
+            compat_build: rules.build.clone(),
+            fingerprint: rules.fingerprint.clone(),
+            behavior_machines: rules.behaviors.machine_ids().to_vec(),
         }
     }
 
@@ -380,7 +380,7 @@ impl MechEngine {
     /// the current thread for `mechcore-document` serde helpers.
     pub fn scope<R>(&self, f: impl FnOnce() -> R) -> R {
         mechcore_document::scope_document(
-            &self.simulation.document.static_rules,
+            self.rules(),
             self.mode.as_ref().ok().map(|mode| &mode.name_refs),
             f,
         )
@@ -392,7 +392,7 @@ impl MechEngine {
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] on mismatch or empty build string.
     pub fn require_build(&self, build: Option<&str>) -> Result<String> {
-        self.catalog().require_build(build).map_err(Error::refused)
+        self.rules().require_build(build).map_err(Error::refused)
     }
 
     /// Exports the lossless static catalog JSON for this engine's loaded pack.
@@ -403,7 +403,7 @@ impl MechEngine {
     /// or [`crate::error::ErrorKind::Failed`] on serialization error.
     pub fn export_catalog_json(&self, build: Option<&str>) -> Result<Value> {
         self.require_build(build)?;
-        self.catalog().export_json().map_err(Error::failed)
+        self.rules().export_json().map_err(Error::failed)
     }
 
     // ---- Document helpers ----
@@ -414,9 +414,7 @@ impl MechEngine {
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] when parsing or validation fails.
     pub fn parse_layout(&self, bytes: &[u8]) -> Result<Layout> {
-        self.catalog()
-            .parse_layout_yaml(bytes)
-            .map_err(Error::refused)
+        mechcore_document::parse_layout_yaml_with(self.rules(), bytes).map_err(Error::refused)
     }
 
     /// Parses and validates a `kind: fight` YAML document against this pack.
@@ -425,19 +423,16 @@ impl MechEngine {
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] when parsing or validation fails.
     pub fn parse_fight(&self, bytes: &[u8]) -> Result<Fight> {
-        self.catalog()
-            .parse_fight_yaml(bytes)
-            .map_err(Error::refused)
+        mechcore_document::parse_fight_yaml_with(self.rules(), bytes).map_err(Error::refused)
     }
 
-    /// Serializes a [`Fight`] into a JSON value under this pack's catalog.
+    /// Serializes a [`Fight`] into a JSON value under this pack's rules.
     ///
     /// # Errors
     ///
     /// Returns [`crate::error::ErrorKind::Failed`] if serialization fails.
     pub fn fight_to_json(&self, fight: Fight, format: MatchFormat) -> Result<Value> {
-        self.catalog()
-            .fight_to_json_value(fight, format)
+        mechcore_document::fight_to_json_value_with(self.rules(), fight, format)
             .map_err(Error::failed)
     }
 
@@ -650,7 +645,7 @@ impl MechEngine {
         bytes: &[u8],
         round: Option<i32>,
     ) -> Result<ProjectedLayout> {
-        let rules = &self.simulation.document.static_rules;
+        let rules = self.rules();
         match kind {
             DocumentKind::Layout => {
                 let stated =
@@ -797,7 +792,7 @@ impl MechEngine {
     /// targets a different build.
     #[cfg(feature = "archive")]
     pub fn open_recording(&self, path: &Path) -> Result<McfrReader> {
-        outcome::open_with(self.catalog(), path)
+        outcome::open_with(self.rules(), path)
     }
 
     /// Extracts a compact [`Fight`] from an MCFR recording on disk.
@@ -807,7 +802,7 @@ impl MechEngine {
     /// Propagates recording open or settlement extraction errors.
     #[cfg(feature = "archive")]
     pub fn recording_fight(&self, path: &Path) -> Result<Fight> {
-        outcome::fight_with(self.catalog(), path)
+        outcome::fight_with(self.rules(), path)
     }
 
     /// Extracts an expanded [`Fight`] from an MCFR recording on disk.
@@ -817,7 +812,7 @@ impl MechEngine {
     /// Propagates recording open or settlement extraction errors.
     #[cfg(feature = "archive")]
     pub fn recording_fight_expanded(&self, path: &Path) -> Result<Fight> {
-        outcome::fight_expanded_with(self.catalog(), path)
+        outcome::fight_expanded_with(self.rules(), path)
     }
 
     /// Reads settlement facts from any in-memory or on-disk [`Recording`].
@@ -826,7 +821,7 @@ impl MechEngine {
     ///
     /// Propagates reading or build mismatch errors.
     pub fn read_outcome(&self, reader: &dyn Recording) -> Result<outcome::Reading> {
-        outcome::read_with(self.catalog(), reader)
+        outcome::read_with(self.rules(), reader)
     }
 
     /// Reads expanded settlement facts from any [`Recording`].
@@ -835,7 +830,7 @@ impl MechEngine {
     ///
     /// Propagates reading or build mismatch errors.
     pub fn read_outcome_expanded(&self, reader: &dyn Recording) -> Result<outcome::Reading> {
-        outcome::read_expanded_with(self.catalog(), reader)
+        outcome::read_expanded_with(self.rules(), reader)
     }
 
     /// Builds a compact [`Fight`] from simulator settlement evidence.
@@ -849,7 +844,7 @@ impl MechEngine {
         facts: SettlementEvidence,
         tick: u32,
     ) -> Result<Fight> {
-        outcome::observed_with(self.catalog(), layout, facts, tick)
+        outcome::observed_with(self.rules(), layout, facts, tick)
     }
 
     /// Builds an expanded [`Fight`] from simulator settlement evidence.
@@ -863,7 +858,7 @@ impl MechEngine {
         facts: SettlementEvidence,
         tick: u32,
     ) -> Result<Fight> {
-        outcome::observed_expanded_with(self.catalog(), layout, facts, tick)
+        outcome::observed_expanded_with(self.rules(), layout, facts, tick)
     }
 
     // ---- State & match progression ----
@@ -1086,6 +1081,72 @@ pub fn bundle_pack_dir(
     })
 }
 
+#[cfg(test)]
+mod rules_sharing_tests {
+    use super::*;
+
+    #[test]
+    fn engine_shares_one_compiled_rules_arc_and_isolates_parallel_packs() {
+        let pack_a = mechcore_modpack::testing::sandbox_pack();
+        let engine_a = Arc::new(MechEngine::from_pack(pack_a).expect("sandbox engine"));
+        let mode_a = engine_a.mode().expect("sandbox single mode");
+        assert!(Arc::ptr_eq(
+            engine_a.rules(),
+            &engine_a.simulation_catalog().rules
+        ));
+        assert!(Arc::ptr_eq(engine_a.rules(), &mode_a.rules));
+        assert!(Arc::ptr_eq(
+            &engine_a.rules().behaviors,
+            &mode_a.rules.behaviors
+        ));
+
+        // Modeless pack constructs cleanly for standalone Layout/Fight simulation,
+        // while mode-dependent match entry points fail closed.
+        let mut modeless_pack = pack_a.clone();
+        modeless_pack.manifest.version = "2.0.0".to_owned();
+        modeless_pack.manifest.compat_build = Some("2.0.0".to_owned());
+        let rules_b = Arc::make_mut(&mut modeless_pack.rules);
+        let trooper = rules_b.units.remove("trooper").unwrap();
+        rules_b.units.insert("vanguard".to_owned(), trooper);
+        rules_b.modes.clear();
+        let engine_b = Arc::new(MechEngine::from_pack(&modeless_pack).expect("modeless engine"));
+        assert!(engine_b.mode().is_err());
+
+        let layout_a = b"kind: layout\nround: 1\nseed: 7\nsides:\n  south:\n    team: blue\n    units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n  north:\n    team: red\n    units: [{name: trooper, index: 0, position: {x: 5, y: -50}}]\n";
+        let layout_b = b"kind: layout\nround: 1\nseed: 7\nsides:\n  south:\n    team: blue\n    units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n  north:\n    team: red\n    units: [{name: vanguard, index: 0, position: {x: 5, y: -50}}]\n";
+
+        let handles: Vec<_> = (0..4)
+            .map(|idx| {
+                let eng = if idx % 2 == 0 {
+                    Arc::clone(&engine_a)
+                } else {
+                    Arc::clone(&engine_b)
+                };
+                let (good, bad, expected_build) = if idx % 2 == 0 {
+                    (&layout_a[..], &layout_b[..], "1.0.0")
+                } else {
+                    (&layout_b[..], &layout_a[..], "2.0.0")
+                };
+                std::thread::spawn(move || {
+                    let cancel = AtomicBool::new(false);
+                    for _ in 0..4 {
+                        assert!(eng.parse_layout(bad).is_err());
+                        let parsed = eng.parse_layout(good).expect("own layout parses");
+                        assert_eq!(parsed.game_build, expected_build);
+                        let fight = eng
+                            .fight_outcome(parsed, &cancel)
+                            .expect("standalone combat settles");
+                        assert_eq!(fight.game_build, expected_build);
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap();
+        }
+    }
+}
+
 #[cfg(all(test, feature = "archive"))]
 mod archive_pack_tests {
     use super::*;
@@ -1099,8 +1160,8 @@ mod archive_pack_tests {
         let mpack = tmp.path().join("reference.mpack");
         bundle_pack_dir(&src_dir, &mpack, false).expect("bundle sandbox pack");
         let engine = MechEngine::load_pack(&mpack).expect("compile .mpack");
-        assert!(engine.simulation.document.is_known_unit_name("trooper"));
-        assert!(engine.simulation.document.is_known_unit_name("sniper"));
+        assert!(engine.rules().is_known_unit_name("trooper"));
+        assert!(engine.rules().is_known_unit_name("sniper"));
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::{
 use bytes::Bytes;
 use std::sync::{Arc, OnceLock};
 
-use mechcore_document::{CompiledCatalog, Layout};
+use mechcore_document::{CompiledRules, Layout};
 use mechcore_mcfr::{
     AttackPhase, BuffDataKind, BuffDataRef, BuffState, BuildingIdentity, BuildingKind,
     BuildingSkill, BuildingState, BuildingWeapon, ControlState, DamageStatistics, Domain,
@@ -25,13 +25,12 @@ use mechcore_mcfr::{
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde_json::json;
 
-fn ref_catalog() -> &'static Arc<CompiledCatalog> {
-    static CATALOG: OnceLock<Arc<CompiledCatalog>> = OnceLock::new();
+fn ref_catalog() -> &'static Arc<CompiledRules> {
+    static CATALOG: OnceLock<Arc<CompiledRules>> = OnceLock::new();
     CATALOG.get_or_init(|| {
-        Arc::new(
-            CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
-                .expect("sandbox pack compiles"),
-        )
+        mechcore_modpack::testing::sandbox_pack()
+            .try_compiled_rules()
+            .expect("sandbox pack compiles")
     })
 }
 
@@ -40,9 +39,9 @@ fn game_build() -> &'static str {
 }
 
 fn layout() -> Layout {
-    let mut parsed = ref_catalog()
-        .parse_layout_yaml(
-            br"kind: layout
+    let mut parsed = mechcore_document::parse_layout_yaml_with(
+        ref_catalog(),
+        br"kind: layout
 seed: 42
 round: 1
 sides:
@@ -58,8 +57,8 @@ sides:
     units:
     - {name: gunship, index: 0, position: {x: 0, y: -55}}
 ",
-        )
-        .unwrap();
+    )
+    .unwrap();
     parsed.map = Some(ref_catalog().default_physical_map().to_owned());
     parsed
 }
@@ -214,7 +213,7 @@ fn writes_and_reads_every_table() {
         .unwrap();
     assert_eq!(
         embedded,
-        ref_catalog().canonical_layout_json(&layout()).unwrap()
+        mechcore_document::canonical_layout_json_with(ref_catalog(), &layout()).unwrap()
     );
     let meta: serde_json::Value =
         serde_json::from_reader(archive.by_name("meta.json").unwrap()).unwrap();

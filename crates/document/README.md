@@ -1,23 +1,27 @@
 # mechcore-document
 
-Core document formats, compiled build catalog, static layout compiler, and
-non-combat deterministic rules for `mechcore`.
+Core document formats, structural codecs, static layout/fight compiler, and
+static cross-version migration for `mechcore`.
 
 This crate owns
 
 - static `Layout` and `Fight` codecs, canonical serialization, content
-  identification, structural diffing, and static layout compilation backed by
-  shared `Arc<mechcore_modpack::CompiledRules>`, plus the transitional
-  mode-table wrapper (`CompiledCatalog`, `catalog`) pending task 06,
-- the five document formats—`layout`, `fight`, `state`, `action`, and
-  `match`—with canonical serialization, content identification, structural
-  diffing, and static cross-version migration (`layout`, `fight`, `state`,
-  `match`, `diff`, `migrate`, `standalone`, `normalize`),
-- non-combat deterministic rules: PRNG streams, deployment geometry and
-  landing, economy and shop pricing, experience tables, reinforcement dealing,
-  single-step deployment transitions, and settlement projection (`random`,
-  `territory`, `economy`, `experience`, `reinforcement`, `rules`, `transition`,
-  `compile`, `project`, `reactor_damage`, `skill_effects`, `targets`).
+  identification, structural diffing, static layout compilation (`compile`,
+  `territory`, `skill_effects`), and static layout/fight migration (`migrate`)
+  backed by shared `Arc<mechcore_modpack::CompiledRules>` with no mode
+  selection required,
+- structural schemas and codecs for `state`, `action`, and `match` (`match`,
+  `standalone`, `names`, `spelling`, `diff`) using passive
+  `ModeReferenceTable` name spelling while keeping omitted vs explicit empty or
+  zero values intact and leaving policy validation/derivation outside
+  deserialization,
+- pure static re-exports and adapters over `mechcore-modpack` (`catalog`,
+  `random`, `reactor_damage`, `targets`, `compiled_catalog` thread-local
+  scoping and `*_with` static entry points).
+
+Standard-match policy (`economy`, `opening`, `reinforcement`, `landing`,
+`mobility`, `transition`, `rules`, `project`, `normalize`, match migration)
+lives in `mechcore-engine::mode` (`crates/engine/src/mode/`), not here.
 
 [layout.md](../../docs/spec/document/layout.md),
 [fight.md](../../docs/spec/document/fight.md),
@@ -35,15 +39,16 @@ templates live in [`mechcore-modpack`](../modpack/README.md)
 ## Boundaries
 
 - **No embedded game packs or hardcoded version pins**: static rules data is
-  always injected at runtime via `mechcore-modpack::ModPack`
-  (`packs/<id>/rules/` and optional `compat/`), never baked in with
-  `include_str!` or pinned to a specific commercial game build.
-- **No combat simulation or I/O services**: this crate executes no tick-by-tick
-  battle loop, reads no repository `tests/` fixtures, and carries no CLI,
-  database, or reverse-engineering dependencies.
+  always injected at runtime via `mechcore-modpack::ModPack` /
+  `Arc<CompiledRules>`, never baked in with `include_str!` or pinned to a
+  specific commercial game build.
+- **No match policy, combat simulation, or I/O services**: this crate executes
+  no match policy transitions or tick-by-tick battle loop, carries no archive
+  or XML codecs, reads no repository `tests/` fixtures, and has no dependency
+  on `mechcore-engine`, `mechcore-simulation`, or `mechcore-mcfr`.
 - **Fail-closed validation**: unknown fields, unrecognized entity slugs, and
   mismatched pack versions are rejected explicitly rather than approximated.
-- **Testing**: test document codecs, migration, economy/deployment rules, and
-  catalog compilation on minimal in-memory `ModPack` fixtures
+- **Testing**: test structural codecs, static layout/fight compilation, and
+  static migration on minimal in-memory `ModPack` fixtures
   (`mechcore_modpack::testing`) without coupling unit tests to on-disk packs
   under `packs/`.

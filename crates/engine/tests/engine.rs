@@ -101,7 +101,7 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
     assert!(json["cores"][0].get("officers").is_none());
 
     // Preparing a match session on an unscoped worker thread must bind the
-    // engine's CompiledCatalog scope internally (no ambient scope required).
+    // engine's CompiledRules scope internally (no ambient scope required).
     assert_unscoped_match_session_round_ticks(
         &engine,
         &game.canonical_yaml().unwrap(),

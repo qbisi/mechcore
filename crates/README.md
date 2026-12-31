@@ -1,9 +1,10 @@
 # Crates
 
-The workspace currently has seven crates. The ownership below is the target
-for the boundary refactor. Today `document::CompiledCatalog` still combines
-static tables with standard-match setup, and several document codecs call
-deployment code. Move those responsibilities together with their callers.
+The workspace has seven crates with strict one-way boundaries. Static rules
+compile once into shared `Arc<mechcore_modpack::CompiledRules>`; `document`
+owns structural schemas, codecs, and static `Layout`/`Fight` compilation;
+standard match policy lives in the isolated `engine::mode` module (ready for
+future extraction into `mechcore-mode`).
 
 ## Dependency direction
 

@@ -1302,23 +1302,6 @@ pub fn unit_footprint_on(
     })
 }
 
-/// Resolves the same occupied extents against an explicit catalog.
-#[must_use]
-pub fn unit_footprint_with(
-    catalog: &crate::CompiledCatalog,
-    type_name: &str,
-    position: Position,
-    rotated: bool,
-) -> Option<(i64, i64)> {
-    let (width, height) =
-        crate::catalog::resolve_unit_type_in(&catalog.static_rules, type_name)?.footprint?;
-    Some(if rotated ^ catalog.region_of(position).is_flank() {
-        (height, width)
-    } else {
-        (width, height)
-    })
-}
-
 /// A unit formation turns a quarter when rotated, and again in a flank.
 fn turned(rotated: bool, position: Position) -> bool {
     rotated ^ crate::territory::region_of(position).is_flank()
@@ -1431,11 +1414,12 @@ fn validate_unique_positive_ids(side_name: &str, field: &str, ids: &[i32]) -> Re
 mod unit_tests {
     use std::sync::Arc;
 
-    use crate::CompiledCatalog;
+    use crate::compiled_catalog::test_reference_rules;
+    use mechcore_modpack::CompiledRules;
 
     #[test]
     fn compile_units_enforces_per_unit_max_level_bounds() {
-        let mut rules = (*CompiledCatalog::test_reference().rules).clone();
+        let mut rules = (*test_reference_rules().rules).clone();
         let guardian = rules.units.get_mut("guardian").unwrap();
         guardian.max_level = 3;
         guardian.experience.upgrade_exp = vec![800, 1600];
@@ -1446,14 +1430,13 @@ mod unit_tests {
         sniper.experience.upgrade_exp = (1..=11).map(|n| n * 100).collect();
         sniper.experience.loot_exp = (1..=12).map(|n| n * 50).collect();
 
-        let catalog = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
+        let compiled = CompiledRules::from_rules(Arc::new(rules), None).unwrap();
         let compile = |unit: &str, extra: &str| {
             let yaml = format!(
                 "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{{name: {unit}, index: 0, position: {{x: 0, y: -150}}{extra}}}]\n  north:\n    team: red\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n"
             );
-            catalog
-                .parse_layout_yaml(yaml.as_bytes())
-                .and_then(|layout| catalog.compile_layout(layout))
+            crate::parse_layout_yaml_with(&compiled, yaml.as_bytes())
+                .and_then(|layout| crate::compile_layout_with(&compiled, layout))
         };
 
         // `max_level < 9`: level 3 accepted (with or without explicit exp), level 4/5/0 rejected.
@@ -1497,8 +1480,7 @@ mod tests {
 
     #[test]
     fn a_unit_wears_what_its_card_and_the_item_allow() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         // Huge and ground, which Barrier's `mech_type: [7, 2]` asks.
         assert!(wears("fortress", 1, BARRIER).is_ok());
         // A wasp is neither.

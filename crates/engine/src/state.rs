@@ -167,7 +167,7 @@ impl StateContext {
         simulation: Arc<SimulationCatalog>,
         state: StandaloneState,
     ) -> Result<Self> {
-        let mode = StandardMode::from_compiled_rules(Arc::clone(&simulation.document.static_rules))
+        let mode = StandardMode::from_compiled_rules(Arc::clone(&simulation.rules))
             .map(Arc::new)
             .map_err(Error::refused)?;
         Self::from_standalone_in_mode(simulation, mode, state)
@@ -203,7 +203,7 @@ impl StateContext {
     /// object, or [`crate::error::ErrorKind::Refused`] if mode, parsing, or
     /// build verification fails.
     pub fn from_json_state_with(simulation: Arc<SimulationCatalog>, value: &Value) -> Result<Self> {
-        let mode = StandardMode::from_compiled_rules(Arc::clone(&simulation.document.static_rules))
+        let mode = StandardMode::from_compiled_rules(Arc::clone(&simulation.rules))
             .map(Arc::new)
             .map_err(Error::refused)?;
         Self::from_json_state_in_mode(simulation, mode, value)
@@ -1143,7 +1143,7 @@ impl MatchGame {
         map: Option<i32>,
         options: MatchOptions,
     ) -> Result<Self> {
-        let mode = StandardMode::from_compiled_rules(Arc::clone(&simulation.document.static_rules))
+        let mode = StandardMode::from_compiled_rules(Arc::clone(&simulation.rules))
             .map(Arc::new)
             .map_err(Error::refused)?;
         Self::new_match_in_mode(simulation, mode, seed, map, options)
@@ -1188,7 +1188,7 @@ impl MatchGame {
         max_round: Option<i32>,
         base_core: Option<i32>,
     ) -> Result<Self> {
-        let mode = StandardMode::from_compiled_rules(Arc::clone(&simulation.document.static_rules))
+        let mode = StandardMode::from_compiled_rules(Arc::clone(&simulation.rules))
             .map(Arc::new)
             .map_err(Error::refused)?;
         Self::load_match_file_in_mode(simulation, mode, path, round, max_round, base_core)
@@ -1244,7 +1244,7 @@ impl MatchGame {
         max_round: Option<i32>,
         base_core: Option<i32>,
     ) -> Result<Self> {
-        let mode = StandardMode::from_compiled_rules(Arc::clone(&simulation.document.static_rules))
+        let mode = StandardMode::from_compiled_rules(Arc::clone(&simulation.rules))
             .map(Arc::new)
             .map_err(Error::refused)?;
         Self::reopen_match_in_mode(simulation, mode, document, round, max_round, base_core)
@@ -1752,7 +1752,7 @@ fn simulate_round_fight(
             cancel,
         )
         .map_err(map_err)?;
-        let fought = outcome::read_with(&simulation.document, &recording)
+        let fought = outcome::read_with(&simulation.rules, &recording)
             .and_then(outcome::Reading::fight)
             .map_err(map_err)?;
         Ok((fought, Some(recording)))
@@ -1879,7 +1879,7 @@ mod tests {
 
     fn reference_round_zero_ctx() -> StateContext {
         let sim = Arc::clone(reference_simulation());
-        let mode = StandardMode::from_compiled_rules(Arc::clone(&sim.document.static_rules))
+        let mode = StandardMode::from_compiled_rules(Arc::clone(&sim.rules))
             .map(Arc::new)
             .expect("sandbox standard mode");
         let team = mode.mode_ids.starters["vanguard_squad"];
@@ -1930,7 +1930,7 @@ mod tests {
 
     fn reference_round_one_ctx() -> StateContext {
         let sim = Arc::clone(reference_simulation());
-        let mode = StandardMode::from_compiled_rules(Arc::clone(&sim.document.static_rules))
+        let mode = StandardMode::from_compiled_rules(Arc::clone(&sim.rules))
             .map(Arc::new)
             .expect("sandbox standard mode");
         let map_id = mode.default_map_id();
@@ -1966,7 +1966,7 @@ mod tests {
     fn act_raw_matches_typed_act_for_both_and_single_sides() {
         let cancel = AtomicBool::new(false);
         let r1_ctx = reference_round_one_ctx();
-        let catalog = &reference_simulation().document;
+        let catalog = &reference_simulation().rules;
         let sniper_id = catalog.unit_id_from_type("sniper").unwrap();
         let trooper_id = catalog.unit_id_from_type("trooper").unwrap();
 

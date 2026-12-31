@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use mechcore_document::{
-    BattleSkillEntry, CompiledCatalog, Layout, Standing, TowerName, UnitPlacement,
+    BattleSkillEntry, CompiledRules, Layout, Standing, TowerName, UnitPlacement,
 };
 use mechcore_modpack::ContraptionKind;
 
@@ -44,7 +44,7 @@ pub(crate) enum ContraptionRole {
 }
 
 pub(crate) fn contraption_role(
-    catalog: &CompiledCatalog,
+    catalog: &CompiledRules,
     type_name: &str,
 ) -> Option<ContraptionRole> {
     match catalog.contraption_kind(type_name)? {
@@ -67,20 +67,20 @@ pub(crate) fn tower_name_on_map(
     }
 }
 
-pub(crate) fn is_standing_shield_skill(catalog: &CompiledCatalog, type_name: &str) -> bool {
+pub(crate) fn is_standing_shield_skill(catalog: &CompiledRules, type_name: &str) -> bool {
     catalog.is_standing_shield_skill_name(type_name)
 }
 
-pub(crate) fn is_standing_oil_skill(catalog: &CompiledCatalog, type_name: &str) -> bool {
+pub(crate) fn is_standing_oil_skill(catalog: &CompiledRules, type_name: &str) -> bool {
     catalog.is_standing_oil_skill_name(type_name)
 }
 
-pub(crate) fn is_waypoint_skill(catalog: &CompiledCatalog, type_name: &str) -> bool {
+pub(crate) fn is_waypoint_skill(catalog: &CompiledRules, type_name: &str) -> bool {
     catalog.is_waypoint_skill_name(type_name)
 }
 
 pub(crate) fn is_shield_battle_skill_entry(
-    catalog: &CompiledCatalog,
+    catalog: &CompiledRules,
     entry: &BattleSkillEntry,
 ) -> bool {
     match entry {
@@ -89,7 +89,7 @@ pub(crate) fn is_shield_battle_skill_entry(
     }
 }
 
-pub(crate) fn is_oil_release_entry(catalog: &CompiledCatalog, entry: &BattleSkillEntry) -> bool {
+pub(crate) fn is_oil_release_entry(catalog: &CompiledRules, entry: &BattleSkillEntry) -> bool {
     matches!(
         entry,
         BattleSkillEntry::Release(release) if is_standing_oil_skill(catalog, &release.type_name)
@@ -148,8 +148,9 @@ mod tests {
     use super::*;
     use mechcore_document::BattleSkillRelease;
 
-    fn reference_catalog() -> CompiledCatalog {
-        CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+    fn reference_catalog() -> Arc<CompiledRules> {
+        mechcore_modpack::testing::sandbox_pack()
+            .try_compiled_rules()
             .expect("sandbox pack should compile")
     }
 
@@ -168,7 +169,7 @@ mod tests {
             contraption_role(&catalog, "missile"),
             Some(ContraptionRole::Missile)
         );
-        let map = catalog.resolve_1v1_physical_map(None, None).unwrap();
+        let map = mechcore_document::territory::resolve_1v1_physical(&catalog, None, None).unwrap();
         assert_eq!(
             tower_name_on_map(&map, false, -140, -170),
             Some(TowerName::EnergyTower)
@@ -213,7 +214,7 @@ mod tests {
             }
         }
 
-        let renamed = CompiledCatalog::from_rules(Arc::new(rules), None)
+        let renamed = CompiledRules::from_rules(Arc::new(rules), None)
             .expect("renamed catalog should compile");
         assert_eq!(
             contraption_role(&renamed, "aegis_dome"),
@@ -223,7 +224,8 @@ mod tests {
         assert!(renamed.is_tower_structure("left_spire"));
         assert!(renamed.is_tower_structure("right_spire"));
         assert!(!renamed.is_tower_structure("energy_tower"));
-        let renamed_map = renamed.resolve_1v1_physical_map(None, None).unwrap();
+        let renamed_map =
+            mechcore_document::territory::resolve_1v1_physical(&renamed, None, None).unwrap();
         assert_eq!(
             tower_name_on_map(&renamed_map, false, -140, -170),
             Some(TowerName::EnergyTower)

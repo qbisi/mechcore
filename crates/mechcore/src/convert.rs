@@ -333,9 +333,7 @@ fn written_layout(
     } else {
         mechcore_document::r#match::MatchFormat::Compact
     };
-    let yaml = engine
-        .catalog()
-        .canonical_layout_yaml_with(layout, format)
+    let yaml = mechcore_document::canonical_layout_yaml_with(engine.rules(), layout, format)
         .map_err(Failure::refused)?;
     match output {
         Some(output) => {
@@ -427,9 +425,7 @@ fn written(
     } else {
         mechcore_document::r#match::MatchFormat::Compact
     };
-    let yaml = engine
-        .catalog()
-        .canonical_fight_yaml_with(fight, format)
+    let yaml = mechcore_document::canonical_fight_yaml_with(engine.rules(), fight, format)
         .map_err(Failure::failed)?;
     let Some(output) = output else {
         return Ok(Answer::Document(yaml));

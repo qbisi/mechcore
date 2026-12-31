@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use mechcore_document::{CompiledCatalog, Layout};
+use mechcore_document::{CompiledRules, Layout};
 #[cfg(feature = "archive")]
 use tempfile::TempPath;
 
@@ -31,7 +31,7 @@ pub struct McfrWriter {
     #[cfg(feature = "archive")]
     storage: Option<StorageWriter>,
     producer: Option<Producer>,
-    catalog: Option<Arc<CompiledCatalog>>,
+    catalog: Option<Arc<CompiledRules>>,
     layout: Option<Layout>,
     context: Option<DurableContext>,
     /// Every tick appended, for a writer that keeps the timeline in memory.
@@ -55,7 +55,7 @@ impl McfrWriter {
     #[must_use]
     pub fn for_archive(
         path: impl AsRef<Path>,
-        catalog: Arc<CompiledCatalog>,
+        catalog: Arc<CompiledRules>,
         layout: Layout,
     ) -> Self {
         Self {
@@ -76,7 +76,7 @@ impl McfrWriter {
         }
     }
 
-    /// Starts an empty MCFR container validated against an explicit [`CompiledCatalog`].
+    /// Starts an empty MCFR container validated against an explicit [`CompiledRules`].
     ///
     /// # Errors
     ///
@@ -86,7 +86,7 @@ impl McfrWriter {
     pub fn create_with(
         path: impl AsRef<Path>,
         producer: Producer,
-        catalog: &Arc<CompiledCatalog>,
+        catalog: &Arc<CompiledRules>,
         context: &DurableContext,
         layout: &Layout,
     ) -> Result<Self> {
@@ -116,7 +116,7 @@ impl McfrWriter {
         context: &DurableContext,
         layout: &Layout,
     ) -> Result<Self> {
-        let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+        let catalog = mechcore_document::active_rules().map_err(Error::invalid)?;
         if game_build.trim().is_empty() {
             return Err(Error::invalid("game_build must not be empty"));
         }
@@ -156,14 +156,14 @@ impl McfrWriter {
         })
     }
 
-    /// Starts an in-memory timeline validated against an explicit [`CompiledCatalog`].
+    /// Starts an in-memory timeline validated against an explicit [`CompiledRules`].
     ///
     /// # Errors
     ///
     /// Returns an error for invalid context or layout.
     pub fn in_memory_with(
         producer: Producer,
-        catalog: &Arc<CompiledCatalog>,
+        catalog: &Arc<CompiledRules>,
         context: &DurableContext,
         layout: &Layout,
     ) -> Result<Self> {
@@ -202,7 +202,7 @@ impl McfrWriter {
         context: &DurableContext,
         layout: &Layout,
     ) -> Result<Self> {
-        let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+        let catalog = mechcore_document::active_rules().map_err(Error::invalid)?;
         if game_build.trim().is_empty() {
             return Err(Error::invalid("game_build must not be empty"));
         }
@@ -545,7 +545,7 @@ impl FrameSink for McfrWriter {
 /// Validates `layout` against `header` and `catalog`, stamping `header.context.match_seed`
 /// when `layout.seed` was omitted by a streaming producer.
 pub(crate) fn embedded_layout_for_header(
-    catalog: &Arc<CompiledCatalog>,
+    catalog: &Arc<CompiledRules>,
     header: &FrameHeader,
     layout: &Layout,
 ) -> Result<Layout> {
@@ -565,7 +565,7 @@ pub(crate) fn embedded_layout_for_header(
 /// against the build and the durable context: its seed is the match seed and
 /// its round the combat round.
 pub(crate) fn embedded_layout(
-    catalog: &Arc<CompiledCatalog>,
+    catalog: &Arc<CompiledRules>,
     context: &DurableContext,
     layout: &Layout,
 ) -> Result<Layout> {
@@ -598,9 +598,7 @@ pub(crate) fn embedded_layout(
             layout.round, context.combat_round
         )));
     }
-    catalog
-        .canonical_layout_json(layout)
-        .map_err(Error::invalid)?;
+    mechcore_document::canonical_layout_json_with(catalog, layout).map_err(Error::invalid)?;
     let mut normalized = layout.clone().normalized();
     if normalized.map.is_none() {
         normalized.map = Some(catalog.default_physical_map().to_owned());

@@ -255,8 +255,8 @@ pub fn validate_sub_effects(
 #[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
-    use crate::CompiledCatalog;
     use crate::r#match::Release;
+    use crate::{enter_rules_scope, test_mechabellum_rules};
 
     fn panel_area(index: i32, id: i32, order: Option<i32>, positions: Vec<Position>) -> PanelSkill {
         PanelSkill {
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn expands_only_random_circle_skills_and_skips_all_others() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_mechabellum());
+        let _scope = enter_rules_scope(test_mechabellum_rules());
         for (id, expected_len, expected_radius) in [
             (300_003, 15_usize, 30.0), // orbital_bombardment
             (300_005, 30_usize, 30.0), // lightning_storm
@@ -352,7 +352,7 @@ mod tests {
 
     #[test]
     fn random_stream_follows_release_order_not_panel_index() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_mechabellum());
+        let _scope = enter_rules_scope(test_mechabellum_rules());
         let p0 = vec![Position { x: 10, y: 90 }];
         let p1 = vec![Position { x: -30, y: 120 }];
         let by_order = vec![
@@ -389,7 +389,7 @@ mod tests {
 
     #[test]
     fn validate_sub_effects_enforces_exact_contracts() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_mechabellum());
+        let _scope = enter_rules_scope(test_mechabellum_rules());
         let skills = vec![panel_area(
             0,
             300_003,

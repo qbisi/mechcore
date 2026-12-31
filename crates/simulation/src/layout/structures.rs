@@ -1,14 +1,14 @@
 //! Compilation and fail-closed validation of deployed fortification structures.
 //!
 //! Reads [`mechcore_modpack::pack_rules::StructureSpec::Fortification`] rows
-//! directly from `ModPack` v2 `CompiledCatalog` by canonical slug: multi-segment
+//! directly from `ModPack` v2 `CompiledRules` by canonical slug: multi-segment
 //! geometry comes from `segment_offsets`, and armed turret skills compile
 //! through the shared [`crate::rules::attack_config_from_slot_and_skill`]
 //! pipeline with optional magazine support.
 
 use std::collections::BTreeMap;
 
-use mechcore_document::{CompiledCatalog, NativeFormation, Placement};
+use mechcore_document::{CompiledRules, NativeFormation, Placement};
 use mechcore_modpack::pack_rules as pr;
 
 use crate::{
@@ -88,7 +88,7 @@ impl StructureConfigs {
     ///
     /// Returns an error if any numeric field fails kernel quantization or if a
     /// fortification skill fails shared [`AttackConfig`] validation.
-    pub(crate) fn from_document(doc: &CompiledCatalog) -> Result<Self> {
+    pub(crate) fn from_rules(doc: &CompiledRules) -> Result<Self> {
         let mut fortifications = BTreeMap::new();
         for (slug, spec) in &doc.rules.structures {
             let pr::StructureSpec::Fortification {

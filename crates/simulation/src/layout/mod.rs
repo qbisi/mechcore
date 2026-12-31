@@ -248,7 +248,7 @@ impl CompiledLayout {
         Self::of_units_on(
             round,
             crate::SimulationCatalog::test_mechabellum()
-                .document
+                .rules
                 .default_physical_map(),
             placements,
         )
@@ -269,9 +269,7 @@ pub(crate) fn prepare(
             catalog.build()
         )));
     }
-    let mut plan = catalog
-        .document
-        .compile_layout(parsed.clone())
+    let mut plan = mechcore_document::compile_layout_with(&catalog.rules, parsed.clone())
         .map_err(Error::new)?;
     for side in [&mut plan.blue, &mut plan.red] {
         side.techs.units.sort_unstable();
@@ -303,9 +301,9 @@ fn compile_deployment_with_units(
         )));
     }
     let plan = if placement_only {
-        catalog.document.compile_placement_layout(layout)
+        mechcore_document::compile_placement_layout_with(&catalog.rules, layout)
     } else {
-        catalog.document.compile_layout(layout)
+        mechcore_document::compile_layout_with(&catalog.rules, layout)
     }
     .map_err(Error::new)?;
     compile_plan_with_units(&plan, units, catalog)
@@ -406,10 +404,12 @@ fn compile_plan_with_units(
     units: &UnitConfigs,
     catalog: &crate::SimulationCatalog,
 ) -> Result<(Option<i32>, CompiledLayout)> {
-    let map_1v1 = catalog
-        .document
-        .resolve_1v1_physical_map(Some(&plan.map), Some(&plan.slots))
-        .map_err(Error::new)?;
+    let map_1v1 = mechcore_document::territory::resolve_1v1_physical(
+        &catalog.rules,
+        Some(&plan.map),
+        Some(&plan.slots),
+    )
+    .map_err(Error::new)?;
     let sides = [("blue", 0_u32, &plan.blue), ("red", 1_u32, &plan.red)];
     let mut refused = Refusals::default();
     let mut placements = Vec::new();

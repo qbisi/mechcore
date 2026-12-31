@@ -39,7 +39,7 @@ mod tests {
     const CRAWLER: u32 = 10;
 
     fn table() -> &'static Table {
-        &crate::CompiledCatalog::test_mechabellum().reactor_damage
+        &crate::test_mechabellum_rules().reactor_damage
     }
 
     fn deployed(unit_type: u32) -> Survivor {
@@ -54,8 +54,7 @@ mod tests {
 
     #[test]
     fn every_rate_is_a_quarter() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let table = table();
         for rate in [
             table.support_rate(),
@@ -68,16 +67,14 @@ mod tests {
 
     #[test]
     fn a_deployed_unit_scores_its_row() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         assert_eq!(score(deployed(FORTRESS)), Ok(350));
         assert_eq!(score(deployed(CRAWLER)), Ok(4));
     }
 
     #[test]
     fn a_summoned_unit_scores_a_quarter_floored() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let summoned = Survivor {
             support: true,
             ..deployed(WASP)
@@ -92,8 +89,7 @@ mod tests {
 
     #[test]
     fn a_controlled_unit_scores_a_quarter() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let controlled = Survivor {
             team_changed: true,
             ..deployed(FORTRESS)
@@ -108,8 +104,7 @@ mod tests {
 
     #[test]
     fn a_reborn_unit_scores_a_quarter() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let reborn = Survivor {
             reborn: true,
             ..deployed(FORTRESS)
@@ -130,8 +125,7 @@ mod tests {
 
     #[test]
     fn a_level_is_read_as_the_table_reads_it() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let unknown = Survivor {
             level: None,
             ..deployed(FORTRESS)
@@ -147,8 +141,7 @@ mod tests {
 
     #[test]
     fn one_side_with_survivors_damages_the_other() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let blue = side_score([deployed(FORTRESS), deployed(CRAWLER)]).unwrap();
         assert_eq!(blue, 354);
         assert_eq!(damage(blue, 0), (0, 354));

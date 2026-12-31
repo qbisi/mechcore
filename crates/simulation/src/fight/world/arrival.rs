@@ -400,7 +400,7 @@ sides:
     units:
     - {name: brawler, index: 0, position: {x: -265, y: -285}}
 ";
-        let layout = sim.document.parse_layout_yaml(yaml).expect("parse layout");
+        let layout = mechcore_document::parse_layout_yaml_with(&sim.rules, yaml).unwrap();
         let result = record_layout(&sim, &layout, &SimulationOptions::default())
             .expect("fast_flank fight succeeds");
         let recording = result.output.expect("memory frames");
@@ -456,7 +456,7 @@ sides:
     units:
     - {name: brawler, index: 0, position: {x: -265, y: -285}}
 ";
-        let layout = sim.document.parse_layout_yaml(yaml).expect("parse layout");
+        let layout = mechcore_document::parse_layout_yaml_with(&sim.rules, yaml).unwrap();
 
         let (_, compiled) =
             crate::layout::compile_deployment(layout.clone().normalized(), &sim, false)
@@ -573,9 +573,7 @@ sides:
     units:
     - {name: sniper, index: 0, position: {x: 280, y: -150}}
 ";
-        let struck_layout = sim
-            .document
-            .parse_layout_yaml(struck_yaml)
+        let struck_layout = mechcore_document::parse_layout_yaml_with(&sim.rules, struck_yaml)
             .expect("parse struck layout");
         let struck = record_layout(&sim, &struck_layout, &SimulationOptions::default())
             .expect("struck-while-travelling fight succeeds");
@@ -602,9 +600,7 @@ sides:
     units:
     - {name: sniper, index: 0, position: {x: 0, y: -30}}
 ";
-        let early_layout = sim
-            .document
-            .parse_layout_yaml(early_end_yaml)
+        let early_layout = mechcore_document::parse_layout_yaml_with(&sim.rules, early_end_yaml)
             .expect("parse early-end layout");
         let early = record_layout(&sim, &early_layout, &SimulationOptions::default())
             .expect("early-victory fight succeeds");

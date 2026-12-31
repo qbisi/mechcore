@@ -1,6 +1,6 @@
 //! Pack-driven tables: which native ID a public type name denotes, and back.
 //!
-//! Every entry here is loaded from the active [`crate::CompiledCatalog`]. A
+//! Every entry here is loaded from the active [`mechcore_modpack::CompiledRules`]. A
 //! document names types in public words, and everything that reaches execution
 //! resolves them here.
 

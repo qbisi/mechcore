@@ -10,7 +10,7 @@ use crate::{
     Settlement, ShieldOrigin, ShieldState, UnitOrigin, WorldSnapshot,
 };
 use mechcore_document::{
-    BattleSkillEntry, CompiledCatalog, ConstructionOutcome, FightOutcome, InterceptorOutcome,
+    BattleSkillEntry, CompiledRules, ConstructionOutcome, FightOutcome, InterceptorOutcome,
     InterceptorOutcomeStats, Layout, MissileOutcome, MissileOutcomeStats, MissileStatus,
     MissileTarget, OilOutcome, OutcomeSide, ShieldOutcome, ShieldOutcomeStats, ShieldSource,
     SummonOutcome, TowerName, TowerOutcome, UnitOutcome, UnitOutcomeStats, reactor_damage,
@@ -25,7 +25,7 @@ pub(crate) type OilOutcomeMap = BTreeMap<usize, (bool, BTreeMap<u32, Vec<u32>>)>
 
 #[derive(Clone, Copy)]
 pub(crate) struct ExpandedContext<'a> {
-    pub(crate) catalog: &'a CompiledCatalog,
+    pub(crate) catalog: &'a CompiledRules,
     pub(crate) identities: &'a Identities,
     pub(crate) layout: &'a Layout,
     pub(crate) formations: &'a BTreeMap<u64, (Side, i32)>,
@@ -184,10 +184,12 @@ fn classify_units(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, UnitOwner>,
 
 fn classify_buildings(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, BuildingOwner>, Error> {
     let slots = ctx.layout.team_slots().ok();
-    let map = ctx
-        .catalog
-        .resolve_1v1_physical_map(ctx.layout.map.as_deref(), slots.as_ref())
-        .map_err(Error::invalid)?;
+    let map = mechcore_document::territory::resolve_1v1_physical(
+        ctx.catalog,
+        ctx.layout.map.as_deref(),
+        slots.as_ref(),
+    )
+    .map_err(Error::invalid)?;
     let opened_pos: BTreeMap<u64, (i64, i64)> = ctx
         .opened
         .buildings

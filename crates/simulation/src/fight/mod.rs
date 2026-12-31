@@ -508,8 +508,8 @@ pub(crate) struct Simulation {
     statistics: statistics::StatisticsSystem,
     /// Formation experience state, per-target attacker lists, and building bounties.
     exp: experience::ExpSystem,
-    /// Document catalog used for reactor damage scoring without thread-local lookups.
-    document: std::sync::Arc<mechcore_document::CompiledCatalog>,
+    /// Compiled static rules used for reactor damage scoring without thread-local lookups.
+    rules: std::sync::Arc<mechcore_modpack::CompiledRules>,
     /// RVO steering simulator and static obstacle state.
     rvo: RvoState,
     parallelism: crate::Parallelism,
@@ -634,7 +634,7 @@ impl Simulation {
         catalog: &crate::SimulationCatalog,
         seed: i32,
     ) -> Result<Self> {
-        let document = std::sync::Arc::clone(&catalog.document);
+        let rules = std::sync::Arc::clone(&catalog.rules);
         let experience = std::sync::Arc::clone(&catalog.experience);
         for placement in &layout.placements {
             configs.get(&placement.type_name).ok_or_else(|| {
@@ -657,12 +657,12 @@ impl Simulation {
         } else {
             None
         };
-        let map_1v1 = document
-            .resolve_1v1_physical_map(
-                (!layout.map.is_empty()).then_some(layout.map.as_str()),
-                explicit_slots.as_ref(),
-            )
-            .map_err(Error::new)?;
+        let map_1v1 = mechcore_document::territory::resolve_1v1_physical(
+            &rules,
+            (!layout.map.is_empty()).then_some(layout.map.as_str()),
+            explicit_slots.as_ref(),
+        )
+        .map_err(Error::new)?;
         let map_slug = map_1v1.map_slug.as_str();
         let slot_teams = if layout.slot_teams.is_empty() {
             map_1v1.slot_teams()
@@ -870,7 +870,7 @@ impl Simulation {
             buffs,
             statistics: statistics::StatisticsSystem::default(),
             exp: experience::ExpSystem::new(experience, building_exp),
-            document,
+            rules,
             team_change_epoch: 0,
             search_scratch: SearchScratch::default(),
             prepared_search_cache: PreparedSearchCache::default(),
@@ -1453,10 +1453,8 @@ impl Simulation {
 #[cfg(test)]
 impl Simulation {
     pub(crate) fn test_build(catalog: &crate::SimulationCatalog, yaml: &[u8]) -> Self {
-        let parsed = catalog
-            .document
-            .parse_layout_yaml(yaml)
-            .expect("parse layout");
+        let parsed =
+            mechcore_document::parse_layout_yaml_with(&catalog.rules, yaml).expect("parse layout");
         let (seed, compiled, _) = crate::layout::prepare(parsed, catalog).expect("compile layout");
         let mut sim = Self::new_unprepared_with_catalog(&compiled, catalog, seed.unwrap_or(42))
             .expect("init sim");

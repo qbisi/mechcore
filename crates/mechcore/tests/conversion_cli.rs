@@ -46,9 +46,7 @@ fn layout(at: &Path) {
 
 #[test]
 fn parallel_conversion_preserves_the_recorded_fight() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("crowd.yaml");
     let file = dir.path().join("crowd.mcfr");
@@ -72,9 +70,7 @@ fn parallel_conversion_preserves_the_recorded_fight() {
 
 #[test]
 fn fight_and_recording_share_the_same_layout_and_simulation() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("input.yaml");
     let mcfr = dir.path().join("input.mcfr");
@@ -99,9 +95,7 @@ fn fight_and_recording_share_the_same_layout_and_simulation() {
 
 #[test]
 fn conversion_options_and_removed_targets_are_refused() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("input.yaml");
     let mcfr = dir.path().join("input.mcfr");
@@ -158,9 +152,7 @@ fn conversion_options_and_removed_targets_are_refused() {
 
 #[test]
 fn convert_expanded_writes_sub_effects_for_layout_and_fight_and_refuses_mcfr() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("layout.yaml");
     fs::write(

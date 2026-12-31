@@ -1,7 +1,7 @@
 //! Two deployed single-member units, shared by synthetic recording tests.
 #![allow(dead_code)]
 
-use mechcore_document::CompiledCatalog;
+use mechcore_document::CompiledRules;
 use mechcore_mcfr::{
     DamageStatistics, Domain, FormationIdentity, FormationState, GaugeI32, Identities,
     LiveUnitState, MotionState, PersonalShieldState, QPlanar, QVec3, RecorderKind, UnitIdentity,
@@ -53,7 +53,7 @@ fn unit(team_id: u32, unit_type_id: u32) -> LiveUnitState {
 }
 
 pub fn deployment_for(
-    catalog: &CompiledCatalog,
+    catalog: &CompiledRules,
     unit_name: &str,
     unit_type_id: u32,
 ) -> (WorldSnapshot, Identities) {
@@ -108,7 +108,7 @@ pub fn deployment_for(
 #[cfg(feature = "mechabellum-tests")]
 #[allow(dead_code)]
 pub fn deployment() -> (WorldSnapshot, Identities) {
-    deployment_for(CompiledCatalog::test_mechabellum(), "marksman", 2)
+    deployment_for(mechcore_document::test_mechabellum_rules(), "marksman", 2)
 }
 
 #[allow(dead_code)]
@@ -268,7 +268,7 @@ pub fn sample_rpc_match_yaml() -> &'static str {
                     };
                     let unit_id = ["crawler", "fang", "marksman", "arclight", "mustang"]
                         .into_iter()
-                        .map(|name| catalog.document.unit_id_from_type(name).unwrap())
+                        .map(|name| catalog.rules.unit_id_from_type(name).unwrap())
                         .find(|id| !side_state.unlocked_units.contains(id))
                         .expect("at least one candidate unit is locked");
                     vec![Action::UnlockUnit { unit: unit_id }]

@@ -23,7 +23,7 @@ pub(crate) fn run(mut arguments: Args, engine: &Arc<MechEngine>) -> Outcome {
     let (kind, bytes) = Kind::read(&path)?;
     kind.require("format")?;
     let stated_build = mechcore_document::migrate::peek_build(&bytes).map_err(Failure::refused)?;
-    let mut canonical = if engine.catalog().is_current_build(stated_build.as_deref()) {
+    let mut canonical = if engine.rules().is_current_build(stated_build.as_deref()) {
         let doc_format = if expanded {
             mechcore_document::r#match::MatchFormat::Expanded
         } else {

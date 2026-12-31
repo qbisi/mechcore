@@ -205,7 +205,7 @@ sides:
         engine.simulation_catalog(),
         &layout,
         &mechcore_engine::SimulationOptions::default().with_cancel(&cancel),
-        TimelineBuilder::new(engine.catalog(), layout.clone().normalized())
+        TimelineBuilder::new(engine.rules(), layout.clone().normalized())
             .with_warnings(&mut pipe_warnings),
     )
     .unwrap();
@@ -219,7 +219,7 @@ sides:
         engine.simulation_catalog(),
         &layout,
         &mechcore_engine::SimulationOptions::default().with_cancel(&cancel),
-        TimelineBuilder::new(engine.catalog(), layout.clone().normalized())
+        TimelineBuilder::new(engine.rules(), layout.clone().normalized())
             .with_warnings(&mut inline_warnings),
     )
     .unwrap();
@@ -240,7 +240,7 @@ sides:
     };
     let ids = recording.identities();
     let feed = |with_delta: bool| -> String {
-        let mut builder = TimelineBuilder::new(engine.catalog(), recording.layout().clone());
+        let mut builder = TimelineBuilder::new(engine.rules(), recording.layout().clone());
         builder.on_start(&header).unwrap();
         if with_delta {
             builder
@@ -318,7 +318,7 @@ sides:
         context: recording.context().unwrap(),
     };
     let empty = TickAnnotations::default();
-    let mut builder = TimelineBuilder::new(engine.catalog(), recording.layout().clone());
+    let mut builder = TimelineBuilder::new(engine.rules(), recording.layout().clone());
     builder.on_start(&header).unwrap();
     for tick in 0..=recording.terminal_tick() {
         let frame = TickFrame {
@@ -346,8 +346,7 @@ sides:
     );
 
     // Also verify incomplete terminal Identities (missing observed units/formations) fails closed.
-    let mut missing_ids_builder =
-        TimelineBuilder::new(engine.catalog(), recording.layout().clone());
+    let mut missing_ids_builder = TimelineBuilder::new(engine.rules(), recording.layout().clone());
     missing_ids_builder.on_start(&header).unwrap();
     for tick in 0..=recording.terminal_tick() {
         let frame = TickFrame {

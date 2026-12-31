@@ -85,7 +85,7 @@ pub(crate) fn prepare_session_with(
         |stem| stem.to_string_lossy().into_owned(),
     );
     let file_hash = blake3::hash(bytes).to_hex();
-    let catalog = &simulation.document;
+    let catalog = &simulation.rules;
 
     match kind {
         DocumentKind::Layout => prepare_layout_session(simulation, title, &file_hash, bytes, seed),
@@ -138,13 +138,12 @@ fn prepare_layout_session(
     bytes: &[u8],
     seed: Option<i32>,
 ) -> Result<PreparedSession> {
-    let catalog = &simulation.document;
+    let catalog = &simulation.rules;
     let stated_build = mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
     let layout = if catalog.is_current_build(stated_build.as_deref()) {
-        catalog.parse_layout_yaml(bytes).map_err(Error::refused)?
+        mechcore_document::parse_layout_yaml_with(catalog, bytes).map_err(Error::refused)?
     } else {
-        catalog
-            .migrate_layout_with_report(bytes)
+        mechcore_document::migrate_layout_with_report_with(catalog, bytes)
             .map(|(layout, _)| layout)
             .map_err(Error::refused)?
     };
@@ -172,15 +171,14 @@ fn prepare_fight_session(
     file_hash: &str,
     bytes: &[u8],
 ) -> Result<PreparedSession> {
-    let catalog = &simulation.document;
+    let catalog = &simulation.rules;
     let stated_build = mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
     let layout = if catalog.is_current_build(stated_build.as_deref()) {
-        let fight = catalog.parse_fight_yaml(bytes).map_err(Error::refused)?;
+        let fight =
+            mechcore_document::parse_fight_yaml_with(catalog, bytes).map_err(Error::refused)?;
         mechcore_document::fight::project(&fight)
     } else {
-        catalog
-            .migrate_fight_layout(bytes)
-            .map_err(Error::refused)?
+        mechcore_document::migrate_fight_layout_with(catalog, bytes).map_err(Error::refused)?
     };
     let round = layout.round;
     Ok(PreparedSession {
@@ -342,7 +340,7 @@ fn simulate_timeline(
     options: &SimulationOptions<'_>,
 ) -> Result<ComputedRound> {
     let mut warnings = Vec::new();
-    let builder = TimelineBuilder::new(&simulation.document, layout.clone().normalized())
+    let builder = TimelineBuilder::new(&simulation.rules, layout.clone().normalized())
         .with_warnings(&mut warnings);
     let streamed = mechcore_simulation::simulate_annotated_into_pipelined(
         simulation, layout, options, builder,
@@ -374,7 +372,7 @@ pub(crate) fn timeline_from_layout_with(
     cancel: &AtomicBool,
 ) -> Result<ComputedRound> {
     simulation
-        .document
+        .rules
         .require_build(Some(&layout.game_build))
         .map_err(Error::refused)?;
     let options = SimulationOptions::default()

@@ -8,22 +8,21 @@ use mechcore_frame::{
     },
 };
 
-fn test_catalog() -> std::sync::Arc<CompiledCatalog> {
-    std::sync::Arc::new(
-        CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
-            .expect("sandbox pack compiles"),
-    )
+fn test_catalog() -> std::sync::Arc<CompiledRules> {
+    mechcore_modpack::testing::sandbox_pack()
+        .try_compiled_rules()
+        .expect("sandbox pack compiles")
 }
 
-fn simple_layout(catalog: &std::sync::Arc<CompiledCatalog>) -> Layout {
-    catalog
-        .parse_layout_yaml(
+fn simple_layout(catalog: &std::sync::Arc<CompiledRules>) -> Layout {
+    mechcore_document::parse_layout_yaml_with(
+        catalog,
             b"kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n  north:\n    team: red\n    units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n",
         )
         .expect("parse test layout")
 }
 
-fn header_for(catalog: &CompiledCatalog) -> FrameHeader {
+fn header_for(catalog: &CompiledRules) -> FrameHeader {
     FrameHeader {
         producer: Producer::Simulator,
         game_build: catalog.build.clone(),

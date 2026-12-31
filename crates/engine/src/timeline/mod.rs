@@ -22,7 +22,7 @@ pub use skills::{
 };
 pub use track::{Step, Track};
 
-use mechcore_document::{CompiledCatalog, Region};
+use mechcore_document::{CompiledRules, Region};
 use mechcore_frame::{
     BuffDataRef, BuffRemovedReason, BuildingDestroyedReason, ObjectRef, QVec3, RecorderKind,
     ShieldDestroyedReason, ShieldOrigin, ShieldRoundPolicy, ShieldSourceKind, TerrainGridState,
@@ -938,7 +938,7 @@ pub(crate) fn scaled(raw: i64, scale: i64) -> i64 {
     i64::try_from(value).unwrap_or(if value < 0 { i64::MIN } else { i64::MAX })
 }
 
-pub(crate) fn unit_kind_with(catalog: &CompiledCatalog, unit_type: u32) -> String {
+pub(crate) fn unit_kind_with(catalog: &CompiledRules, unit_type: u32) -> String {
     if let Some(name) = catalog.any_unit_name_from_id(unit_type) {
         name.to_owned()
     } else {

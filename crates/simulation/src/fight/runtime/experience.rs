@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use mechcore_document::CompiledCatalog;
+use mechcore_modpack::CompiledRules;
 use mechcore_modpack::pack_rules::decimal_to_q32_trunc;
 
 use super::*;
@@ -55,7 +55,7 @@ struct ExperienceRow {
     loot_exp: Vec<i64>,
 }
 
-/// Each unit's experience bars and kill loot, loaded from [`CompiledCatalog`].
+/// Each unit's experience bars and kill loot, loaded from [`CompiledRules`].
 pub(crate) struct ExperienceTable {
     assist_kill_exp_rate: i64,
     /// Metres.
@@ -64,7 +64,7 @@ pub(crate) struct ExperienceTable {
 }
 
 impl ExperienceTable {
-    pub(crate) fn from_document(doc: &CompiledCatalog) -> Result<Self> {
+    pub(crate) fn from_rules(doc: &CompiledRules) -> Result<Self> {
         let assist_kill_exp_rate =
             decimal_to_q32_trunc(doc.rules.world.experience.assist_kill_exp_rate)
                 .map_err(Error::new)?;
@@ -97,7 +97,7 @@ impl ExperienceTable {
 
     /// Experience required to level up from `level`, bounded by the unit's
     /// declared `max_level` and clamping to the last entry of `upgrade_exp`
-    /// (matching [`CompiledCatalog::experience_full`]).
+    /// (matching [`CompiledRules::experience_full`]).
     fn bar(&self, type_name: &str, level: i64) -> Result<i64> {
         let row = self.row(type_name)?;
         if !(1..=row.max_level).contains(&level) {
@@ -480,14 +480,14 @@ mod tests {
             sniper.experience.loot_exp = (1..=12).map(|n| n * 50).collect();
         });
         let catalog = draft.compile();
-        let table = ExperienceTable::from_document(&catalog.document).unwrap();
+        let table = ExperienceTable::from_rules(&catalog.rules).unwrap();
 
         // `max_level < 9`: level 3 tail-clamps `upgrade_exp`, level 4 rejected in `bar`,
         // `loot` clamps parent-inherited high levels to `max_level`.
         for level in 1..=3 {
             assert_eq!(
                 table.bar("trooper", i64::from(level)).unwrap(),
-                i64::from(catalog.document.experience_full("trooper", level).unwrap())
+                i64::from(catalog.rules.experience_full("trooper", level).unwrap())
             );
         }
         assert!(table.bar("trooper", 0).is_err());
@@ -504,7 +504,7 @@ mod tests {
         for level in 1..=12 {
             assert_eq!(
                 table.bar("sniper", i64::from(level)).unwrap(),
-                i64::from(catalog.document.experience_full("sniper", level).unwrap())
+                i64::from(catalog.rules.experience_full("sniper", level).unwrap())
             );
         }
         assert_eq!(table.bar("sniper", 9).unwrap(), 900);

@@ -194,7 +194,7 @@ fn prepare_inputs(
         return Err(Error::cancelled("simulation cancelled"));
     }
     catalog
-        .document
+        .rules
         .require_build(Some(&layout.game_build))
         .map_err(Error::new)?;
     let (layout_seed, compiled, _) = layout::prepare(layout.clone(), catalog)?;

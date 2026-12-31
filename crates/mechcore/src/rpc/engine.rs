@@ -354,15 +354,11 @@ fn convert_to_layout(
             match obj.get("kind").and_then(Value::as_str) {
                 Some("layout") => (
                     "layout",
-                    engine
-                        .catalog()
-                        .parse_layout_yaml(&bytes)
+                    mechcore_document::parse_layout_yaml_with(engine.rules(), &bytes)
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?,
                 ),
                 Some("fight") => {
-                    let fight = engine
-                        .catalog()
-                        .parse_fight_yaml(&bytes)
+                    let fight = mechcore_document::parse_fight_yaml_with(engine.rules(), &bytes)
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
                     ("fight", mechcore_document::fight::project(&fight))
                 }
@@ -387,15 +383,11 @@ fn convert_to_layout(
             match kind {
                 Kind::Layout => (
                     "layout",
-                    engine
-                        .catalog()
-                        .parse_layout_yaml(bytes)
+                    mechcore_document::parse_layout_yaml_with(engine.rules(), bytes)
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?,
                 ),
                 Kind::Fight => {
-                    let fight = engine
-                        .catalog()
-                        .parse_fight_yaml(bytes)
+                    let fight = mechcore_document::parse_fight_yaml_with(engine.rules(), bytes)
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
                     ("fight", mechcore_document::fight::project(&fight))
                 }
@@ -406,7 +398,7 @@ fn convert_to_layout(
                     let stated_build = mechcore_document::migrate::peek_build(bytes)
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
                     engine
-                        .catalog()
+                        .rules()
                         .require_build(stated_build.as_deref())
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
                     let layout = crate::convert::match_layout(engine, bytes, params.round)
@@ -458,9 +450,7 @@ fn convert_to_fight(
             }
             let bytes = serde_json::to_vec(&params.input)
                 .map_err(|e| RpcError::from_failure("convert", Failure::failed(e.to_string())))?;
-            engine
-                .catalog()
-                .parse_fight_yaml(&bytes)
+            mechcore_document::parse_fight_yaml_with(engine.rules(), &bytes)
                 .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
         }
         Value::String(text) => {
@@ -476,9 +466,7 @@ fn convert_to_fight(
                     )),
                 ));
             }
-            engine
-                .catalog()
-                .parse_fight_yaml(bytes)
+            mechcore_document::parse_fight_yaml_with(engine.rules(), bytes)
                 .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
         }
         _ => {
@@ -488,9 +476,7 @@ fn convert_to_fight(
             ));
         }
     };
-    let value = engine
-        .catalog()
-        .fight_to_json_value(fight, format)
+    let value = mechcore_document::fight_to_json_value_with(engine.rules(), fight, format)
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
     Ok(("fight", value))
 }
@@ -990,7 +976,7 @@ pub(crate) fn run_timeline(
 
     warnings.append(&mut computed.warnings);
     computed.timeline.apply_view(view);
-    let pack_fingerprint = &engine.catalog().fingerprint;
+    let pack_fingerprint = &engine.rules().fingerprint;
     let payload = TimelineRpcResult {
         pack_fingerprint,
         round: computed.timeline.round,

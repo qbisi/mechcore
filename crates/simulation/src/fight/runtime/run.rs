@@ -468,8 +468,8 @@ fn build_frame_header(
     };
     Ok(FrameHeader {
         producer: Producer::Simulator,
-        game_build: catalog.document.build.clone(),
-        pack_fingerprint: Some(catalog.document.fingerprint.clone()),
+        game_build: catalog.rules.build.clone(),
+        pack_fingerprint: Some(catalog.rules.fingerprint.clone()),
         context,
     })
 }

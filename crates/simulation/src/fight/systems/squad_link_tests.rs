@@ -279,10 +279,8 @@ fn multiple_squad_links_coexist_and_duplicate_share_damage_fails_closed() {
         .blue("brawler", 5, -105)
         .red("sniper", 0, -100)
         .to_yaml();
-    let parsed = catalog
-        .document
-        .parse_layout_yaml(dup_yaml.as_bytes())
-        .unwrap();
+    let parsed =
+        mechcore_document::parse_layout_yaml_with(&catalog.rules, dup_yaml.as_bytes()).unwrap();
     assert!(
         layout::prepare(parsed, &catalog)
             .unwrap_err()

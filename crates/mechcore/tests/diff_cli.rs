@@ -1,20 +1,18 @@
 use std::{path::Path, process::Command};
 mod support;
 
-use mechcore_document::CompiledCatalog;
+use mechcore_document::CompiledRules;
 use mechcore_mcfr::{
     DamageStatistics, DurableContext, Event, EventPayload, McfrWriter, ObjectKind, ObjectRef,
     Producer, QVec3, Rational, RecorderKind, ShieldSourceKind, TransitionEvents, WorldSnapshot,
 };
 
-fn ref_catalog() -> &'static std::sync::Arc<CompiledCatalog> {
-    static CATALOG: std::sync::OnceLock<std::sync::Arc<CompiledCatalog>> =
-        std::sync::OnceLock::new();
+fn ref_catalog() -> &'static std::sync::Arc<CompiledRules> {
+    static CATALOG: std::sync::OnceLock<std::sync::Arc<CompiledRules>> = std::sync::OnceLock::new();
     CATALOG.get_or_init(|| {
-        std::sync::Arc::new(
-            CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
-                .expect("sandbox pack compiles"),
-        )
+        mechcore_modpack::testing::sandbox_pack()
+            .try_compiled_rules()
+            .expect("sandbox pack compiles")
     })
 }
 
@@ -348,7 +346,7 @@ fn recording_writer(path: &Path, seed: i32) -> McfrWriter {
         "kind: layout\nseed: {seed}\nround: 1\nsides:\n  south:\n    team: blue\n    units:\n    - name: sniper\n      index: 0\n      position: {{x: 0, y: -50}}\n  north:\n    team: red\n    units:\n    - name: sniper\n      index: 0\n      position: {{x: 0, y: -50}}\n"
     );
     let catalog = ref_catalog();
-    let layout = catalog.parse_layout_yaml(layout.as_bytes()).unwrap();
+    let layout = mechcore_document::parse_layout_yaml_with(catalog, layout.as_bytes()).unwrap();
     McfrWriter::create_with(path, Producer::Simulator, catalog, &context, &layout).unwrap()
 }
 
@@ -436,9 +434,11 @@ fn write_shield_recording(path: &Path, source_kind: ShieldSourceKind) {
         match_seed: 42,
     };
     let catalog = ref_catalog();
-    let mut layout = catalog
-        .parse_layout_yaml(b"kind: layout\nseed: 42\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n  north:\n    team: red\n    units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n")
-        .unwrap();
+    let mut layout = mechcore_document::parse_layout_yaml_with(
+        catalog,
+        b"kind: layout\nseed: 42\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n  north:\n    team: red\n    units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n",
+    )
+    .unwrap();
     let (state, mut ids) = ref_deployment();
     let (origin, source) = if source_kind == ShieldSourceKind::CommanderSkill {
         let name = "shield_drop";

@@ -50,10 +50,8 @@ fn duel_yaml_with_blue_techs(techs: &[&str]) -> Vec<u8> {
 
 fn build_sim(pack: &ModPack, yaml: &[u8]) -> Simulation {
     let catalog = SimulationCatalog::from_pack(pack).expect("pack compiles");
-    let parsed = catalog
-        .document
-        .parse_layout_yaml(yaml)
-        .expect("parse layout");
+    let parsed =
+        mechcore_document::parse_layout_yaml_with(&catalog.rules, yaml).expect("parse layout");
     let (seed, compiled, _) = prepare(parsed, &catalog).expect("compile layout");
     let mut sim = Simulation::new_unprepared_with_catalog(&compiled, &catalog, seed.unwrap_or(42))
         .expect("init sim");
@@ -843,7 +841,7 @@ fn host_binding_rejects_invalid_event_state_action_and_param_contracts() {
             )
             .build();
         let catalog = SimulationCatalog::from_pack(&pack).unwrap();
-        let parsed = catalog.document.parse_layout_yaml(&bad_yaml).unwrap();
+        let parsed = mechcore_document::parse_layout_yaml_with(&catalog.rules, &bad_yaml).unwrap();
         assert!(
             prepare(parsed, &catalog).is_err(),
             "ordinary unit must reject: {bad_tech}"
@@ -870,7 +868,7 @@ fn host_binding_rejects_invalid_event_state_action_and_param_contracts() {
             })
             .build();
         let catalog = SimulationCatalog::from_pack(&pack).unwrap();
-        let parsed = catalog.document.parse_layout_yaml(&bad_yaml).unwrap();
+        let parsed = mechcore_document::parse_layout_yaml_with(&catalog.rules, &bad_yaml).unwrap();
         assert!(
             prepare(parsed, &catalog).is_err(),
             "burrow unit must reject: {bad_tech}"
@@ -903,7 +901,7 @@ sides:
     team: red
     units: [{name: ranged, index: 0, position: {x: 0, y: -120}}]
 ";
-    let parsed = catalog.document.parse_layout_yaml(bad_layout).unwrap();
+    let parsed = mechcore_document::parse_layout_yaml_with(&catalog.rules, bad_layout).unwrap();
     assert!(prepare(parsed, &catalog).is_err());
 }
 
@@ -1082,10 +1080,10 @@ fn movement_event_production_multiple_slots_rebirth_and_dead_buff_guard() {
 
     // 1. Multiple `Effect::Production` entries inside one tech keep distinct `declaration_index` keys.
     let catalog = SimulationCatalog::from_pack(&pack).unwrap();
-    let parsed = catalog.document.parse_layout_yaml(&yaml).unwrap();
+    let parsed = mechcore_document::parse_layout_yaml_with(&catalog.rules, &yaml).unwrap();
     let (_, compiled, _) = prepare(parsed, &catalog).unwrap();
     let tech_id = catalog
-        .document
+        .rules
         .ids
         .technology_id("melee", "dual_prod_and_buff")
         .unwrap();

@@ -1,21 +1,34 @@
 # mechcore-engine
 
-Stateless Rust facade over `mechcore`'s rules, simulation, settlement, and
-timeline projection layers.
+Stateless Rust facade over `mechcore`'s rules, match policy, simulation,
+settlement, coverage, and timeline projection layers.
 
 The `mechcore` CLI and external Rust hosts use this crate via `MechEngine`
 (explicitly constructed from a `ModPack` directory, `.mpack` archives, overlays,
-or JSON strings) for
+or JSON strings). `MechEngine::from_pack` compiles static rules once into a
+shared `Arc<CompiledRules>`, validates all declared pack modes, builds
+`SimulationCatalog` from that shared `Arc`, and binds `StandardMode` on demand
+so standalone `Layout`/`Fight` simulation works even on modeless or multi-mode
+packs.
 
-- active pack metadata (`pack_info`), declarative `ModPack` profile resolution
+This crate owns
+
+- active pack metadata (`pack_info`), pack inspection/bundling (`inspect_pack`,
+  `bundle_pack_dir` behind `archive`), declarative `ModPack` profile resolution
   (`pack_profile`, `load_resolved_profile`), static `ModPack` v2 rules export
   (`export_catalog_json`), and opt-in `ModPack` asset loading, JSON export, and
   uniform directory/`.mpack` file byte reading (`has_assets`, `load_assets`,
   `export_assets_json`, `read_asset_bytes`, `with_loaded_assets`),
-- content-based document recognition, layout parsing, and match projection (`document`),
-- non-combat deterministic rules re-exported from `mechcore-document` (`rules`:
-  `ShopPrice`, `BoardGeometry`, `SideDeployer`, commander-skill area legality,
-  and `evaluate_match_result`),
+- content-based document recognition and file reading (`document`), plus
+  static `Layout`/`Fight` parsing and match projection (`engine`),
+- isolated standard-1v1 match policy (`mode`: `StandardMode`, `economy`,
+  `ledger`, `opening`, `reinforcement`, `landing`, `mobility`, `transition`,
+  `rules`, `project`, `normalize`, `migrate`, `codec`, `maps`) depending only
+  on `mechcore-modpack`, `mechcore-document`, and its own helpers—zero mode
+  TLS and zero references to engine sessions, simulation, `mcfr`, `frame`,
+  `timeline`, or `coverage`—marking the clean extraction boundary for a future
+  `mechcore-mode` crate,
+- match-replay coverage diagnostics (`coverage`),
 - stateless deployment validation (`StateContext`), cross-round combat
   advancement (`advance`), and round-by-round 1v1 match progression (`MatchGame`)
   (`state`),
@@ -26,7 +39,7 @@ or JSON strings) for
   streams directly from `S(0)` `Layout` inputs via `AnnotatedFrameSink`, with
   all optional capabilities—`archive`, `parallel`, and `timeline`—
   opt-in under `default = []`, and domain types under `assets`, `pack_profile`,
-  `rules`, and `timeline` exposed through their submodules rather than
+  `mode`, `rules`, and `timeline` exposed through their submodules rather than
   flattened at the crate root).
 
 [engine.md](../../docs/spec/engine/engine.md) holds the facade interface contract,

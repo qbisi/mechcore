@@ -2,14 +2,13 @@
 //!
 //! All simulation-side tables (unit rules, towers, maps, experience, and
 //! pre-battle modifier tables) are compiled once into [`SimulationCatalog`]
-//! alongside [`mechcore_document::CompiledCatalog`].
+//! over a shared immutable [`Arc<CompiledRules>`].
 
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use mechcore_document::CompiledCatalog;
-use mechcore_modpack::ModPack;
+use mechcore_modpack::{CompiledRules, ModPack};
 
 use crate::fight::ExperienceTable;
 use crate::modifier::ModifierTable;
@@ -18,7 +17,7 @@ use crate::{Error, Result};
 
 /// Complete compiled simulation catalog bound to a loaded [`ModPack`].
 pub struct SimulationCatalog {
-    pub document: Arc<CompiledCatalog>,
+    pub rules: Arc<CompiledRules>,
     pub(crate) config: SimulationConfig,
     pub(crate) experience: Arc<ExperienceTable>,
     pub(crate) modifiers: ModifierTable,
@@ -46,8 +45,10 @@ impl SimulationCatalog {
         static MECHABELLUM: std::sync::OnceLock<Arc<SimulationCatalog>> =
             std::sync::OnceLock::new();
         MECHABELLUM.get_or_init(|| {
-            let document = Arc::clone(CompiledCatalog::test_mechabellum());
-            Arc::new(Self::from_document(document).expect("packs/mechabellum simulation catalog"))
+            let rules = Arc::clone(mechcore_document::test_mechabellum_rules());
+            Arc::new(
+                Self::from_compiled_rules(rules).expect("packs/mechabellum simulation catalog"),
+            )
         })
     }
 
@@ -55,10 +56,10 @@ impl SimulationCatalog {
     ///
     /// # Errors
     ///
-    /// Returns an error if the pack cannot be read or fails document/simulation validation.
+    /// Returns an error if the pack cannot be read or fails static/simulation validation.
     pub fn load_pack(base_dir: impl AsRef<Path>) -> Result<Self> {
-        let document = Arc::new(CompiledCatalog::load_pack(base_dir).map_err(Error::new)?);
-        Self::from_document(document)
+        let pack = ModPack::load(base_dir).map_err(Error::new)?;
+        Self::from_pack(&pack)
     }
 
     /// Loads a [`SimulationCatalog`] from a `ModPack` directory with overlays at runtime.
@@ -70,33 +71,32 @@ impl SimulationCatalog {
         base_dir: impl AsRef<Path>,
         overlays: &[impl AsRef<Path>],
     ) -> Result<Self> {
-        let document = Arc::new(
-            CompiledCatalog::load_pack_with_overlays(base_dir, overlays).map_err(Error::new)?,
-        );
-        Self::from_document(document)
+        let pack = ModPack::load_with_overlays(base_dir, overlays).map_err(Error::new)?;
+        Self::from_pack(&pack)
     }
 
-    /// Compiles a [`SimulationCatalog`] from a loaded [`ModPack`].
+    /// Compiles a [`SimulationCatalog`] from a loaded [`ModPack`], reusing its
+    /// shared immutable [`CompiledRules`].
     ///
     /// # Errors
     ///
-    /// Returns an error if document or simulation table validation fails.
+    /// Returns an error if static or simulation table validation fails.
     pub fn from_pack(pack: &ModPack) -> Result<Self> {
-        let document = Arc::new(CompiledCatalog::from_pack(pack).map_err(Error::new)?);
-        Self::from_document(document)
+        let rules = pack.try_compiled_rules().map_err(Error::new)?;
+        Self::from_compiled_rules(rules)
     }
 
-    /// Compiles a [`SimulationCatalog`] from a validated [`CompiledCatalog`].
+    /// Compiles a [`SimulationCatalog`] from shared validated [`CompiledRules`].
     ///
     /// # Errors
     ///
     /// Returns an error if any simulation table fails validation.
-    pub fn from_document(document: Arc<CompiledCatalog>) -> Result<Self> {
-        let config = SimulationConfig::from_document(&document)?;
-        let experience = Arc::new(ExperienceTable::from_document(&document)?);
-        let modifiers = ModifierTable::from_document(&document, &config.units);
+    pub fn from_compiled_rules(rules: Arc<CompiledRules>) -> Result<Self> {
+        let config = SimulationConfig::from_rules(&rules)?;
+        let experience = Arc::new(ExperienceTable::from_rules(&rules)?);
+        let modifiers = ModifierTable::from_rules(&rules, &config.units);
         Ok(Self {
-            document,
+            rules,
             config,
             experience,
             modifiers,
@@ -118,7 +118,7 @@ mod tests {
     #[test]
     fn mechabellum_catalog_compiles_for_simulation_and_refuses_foreign_build() {
         let sim = SimulationCatalog::test_mechabellum();
-        let _scope = CompiledCatalog::enter_scope(&sim.document);
+        let _scope = mechcore_document::enter_rules_scope(&sim.rules);
         let build = sim.build();
         let combat =
             mechcore_document::catalog_json(Some(build)).expect("catalog JSON for current build");
@@ -180,9 +180,7 @@ sides:
     units:
     - {name: trooper, index: 0, position: {x: 5, y: -50}}
 ";
-        let layout = sim
-            .document
-            .parse_layout_yaml(yaml)
+        let layout = mechcore_document::parse_layout_yaml_with(&sim.rules, yaml)
             .expect("reference layout parses");
 
         let result =

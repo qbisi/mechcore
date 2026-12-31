@@ -499,13 +499,15 @@ pub fn doc_tower_levels(red: bool, native_levels: &[i32]) -> Result<Vec<i32>, St
     require_active_default_1v1()?.doc_tower_levels(red, native_levels)
 }
 
-/// Helper keeping `TOWER_COUNT` compatibility for 2-tower standard 1v1 callers.
+/// Helper keeping `TOWER_COUNT` compatibility for 2-tower standard 1v1 tests.
+#[cfg(test)]
 pub(crate) fn fixed_two_tower_centers(towers: &[LocalTowerFootprint]) -> [(i64, i64); TOWER_COUNT] {
     let first = towers.first().map_or((0, 0), |&(pos, _)| pos);
     let second = towers.get(1).map_or((0, 0), |&(pos, _)| pos);
     [first, second]
 }
 
+#[cfg(test)]
 pub(crate) fn fixed_two_positions(towers: &[(i64, i64)]) -> [(i64, i64); TOWER_COUNT] {
     let first = towers.first().copied().unwrap_or((0, 0));
     let second = towers.get(1).copied().unwrap_or((0, 0));
@@ -515,13 +517,13 @@ pub(crate) fn fixed_two_positions(towers: &[(i64, i64)]) -> [(i64, i64); TOWER_C
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::CompiledCatalog;
+    use crate::compiled_catalog::{enter_rules_scope, test_reference_rules};
 
     /// The standard maps' board: a 600 by 300 metre main region and two 60 by
     /// 300 metre flanks beyond the middle, inside a 720 by 620 metre map.
     #[test]
     fn the_standard_board() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_reference());
+        let _scope = enter_rules_scope(test_reference_rules());
         let territory = territory();
         assert_eq!(
             territory.main,
@@ -555,7 +557,7 @@ mod tests {
 
     #[test]
     fn tower_mapping_keeps_energy_tower_first_in_documents() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_reference());
+        let _scope = enter_rules_scope(test_reference_rules());
         assert_eq!(native_tower_index(false, 0).unwrap(), 0);
         assert_eq!(native_tower_index(false, 1).unwrap(), 1);
         assert_eq!(native_tower_index(true, 0).unwrap(), 1);

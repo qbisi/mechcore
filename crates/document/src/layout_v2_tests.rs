@@ -11,7 +11,11 @@ use mechcore_modpack::pack_rules::{
     UnitFilter,
 };
 
-use crate::CompiledCatalog;
+use crate::compiled_catalog::test_reference_rules;
+use crate::{
+    CompiledRules, canonical_layout_json_with, compile_layout_with, parse_fight_yaml_with,
+    parse_layout_yaml_with,
+};
 
 fn chain_upgrade(supply: i32, successor: Option<&str>, rate: f64) -> FacilityUpgradeSpec {
     FacilityUpgradeSpec {
@@ -25,8 +29,8 @@ fn chain_upgrade(supply: i32, successor: Option<&str>, rate: f64) -> FacilityUpg
     }
 }
 
-fn layout_v2_catalog(with_modes: bool) -> Arc<CompiledCatalog> {
-    let mut rules = (*CompiledCatalog::test_reference().rules).clone();
+fn layout_v2_rules(with_modes: bool) -> Arc<CompiledRules> {
+    let mut rules = (*test_reference_rules().rules).clone();
     if let StructureSpec::Tower { upgrades, .. } =
         rules.structures.get_mut("research_center").unwrap()
     {
@@ -99,12 +103,12 @@ fn layout_v2_catalog(with_modes: bool) -> Arc<CompiledCatalog> {
     }
     let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
     pack.rules = Arc::new(rules);
-    Arc::new(CompiledCatalog::from_pack(&pack).unwrap())
+    pack.try_compiled_rules().unwrap()
 }
 
 #[test]
 fn modeless_layout_and_fight_compile_on_physical_map_and_canonical_json_fills_map() {
-    let catalog = layout_v2_catalog(false);
+    let catalog = layout_v2_rules(false);
     let default_map = catalog.default_physical_map().to_owned();
     let yaml = "\
 kind: layout
@@ -124,9 +128,9 @@ structure_levels:
   south_energy: 2
   north_research: 1
 ";
-    let layout = catalog.parse_layout_yaml(yaml.as_bytes()).unwrap();
+    let layout = parse_layout_yaml_with(&catalog, yaml.as_bytes()).unwrap();
     assert_eq!(layout.map, None);
-    let plan = catalog.compile_layout(layout.clone()).unwrap();
+    let plan = compile_layout_with(&catalog, layout.clone()).unwrap();
     assert_eq!(plan.map, default_map);
     assert_eq!(plan.slots, ["south".to_owned(), "north".to_owned()]);
     assert_eq!(plan.structure_levels.get("south_energy"), Some(&2));
@@ -141,7 +145,7 @@ structure_levels:
     assert_eq!(plan.blue.energy_tower_skills, vec![mobility_id]);
 
     // `canonical_json` writes explicit resolved `map` + `game_build` for self-contained MCFR.
-    let json = CompiledCatalog::scope(&catalog, || crate::layout::canonical_json(&layout)).unwrap();
+    let json = canonical_layout_json_with(&catalog, &layout).unwrap();
     let parsed_self = crate::layout::parse_json_self_contained(json.as_bytes()).unwrap();
     assert_eq!(parsed_self.map.as_deref(), Some(default_map.as_str()));
     assert_eq!(parsed_self.game_build, catalog.build);
@@ -169,19 +173,16 @@ outcome:
   red: {{core_damage: 100}}
 "
     );
-    let fight =
-        CompiledCatalog::scope(&catalog, || crate::fight::parse_yaml(fight_yaml.as_bytes()))
-            .unwrap();
+    let fight = parse_fight_yaml_with(&catalog, fight_yaml.as_bytes()).unwrap();
     assert_eq!(fight.map.as_deref(), Some(default_map.as_str()));
 }
 
 #[test]
 fn rejects_invalid_slots_teams_map_and_structure_levels() {
-    let catalog = layout_v2_catalog(false);
+    let catalog = layout_v2_rules(false);
     let compile_yaml = |yaml: &str| {
-        catalog
-            .parse_layout_yaml(yaml.as_bytes())
-            .and_then(|layout| catalog.compile_layout(layout))
+        parse_layout_yaml_with(&catalog, yaml.as_bytes())
+            .and_then(|layout| compile_layout_with(&catalog, layout))
             .unwrap_err()
     };
 
@@ -234,14 +235,13 @@ fn rejects_invalid_slots_teams_map_and_structure_levels() {
 
 #[test]
 fn modifier_validation_rejects_economy_only_duplicates_and_superseded_chains() {
-    let catalog = layout_v2_catalog(false);
+    let catalog = layout_v2_rules(false);
     let with_mods = |mods: &str| {
         let yaml = format!(
             "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    modifiers: [{mods}]\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -120}}}}]\n  north:\n    team: red\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -120}}}}]\n"
         );
-        catalog
-            .parse_layout_yaml(yaml.as_bytes())
-            .and_then(|l| catalog.compile_layout(l))
+        parse_layout_yaml_with(&catalog, yaml.as_bytes())
+            .and_then(|l| compile_layout_with(&catalog, l))
     };
 
     assert!(
@@ -283,7 +283,7 @@ fn modifier_validation_rejects_economy_only_duplicates_and_superseded_chains() {
 
 #[test]
 fn mode_vs_layout_boundary_splits_flank_and_equipment_rules_cleanly() {
-    let catalog = layout_v2_catalog(true);
+    let catalog = layout_v2_rules(true);
 
     // Standalone Layout: accepts round-1 flank (travelling true & false) and multi-equipment,
     // while still enforcing entity `wears_equipment` and `equipment.filter`.
@@ -291,9 +291,8 @@ fn mode_vs_layout_boundary_splits_flank_and_equipment_rules_cleanly() {
         let yaml = format!(
             "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units:\n    - {{name: sniper, index: 0, position: {{x: -330, y: 100}}, travelling: {travelling}, equipments: [range_optic, vital_core]}}\n  north:\n    team: red\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -120}}}}]\n"
         );
-        let plan = catalog
-            .parse_layout_yaml(yaml.as_bytes())
-            .and_then(|l| catalog.compile_layout(l))
+        let plan = parse_layout_yaml_with(&catalog, yaml.as_bytes())
+            .and_then(|l| compile_layout_with(&catalog, l))
             .unwrap();
         assert_eq!(plan.blue.units[0].travelling, travelling);
         assert_eq!(plan.blue.units[0].equipment.len(), 2);
@@ -302,18 +301,16 @@ fn mode_vs_layout_boundary_splits_flank_and_equipment_rules_cleanly() {
     // Entity `wears_equipment: false` still rejected on standalone Layout.
     let unwearable = "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: trooper, index: 0, position: {x: 5, y: -120}, equipments: [vital_core]}]\n  north:\n    team: red\n    units: [{name: sniper, index: 0, position: {x: 0, y: -120}}]\n";
     assert!(
-        catalog
-            .parse_layout_yaml(unwearable.as_bytes())
-            .and_then(|l| catalog.compile_layout(l))
+        parse_layout_yaml_with(&catalog, unwearable.as_bytes())
+            .and_then(|l| compile_layout_with(&catalog, l))
             .is_err()
     );
 
     // Equipment filter (`domain: ground` on `range_optic`) still rejected for air unit `drone`.
     let bad_filter = "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: drone, index: 0, position: {x: 5, y: -120}, equipments: [range_optic]}]\n  north:\n    team: red\n    units: [{name: sniper, index: 0, position: {x: 0, y: -120}}]\n";
     assert!(
-        catalog
-            .parse_layout_yaml(bad_filter.as_bytes())
-            .and_then(|l| catalog.compile_layout(l))
+        parse_layout_yaml_with(&catalog, bad_filter.as_bytes())
+            .and_then(|l| compile_layout_with(&catalog, l))
             .is_err()
     );
 }

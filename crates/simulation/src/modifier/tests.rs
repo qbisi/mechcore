@@ -45,10 +45,8 @@ fn apply_techs(
 }
 
 fn try_simulate(sim: &SimulationCatalog, draft: &LayoutDraft) -> crate::Result<()> {
-    let layout = sim
-        .document
-        .parse_layout_yaml(draft.to_yaml().as_bytes())
-        .unwrap();
+    let layout =
+        mechcore_document::parse_layout_yaml_with(&sim.rules, draft.to_yaml().as_bytes()).unwrap();
     crate::test_support::hash_layout(sim, &layout, &SimulationOptions::default()).map(|_| ())
 }
 
@@ -85,12 +83,12 @@ fn reference_specialists_upgrades_and_free_redeploy_equipment_apply_cleanly() {
     let base_sniper = Stats::at_level(sniper, 1).unwrap();
     let base_brawler = Stats::at_level(brawler, 1).unwrap();
 
-    let elite_sniper = sim.document.ids.specialists["elite_sniper_officer"];
-    let tactical = sim.document.ids.specialists["tactical_officer"];
-    let supply = sim.document.ids.specialists["supply_officer"];
-    let attack_boost = sim.document.ids.facility_upgrade_officers["attack_boost"];
-    let defense_boost = sim.document.ids.facility_upgrade_officers["defense_boost"];
-    let jump_thruster = sim.document.ids.equipments["jump_thruster"];
+    let elite_sniper = sim.rules.ids.specialists["elite_sniper_officer"];
+    let tactical = sim.rules.ids.specialists["tactical_officer"];
+    let supply = sim.rules.ids.specialists["supply_officer"];
+    let attack_boost = sim.rules.ids.facility_upgrade_officers["attack_boost"];
+    let defense_boost = sim.rules.ids.facility_upgrade_officers["defense_boost"];
+    let jump_thruster = sim.rules.ids.equipments["jump_thruster"];
 
     for id in [elite_sniper, tactical, supply, attack_boost, defense_boost] {
         sim.modifiers.check_specialist(id).unwrap();
@@ -168,9 +166,9 @@ fn conditional_and_other_allies_aura_equipments_gate_and_compound() {
             })],
         );
     let sim = draft.compile();
-    let solo = sim.document.ids.equipments["solo_boost"];
-    let drain = sim.document.ids.equipments["drain_aura"];
-    let banner = sim.document.ids.equipments["allied_banner"];
+    let solo = sim.rules.ids.equipments["solo_boost"];
+    let drain = sim.rules.ids.equipments["drain_aura"];
+    let banner = sim.rules.ids.equipments["allied_banner"];
     let sniper = sim.config.units.get("sniper").unwrap();
     let base_life = Stats::at_level(sniper, 1).unwrap().max_life();
 
@@ -230,7 +228,7 @@ fn facility_actions_filter_stats_noop_economy_and_fail_closed_on_deferred() {
         );
     });
     let sim = draft.compile();
-    let ids = &sim.document.ids.facility_actions;
+    let ids = &sim.rules.ids.facility_actions;
     let (range_id, speed_id, econ_id, deferred_id) = (
         ids["enhanced_range"],
         ids["high_mobility"],
@@ -332,12 +330,12 @@ fn deferred_flag_fails_closed_for_technologies_equipments_and_specialists() {
     let sim = draft.compile();
     let sniper = sim.config.units.get("sniper").unwrap();
     let tech_id = sim
-        .document
+        .rules
         .ids
         .technology_id("sniper", "future_tech")
         .unwrap();
-    let equip_id = sim.document.ids.equipments["future_equip"];
-    let spec_id = sim.document.ids.specialists["future_spec"];
+    let equip_id = sim.rules.ids.equipments["future_equip"];
+    let spec_id = sim.rules.ids.specialists["future_spec"];
 
     assert!(
         sim.modifiers
@@ -402,21 +400,17 @@ fn targeting_rule_air_toggle_keep_and_domain_bias_work() {
     let sim = draft.compile();
 
     let aa_tech = sim
-        .document
+        .rules
         .ids
         .technology_id("guardian", "aa_toggle")
         .unwrap();
     let no_air_tech = sim
-        .document
+        .rules
         .ids
         .technology_id("sniper", "ground_only_toggle")
         .unwrap();
-    let air_focus = sim
-        .document
-        .ids
-        .technology_id("sniper", "air_focus")
-        .unwrap();
-    let aa_equip = sim.document.ids.equipments["ranged_aa_keep"];
+    let air_focus = sim.rules.ids.technology_id("sniper", "air_focus").unwrap();
+    let aa_equip = sim.rules.ids.equipments["ranged_aa_keep"];
 
     let hits_air = |slug: &str, techs: &[i32], equips: &[i32]| {
         let unit = sim.config.units.get(slug).unwrap();
@@ -507,10 +501,9 @@ fn highest_life_priority_selects_highest_hp_and_matches_parallel_search() {
         for x in [-105, -55, -5, 45, 95] {
             big = big.blue("trooper", x, -20).red("trooper", x, -20);
         }
-        let layout = sim
-            .document
-            .parse_layout_yaml(big.to_yaml().as_bytes())
-            .unwrap();
+        let layout =
+            mechcore_document::parse_layout_yaml_with(&sim.rules, big.to_yaml().as_bytes())
+                .unwrap();
         let serial = crate::test_support::record_layout(
             &sim,
             &layout,
@@ -534,7 +527,7 @@ fn highest_life_priority_selects_highest_hp_and_matches_parallel_search() {
         .unwrap();
         let serial_frames = serial.output.as_ref().unwrap();
         assert_eq!(serial_frames.hash, parallel.output.unwrap());
-        let sniper_type = sim.document.ids.units["sniper"];
+        let sniper_type = sim.rules.ids.units["sniper"];
         assert_eq!(
             locked_unit_on_tick1(serial_frames, 0, Some(sniper_type))
                 .life
@@ -586,7 +579,7 @@ fn burst_siege_overrides_and_afterburner_work() {
 
     let gunship = sim.config.units.get("gunship").unwrap();
     let afterburner = sim
-        .document
+        .rules
         .ids
         .technology_id("gunship", "afterburner")
         .unwrap();
@@ -1187,15 +1180,15 @@ fn modifier_group_tech_scope_and_rate_of_main_apply_once() {
     let unit = sim.config.units.get("guardian").unwrap();
     let base_main = unit.attack.base_damage;
     let (slots_bundle, tech_main, tech_extra) = (
-        sim.document
+        sim.rules
             .ids
             .technology_id("guardian", "slots_bundle")
             .unwrap(),
-        sim.document
+        sim.rules
             .ids
             .technology_id("guardian", "tech_default_main")
             .unwrap(),
-        sim.document
+        sim.rules
             .ids
             .technology_id("guardian", "tech_extra_only")
             .unwrap(),
@@ -1236,14 +1229,14 @@ fn modifier_group_routes_equipment_allied_aura_specialist_and_facility_uniformly
     let unit = sim.config.units.get("guardian").unwrap();
     let base_main = unit.attack.base_damage;
     let slots_bundle = sim
-        .document
+        .rules
         .ids
         .technology_id("guardian", "slots_bundle")
         .unwrap();
     let (equip_id, spec_id, fac_id) = (
-        sim.document.ids.equipments["equip_split_aura"],
-        sim.document.ids.specialists["spec_default"],
-        sim.document.ids.facility_actions["fac_range_all"],
+        sim.rules.ids.equipments["equip_split_aura"],
+        sim.rules.ids.specialists["spec_default"],
+        sim.rules.ids.facility_actions["fac_range_all"],
     );
     let side = [(1_usize, &[equip_id][..]), (1, &[equip_id][..])];
     let mut draft = UnitLoadoutDraft::default();

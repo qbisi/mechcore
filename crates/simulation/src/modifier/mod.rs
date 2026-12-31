@@ -1,6 +1,6 @@
 //! Pre-battle modifier compilation for unit technologies, equipments,
 //! specialists, chain facility upgrades, and facility actions from `ModPack`
-//! v2 [`CompiledCatalog`].
+//! v2 [`CompiledRules`].
 //!
 //! Supported pure-stat modifiers, conditional self-modifiers, allied-aura
 //! equipment modifiers, and flank travel-time scaling compile directly into
@@ -14,7 +14,7 @@ mod effects;
 
 use std::collections::BTreeMap;
 
-use mechcore_document::CompiledCatalog;
+use mechcore_modpack::CompiledRules;
 use mechcore_modpack::{
     BehaviorEffect, CompiledBehavior, CompiledBehaviorAction, CompiledBehaviorSet,
     fixed::Q32_ONE,
@@ -128,7 +128,7 @@ impl CompiledCommonEffects {
         &mut self,
         who: &str,
         effect: &Effect,
-        doc: &CompiledCatalog,
+        doc: &CompiledRules,
     ) -> Option<std::result::Result<(), String>> {
         let map_err = |reason: String| format!("{who}: {reason}");
         match effect {
@@ -331,7 +331,7 @@ struct CompiledFacilityAction {
     outcome: std::result::Result<Vec<CompiledStatModifier>, String>,
 }
 
-/// Compiled pre-battle modifier tables for one [`CompiledCatalog`].
+/// Compiled pre-battle modifier tables for one [`CompiledRules`].
 #[derive(Debug, Clone)]
 pub(crate) struct ModifierTable {
     technologies: BTreeMap<i32, CompiledTechnology>,
@@ -343,7 +343,7 @@ pub(crate) struct ModifierTable {
 impl ModifierTable {
     /// Compiles all technologies, equipments, specialists, chain facility
     /// upgrades, and facility actions declared by `doc`.
-    pub(crate) fn from_document(doc: &CompiledCatalog, units: &crate::rules::UnitConfigs) -> Self {
+    pub(crate) fn from_rules(doc: &CompiledRules, units: &crate::rules::UnitConfigs) -> Self {
         let mut technologies = BTreeMap::new();
         for (unit_slug, unit) in &doc.rules.units {
             let unit_movement = units
@@ -1207,7 +1207,7 @@ fn condition_holds(condition: Option<&EffectCondition>, same_type_count: usize) 
     }
 }
 
-fn compile_specialists(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledSpecialist> {
+fn compile_specialists(doc: &CompiledRules) -> BTreeMap<i32, CompiledSpecialist> {
     let mut specialists = BTreeMap::new();
     for (slug, spec) in &doc.rules.specialists {
         let Some(&spec_id) = doc.ids.specialists.get(slug) else {
@@ -1261,7 +1261,7 @@ fn compile_specialists(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledSpecialis
 fn validate_behavior_terrain_buffs(
     who: &str,
     machine: &CompiledBehavior,
-    doc: &CompiledCatalog,
+    doc: &CompiledRules,
 ) -> std::result::Result<(), String> {
     let check_actions = |actions: &[CompiledBehaviorAction]| -> std::result::Result<(), String> {
         for action in actions {
@@ -1353,7 +1353,7 @@ fn compile_behavior_effect(
     idx: usize,
     beh: &BehaviorEffect,
     compiled: Option<&CompiledBehavior>,
-    doc: &CompiledCatalog,
+    doc: &CompiledRules,
 ) -> std::result::Result<
     (
         Option<std::sync::Arc<str>>,
@@ -1375,7 +1375,7 @@ fn compile_specialist_effects(
     who: &str,
     specialist_slug: Option<&str>,
     effects: &[Effect],
-    doc: &CompiledCatalog,
+    doc: &CompiledRules,
     compiled_behaviors: &CompiledBehaviorSet,
 ) -> std::result::Result<CompiledSpecialistBody, String> {
     if effects.is_empty() {
@@ -1461,7 +1461,7 @@ fn compile_equipment_effects(
     slug: &str,
     equip_id: i32,
     effects: &[Effect],
-    doc: &CompiledCatalog,
+    doc: &CompiledRules,
     equip_ids: &BTreeMap<String, i32>,
     compiled_behaviors: &CompiledBehaviorSet,
 ) -> std::result::Result<CompiledEquipmentBody, String> {
@@ -1553,7 +1553,7 @@ fn compile_technology_body(
     target: TechCompileTarget<'_>,
     effects: &[Effect],
     unlocked_slots: &[(&str, &mechcore_modpack::skills::SkillSlotSpec)],
-    doc: &CompiledCatalog,
+    doc: &CompiledRules,
     compiled_behaviors: &CompiledBehaviorSet,
 ) -> std::result::Result<CompiledTechnologyBody, String> {
     let TechCompileTarget {
@@ -1658,7 +1658,7 @@ fn compile_technology_body(
     Ok(body)
 }
 
-fn compile_facility_actions(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledFacilityAction> {
+fn compile_facility_actions(doc: &CompiledRules) -> BTreeMap<i32, CompiledFacilityAction> {
     let mut facility_actions = BTreeMap::new();
     for (slug, (_, action)) in doc.rules.facility_actions() {
         let Some(&action_id) = doc.ids.facility_actions.get(slug) else {

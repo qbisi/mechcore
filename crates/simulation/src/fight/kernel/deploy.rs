@@ -154,15 +154,15 @@ pub(in crate::fight) fn generate_formation_positions(
 pub(in crate::fight) fn initialize_actors(
     layout: &CompiledLayout,
     configs: &UnitConfigs,
-    document: &mechcore_document::CompiledCatalog,
+    document: &mechcore_modpack::CompiledRules,
     seed: i32,
 ) -> Result<ActorMap> {
-    let map = document
-        .resolve_1v1_physical_map(
-            (!layout.map.is_empty()).then_some(layout.map.as_str()),
-            None,
-        )
-        .map_err(Error::new)?;
+    let map = mechcore_document::territory::resolve_1v1_physical(
+        document,
+        (!layout.map.is_empty()).then_some(layout.map.as_str()),
+        None,
+    )
+    .map_err(Error::new)?;
     initialize_actors_with_record_positions(layout, configs, &map, seed)
         .map(|(actors, _, _)| actors)
 }

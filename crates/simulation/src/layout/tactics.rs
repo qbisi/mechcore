@@ -2,13 +2,13 @@
 //! (`battle_skills`), standing airdrop shields, and standing oil fields.
 //!
 //! Reads [`mechcore_modpack::pack_rules::TacticSpec`] declarations from
-//! `ModPack` v2 `CompiledCatalog` by canonical slug without hardcoding any
+//! `ModPack` v2 `CompiledRules` by canonical slug without hardcoding any
 //! commercial power names or IDs. Non-combat power categories
 //! (`deployment_action`) fail closed when referenced in a layout.
 
 use std::collections::BTreeMap;
 
-use mechcore_document::{BattleSkill, CompiledCatalog, Position, StandingOil, StandingShield};
+use mechcore_document::{BattleSkill, CompiledRules, Position, StandingOil, StandingShield};
 use mechcore_frame::QVec3;
 use mechcore_modpack::{
     fixed::Q32_ONE,
@@ -204,7 +204,7 @@ impl PowerConfigs {
     /// Fails closed if any supported power violates numeric, shape, or buff
     /// compilation invariants.
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn from_document(doc: &CompiledCatalog) -> Result<Self> {
+    pub(crate) fn from_rules(doc: &CompiledRules) -> Result<Self> {
         let mut specs = BTreeMap::new();
 
         for (slug, spec) in &doc.rules.tactics {
@@ -745,7 +745,7 @@ fn compile_path_shape(
 mod tests {
     use std::sync::Arc;
 
-    use mechcore_document::CompiledCatalog;
+    use mechcore_document::CompiledRules;
 
     use crate::{SimulationCatalog, layout::prepare};
 
@@ -767,11 +767,10 @@ mod tests {
             )
             .unwrap(),
         );
-        let doc = CompiledCatalog::from_rules(Arc::new(rules), None).unwrap();
-        let catalog = SimulationCatalog::from_document(Arc::new(doc)).unwrap();
-        let layout = catalog
-            .document
-            .parse_layout_yaml(
+        let doc = CompiledRules::from_rules(Arc::new(rules), None).unwrap();
+        let catalog = SimulationCatalog::from_compiled_rules(doc).unwrap();
+        let layout = mechcore_document::parse_layout_yaml_with(
+            &catalog.rules,
                 br"kind: layout
 round: 2
 sides:

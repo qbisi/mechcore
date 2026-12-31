@@ -1003,9 +1003,8 @@ pub mod loadout {
 
         #[test]
         fn loadout_round_trips_full_empty_and_partial_mappings() {
-            let _scope =
-                crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-            let full = crate::CompiledCatalog::test_mechabellum().unit_technologies();
+            let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
+            let full = crate::test_mechabellum_rules().unit_technologies();
             let full_yaml = yaml_serde::to_string(&CompactWrapper(&full)).unwrap();
             assert_eq!(full_yaml.trim(), "full");
             assert_eq!(yaml_serde::from_str::<Wrapper>(&full_yaml).unwrap().0, full);
@@ -1037,8 +1036,7 @@ pub mod loadout {
 
         #[test]
         fn loadout_refuses_legacy_base64url_and_unknown_strings() {
-            let _scope =
-                crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+            let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
             assert!(yaml_serde::from_str::<Wrapper>("bad").is_err());
             assert!(
                 yaml_serde::from_str::<Wrapper>("Q_zQg-wvEatKxuTDd7EHjP___y_RWVse6ZdLS3x5AQ")

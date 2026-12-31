@@ -124,13 +124,10 @@ fn migrate_layout(
     bytes: &[u8],
     format: mechcore_document::r#match::MatchFormat,
 ) -> Result<(String, MigrationReport), Failure> {
-    let (layout, report) = engine
-        .catalog()
-        .migrate_layout_with_report(bytes)
-        .map_err(Failure::refused)?;
-    let yaml = engine
-        .catalog()
-        .canonical_layout_yaml_with(&layout, format)
+    let (layout, report) =
+        mechcore_document::migrate_layout_with_report_with(engine.rules(), bytes)
+            .map_err(Failure::refused)?;
+    let yaml = mechcore_document::canonical_layout_yaml_with(engine.rules(), &layout, format)
         .map_err(Failure::refused)?;
     Ok((yaml, report))
 }
