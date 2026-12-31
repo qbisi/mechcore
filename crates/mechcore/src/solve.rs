@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
-    cli::{Args, Failure, Format, Outcome, Verdict, emit},
+    cli::{Args, Failure, Format, Outcome, ProfileSpec, Verdict, emit},
     kind::{Kind, KindExt},
     rpc::{
         engine::{ComputeRuntime, StateContext},
@@ -32,7 +32,7 @@ struct SolveResult {
 }
 
 /// Runs `mechcore solve <match.yaml|state.yaml> --side blue|red --bot <command> ...`.
-pub(crate) fn run(mut args: Args, engine: &Arc<MechEngine>, pack_path: Option<&Path>) -> Outcome {
+pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
     let format = args.format()?;
     let side_raw = args
         .value("--side")?
@@ -57,16 +57,20 @@ pub(crate) fn run(mut args: Args, engine: &Arc<MechEngine>, pack_path: Option<&P
     let path = args.path("a match or state document")?;
     args.finish()?;
 
+    let resolved = profile.resolve_required("solve")?;
     let (kind, bytes) = Kind::read(&path)?;
     kind.require("solve")?;
+    if kind == Kind::State && requested_round.is_some() {
+        return Err(Failure::usage(
+            "--round only applies to match documents, not standalone state documents",
+        ));
+    }
+
+    let env_profile = resolved.env_value();
+    let engine = ProfileSpec::load_engine(&resolved)?;
 
     let (target_round, state, problem, ref_id) = match kind {
         Kind::State => {
-            if requested_round.is_some() {
-                return Err(Failure::usage(
-                    "--round only applies to match documents, not standalone state documents",
-                ));
-            }
             let standalone = engine
                 .parse_standalone_state_yaml(&bytes)
                 .map_err(Failure::from)?;
@@ -90,7 +94,7 @@ pub(crate) fn run(mut args: Args, engine: &Arc<MechEngine>, pack_path: Option<&P
                 .map_err(Failure::from)?;
             (standalone.round, standalone, problem, ref_id)
         }
-        Kind::Match => prepare_match_problem(engine, &bytes, requested_round)?,
+        Kind::Match => prepare_match_problem(&engine, &bytes, requested_round)?,
         _ => unreachable!("kind table restricts solve inputs to match or state"),
     };
 
@@ -103,8 +107,8 @@ pub(crate) fn run(mut args: Args, engine: &Arc<MechEngine>, pack_path: Option<&P
         .map_err(|e| Failure::failed(e.to_string()))?;
 
     let result = runtime.block_on(run_bot_solve(
-        engine,
-        pack_path,
+        &engine,
+        Some(env_profile.as_path()),
         &bot_cmd,
         side,
         target_round,

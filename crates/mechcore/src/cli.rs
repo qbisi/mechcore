@@ -261,12 +261,18 @@ impl ProfileSpec {
         resolve_effective_profile(self.cli_profile.as_deref()).map_err(Failure::from)
     }
 
-    fn resolve_required(&self, command: &str) -> Result<ResolvedProfile, Failure> {
+    pub(crate) fn resolve_required(&self, command: &str) -> Result<ResolvedProfile, Failure> {
         self.resolve()?.ok_or_else(|| {
             Failure::usage(format!(
                 "{command} requires a ModPack profile: pass --profile <path|name|id[@ver]>, set MECHCORE_PROFILE, or activate one with `mechcore pack profile use <name>`"
             ))
         })
+    }
+
+    pub(crate) fn load_engine(resolved: &ResolvedProfile) -> Result<Arc<MechEngine>, Failure> {
+        MechEngine::load_resolved_profile(resolved)
+            .map(Arc::new)
+            .map_err(Failure::from)
     }
 
     /// Loads the required [`MechEngine`] together with the resolved
@@ -279,8 +285,8 @@ impl ProfileSpec {
     ) -> Result<(Arc<MechEngine>, PathBuf), Failure> {
         let resolved = self.resolve_required(command)?;
         let env_path = resolved.env_value();
-        let engine = MechEngine::load_resolved_profile(&resolved)?;
-        Ok((Arc::new(engine), env_path))
+        let engine = Self::load_engine(&resolved)?;
+        Ok((engine, env_path))
     }
 
     /// Loads the required [`MechEngine`] for commands that depend on a `ModPack` profile.
@@ -291,8 +297,7 @@ impl ProfileSpec {
     /// Store, or propagates pack-loading refusals.
     pub(crate) fn load_required(&self, command: &str) -> Result<Arc<MechEngine>, Failure> {
         let resolved = self.resolve_required(command)?;
-        let engine = MechEngine::load_resolved_profile(&resolved)?;
-        Ok(Arc::new(engine))
+        Self::load_engine(&resolved)
     }
 
     /// Loads an optional [`MechEngine`] for commands that can run pack-free on

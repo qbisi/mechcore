@@ -493,6 +493,10 @@ impl<'a> BotProcess<'a> {
     /// Gracefully closes stdin and waits up to 2 seconds before sending `SIGKILL` to the process group.
     pub(crate) async fn finish(&mut self) {
         drop(self.input.take());
+        if self.child.try_wait().ok().flatten().is_some() {
+            self.group.0 = None;
+            return;
+        }
         if tokio::time::timeout(Duration::from_secs(2), self.child.wait())
             .await
             .is_err()
@@ -505,6 +509,7 @@ impl<'a> BotProcess<'a> {
 
     /// Immediately sends `SIGKILL` to the bot's process group and reaps the child process.
     pub(crate) async fn kill_now(&mut self) {
+        drop(self.input.take());
         drop(ProcessGroup(self.group.0.take()));
         let _ = self.child.kill().await;
         let _ = self.child.wait().await;

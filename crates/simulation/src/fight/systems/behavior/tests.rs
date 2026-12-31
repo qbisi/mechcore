@@ -46,13 +46,16 @@ fn dynamic_rvo_spacing_widens_advancing_squad_and_skips_travelling() {
         } else {
             draft.blue("trooper", 5, -110)
         };
-        let rec = draft.record(catalog);
-        let state = rec.state(sample_tick.min(rec.terminal_tick())).unwrap();
-        let xs: Vec<i64> = state
-            .live_units
-            .iter()
-            .filter(|u| u.team_id == 0)
-            .map(|u| u.position.x)
+        let mut sim = draft.sim(catalog);
+        for tick in 1..=u64::from(sample_tick) {
+            if sim.naturally_finished() {
+                break;
+            }
+            let _ = sim.step(tick).unwrap();
+        }
+        let xs: Vec<i64> = units_on(&sim, 0)
+            .into_iter()
+            .map(|id| sim.actors[&id].x_q32)
             .collect();
         *xs.iter().max().unwrap() - *xs.iter().min().unwrap()
     };

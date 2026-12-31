@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-use crate::cli::{Args, Failure, Outcome, Verdict};
+use crate::cli::{Args, Failure, Outcome, ProfileSpec, Verdict};
 use engine::{ComputeJob, ComputePool, RefStore};
 use wire::{
     IncomingMessage, ParsedFrame, RequestId, RpcError, ok_response, ok_response_ref, parse_line,
@@ -191,12 +191,13 @@ pub(crate) fn handle_rules_request(
 }
 
 /// Runs `mechcore rpc [--parallel <N>]`.
-pub(crate) fn run(mut args: Args, engine: Arc<MechEngine>) -> Outcome {
+pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
     let parallel = args
         .parsed::<NonZeroUsize>("--parallel", "a positive number of worker threads")?
         .unwrap_or_else(|| std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN))
         .get();
     args.finish()?;
+    let engine = profile.load_required("rpc")?;
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

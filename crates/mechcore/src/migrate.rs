@@ -19,13 +19,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use mechcore_document::migrate::MigrationReport;
 use mechcore_engine::MechEngine;
 use serde::Serialize;
 
-use crate::cli::{Args, Failure, Outcome, Verdict};
+use crate::cli::{Args, Failure, Outcome, ProfileSpec, Verdict};
 use crate::kind::{Kind, KindExt};
 
 #[derive(Serialize)]
@@ -42,7 +41,7 @@ struct MigrateReportEnvelope<'a> {
 /// Returns a usage failure for invalid flags or `--round` on non-`match` inputs,
 /// a refusal for unsupported kinds (including `fight`), failed rules, or
 /// terminal rounds, and a failure for I/O errors.
-pub(crate) fn run(mut arguments: Args, engine: &Arc<MechEngine>) -> Outcome {
+pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
     let write = arguments.flag("--write")?;
     let expanded = arguments.flag("--expanded")?;
     let round = arguments.parsed::<i32>("--round", "a round number")?;
@@ -50,6 +49,7 @@ pub(crate) fn run(mut arguments: Args, engine: &Arc<MechEngine>) -> Outcome {
     let path = arguments.path("a document to migrate")?;
     arguments.finish()?;
 
+    let resolved = profile.resolve_required("migrate")?;
     let (kind, bytes) = Kind::read(&path)?;
     if kind == Kind::Fight {
         return Err(Failure::refused(
@@ -64,6 +64,7 @@ pub(crate) fn run(mut arguments: Args, engine: &Arc<MechEngine>) -> Outcome {
         return Err(Failure::usage("--round applies only to match documents"));
     }
 
+    let engine = ProfileSpec::load_engine(&resolved)?;
     let doc_format = if expanded {
         mechcore_document::r#match::MatchFormat::Expanded
     } else {
@@ -71,8 +72,8 @@ pub(crate) fn run(mut arguments: Args, engine: &Arc<MechEngine>) -> Outcome {
     };
 
     let (mut canonical, report) = match kind {
-        Kind::Layout => migrate_layout(engine, &bytes, doc_format)?,
-        Kind::Match => migrate_match(engine, &bytes, round, doc_format)?,
+        Kind::Layout => migrate_layout(&engine, &bytes, doc_format)?,
+        Kind::Match => migrate_match(&engine, &bytes, round, doc_format)?,
         _ => unreachable!("migrate only accepts layout and match"),
     };
 

@@ -2,7 +2,7 @@
 
 use std::{
     num::NonZeroUsize,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
     time::Duration,
 };
@@ -11,7 +11,7 @@ use mechcore_document::r#match::{Action, TurnActions};
 use mechcore_engine::{MatchGame, MatchOptions, MechEngine};
 
 use crate::{
-    cli::{Args, Failure, Outcome, Verdict},
+    cli::{Args, Failure, Outcome, ProfileSpec, Verdict},
     rpc::{
         engine::ComputeRuntime,
         session::{BotProcess, SolveOutcome, WireLog},
@@ -19,7 +19,7 @@ use crate::{
     side::Side,
 };
 
-pub(crate) fn run(mut args: Args, engine: &Arc<MechEngine>, pack_path: Option<&Path>) -> Outcome {
+pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
     let log_path = args.value("--log")?;
     let parallel = args
         .parsed::<NonZeroUsize>("--parallel", "a positive number of concurrent trials")?
@@ -44,7 +44,10 @@ pub(crate) fn run(mut args: Args, engine: &Arc<MechEngine>, pack_path: Option<&P
     let duration = Duration::try_from_secs_f64(seconds)
         .map_err(|_| Failure::usage("timeout must be finite and nonnegative"))?;
     let timeout = (!duration.is_zero()).then_some(duration);
-    let mut game = open_game(engine, &verb, args)?;
+    let open = parse_open_args(&verb, args)?;
+
+    let (engine, env_profile) = profile.load_required_with_env_path("arena")?;
+    let mut game = open_game(&engine, open)?;
     let log = log_path.as_deref().map(WireLog::open).transpose()?;
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -53,8 +56,8 @@ pub(crate) fn run(mut args: Args, engine: &Arc<MechEngine>, pack_path: Option<&P
         .map_err(|e| Failure::failed(e.to_string()))?;
 
     let document = runtime.block_on(play_match(
-        engine,
-        pack_path,
+        &engine,
+        Some(env_profile.as_path()),
         &mut game,
         &blue,
         &red,
@@ -148,6 +151,7 @@ async fn play_round(
                         side.name()
                     )));
                 }
+                bots[side.seat()].kill_now().await;
                 eprintln!(
                     "warning: {} timed out on round {round}; adjudicating as concede",
                     side.name()
@@ -199,7 +203,21 @@ async fn kill_all(bots: &mut [BotProcess<'_>; 2]) {
     }
 }
 
-fn open_game(engine: &Arc<MechEngine>, verb: &str, mut args: Args) -> Result<MatchGame, Failure> {
+enum OpenArgs {
+    New {
+        seed: Option<i32>,
+        map: Option<i32>,
+        options: MatchOptions,
+    },
+    Load {
+        path: PathBuf,
+        round: i32,
+        max_round: Option<i32>,
+        base_core: Option<i32>,
+    },
+}
+
+fn parse_open_args(verb: &str, mut args: Args) -> Result<OpenArgs, Failure> {
     if verb == "new" {
         let seed = args.parsed("--seed", "a match seed")?;
         let map = args.parsed("--map", "a map ID")?;
@@ -212,7 +230,7 @@ fn open_game(engine: &Arc<MechEngine>, verb: &str, mut args: Args) -> Result<Mat
             base_core,
         };
         args.finish()?;
-        Ok(engine.new_match(seed, map, options)?)
+        Ok(OpenArgs::New { seed, map, options })
     } else {
         let round = args
             .parsed::<i32>("--round", "a round number")?
@@ -221,6 +239,23 @@ fn open_game(engine: &Arc<MechEngine>, verb: &str, mut args: Args) -> Result<Mat
         let base_core = args.parsed("--base-core", "a positive base reactor core")?;
         let path = args.path("a source match document")?;
         args.finish()?;
-        Ok(engine.load_match_file(&path, round, max_round, base_core)?)
+        Ok(OpenArgs::Load {
+            path,
+            round,
+            max_round,
+            base_core,
+        })
+    }
+}
+
+fn open_game(engine: &Arc<MechEngine>, open: OpenArgs) -> Result<MatchGame, Failure> {
+    match open {
+        OpenArgs::New { seed, map, options } => Ok(engine.new_match(seed, map, options)?),
+        OpenArgs::Load {
+            path,
+            round,
+            max_round,
+            base_core,
+        } => Ok(engine.load_match_file(&path, round, max_round, base_core)?),
     }
 }
