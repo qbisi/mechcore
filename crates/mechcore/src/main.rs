@@ -109,12 +109,8 @@ fn main() -> ExitCode {
 fn dispatch(command: &str, arguments: Args, profile: &ProfileSpec) -> Option<Outcome> {
     Some(match command {
         "pack" => pack_cmd::run(arguments),
-        "verify" => profile
-            .load_required("verify")
-            .and_then(|engine| verify::run(arguments, &engine)),
-        "convert" => profile
-            .load_required("convert")
-            .and_then(|engine| convert::run(arguments, &engine)),
+        "verify" => verify::run(arguments, profile),
+        "convert" => convert::run(arguments, profile),
         "diff" => diff::run(arguments, profile),
         "query" => {
             #[cfg(feature = "query")]
@@ -129,20 +125,12 @@ fn dispatch(command: &str, arguments: Args, profile: &ProfileSpec) -> Option<Out
                 ))
             }
         }
-        "format" => profile
-            .load_required("format")
-            .and_then(|engine| format::run(arguments, &engine)),
-        "migrate" => profile
-            .load_required("migrate")
-            .and_then(|engine| migrate::run(arguments, &engine)),
+        "format" => format::run(arguments, profile),
+        "migrate" => migrate::run(arguments, profile),
         "arena" => {
             #[cfg(feature = "rpc")]
             {
-                profile
-                    .load_required_with_env_path("arena")
-                    .and_then(|(engine, env_profile)| {
-                        arena::run(arguments, &engine, Some(env_profile.as_path()))
-                    })
+                arena::run(arguments, profile)
             }
             #[cfg(not(feature = "rpc"))]
             {
@@ -155,9 +143,7 @@ fn dispatch(command: &str, arguments: Args, profile: &ProfileSpec) -> Option<Out
         "rpc" => {
             #[cfg(feature = "rpc")]
             {
-                profile
-                    .load_required("rpc")
-                    .and_then(|engine| rpc::run(arguments, engine))
+                rpc::run(arguments, profile)
             }
             #[cfg(not(feature = "rpc"))]
             {
@@ -170,11 +156,7 @@ fn dispatch(command: &str, arguments: Args, profile: &ProfileSpec) -> Option<Out
         "solve" => {
             #[cfg(feature = "rpc")]
             {
-                profile
-                    .load_required_with_env_path("solve")
-                    .and_then(|(engine, env_profile)| {
-                        solve::run(arguments, &engine, Some(env_profile.as_path()))
-                    })
+                solve::run(arguments, profile)
             }
             #[cfg(not(feature = "rpc"))]
             {
