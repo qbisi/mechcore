@@ -125,7 +125,7 @@ impl AssetsManifest {
     }
 }
 
-/// One in-memory asset layer input for WASM / RPC / test hosts.
+/// One in-memory asset layer input for RPC / embedded / test hosts.
 #[derive(Clone, Copy, Debug)]
 pub struct AssetLayerInput<'a> {
     pub pack_id: &'a str,
@@ -213,7 +213,7 @@ impl LoadedAssets {
     }
 
     /// Loads, RFC 7396-merges, rebases, and validates `assets/` from in-memory
-    /// `.mpack` byte slices (compatible with `wasm32-unknown-unknown`).
+    /// `.mpack` byte slices without filesystem access.
     ///
     /// # Errors
     ///
@@ -996,7 +996,7 @@ mod tests {
         );
         assert!(from_disk.read_file("mpack-skin", "pack.yaml").is_err());
 
-        // 2. In-memory .mpack bytes read_file (WASM path).
+        // 2. In-memory .mpack bytes read_file path.
         let base_bytes = fs::read(&base_mpack).unwrap();
         let ov_bytes = fs::read(&ov_mpack).unwrap();
         let from_mem = LoadedAssets::load_mpack_bytes(&base_bytes, &[&ov_bytes])
