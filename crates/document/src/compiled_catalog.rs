@@ -731,6 +731,13 @@ impl CompiledCatalog {
         let mut unit_timeline_profiles = BTreeMap::new();
         let mut resolved_locomotions = BTreeMap::new();
         for (name, spec) in &rules.units {
+            if spec.max_level == 0 || i32::try_from(spec.max_level).is_err() {
+                return Err(format!(
+                    "unit {name:?} max_level must be in 1..={} (got {})",
+                    i32::MAX,
+                    spec.max_level
+                ));
+            }
             let raw_id = ids
                 .unit_id(name)
                 .ok_or_else(|| format!("missing resolved id for unit {name:?}"))?;

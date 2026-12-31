@@ -124,7 +124,7 @@ impl<'a> Purse<'a> {
             .max()
             .unwrap_or(1)
             .max(1);
-        officers + self.raised
+        officers.saturating_add(self.raised)
     }
 
     pub(crate) fn unlock(&self, unit: i32) -> Option<i32> {

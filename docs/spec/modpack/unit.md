@@ -87,7 +87,7 @@
 | --- | --- | --- | --- |
 | `deployable` | `bool` | 必填 | 是否为布局/奖励可直接部署的基础单位（独立于是否可在商店购买）；`false` 表示仅能由产兵或召唤衍生的单位。 |
 | `wears_equipment` | `bool` | 可选（默认 `true`） | 本单位编队是否允许穿戴装备（独立于是否具有商店售价 `price`；值为 `true` 时省略）。 |
-| `max_level` | `u32` | 推荐显式声明（`>= 1`） | 本单位允许达到的最高等级；缺省时由 `experience.upgrade_exp.len() + 1` 推导。作为布局单位等级校验（`1..=max_level`）、对局升级/训练上限、运行时经验条/击杀掉落边界与固定等级产兵上限（`level == 1` 或 `< max_level`）的单一真值来源。 |
+| `max_level` | `u32` | 推荐显式声明（`1..=2147483647`） | 本单位允许达到的最高等级；缺省时由 `experience.upgrade_exp.len() + 1` 推导。作为布局单位等级校验（`1..=max_level`）、商店购买与增援卡放置边界、对局升级/训练上限、运行时经验条/击杀掉落边界与固定等级产兵上限（`level == 1` 或 `< max_level`）的单一真值来源。 |
 | `research_limit` | `u32` | 可选 | 本单位同时可研究的科技上限；省略时回退至 `rules/world.json` 的 `default_research_limit`。 |
 | `formation` | `{ members, slot_size, footprint }` | 必填 | 编队成员数 `members`（须 `> 0`）、单成员网格槽位尺寸 `slot_size`（米）与编队占地 `footprint`（须有限；`deployable: true` 时须为正整米，同时作为部署格占地）。 |
 | `domain` | `"ground"` \| `"air"` | 必填 | 单位基础空间域。 |
