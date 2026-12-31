@@ -71,7 +71,7 @@ impl Source {
 /// Maximum researched technologies for one unit type on one side.
 #[must_use]
 pub fn research_limit(unit: i32) -> usize {
-    crate::CompiledCatalog::with_current(|catalog| catalog.research_limit(unit))
+    crate::compiled_catalog::with_active_rules(|rules| rules.research_limit(unit))
 }
 
 /// The final score, independent of any next-round opening.
@@ -184,17 +184,11 @@ impl OpeningOffer {
     ///
     /// # Errors
     ///
-    /// Returns an error if the team or specialist ID is absent from the catalogue.
+    /// Returns an error if the team or specialist ID is absent from the passive
+    /// mode reference table.
     pub fn core_modify(self) -> Result<i32, String> {
-        crate::CompiledCatalog::try_with_current(|catalog| {
-            let economy = &catalog.economy;
-            let team = economy
-                .advance_team(self.team)
-                .ok_or_else(|| format!("unknown advance team {}", self.team))?;
-            let specialist = economy
-                .advance_team(self.specialist)
-                .ok_or_else(|| format!("unknown specialist {}", self.specialist))?;
-            Ok(team.reactor_core + specialist.reactor_core)
+        crate::compiled_catalog::try_with_active_mode_refs(|refs| {
+            refs.opening_core_modify(self.team, self.specialist)
         })
     }
 }
@@ -293,13 +287,19 @@ impl State {
     }
 
     /// Populates each side's opening reinforcement status from the round's offers.
-    pub(crate) fn open_reinforcement(&mut self) {
+    pub fn open_reinforcement(&mut self) {
         let choice = self.reinforce_offers.as_ref().map(|_| Offers::UNANSWERED);
         self.blue.reinforce_choice = choice;
         self.red.reinforce_choice = choice;
     }
 
-    pub(crate) fn check_reinforcement(&self, opening: bool) -> Result<(), String> {
+    /// Checks structural consistency between `reinforce_offers` and each side's
+    /// `reinforce_choice`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `reinforce_choice` disagrees with the round's offers or phase.
+    pub fn check_reinforcement(&self, opening: bool) -> Result<(), String> {
         let offers = self.reinforce_offers.as_ref();
         for (name, side) in [("blue", &self.blue), ("red", &self.red)] {
             let valid = match (offers, side.reinforce_choice) {
@@ -329,13 +329,26 @@ impl State {
     ) -> Result<(), String> {
         let bound_map =
             crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(map_id)).ok();
+        self.check_towers_for_bound_map(bound_map.as_ref(), require_present)
+    }
+
+    /// Validates both sides' `tower_strengthen_levels` against an optional bound
+    /// 1v1 map without consulting mode state or TLS.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a side has the wrong tower count or an out-of-range level.
+    pub fn check_towers_for_bound_map(
+        &self,
+        bound_map: Option<&crate::territory::Standard1v1Map>,
+        require_present: bool,
+    ) -> Result<(), String> {
         for (name, red, side) in [("blue", false, &self.blue), ("red", true, &self.red)] {
             if !require_present && side.tower_strengthen_levels.is_empty() {
                 continue;
             }
-            let expected_len = bound_map
-                .as_ref()
-                .map_or(crate::layout::TOWER_COUNT, |m| m.doc_structures(red).len());
+            let expected_len =
+                bound_map.map_or(crate::layout::TOWER_COUNT, |m| m.doc_structures(red).len());
             if side.tower_strengthen_levels.len() != expected_len {
                 return Err(format!(
                     "{name} tower_strengthen_levels must hold {expected_len} levels, not {}",
@@ -343,11 +356,9 @@ impl State {
                 ));
             }
             for (index, &level) in side.tower_strengthen_levels.iter().enumerate() {
-                let max_level = bound_map
-                    .as_ref()
-                    .map_or(crate::layout::MAX_TOWER_STRENGTHEN_LEVEL, |m| {
-                        m.doc_structures(red)[index].max_level
-                    });
+                let max_level = bound_map.map_or(crate::layout::MAX_TOWER_STRENGTHEN_LEVEL, |m| {
+                    m.doc_structures(red)[index].max_level
+                });
                 if !(0..=max_level).contains(&level) {
                     return Err(format!(
                         "{name} tower_strengthen_levels[{index}] must be 0..={max_level}"
@@ -861,22 +872,24 @@ pub struct Release {
 }
 
 impl Release {
-    pub(crate) fn is_deployment(skill: i32) -> bool {
-        crate::CompiledCatalog::with_current(|catalog| {
-            catalog.is_recovery_skill(skill)
-                || catalog.is_redeploy_skill(skill)
-                || catalog.is_training_skill(skill)
+    #[must_use]
+    pub fn is_deployment(skill: i32) -> bool {
+        crate::compiled_catalog::with_active_rules(|rules| {
+            rules.is_recovery_skill(skill)
+                || rules.is_redeploy_skill(skill)
+                || rules.is_training_skill(skill)
         })
     }
 
     fn require_skill(&self, skill: i32) -> Result<(), String> {
-        let valid = if crate::CompiledCatalog::with_current(|c| c.is_recovery_skill(skill)) {
-            self.order.is_none() && !matches!(self.target, SkillTarget::Area(_))
-        } else if Self::is_deployment(skill) {
-            self.order.is_none() && matches!(self.target, SkillTarget::Unit(_))
-        } else {
-            self.order.is_some_and(|order| order >= 0)
-        };
+        let valid =
+            if crate::compiled_catalog::with_active_rules(|rules| rules.is_recovery_skill(skill)) {
+                self.order.is_none() && !matches!(self.target, SkillTarget::Area(_))
+            } else if Self::is_deployment(skill) {
+                self.order.is_none() && matches!(self.target, SkillTarget::Unit(_))
+            } else {
+                self.order.is_some_and(|order| order >= 0)
+            };
         if valid {
             Ok(())
         } else {
@@ -1158,9 +1171,11 @@ fn name_technology(mut value: Value) -> Result<Value, String> {
 /// A unit reinforcement card is named without its round, which the segment
 /// states, so each such name in a state's offers or a reinforcement choice is
 /// read as `name@round` before the fields are.
-pub(crate) fn payload<T: serde::de::DeserializeOwned>(
-    mut value: Value,
-) -> Result<T, yaml_serde::Error> {
+///
+/// # Errors
+///
+/// Returns a YAML deserialization error if the stripped payload does not match `T`.
+pub fn payload<T: serde::de::DeserializeOwned>(mut value: Value) -> Result<T, yaml_serde::Error> {
     if let Value::Mapping(fields) = &mut value {
         fields.remove(Value::String("kind".into()));
         let round = fields
@@ -1437,6 +1452,366 @@ struct ActionSegment<'a> {
 /// The line that separates two segments of a stream.
 const SEPARATOR: &str = "---\n";
 
+/// What a match document says about its two openings and its rounds.
+///
+/// States and decisions use the complete document types. A seed check may
+/// read only part of them, but malformed payloads must never pass unnoticed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stated {
+    pub has_opening: bool,
+    pub build: String,
+    pub source: Source,
+    pub reinforce: bool,
+    pub max_round: i32,
+    pub map_id: i32,
+    pub seed: i32,
+    pub blue: StatedSide,
+    pub red: StatedSide,
+    pub turns: Vec<Turn>,
+    /// Round zero's decisions, each side's opening, as written.
+    pub opening: TurnActions,
+    /// Whether the last deployment has decisions and no following position.
+    /// An independent final result does not change this deployment boundary.
+    pub ends_on_actions: bool,
+    pub result: Option<MatchResult>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatedSide {
+    /// Player display name, defaulting to the seat when absent.
+    pub name: Option<String>,
+    pub elo_score: Option<i32>,
+    /// The opening this side took, absent while it has not taken one.
+    pub opening: Option<StatedOpening>,
+    /// Round zero's starting reactor core from `state(0)`, absent without opening.
+    pub reactor_core: Option<i32>,
+    /// The seed of the side's own stream, when `state(0)` states one.
+    pub seed: Option<i32>,
+    pub offers: Vec<OpeningOffer>,
+    pub constructions: Vec<StaticPlacement>,
+    pub tech_loadout: BTreeMap<i32, Vec<i32>>,
+}
+
+/// The opening decision one side states in round zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StatedOpening {
+    /// The zero-based `index` the decision names.
+    pub choose: i32,
+    /// The team and specialist the decision says that offer holds.
+    pub taken: OpeningOffer,
+}
+
+impl StatedOpening {
+    /// Reads one side's round-zero decisions, which are its opening or, while
+    /// the side has not taken one, nothing.
+    ///
+    /// # Errors
+    ///
+    /// Refuses multiple round-0 actions or non-opening actions.
+    pub fn from_actions(choices: &[Action], side: &str) -> Result<Option<Self>, String> {
+        let [choice] = choices else {
+            if choices.is_empty() {
+                return Ok(None);
+            }
+            return Err(format!(
+                "{side} takes {} decisions in round 0, and the opening is one",
+                choices.len()
+            ));
+        };
+        let Action::ChooseAdvanceTeam {
+            index,
+            id,
+            specialist,
+        } = choice
+        else {
+            return Err(format!("{side} opening is not choose_advance_team"));
+        };
+        Ok(Some(Self {
+            choose: *index,
+            taken: OpeningOffer {
+                team: *id,
+                specialist: *specialist,
+            },
+        }))
+    }
+}
+
+/// Raw wire carrier for `reinforce_pool`, preserving the distinction between
+/// omitted, compact delta mapping, and expanded full member sequence without
+/// running reinforcement policy.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum RawReinforcePool {
+    #[default]
+    Omitted,
+    Delta(PoolDelta),
+    Members(Vec<i32>),
+}
+
+/// Structurally parsed match header side (preserving omitted optional fields).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RawHeaderSide {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub elo_score: Option<i32>,
+    #[serde(with = "crate::names::loadout")]
+    pub tech_loadout: BTreeMap<i32, Vec<i32>>,
+}
+
+fn default_reinforce_true() -> bool {
+    true
+}
+
+/// Structurally parsed match header segment (preserving omitted `max_round`).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RawMatchHeader {
+    #[allow(dead_code)]
+    kind: String,
+    #[serde(default = "crate::economy::this_build")]
+    pub build: String,
+    pub source: Source,
+    #[serde(default = "default_reinforce_true")]
+    pub reinforce: bool,
+    #[serde(default)]
+    pub max_round: Option<i32>,
+    pub map_id: i32,
+    pub seed: i32,
+    pub blue: RawHeaderSide,
+    pub red: RawHeaderSide,
+}
+
+/// Structurally parsed round-0 opening state side.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RawOpeningStateSide {
+    pub reactor_core: i32,
+    #[serde(default)]
+    pub seed: Option<i32>,
+    pub offers: Vec<OpeningOffer>,
+    pub constructions: Vec<StaticPlacement>,
+}
+
+/// Structurally parsed round-0 opening state segment (preserving explicit
+/// expanded `reinforce_pool` member list if present).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RawOpeningState {
+    #[serde(default, with = "crate::names::card::many_opt")]
+    pub reinforce_pool: Option<Vec<i32>>,
+    pub blue: RawOpeningStateSide,
+    pub red: RawOpeningStateSide,
+}
+
+/// Structurally parsed deployment round (`state` + optional `actions`) with
+/// its raw `reinforce_pool` carrier preserved untouched.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RawRoundSegment {
+    pub round: i32,
+    pub state: State,
+    pub raw_reinforce_pool: RawReinforcePool,
+    pub actions: Option<TurnActions>,
+}
+
+/// Structurally parsed final `result` segment with stream metadata needed to
+/// finish `max_round`-dependent winner validation once mode defaults are known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RawMatchResultSegment {
+    pub result: MatchResult,
+    pub last_round: i32,
+    pub last_core_destroyed: bool,
+    pub last_has_actions: bool,
+    pub concession: Option<Winner>,
+    pub terminal_cores: Option<(i32, i32)>,
+}
+
+/// Complete structurally parsed match stream with zero mode-policy execution.
+#[derive(Debug)]
+pub struct RawMatchStream {
+    pub header: RawMatchHeader,
+    pub opening_state: Option<RawOpeningState>,
+    pub opening_actions: Option<TurnActions>,
+    pub rounds: Vec<RawRoundSegment>,
+    pub result: Option<RawMatchResultSegment>,
+    pub segments_json: Option<MatchSegmentsJson>,
+}
+
+/// Validates a structurally parsed [`RawMatchResultSegment`] once the match's
+/// effective `max_round` is known.
+///
+/// # Errors
+///
+/// Returns an error if the result round, winner, or terminal reactor cores
+/// disagree with the final segment.
+pub fn validate_raw_match_result(
+    raw: &RawMatchResultSegment,
+    max_round: i32,
+) -> Result<MatchResult, String> {
+    let expected_round = if raw.last_core_destroyed {
+        raw.last_round - 1
+    } else if raw.last_has_actions {
+        raw.last_round
+    } else {
+        return Err("a result requires the last round's decisions or a terminal state".into());
+    };
+    if raw.result.round != expected_round {
+        return Err(format!(
+            "result round {} must be {expected_round}",
+            raw.result.round
+        ));
+    }
+    let at_limit = raw.result.round == max_round;
+    let winner = raw
+        .concession
+        .or_else(|| Winner::from_cores(raw.result.blue.reactor_core, raw.result.red.reactor_core))
+        .or_else(|| at_limit.then_some(Winner::Draw));
+    if winner != Some(raw.result.winner) {
+        return Err("result winner disagrees with the final cores or concession".into());
+    }
+    if let Some((blue_core, red_core)) = raw.terminal_cores
+        && (blue_core != raw.result.blue.reactor_core || red_core != raw.result.red.reactor_core)
+    {
+        return Err("result cores disagree with the terminal state".into());
+    }
+    Ok(raw.result.clone())
+}
+
+/// Parses a match stream structurally without executing any opening,
+/// reinforcement, allowance, or deployment policy.
+///
+/// Returns `Ok(None)` when `bytes` does not start with `kind: match`.
+///
+/// # Errors
+///
+/// Returns an error on stream grammar violations, build mismatch, or malformed
+/// segment payloads.
+pub fn parse_raw_match_stream(
+    bytes: &[u8],
+    with_segments_json: bool,
+) -> Result<Option<RawMatchStream>, String> {
+    let Some(stream) = segments(bytes)? else {
+        return Ok(None);
+    };
+    parse_raw_match_stream_from_segments(stream, with_segments_json).map(Some)
+}
+
+pub(crate) fn parse_raw_match_stream_from_segments(
+    stream: Segments,
+    with_segments_json: bool,
+) -> Result<RawMatchStream, String> {
+    let stated_build = stream.header.get("build").and_then(Value::as_str);
+    crate::economy::require_current_build(stated_build)?;
+    let segments_json = if with_segments_json {
+        Some(segments_to_json(&stream)?)
+    } else {
+        None
+    };
+    let header: RawMatchHeader = yaml_serde::from_value(stream.header)
+        .map_err(|error| format!("match header is not readable: {error}"))?;
+    if let Some(max_round) = header.max_round
+        && max_round < 1
+    {
+        return Err(format!("match max_round must be >= 1, not {max_round}"));
+    }
+    if stream.opening_state.is_none() && stream.rounds.is_empty() {
+        return Err("match states no round 0 opening state or captured state".into());
+    }
+    let opening_state: Option<RawOpeningState> = stream
+        .opening_state
+        .map(|value| payload(value).map_err(|error| error.to_string()))
+        .transpose()
+        .map_err(|error| format!("round 0 state segment is not readable: {error}"))?;
+    let opening_actions: Option<TurnActions> = stream
+        .opening
+        .map(payload)
+        .transpose()
+        .map_err(|error| format!("round 0 action segment is not readable: {error}"))?;
+    let mut rounds = Vec::with_capacity(stream.rounds.len());
+    for round in stream.rounds {
+        let (state, raw_reinforce_pool) = parse_raw_round_state(round.state, header.reinforce)
+            .map_err(|error| format!("round {} state is not readable: {error}", round.round))?;
+        let actions = match round.actions {
+            Some(actions) => Some(payload(actions).map_err(|error| {
+                format!("round {} actions are not readable: {error}", round.round)
+            })?),
+            None => None,
+        };
+        rounds.push(RawRoundSegment {
+            round: round.round,
+            state,
+            raw_reinforce_pool,
+            actions,
+        });
+    }
+    Ok(RawMatchStream {
+        header,
+        opening_state,
+        opening_actions,
+        rounds,
+        result: stream.result,
+        segments_json,
+    })
+}
+
+/// Serializes a match as canonical YAML using caller-supplied expanded
+/// `reinforce_pool` member lists when `format == MatchFormat::Expanded`
+/// (zero reinforcement policy execution inside `document`).
+///
+/// # Errors
+///
+/// Returns an error on build mismatch or serialization failure.
+pub fn canonical_yaml_with_pools(
+    game: &Match,
+    format: MatchFormat,
+    opening_pool: Option<Vec<i32>>,
+    round_pools: &[Option<Vec<i32>>],
+) -> Result<String, String> {
+    write_values(&segment_values_with_pools(
+        game,
+        format,
+        opening_pool,
+        round_pools,
+    )?)
+}
+
+/// Serializes a match's YAML documents as values using caller-supplied
+/// expanded `reinforce_pool` member lists.
+///
+/// # Errors
+///
+/// Returns an error on build mismatch or serialization failure.
+pub fn segment_values_with_pools(
+    game: &Match,
+    format: MatchFormat,
+    opening_pool: Option<Vec<i32>>,
+    round_pools: &[Option<Vec<i32>>],
+) -> Result<Vec<Value>, String> {
+    crate::economy::require_current_build(Some(&game.game_build))?;
+    values_of(&segments_of_with_pools(
+        game,
+        format,
+        opening_pool,
+        round_pools,
+    )?)
+}
+
+/// Formats a sequence of YAML segment values into a canonical `---`-separated stream.
+///
+/// # Errors
+///
+/// Returns an error if any value cannot be spelled canonically.
+pub fn write_values(values: &[Value]) -> Result<String, String> {
+    let mut yaml = String::new();
+    for (at, value) in values.iter().enumerate() {
+        if at > 0 {
+            yaml.push_str(SEPARATOR);
+        }
+        yaml.push_str(&crate::spelling::document(value)?);
+    }
+    Ok(yaml)
+}
+
 /// Serializes a match as the stream `docs/spec/document/match.md` defines,
 /// in the normal form the match, state and action documents define.
 ///
@@ -1456,17 +1831,6 @@ pub fn canonical_yaml_with(r#match: &Match, format: MatchFormat) -> Result<Strin
     write_values(&segment_values_with(r#match, format)?)
 }
 
-fn write_values(values: &[Value]) -> Result<String, String> {
-    let mut yaml = String::new();
-    for (at, value) in values.iter().enumerate() {
-        if at > 0 {
-            yaml.push_str(SEPARATOR);
-        }
-        yaml.push_str(&crate::spelling::document(value)?);
-    }
-    Ok(yaml)
-}
-
 /// The match's YAML documents as values, in their written order and shape.
 ///
 /// # Errors
@@ -1480,8 +1844,26 @@ pub fn segment_values(game: &Match) -> Result<Vec<Value>, String> {
 /// # Errors
 /// Returns an error when a segment cannot be serialized.
 pub fn segment_values_with(game: &Match, format: MatchFormat) -> Result<Vec<Value>, String> {
-    crate::economy::require_current_build(Some(&game.game_build))?;
-    values_of(&segments_of(game, format)?)
+    let (opening_pool, round_pools) = match format {
+        MatchFormat::Expanded if game.reinforce => {
+            let opening = if game.has_opening {
+                Some(crate::reinforcement::initial_members(game.seed)?)
+            } else {
+                None
+            };
+            let rounds = game
+                .turns
+                .iter()
+                .map(|turn| {
+                    crate::reinforcement::expand_pool(game.seed, &turn.state.reinforce_pool)
+                        .map(Some)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            (opening, rounds)
+        }
+        _ => (None, vec![None; game.turns.len()]),
+    };
+    segment_values_with_pools(game, format, opening_pool, &round_pools)
 }
 
 fn values_of(segments: &[Segment<'_>]) -> Result<Vec<Value>, String> {
@@ -1523,8 +1905,14 @@ pub fn read(bytes: &[u8]) -> Result<Option<Match>, String> {
     read_from_stated(stated).map(Some)
 }
 
-fn read_from_stated(stated: crate::opening::Stated) -> Result<Match, String> {
-    let side = |name: &str, side: crate::opening::StatedSide| {
+/// Assembles a [`Match`] from a validated [`Stated`] view.
+///
+/// # Errors
+///
+/// Returns an error if a side's opening choice names an out-of-range or
+/// mismatched offer.
+pub fn read_from_stated(stated: Stated) -> Result<Match, String> {
+    let side = |name: &str, side: StatedSide| {
         let choose = match &side.opening {
             None => None,
             Some(opening) => {
@@ -1602,44 +1990,33 @@ fn opening_side_of<'a>(side: &'a MatchSide, name: &str) -> Result<OpeningStateSi
     })
 }
 
-fn opening_state_of(
-    r#match: &Match,
+/// A match's segments, in stream order, using caller-supplied expanded pools.
+fn segments_of_with_pools<'a>(
+    r#match: &'a Match,
     format: MatchFormat,
-) -> Result<OpeningStateSegment<'_>, String> {
-    let reinforce_pool = match format {
-        MatchFormat::Expanded if r#match.reinforce => {
-            Some(crate::reinforcement::initial_members(r#match.seed)?)
-        }
-        _ => None,
-    };
-    Ok(OpeningStateSegment {
-        round: 0,
-        reinforce_pool,
-        blue: opening_side_of(&r#match.blue, "blue")?,
-        red: opening_side_of(&r#match.red, "red")?,
-    })
-}
-
-/// A match's segments, in stream order.
-fn segments_of(r#match: &Match, format: MatchFormat) -> Result<Vec<Segment<'_>>, String> {
+    opening_pool: Option<Vec<i32>>,
+    round_pools: &[Option<Vec<i32>>],
+) -> Result<Vec<Segment<'a>>, String> {
     let mut segments = vec![Segment::Match(header_of(r#match, format))];
     if r#match.has_opening {
-        segments.push(Segment::State(StateKindSegment::Opening(opening_state_of(
-            r#match, format,
-        )?)));
+        segments.push(Segment::State(StateKindSegment::Opening(
+            OpeningStateSegment {
+                round: 0,
+                reinforce_pool: opening_pool,
+                blue: opening_side_of(&r#match.blue, "blue")?,
+                red: opening_side_of(&r#match.red, "red")?,
+            },
+        )));
         segments.push(Segment::Action(ActionSegment {
             round: 0,
             blue: Cow::Owned(r#match.blue.opening.action().into_iter().collect()),
             red: Cow::Owned(r#match.red.opening.action().into_iter().collect()),
         }));
     }
-    for turn in &r#match.turns {
+    for (idx, turn) in r#match.turns.iter().enumerate() {
         let reinforce_pool = match format {
             MatchFormat::Compact => StatePool::Compact(&turn.state.reinforce_pool),
-            MatchFormat::Expanded if r#match.reinforce => StatePool::Expanded(Some(
-                crate::reinforcement::expand_pool(r#match.seed, &turn.state.reinforce_pool)?,
-            )),
-            MatchFormat::Expanded => StatePool::Expanded(None),
+            MatchFormat::Expanded => StatePool::Expanded(round_pools.get(idx).cloned().flatten()),
         };
         segments.push(Segment::State(StateKindSegment::Round(StateSegment {
             round: turn.round,
@@ -1676,13 +2053,17 @@ fn segments_of(r#match: &Match, format: MatchFormat) -> Result<Vec<Segment<'_>>,
     Ok(segments)
 }
 
-/// Deserializes a round `state` segment, accepting both compact delta mappings
-/// and expanded card-list `reinforce_pool` encodings.
-pub(crate) fn read_round_state(
+/// Structurally deserializes a round `state` segment, preserving whether
+/// `reinforce_pool` was omitted, a compact delta mapping, or an expanded card
+/// member sequence — without running reinforcement compaction policy.
+///
+/// # Errors
+///
+/// Returns an error if `sub_effects`, card names, or `State` fields fail parsing.
+pub fn parse_raw_round_state(
     mut value: Value,
-    seed: i32,
     reinforce: bool,
-) -> Result<State, String> {
+) -> Result<(State, RawReinforcePool), String> {
     if let Some(fields) = value.as_mapping_mut() {
         let round = fields
             .get(Value::String("round".into()))
@@ -1703,27 +2084,43 @@ pub(crate) fn read_round_state(
             }
         }
     }
+    let pool_key = Value::String("reinforce_pool".into());
+    let had_pool_mapping = value
+        .as_mapping()
+        .and_then(|fields| fields.get(&pool_key))
+        .is_some_and(|val| !val.is_sequence());
     let expanded = value.as_mapping_mut().and_then(|fields| {
-        let key = Value::String("reinforce_pool".into());
         fields
-            .get(&key)?
+            .get(&pool_key)?
             .is_sequence()
-            .then(|| fields.remove(&key))?
+            .then(|| fields.remove(&pool_key))?
     });
-    let delta = match expanded {
+    let raw_members = match expanded {
         Some(seq) => {
             if !reinforce {
                 return Err("states reinforce_pool while reinforcements are disabled".into());
             }
             let members = crate::names::card::many::deserialize(seq)
                 .map_err(|error| format!("reinforce_pool: {error}"))?;
-            Some(crate::reinforcement::compact_pool(seed, &members)?)
+            Some(members)
         }
         None => None,
     };
-    let mut state: State = payload(value).map_err(|error| error.to_string())?;
-    if let Some(delta) = delta {
-        state.reinforce_pool = delta;
+    let state: State = payload(value).map_err(|error| error.to_string())?;
+    let raw_pool = match raw_members {
+        Some(members) => RawReinforcePool::Members(members),
+        None if had_pool_mapping => RawReinforcePool::Delta(state.reinforce_pool.clone()),
+        None => RawReinforcePool::Omitted,
+    };
+    Ok((state, raw_pool))
+}
+
+/// Deserializes a round `state` segment, compacting expanded card lists via
+/// reinforcement policy.
+pub(crate) fn read_round_state(value: Value, seed: i32, reinforce: bool) -> Result<State, String> {
+    let (mut state, raw_pool) = parse_raw_round_state(value, reinforce)?;
+    if let RawReinforcePool::Members(members) = raw_pool {
+        state.reinforce_pool = crate::reinforcement::compact_pool(seed, &members)?;
     }
     Ok(state)
 }
@@ -1746,7 +2143,7 @@ pub(crate) struct Segments {
     /// round.
     pub(crate) opening: Option<Value>,
     pub(crate) rounds: Vec<RoundSegments>,
-    pub(crate) result: Option<MatchResult>,
+    pub(crate) result: Option<RawMatchResultSegment>,
 }
 
 /// One deployment round: its state, and its decisions once they are known.
@@ -1819,7 +2216,7 @@ fn segments_to_json(stream: &Segments) -> Result<MatchSegmentsJson, String> {
         has_opening_state: stream.opening_state.is_some(),
         opening,
         rounds,
-        result: stream.result.clone(),
+        result: stream.result.as_ref().map(|raw| raw.result.clone()),
     })
 }
 
@@ -1906,7 +2303,7 @@ pub(crate) fn segments(bytes: &[u8]) -> Result<Option<Segments>, String> {
             return Err(format!("match segment {position} follows a result"));
         }
         if kind_of(&segment) == Some("result") {
-            stream.result = Some(read_result(segment, &stream.rounds, &stream.header)?);
+            stream.result = Some(read_raw_result(segment, &stream.rounds, &stream.header)?);
             continue;
         }
         if let Some(end) = ended {
@@ -1970,11 +2367,11 @@ pub(crate) fn segments(bytes: &[u8]) -> Result<Option<Segments>, String> {
     Ok(Some(stream))
 }
 
-fn read_result(
+fn read_raw_result(
     segment: Value,
     rounds: &[RoundSegments],
     header: &Value,
-) -> Result<MatchResult, String> {
+) -> Result<RawMatchResultSegment, String> {
     let last = rounds
         .last()
         .ok_or("a result requires a deployment round")?;
@@ -1984,19 +2381,8 @@ fn read_result(
     }
     let result: MatchResult = yaml_serde::from_value(value)
         .map_err(|error| format!("match result is not readable: {error}"))?;
-    let expected_round = if core_destroyed(&last.state) {
-        last.round - 1
-    } else if last.actions.is_some() {
-        last.round
-    } else {
-        return Err("a result requires the last round's decisions or a terminal state".into());
-    };
-    if result.round != expected_round {
-        return Err(format!(
-            "result round {} must be {expected_round}",
-            result.round
-        ));
-    }
+    let last_core_destroyed = core_destroyed(&last.state);
+    let last_has_actions = last.actions.is_some();
     let concession = last.actions.as_ref().and_then(|actions| {
         each_side(actions).find_map(|(side, list)| {
             list.as_sequence()?
@@ -2009,39 +2395,49 @@ fn read_result(
                 })
         })
     });
-    let map_id = header
+    let _map_id = header
         .get("map_id")
         .and_then(Value::as_i64)
         .and_then(|id| i32::try_from(id).ok())
         .ok_or("a result requires a map_id")?;
-    let max_round = match header.get("max_round") {
-        Some(value) => value
+    let terminal_cores = if last_core_destroyed {
+        let blue = last
+            .state
+            .get("blue")
+            .and_then(|s| s.get("reactor_core"))
+            .and_then(Value::as_i64)
+            .and_then(|v| i32::try_from(v).ok())
+            .ok_or("terminal state blue is missing reactor_core")?;
+        let red = last
+            .state
+            .get("red")
+            .and_then(|s| s.get("reactor_core"))
+            .and_then(Value::as_i64)
+            .and_then(|v| i32::try_from(v).ok())
+            .ok_or("terminal state red is missing reactor_core")?;
+        Some((blue, red))
+    } else {
+        None
+    };
+    let raw = RawMatchResultSegment {
+        result,
+        last_round: last.round,
+        last_core_destroyed,
+        last_has_actions,
+        concession,
+        terminal_cores,
+    };
+    // Validate immediately when header states an explicit max_round; otherwise
+    // validate once mode policy resolves the map's default max_round.
+    if let Some(value) = header.get("max_round") {
+        let max_round = value
             .as_i64()
             .and_then(|round| i32::try_from(round).ok())
             .filter(|round| *round >= 1)
-            .ok_or("match max_round must be >= 1")?,
-        None => crate::opening::max_round(map_id)?,
-    };
-    let at_limit = result.round == max_round;
-    let winner = concession
-        .or_else(|| Winner::from_cores(result.blue.reactor_core, result.red.reactor_core))
-        .or_else(|| at_limit.then_some(Winner::Draw));
-    if winner != Some(result.winner) {
-        return Err("result winner disagrees with the final cores or concession".into());
+            .ok_or("match max_round must be >= 1")?;
+        let _ = validate_raw_match_result(&raw, max_round)?;
     }
-    if core_destroyed(&last.state)
-        && each_side(&last.state).any(|(side, state)| {
-            let core = if side == "blue" {
-                result.blue.reactor_core
-            } else {
-                result.red.reactor_core
-            };
-            state.get("reactor_core").and_then(Value::as_i64) != Some(i64::from(core))
-        })
-    {
-        return Err("result cores disagree with the terminal state".into());
-    }
-    Ok(result)
+    Ok(raw)
 }
 
 fn kind_of(segment: &Value) -> Option<&str> {
@@ -2591,7 +2987,20 @@ mod tests {
     }
 
     fn read(stream: &str) -> Result<super::Segments, String> {
-        segments(stream.as_bytes()).map(|read| read.expect("a match stream"))
+        let parsed = segments(stream.as_bytes())?.expect("a match stream");
+        if let Some(ref raw_result) = parsed.result
+            && parsed.header.get("max_round").is_none()
+        {
+            let map_id = parsed
+                .header
+                .get("map_id")
+                .and_then(super::Value::as_i64)
+                .and_then(|id| i32::try_from(id).ok())
+                .ok_or("a result requires a map_id")?;
+            let max_round = crate::opening::max_round(map_id)?;
+            let _ = super::validate_raw_match_result(raw_result, max_round)?;
+        }
+        Ok(parsed)
     }
 
     fn read_ok(stream: &str) -> bool {
@@ -2606,7 +3015,13 @@ mod tests {
         let result = "---\nkind: result\nround: 6\nwinner: blue\nblue: {reactor_core: 4700}\nred: {reactor_core: -240}\n";
         let complete = format!("{prefix}{result}");
         assert_eq!(
-            read(&complete).unwrap().result.unwrap().red.reactor_core,
+            read(&complete)
+                .unwrap()
+                .result
+                .unwrap()
+                .result
+                .red
+                .reactor_core,
             -240
         );
         for invalid in [
@@ -3505,5 +3920,68 @@ mod unit_tests {
             .parse_match_with_segments(wrong_build.as_bytes())
             .unwrap_err();
         assert!(err.contains("9.9.9"), "{err}");
+    }
+
+    #[test]
+    fn raw_match_codec_runs_with_passive_refs_without_compiled_catalog_or_policy() {
+        let pack = mechcore_modpack::testing::sandbox_pack();
+        let rules = pack.compiled_rules();
+        let (_, mode) = rules.rules.single_mode().unwrap().unwrap();
+        let mode_ids = rules.resolve_single_mode_ids().unwrap().unwrap();
+        let refs = Arc::new(
+            crate::ModeReferenceTable::from_mode(&rules, mode, &mode_ids)
+                .expect("build passive mode reference table"),
+        );
+
+        let stream_yaml = br"kind: match
+source: simulator
+reinforce: true
+map_id: 1
+seed: 42
+blue:
+  name: blue
+  tech_loadout: full
+red:
+  name: red
+  tech_loadout: {}
+---
+kind: state
+round: 1
+random_state: [1, 2, 3, 4]
+reinforce_pool: [tactical_officer, range_optic]
+blue:
+  random_state: [1, 2, 3, 4]
+  reactor_core: 3000
+  supply: 200
+  unlocked_units: []
+  tower_strengthen_levels: [0, 0]
+  next_index: {unit: 0, contraption: 0}
+  units: []
+red:
+  random_state: [5, 6, 7, 8]
+  reactor_core: 3000
+  supply: 200
+  unlocked_units: []
+  tower_strengthen_levels: [0, 0]
+  next_index: {unit: 0, contraption: 0}
+  units: []
+";
+        let raw = crate::scope_document(&rules, Some(&refs), || {
+            // Confirm no CompiledCatalog is scoped!
+            assert!(crate::CompiledCatalog::active().is_err());
+            parse_raw_match_stream(stream_yaml, false)
+        })
+        .expect("structural raw match parses without policy")
+        .expect("is a match");
+
+        // Omitted max_round stays None (no opening::max_round policy run).
+        assert_eq!(raw.header.max_round, None);
+        assert!(!raw.header.blue.tech_loadout.is_empty());
+        assert!(raw.header.red.tech_loadout.is_empty());
+        // Expanded member list stays RawReinforcePool::Members (no compact_pool run).
+        assert!(matches!(
+            &raw.rounds[0].raw_reinforce_pool,
+            RawReinforcePool::Members(members) if members.len() == 2
+        ));
     }
 }

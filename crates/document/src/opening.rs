@@ -12,9 +12,9 @@
 
 use crate::economy::{Economy, OpeningKind};
 use crate::layout::{Position, StaticPlacement};
-use crate::r#match::{Action, OpeningOffer, Turn, TurnActions};
+use crate::r#match::{Action, OpeningOffer, Turn};
 use mechcore_modpack::{ModeResolvedIds, ModeRulesSpec, ResolvedIds};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How many combinations a side is dealt.
@@ -666,145 +666,7 @@ pub fn predict(economy: &Economy, seed: i32, map_id: i32) -> Result<Prediction, 
     })
 }
 
-/// What a match document says about its two openings and its rounds.
-///
-/// States and decisions use the complete document types. A seed check may
-/// read only part of them, but malformed payloads must never pass unnoticed.
-#[derive(Debug)]
-pub struct Stated {
-    pub has_opening: bool,
-    pub build: String,
-    pub source: crate::r#match::Source,
-    pub reinforce: bool,
-    pub max_round: i32,
-    pub map_id: i32,
-    pub seed: i32,
-    pub blue: StatedSide,
-    pub red: StatedSide,
-    pub turns: Vec<Turn>,
-    /// Round zero's decisions, each side's opening, as written.
-    pub opening: TurnActions,
-    /// Whether the last deployment has decisions and no following position.
-    /// An independent final result does not change this deployment boundary.
-    pub ends_on_actions: bool,
-    pub result: Option<crate::r#match::MatchResult>,
-}
-
-#[derive(Debug)]
-pub struct StatedSide {
-    /// Player display name, defaulting to the seat when absent.
-    pub name: Option<String>,
-    pub elo_score: Option<i32>,
-    /// The opening this side took, absent while it has not taken one.
-    pub opening: Option<StatedOpening>,
-    /// Round zero's starting reactor core from `state(0)`, absent without opening.
-    pub reactor_core: Option<i32>,
-    /// The seed of the side's own stream, when `state(0)` states one.
-    pub seed: Option<i32>,
-    pub offers: Vec<OpeningOffer>,
-    pub constructions: Vec<StaticPlacement>,
-    pub tech_loadout: BTreeMap<i32, Vec<i32>>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StatedHeaderSide {
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    elo_score: Option<i32>,
-    #[serde(with = "crate::names::loadout")]
-    tech_loadout: BTreeMap<i32, Vec<i32>>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct OpeningState {
-    #[serde(default, with = "crate::names::card::many_opt")]
-    reinforce_pool: Option<Vec<i32>>,
-    blue: OpeningStateSide,
-    red: OpeningStateSide,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct OpeningStateSide {
-    reactor_core: i32,
-    #[serde(default)]
-    seed: Option<i32>,
-    offers: Vec<OpeningOffer>,
-    constructions: Vec<StaticPlacement>,
-}
-
-/// The opening decision one side states in round zero.
-#[derive(Debug, Default)]
-pub struct StatedOpening {
-    /// The zero-based `index` the decision names.
-    pub choose: i32,
-    /// The team and specialist the decision says that offer holds.
-    pub taken: OpeningOffer,
-}
-
-impl StatedSide {
-    /// Checks the complete deal after verification validates its choice.
-    fn agrees(&self, dealt: &[OpeningOffer]) -> bool {
-        self.offers == dealt
-    }
-}
-
-fn default_reinforce() -> bool {
-    true
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StatedHeader {
-    #[allow(dead_code)]
-    kind: String,
-    /// A match that states no build is this binary's, as a layout is.
-    #[serde(default = "crate::economy::this_build")]
-    build: String,
-    source: crate::r#match::Source,
-    #[serde(default = "default_reinforce")]
-    reinforce: bool,
-    #[serde(default)]
-    max_round: Option<i32>,
-    map_id: i32,
-    seed: i32,
-    blue: StatedHeaderSide,
-    red: StatedHeaderSide,
-}
-
-impl StatedOpening {
-    /// Reads one side's round-zero decisions, which are its opening or, while
-    /// the side has not taken one, nothing.
-    fn opening(choices: &[Action], side: &str) -> Result<Option<StatedOpening>, String> {
-        let [choice] = choices else {
-            if choices.is_empty() {
-                return Ok(None);
-            }
-            return Err(format!(
-                "{side} takes {} decisions in round 0, and the opening is one",
-                choices.len()
-            ));
-        };
-        let Action::ChooseAdvanceTeam {
-            index,
-            id,
-            specialist,
-        } = choice
-        else {
-            return Err(format!("{side} opening is not choose_advance_team"));
-        };
-        Ok(Some(Self {
-            choose: *index,
-            taken: OpeningOffer {
-                team: *id,
-                specialist: *specialist,
-            },
-        }))
-    }
-}
+pub use crate::r#match::{Stated, StatedOpening, StatedSide};
 
 /// Reads the openings and rounds out of a match stream, or nothing when the
 /// file is not one.
@@ -822,31 +684,33 @@ pub fn stated(bytes: &[u8]) -> Result<Option<Stated>, String> {
 }
 
 pub(crate) fn stated_from_segments(stream: crate::r#match::Segments) -> Result<Stated, String> {
-    let stated_build = stream
-        .header
-        .get("build")
-        .and_then(yaml_serde::Value::as_str);
-    crate::economy::require_current_build(stated_build)?;
-    let header: StatedHeader = yaml_serde::from_value(stream.header)
-        .map_err(|error| format!("match header is not readable: {error}"))?;
-    let max_round = stated_header_max_round(&header)?;
-    let has_opening = stream.opening_state.is_some();
-    if !has_opening && stream.rounds.is_empty() {
-        return Err("match states no round 0 opening state or captured state".into());
+    let raw = crate::r#match::parse_raw_match_stream_from_segments(stream, false)?;
+    stated_from_raw(raw)
+}
+
+pub(crate) fn stated_from_raw(raw: crate::r#match::RawMatchStream) -> Result<Stated, String> {
+    let max_round = match raw.header.max_round {
+        Some(value) => value,
+        None => max_round(raw.header.map_id)?,
+    };
+    if max_round < 1 {
+        return Err(format!("match max_round must be >= 1, not {max_round}"));
     }
-    let opening_state: Option<OpeningState> = stream
+    let result = raw
+        .result
+        .as_ref()
+        .map(|raw_res| crate::r#match::validate_raw_match_result(raw_res, max_round))
+        .transpose()?;
+    let has_opening = raw.opening_state.is_some();
+    if let Some(members) = raw
         .opening_state
-        .map(|value| crate::r#match::payload(value).map_err(|error| error.to_string()))
-        .transpose()
-        .map_err(|error| format!("round 0 state segment is not readable: {error}"))?;
-    if let Some(members) = opening_state
         .as_ref()
         .and_then(|state| state.reinforce_pool.as_deref())
     {
-        if !header.reinforce {
+        if !raw.header.reinforce {
             return Err("round 0 states reinforce_pool while reinforcements are disabled".into());
         }
-        let delta = crate::reinforcement::compact_pool(header.seed, members)
+        let delta = crate::reinforcement::compact_pool(raw.header.seed, members)
             .map_err(|error| format!("round 0: {error}"))?;
         if !delta.is_empty() {
             return Err(
@@ -854,56 +718,68 @@ pub(crate) fn stated_from_segments(stream: crate::r#match::Segments) -> Result<S
             );
         }
     }
-    let opening: TurnActions = stream
-        .opening
-        .map(crate::r#match::payload)
-        .transpose()
-        .map_err(|error| format!("round 0 action segment is not readable: {error}"))?
-        .unwrap_or_default();
-    let (blue_open, red_open) = match opening_state {
+    let opening = raw.opening_actions.unwrap_or_default();
+    let (blue_open, red_open) = match raw.opening_state {
         Some(state) => (Some(state.blue), Some(state.red)),
         None => (None, None),
     };
-    let blue = stated_side(header.blue, blue_open, &opening.blue, "blue")?;
-    let red = stated_side(header.red, red_open, &opening.red, "red")?;
-    let ends_on_actions = stream
+    let blue = stated_side(raw.header.blue, blue_open, &opening.blue, "blue")?;
+    let red = stated_side(raw.header.red, red_open, &opening.red, "red")?;
+    let ends_on_actions = raw
         .rounds
         .last()
         .is_some_and(|round| round.actions.is_some());
-    let turns = stated_turns(stream.rounds, header.seed, header.reinforce)?;
+    let turns = raw
+        .rounds
+        .into_iter()
+        .map(|round| {
+            let mut state = round.state;
+            if let crate::r#match::RawReinforcePool::Members(members) = round.raw_reinforce_pool {
+                state.reinforce_pool =
+                    crate::reinforcement::compact_pool(raw.header.seed, &members).map_err(
+                        |error| format!("round {} state is not readable: {error}", round.round),
+                    )?;
+            }
+            state
+                .check_reinforcement(true)
+                .map_err(|error| format!("round {}: {error}", round.round))?;
+            state
+                .check_towers(true)
+                .map_err(|error| format!("round {}: {error}", round.round))?;
+            // A state segment is the position a round opens with, so its
+            // unanswered reinforcement choice and allowances come from the opening.
+            state.open_reinforcement();
+            crate::transition::open_allowances(&mut state.blue);
+            crate::transition::open_allowances(&mut state.red);
+            Ok(Turn {
+                round: round.round,
+                state,
+                actions: round.actions.unwrap_or_default(),
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let stated = Stated {
         has_opening,
-        build: header.build,
-        source: header.source,
-        reinforce: header.reinforce,
+        build: raw.header.build,
+        source: raw.header.source,
+        reinforce: raw.header.reinforce,
         max_round,
-        map_id: header.map_id,
-        seed: header.seed,
+        map_id: raw.header.map_id,
+        seed: raw.header.seed,
         blue,
         red,
         turns,
         opening,
         ends_on_actions,
-        result: stream.result,
+        result,
     };
     validate_rules(&stated)?;
     Ok(stated)
 }
 
-fn stated_header_max_round(header: &StatedHeader) -> Result<i32, String> {
-    let resolved_max = match header.max_round {
-        Some(value) => value,
-        None => max_round(header.map_id)?,
-    };
-    if resolved_max < 1 {
-        return Err(format!("match max_round must be >= 1, not {resolved_max}"));
-    }
-    Ok(resolved_max)
-}
-
 fn stated_side(
-    header: StatedHeaderSide,
-    open: Option<OpeningStateSide>,
+    header: crate::r#match::RawHeaderSide,
+    open: Option<crate::r#match::RawOpeningStateSide>,
     actions: &[crate::r#match::Action],
     seat: &str,
 ) -> Result<StatedSide, String> {
@@ -927,51 +803,13 @@ fn stated_side(
     Ok(StatedSide {
         name: header.name,
         elo_score: header.elo_score,
-        opening: StatedOpening::opening(actions, seat)?,
+        opening: StatedOpening::from_actions(actions, seat)?,
         reactor_core,
         seed,
         offers,
         constructions,
         tech_loadout: header.tech_loadout,
     })
-}
-
-fn stated_turns(
-    rounds: Vec<crate::r#match::RoundSegments>,
-    seed: i32,
-    reinforce: bool,
-) -> Result<Vec<Turn>, String> {
-    rounds
-        .into_iter()
-        .map(|round| {
-            let mut state: crate::r#match::State =
-                crate::r#match::read_round_state(round.state, seed, reinforce).map_err(
-                    |error| format!("round {} state is not readable: {error}", round.round),
-                )?;
-            state
-                .check_reinforcement(true)
-                .map_err(|error| format!("round {}: {error}", round.round))?;
-            state
-                .check_towers(true)
-                .map_err(|error| format!("round {}: {error}", round.round))?;
-            // A state segment is the position a round opens with, so its
-            // unanswered reinforcement choice and allowances come from the opening.
-            state.open_reinforcement();
-            crate::transition::open_allowances(&mut state.blue);
-            crate::transition::open_allowances(&mut state.red);
-            let actions = match round.actions {
-                Some(actions) => crate::r#match::payload(actions).map_err(|error| {
-                    format!("round {} actions are not readable: {error}", round.round)
-                })?,
-                None => TurnActions::default(),
-            };
-            Ok(Turn {
-                round: round.round,
-                state,
-                actions,
-            })
-        })
-        .collect()
 }
 
 fn validate_rules(stated: &Stated) -> Result<(), String> {
@@ -1102,7 +940,7 @@ pub fn verify(economy: &Economy, stated: &Stated) -> Result<Prediction, String> 
                 ));
             }
         }
-        if !side.agrees(offers) {
+        if side.offers != *offers {
             return Err(format!(
                 "seed {} does not deal the stated {name} opening",
                 stated.seed

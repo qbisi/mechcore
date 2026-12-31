@@ -34,7 +34,7 @@ mod maps_tests;
 pub mod r#match;
 pub mod migrate;
 pub(crate) mod mobility;
-pub(crate) mod names;
+pub mod names;
 pub mod normalize;
 pub mod opening;
 pub mod project;
@@ -60,12 +60,12 @@ pub use compile::{
     BattleSkill, Placement, Plan, SidePlan, StandingOil, StandingShield, compile, compile_layout,
 };
 pub use compiled_catalog::{
-    CompiledCatalog, CompiledSideModifier, OilTacticSpec, UnitTimelineProfile, active_rules,
-    canonical_fight_yaml_with, canonical_layout_json_with, canonical_layout_yaml_with,
-    catalog_json, catalog_json_with, compile_layout_value_with, compile_layout_with,
-    compile_placement_layout_with, fight_to_json_value_with, parse_embedded_layout_yaml_with,
-    parse_fight_yaml_with, parse_layout_json_with, parse_layout_yaml_with, scope_rules,
-    validate_fight_with,
+    CompiledCatalog, CompiledSideModifier, OilTacticSpec, UnitTimelineProfile, active_mode_refs,
+    active_rules, canonical_fight_yaml_with, canonical_layout_json_with,
+    canonical_layout_yaml_with, catalog_json, catalog_json_with, compile_layout_value_with,
+    compile_layout_with, compile_placement_layout_with, fight_to_json_value_with,
+    parse_embedded_layout_yaml_with, parse_fight_yaml_with, parse_layout_json_with,
+    parse_layout_yaml_with, scope_document, scope_rules, validate_fight_with,
 };
 pub use economy::version;
 pub use fight::{
@@ -83,6 +83,7 @@ pub use layout::{
 };
 pub use mechcore_modpack::CompiledRules;
 pub use mechcore_modpack::SideModifierOrigin;
+pub use names::{ModeReferenceTable, OfferCardRef};
 pub use rules::{
     BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal, evaluate_match_result,
     formation_upgrade_price, unit_shop_price, validate_battle_skill_area,

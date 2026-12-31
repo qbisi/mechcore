@@ -19,7 +19,7 @@ use mechcore_modpack::{
 };
 
 use crate::economy::Economy;
-use crate::names::ModeNames;
+use crate::names::ModeReferenceTable;
 use crate::opening::Setup as OpeningSetup;
 use crate::reinforcement::Config as ReinforcementConfig;
 use crate::territory::{MapRegistry, Standard1v1Map, Territory, resolve_1v1_physical};
@@ -32,7 +32,10 @@ pub use mechcore_modpack::compiled::{
 pub use mechcore_modpack::tactics::{OilTacticSpec, SkillPresentation, SkillPresentationGeometry};
 
 enum ActiveScope {
-    Rules(Arc<CompiledRules>),
+    Document {
+        rules: Arc<CompiledRules>,
+        mode_refs: Option<Arc<ModeReferenceTable>>,
+    },
     Catalog(Arc<CompiledCatalog>),
 }
 
@@ -50,21 +53,32 @@ impl Drop for ActiveScopeGuard {
     }
 }
 
-/// Executes `f` with static `rules` bound as the active thread-local rules for
-/// pure document parsing, serialization, and layout/fight compilation.
+/// Executes `f` with static `rules` and an optional passive
+/// [`ModeReferenceTable`] bound for structural document parsing and writing.
 ///
-/// Nested scopes are supported; the previous scope is always restored on return
-/// or unwind. While a pure `scope_rules` frame is active on top of the stack,
+/// Nested scopes are supported and always restore on return or unwind. While a
+/// `scope_document` / `scope_rules` frame is active on top of the stack,
 /// mode-scoped [`CompiledCatalog::active`] fails closed instead of inheriting
 /// an enclosing catalog from another frame.
-pub fn scope_rules<R>(rules: &Arc<CompiledRules>, f: impl FnOnce() -> R) -> R {
+pub fn scope_document<R>(
+    rules: &Arc<CompiledRules>,
+    mode_refs: Option<&Arc<ModeReferenceTable>>,
+    f: impl FnOnce() -> R,
+) -> R {
     ACTIVE_SCOPES.with(|stack| {
-        stack
-            .borrow_mut()
-            .push(ActiveScope::Rules(Arc::clone(rules)));
+        stack.borrow_mut().push(ActiveScope::Document {
+            rules: Arc::clone(rules),
+            mode_refs: mode_refs.cloned(),
+        });
     });
     let _guard = ActiveScopeGuard;
     f()
+}
+
+/// Executes `f` with static `rules` bound as the active thread-local rules for
+/// pure document parsing, serialization, and layout/fight compilation.
+pub fn scope_rules<R>(rules: &Arc<CompiledRules>, f: impl FnOnce() -> R) -> R {
+    scope_document(rules, None, f)
 }
 
 /// Returns the currently scoped static [`CompiledRules`] on this thread.
@@ -75,14 +89,47 @@ pub fn scope_rules<R>(rules: &Arc<CompiledRules>, f: impl FnOnce() -> R) -> R {
 pub fn active_rules() -> Result<Arc<CompiledRules>, String> {
     ACTIVE_SCOPES
         .with(|stack| match stack.borrow().last() {
-            Some(ActiveScope::Rules(rules)) => Some(Arc::clone(rules)),
+            Some(ActiveScope::Document { rules, .. }) => Some(Arc::clone(rules)),
             Some(ActiveScope::Catalog(catalog)) => Some(Arc::clone(&catalog.static_rules)),
             None => None,
         })
         .ok_or_else(|| {
-            "no active ModPack rules scoped: pass CompiledRules or wrap in scope_rules / CompiledCatalog::scope"
+            "no active ModPack rules scoped: pass CompiledRules or wrap in scope_rules / scope_document"
                 .to_owned()
         })
+}
+
+/// Returns the currently scoped passive [`ModeReferenceTable`] on this thread.
+///
+/// # Errors
+///
+/// Returns an error if no document scope is active or the active scope carries
+/// no mode reference table (e.g. a pure static `scope_rules` or a pack without
+/// a single unambiguous mode).
+pub fn active_mode_refs() -> Result<Arc<ModeReferenceTable>, String> {
+    ACTIVE_SCOPES.with(|stack| match stack.borrow().last() {
+        Some(ActiveScope::Document {
+            mode_refs: Some(refs),
+            ..
+        }) => Ok(Arc::clone(refs)),
+        Some(ActiveScope::Document {
+            mode_refs: None, ..
+        }) => Err(
+            "active document scope carries no mode reference table: pass ModeReferenceTable via scope_document"
+                .to_owned(),
+        ),
+        Some(ActiveScope::Catalog(catalog)) => catalog.mode_refs.clone().ok_or_else(|| {
+            catalog.mode_error.clone().unwrap_or_else(|| {
+                format!(
+                    "pack {:?} declares no game modes: mode reference table unavailable",
+                    catalog.static_rules.pack_id
+                )
+            })
+        }),
+        None => Err(
+            "no active document scope: wrap in scope_document / CompiledCatalog::scope".to_owned(),
+        ),
+    })
 }
 
 /// Runs `f` with a shared reference to the currently scoped [`CompiledRules`].
@@ -108,6 +155,18 @@ pub(crate) fn try_with_active_rules<R>(
     f(&rules)
 }
 
+/// Fallible helper over [`active_mode_refs`].
+///
+/// # Errors
+///
+/// Returns an error if no mode reference table is scoped or if `f` returns an error.
+pub(crate) fn try_with_active_mode_refs<R>(
+    f: impl FnOnce(&ModeReferenceTable) -> Result<R, String>,
+) -> Result<R, String> {
+    let refs = active_mode_refs()?;
+    f(&refs)
+}
+
 /// RAII guard restoring the previous thread-local scope on drop.
 #[cfg(any(test, feature = "mechabellum-tests"))]
 pub struct TestScopeGuard(ActiveScopeGuard);
@@ -118,9 +177,10 @@ pub struct TestScopeGuard(ActiveScopeGuard);
 #[must_use]
 pub fn enter_rules_scope(rules: &Arc<CompiledRules>) -> TestScopeGuard {
     ACTIVE_SCOPES.with(|stack| {
-        stack
-            .borrow_mut()
-            .push(ActiveScope::Rules(Arc::clone(rules)));
+        stack.borrow_mut().push(ActiveScope::Document {
+            rules: Arc::clone(rules),
+            mode_refs: None,
+        });
     });
     TestScopeGuard(ActiveScopeGuard)
 }
@@ -294,7 +354,7 @@ pub struct CompiledCatalog {
     pub mode_ids: Option<ModeResolvedIds>,
     mode_error: Option<String>,
     pub economy: Economy,
-    pub(crate) mode_names: ModeNames,
+    pub mode_refs: Option<Arc<ModeReferenceTable>>,
     pub(crate) opening: OpeningSetup,
     pub(crate) reinforcement: ReinforcementConfig,
     pub(crate) mode_maps: MapRegistry,
@@ -359,7 +419,7 @@ impl CompiledCatalog {
     pub fn active() -> Result<Arc<Self>, String> {
         ACTIVE_SCOPES.with(|stack| match stack.borrow().last() {
             Some(ActiveScope::Catalog(catalog)) => Ok(Arc::clone(catalog)),
-            Some(ActiveScope::Rules(_)) => Err(
+            Some(ActiveScope::Document { .. }) => Err(
                 "active scope is static CompiledRules without a mode catalog: mode operations require CompiledCatalog::scope"
                     .to_owned(),
             ),
@@ -499,7 +559,11 @@ impl CompiledCatalog {
 
         let economy =
             Economy::from_pack_rules(&static_rules.rules, &static_rules.ids, single_mode)?;
-        let mode_names = ModeNames::from_mode(&static_rules, single_mode)?;
+        let mode_refs = single_mode
+            .map(|(mode, ids)| {
+                ModeReferenceTable::from_mode(&static_rules, mode, ids).map(Arc::new)
+            })
+            .transpose()?;
         let opening = OpeningSetup::from_mode(&static_rules.ids, single_mode)?;
         let reinforcement = ReinforcementConfig::from_pack_rules(
             &static_rules.rules,
@@ -524,7 +588,7 @@ impl CompiledCatalog {
             mode_ids,
             mode_error,
             economy,
-            mode_names,
+            mode_refs,
             opening,
             reinforcement,
             mode_maps,
@@ -545,7 +609,7 @@ impl CompiledCatalog {
             let pair = Some((mode, &mode_ids));
             let _ = Economy::from_pack_rules(&static_rules.rules, &static_rules.ids, pair)
                 .map_err(|error| format!("mode {mode_slug:?}: {error}"))?;
-            let _ = ModeNames::from_mode(static_rules, pair)
+            let _ = ModeReferenceTable::from_mode(static_rules, mode, &mode_ids)
                 .map_err(|error| format!("mode {mode_slug:?}: {error}"))?;
             let _ = OpeningSetup::from_mode(&static_rules.ids, pair)
                 .map_err(|error| format!("mode {mode_slug:?}: {error}"))?;
@@ -793,7 +857,9 @@ impl CompiledCatalog {
         self: &Arc<Self>,
         bytes: &[u8],
     ) -> Result<(crate::Layout, crate::migrate::MigrationReport), String> {
-        Self::scope(self, || crate::migrate::migrate_layout_with_report(bytes))
+        scope_rules(&self.static_rules, || {
+            crate::migrate::migrate_layout_with_report(bytes)
+        })
     }
 
     /// Projects a historical fight YAML document's starting layout onto this catalog's build.
@@ -802,7 +868,9 @@ impl CompiledCatalog {
     ///
     /// Propagates [`crate::migrate::migrate_fight_layout`] errors.
     pub fn migrate_fight_layout(self: &Arc<Self>, bytes: &[u8]) -> Result<crate::Layout, String> {
-        Self::scope(self, || crate::migrate::migrate_fight_layout(bytes))
+        scope_rules(&self.static_rules, || {
+            crate::migrate::migrate_fight_layout(bytes)
+        })
     }
 
     /// Migrates one match round onto this catalog's build.
@@ -1057,13 +1125,17 @@ impl CompiledCatalog {
     /// Semantic slug for starter (advance team) ID `id`.
     #[must_use]
     pub fn starter_key(&self, id: i32) -> Option<&str> {
-        self.mode_names.teams.name(id)
+        self.mode_refs.as_deref()?.teams.name(id)
     }
 
     /// Semantic slug for unit reinforcement card ID `id`.
     #[must_use]
     pub fn unit_card_key(&self, id: i32) -> Option<&str> {
-        self.mode_names.unit_cards.get(&id).map(String::as_str)
+        self.mode_refs
+            .as_deref()?
+            .unit_cards
+            .get(&id)
+            .map(String::as_str)
     }
 
     /// Supported 1v1 opening map IDs in ascending order.

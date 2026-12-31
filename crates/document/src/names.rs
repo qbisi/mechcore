@@ -19,34 +19,103 @@
 
 use std::collections::BTreeMap;
 
-use crate::CompiledCatalog;
-use crate::compiled_catalog::{active_rules, try_with_active_rules, with_active_rules};
-use mechcore_modpack::compiled::Named;
+use crate::compiled_catalog::{
+    active_mode_refs, active_rules, try_with_active_mode_refs, try_with_active_rules,
+    with_active_rules,
+};
+pub use mechcore_modpack::compiled::Named;
 use mechcore_modpack::{CompiledRules, ModeResolvedIds, ModeRulesSpec};
 
-/// Mode-scoped bidirectional name tables (opening teams and unit cards).
-///
-/// Static entity names (`officers`, `blueprints`, `energy_tower_skills`,
-/// `commander_skills`, `equipment`, `technologies`, `owners`) live on
-/// [`CompiledRules::names`].
-#[derive(Default)]
-pub(crate) struct ModeNames {
-    pub(crate) teams: Named,
-    /// A unit card's name by ID, and its ID by name and round.
-    pub(crate) unit_cards: BTreeMap<i32, String>,
-    pub(crate) unit_card_ids: BTreeMap<(String, i32), i32>,
+/// Passive resolved card metadata used by [`card::offers`] wire codecs without
+/// consulting dynamic economy or reinforcement policy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OfferCardRef {
+    Officer {
+        cost: i32,
+    },
+    Equipment {
+        cost: i32,
+    },
+    CommanderSkill {
+        cost: i32,
+    },
+    Unit {
+        unit: String,
+        level: i32,
+        squads: i32,
+        cost: i32,
+    },
 }
 
-impl ModeNames {
-    pub(crate) fn from_mode(
+/// Passive resolved mode-scoped reference table supplied by the caller
+/// (`engine::mode`) for structural `Match` / `State` / `Action` wire codecs.
+///
+/// Carries only static ID/name mappings and precomputed card/opening deltas —
+/// zero policy execution, zero PRNG, and zero serde hooks.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModeReferenceTable {
+    pub teams: Named,
+    pub team_core_deltas: BTreeMap<i32, i32>,
+    pub specialist_core_deltas: BTreeMap<i32, i32>,
+    /// A unit card's name by ID, and its ID by `(name, from_round)`.
+    pub unit_cards: BTreeMap<i32, String>,
+    pub unit_card_ids: BTreeMap<(String, i32), i32>,
+    /// Pre-resolved reinforcement offer card kinds, unit shapes, and costs.
+    pub offer_cards: BTreeMap<i32, OfferCardRef>,
+}
+
+impl ModeReferenceTable {
+    /// Builds a passive [`ModeReferenceTable`] from static [`CompiledRules`]
+    /// and a single resolved mode (`(mode, mode_ids)`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any mode starter or unit card references an unknown
+    /// or non-deployable entity or collides in `(name, from_round)`.
+    #[allow(clippy::too_many_lines)]
+    pub fn from_mode(
         static_rules: &CompiledRules,
-        single_mode: Option<(&ModeRulesSpec, &ModeResolvedIds)>,
+        mode: &ModeRulesSpec,
+        mode_ids: &ModeResolvedIds,
     ) -> Result<Self, String> {
-        let Some((mode, mode_ids)) = single_mode else {
-            return Ok(Self::default());
-        };
         let mut unit_cards = BTreeMap::new();
         let mut unit_card_ids = BTreeMap::new();
+        let mut offer_cards = BTreeMap::new();
+
+        for (slug, specialist) in &static_rules.rules.specialists {
+            let &spec_id = static_rules
+                .ids
+                .specialists
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for specialist {slug:?}"))?;
+            if let Some(card) = specialist.card {
+                offer_cards.insert(spec_id, OfferCardRef::Officer { cost: card.supply });
+            }
+        }
+        for (slug, equip) in &static_rules.rules.equipments {
+            let &equip_id = static_rules
+                .ids
+                .equipments
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for equipment {slug:?}"))?;
+            if let Some(card) = equip.card {
+                offer_cards.insert(equip_id, OfferCardRef::Equipment { cost: card.supply });
+            }
+        }
+        for (slug, tactic) in &static_rules.rules.tactics {
+            let &tactic_id = static_rules
+                .ids
+                .tactics
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for tactic {slug:?}"))?;
+            if let Some(card) = tactic.card {
+                offer_cards.insert(
+                    tactic_id,
+                    OfferCardRef::CommanderSkill { cost: card.supply },
+                );
+            }
+        }
+
         // Register active unit cards first so active entries always take precedence.
         for retired_pass in [false, true] {
             for card in mode
@@ -80,21 +149,68 @@ impl ModeNames {
                     ));
                 }
                 unit_cards.insert(card_id, name);
+                offer_cards.insert(
+                    card_id,
+                    OfferCardRef::Unit {
+                        unit: card.unit.clone(),
+                        level: card.level,
+                        squads: card.squads,
+                        cost: card.supply,
+                    },
+                );
             }
         }
+
         let mut teams = Named::default();
-        for name in mode.opening.starters.keys() {
+        let mut team_core_deltas = BTreeMap::new();
+        for (name, starter) in &mode.opening.starters {
             let &id = mode_ids
                 .starters
                 .get(name)
                 .ok_or_else(|| format!("missing resolved id for starter {name:?}"))?;
             teams.insert(id, name.clone());
+            team_core_deltas.insert(id, starter.core_hp_delta);
         }
+
+        let mut specialist_core_deltas = BTreeMap::new();
+        for (slug, specialist) in &static_rules.rules.specialists {
+            if let Some(delta) = specialist.opening_core_hp {
+                let &id = static_rules
+                    .ids
+                    .specialists
+                    .get(slug)
+                    .ok_or_else(|| format!("missing resolved id for specialist {slug:?}"))?;
+                specialist_core_deltas.insert(id, delta);
+            }
+        }
+
         Ok(Self {
             teams,
+            team_core_deltas,
+            specialist_core_deltas,
             unit_cards,
             unit_card_ids,
+            offer_cards,
         })
+    }
+
+    /// Computes an opening offer's net reactor-core delta from passive tables.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `team` or `specialist` is absent from opening tables.
+    pub fn opening_core_modify(&self, team: i32, specialist: i32) -> Result<i32, String> {
+        let team_delta = self
+            .team_core_deltas
+            .get(&team)
+            .copied()
+            .ok_or_else(|| format!("unknown advance team {team}"))?;
+        let spec_delta = self
+            .specialist_core_deltas
+            .get(&specialist)
+            .copied()
+            .ok_or_else(|| format!("unknown specialist {specialist}"))?;
+        Ok(team_delta + spec_delta)
     }
 }
 
@@ -110,8 +226,8 @@ pub fn officer_name(id: i32) -> Option<String> {
     with_active_rules(|rules| rules.specialist_key(id).map(str::to_owned))
 }
 
-/// A kind of named row, resolved against either static [`CompiledRules`] or a
-/// mode-bearing [`CompiledCatalog`].
+/// A kind of named row, resolved against static [`CompiledRules`] and optional
+/// passive [`ModeReferenceTable`].
 pub(crate) trait Kind {
     const WHAT: &'static str;
     fn resolve_name(id: i32) -> Result<Option<String>, String>;
@@ -143,12 +259,10 @@ pub(crate) struct AdvanceTeam;
 impl Kind for AdvanceTeam {
     const WHAT: &'static str = "opening team";
     fn resolve_name(id: i32) -> Result<Option<String>, String> {
-        CompiledCatalog::try_with_current(|catalog| {
-            Ok(catalog.mode_names.teams.name(id).map(str::to_owned))
-        })
+        try_with_active_mode_refs(|refs| Ok(refs.teams.name(id).map(str::to_owned)))
     }
     fn resolve_id(name: &str) -> Result<Option<i32>, String> {
-        CompiledCatalog::try_with_current(|catalog| Ok(catalog.mode_names.teams.id(name)))
+        try_with_active_mode_refs(|refs| Ok(refs.teams.id(name)))
     }
 }
 
@@ -170,16 +284,20 @@ pub(crate) struct Card;
 impl Kind for Card {
     const WHAT: &'static str = "reinforcement card";
     fn resolve_name(id: i32) -> Result<Option<String>, String> {
-        CompiledCatalog::try_with_current(|catalog| {
-            let static_names = &catalog.static_rules.names;
-            Ok(static_names
-                .officers
-                .name(id)
-                .or_else(|| static_names.commander_skills.name(id))
-                .or_else(|| static_names.equipment.name(id))
-                .or_else(|| catalog.mode_names.unit_cards.get(&id).map(String::as_str))
-                .map(str::to_owned))
-        })
+        let rules = active_rules()?;
+        let static_names = &rules.names;
+        if let Some(name) = static_names
+            .officers
+            .name(id)
+            .or_else(|| static_names.commander_skills.name(id))
+            .or_else(|| static_names.equipment.name(id))
+        {
+            return Ok(Some(name.to_owned()));
+        }
+        if let Ok(refs) = active_mode_refs() {
+            return Ok(refs.unit_cards.get(&id).cloned());
+        }
+        Ok(None)
     }
     fn resolve_id(name: &str) -> Result<Option<i32>, String> {
         try_with_active_rules(|rules| {
@@ -195,7 +313,8 @@ impl Kind for Card {
 
 /// Whether a name is a unit card's, `scorpion_1x_lv2`, which is read within
 /// its round.
-pub(crate) fn is_unit_card(name: &str) -> bool {
+#[must_use]
+pub fn is_unit_card(name: &str) -> bool {
     name.rsplit_once("_lv").is_some_and(|(front, level)| {
         level.parse::<u32>().is_ok()
             && front.rsplit_once('_').is_some_and(|(_, squads)| {
@@ -212,10 +331,8 @@ fn card_id(name: &str) -> Result<i32, String> {
         let round: i32 = round
             .parse()
             .map_err(|_| format!("{name} names no round"))?;
-        return CompiledCatalog::try_with_current(|catalog| {
-            catalog
-                .mode_names
-                .unit_card_ids
+        return try_with_active_mode_refs(|refs| {
+            refs.unit_card_ids
                 .get(&(card.to_owned(), round))
                 .copied()
                 .ok_or_else(|| format!("no unit card is {card} in round {round}"))
@@ -478,8 +595,8 @@ pub(crate) mod card {
     /// A round's cards followed by its supply decline option.
     pub(crate) mod offers {
         use super::{Deserialize, Deserializer, Serializer};
-        use crate::economy::CardKind;
         use crate::r#match::Offers;
+        use crate::names::{ModeReferenceTable, OfferCardRef};
         use serde::Serialize;
 
         /// Structured representation of one entry in `reinforce_offers`.
@@ -534,38 +651,39 @@ pub(crate) mod card {
                 .refund
                 .checked_neg()
                 .ok_or_else(|| S::Error::custom("reinforcement refund overflows cost"))?;
-            let catalog = crate::CompiledCatalog::active().map_err(S::Error::custom)?;
-            let economy = &catalog.economy;
+            let refs = crate::compiled_catalog::active_mode_refs().map_err(S::Error::custom)?;
             let mut entries = Vec::with_capacity(offers.dealt.len() + 1);
             for &card in &offers.dealt {
                 let name = super::name::<S::Error>(card)?;
-                let cost = economy.card(card).ok_or_else(|| {
-                    S::Error::custom(format!("reinforcement card {card} has no price"))
-                })?;
-                if let Some(ur) = economy.unit_reinforcement(card) {
-                    let (unit, _) = catalog.unit_type_from_id(ur.unit).ok_or_else(|| {
-                        S::Error::custom(format!("unit card {card} has unknown unit {}", ur.unit))
-                    })?;
-                    entries.push(OfferEntry::Unit {
-                        name,
-                        unit: unit.to_owned(),
-                        level: ur.level,
-                        squads: ur.squads,
+                let entry = match refs.offer_cards.get(&card) {
+                    Some(OfferCardRef::Officer { cost }) => {
+                        OfferEntry::Officer { name, cost: *cost }
+                    }
+                    Some(OfferCardRef::Equipment { cost }) => {
+                        OfferEntry::Equipment { name, cost: *cost }
+                    }
+                    Some(OfferCardRef::CommanderSkill { cost }) => {
+                        OfferEntry::CommanderSkill { name, cost: *cost }
+                    }
+                    Some(OfferCardRef::Unit {
+                        unit,
+                        level,
+                        squads,
                         cost,
-                    });
-                } else {
-                    let entry = match economy.card_kind(card) {
-                        Some(CardKind::Officer) => OfferEntry::Officer { name, cost },
-                        Some(CardKind::Equipment) => OfferEntry::Equipment { name, cost },
-                        Some(CardKind::CommanderSkill) => OfferEntry::CommanderSkill { name, cost },
-                        _ => {
-                            return Err(S::Error::custom(format!(
-                                "reinforcement card {card} has no offer kind"
-                            )));
-                        }
-                    };
-                    entries.push(entry);
-                }
+                    }) => OfferEntry::Unit {
+                        name,
+                        unit: unit.clone(),
+                        level: *level,
+                        squads: *squads,
+                        cost: *cost,
+                    },
+                    None => {
+                        return Err(S::Error::custom(format!(
+                            "reinforcement card {card} has no offer entry"
+                        )));
+                    }
+                };
+                entries.push(entry);
             }
             entries.push(OfferEntry::Supply {
                 name: format!("refund_{}", offers.refund),
@@ -599,8 +717,7 @@ pub(crate) mod card {
                     ));
                 }
             };
-            let catalog = crate::CompiledCatalog::active().map_err(D::Error::custom)?;
-            let economy = &catalog.economy;
+            let refs = crate::compiled_catalog::active_mode_refs().map_err(D::Error::custom)?;
             let mut dealt = Vec::with_capacity(entries.len());
             for entry in entries {
                 let id = match entry {
@@ -609,15 +726,27 @@ pub(crate) mod card {
                             "supply offer must appear only as the final entry",
                         ));
                     }
-                    OfferEntry::Officer { name, cost } => {
-                        check_card::<D::Error>(economy, &name, CardKind::Officer, cost)?
-                    }
-                    OfferEntry::Equipment { name, cost } => {
-                        check_card::<D::Error>(economy, &name, CardKind::Equipment, cost)?
-                    }
-                    OfferEntry::CommanderSkill { name, cost } => {
-                        check_card::<D::Error>(economy, &name, CardKind::CommanderSkill, cost)?
-                    }
+                    OfferEntry::Officer { name, cost } => check_card::<D::Error>(
+                        &refs,
+                        &name,
+                        |r| matches!(r, OfferCardRef::Officer { cost: c } if *c == cost),
+                        |r| matches!(r, OfferCardRef::Officer { .. }),
+                        cost,
+                    )?,
+                    OfferEntry::Equipment { name, cost } => check_card::<D::Error>(
+                        &refs,
+                        &name,
+                        |r| matches!(r, OfferCardRef::Equipment { cost: c } if *c == cost),
+                        |r| matches!(r, OfferCardRef::Equipment { .. }),
+                        cost,
+                    )?,
+                    OfferEntry::CommanderSkill { name, cost } => check_card::<D::Error>(
+                        &refs,
+                        &name,
+                        |r| matches!(r, OfferCardRef::CommanderSkill { cost: c } if *c == cost),
+                        |r| matches!(r, OfferCardRef::CommanderSkill { .. }),
+                        cost,
+                    )?,
                     OfferEntry::Unit {
                         name,
                         unit,
@@ -626,19 +755,26 @@ pub(crate) mod card {
                         cost,
                     } => {
                         let id = super::id::<D::Error>(&name)?;
-                        let ur = economy.unit_reinforcement(id).ok_or_else(|| {
-                            D::Error::custom(format!("{name} is not a unit reinforcement card"))
-                        })?;
-                        let expected_unit = catalog.unit_type_from_id(ur.unit).map(|(u, _)| u);
-                        if expected_unit != Some(unit.as_str())
-                            || ur.level != level
-                            || ur.squads != squads
+                        let Some(OfferCardRef::Unit {
+                            unit: expected_unit,
+                            level: expected_level,
+                            squads: expected_squads,
+                            cost: expected_cost,
+                        }) = refs.offer_cards.get(&id)
+                        else {
+                            return Err(D::Error::custom(format!(
+                                "{name} is not a unit reinforcement card"
+                            )));
+                        };
+                        if expected_unit != &unit
+                            || *expected_level != level
+                            || *expected_squads != squads
                         {
                             return Err(D::Error::custom(format!(
                                 "unit offer {name} disagrees with unit {unit}, level {level}, squads {squads}"
                             )));
                         }
-                        if economy.card(id) != Some(cost) {
+                        if *expected_cost != cost {
                             return Err(D::Error::custom(format!(
                                 "reinforcement offer {name} has wrong cost {cost}"
                             )));
@@ -652,18 +788,24 @@ pub(crate) mod card {
         }
 
         fn check_card<E: serde::de::Error>(
-            economy: &crate::economy::Economy,
+            refs: &ModeReferenceTable,
             name: &str,
-            expected_kind: CardKind,
+            matches_all: impl FnOnce(&OfferCardRef) -> bool,
+            matches_kind: impl FnOnce(&OfferCardRef) -> bool,
             cost: i32,
         ) -> Result<i32, E> {
             let id = super::id::<E>(name)?;
-            if economy.card_kind(id) != Some(expected_kind) {
+            let Some(entry) = refs.offer_cards.get(&id) else {
+                return Err(E::custom(format!(
+                    "reinforcement offer {name} has wrong card kind"
+                )));
+            };
+            if !matches_kind(entry) {
                 return Err(E::custom(format!(
                     "reinforcement offer {name} has wrong card kind"
                 )));
             }
-            if economy.card(id) != Some(cost) {
+            if !matches_all(entry) {
                 return Err(E::custom(format!(
                     "reinforcement offer {name} has wrong cost {cost}"
                 )));
