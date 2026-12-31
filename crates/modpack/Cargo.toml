@@ -7,7 +7,7 @@ rust-version.workspace = true
 [features]
 # `.mpack` archive consumers opt in; bare directory/JSON pack consumers need no ZIP/tempfile deps.
 default = []
-# Pure in-memory `.mpack` ZIP reader (wasm32-compatible, no tempfile/sha2 dependency).
+# Pure in-memory `.mpack` ZIP reader (no tempfile/sha2 dependency).
 archive-memory = ["dep:zip"]
 archive = ["archive-memory", "dep:sha2", "dep:tempfile"]
 # Opt-in tests that load the external `packs/mechabellum/` ModPack.

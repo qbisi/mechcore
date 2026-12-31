@@ -18,7 +18,7 @@ consumers) and owns
 - deterministic `FightOutcome` extraction from recordings (`outcome`), and
 - optional STORE-only ZIP64 + ZSTD Parquet archive reading and atomic writing
   behind the opt-in `archive` Cargo feature (`parquet_storage`, `event_table`,
-  `reader`, `writer`; disabled by default for lightweight / `wasm32` targets).
+  `reader`, `writer`; disabled by default for lightweight targets).
 
 [mcfr.md](../../docs/spec/mcfr/mcfr.md) holds the container, schema, hashing,
 and admission contract, and [stream.md](../../docs/spec/mcfr/stream.md) holds

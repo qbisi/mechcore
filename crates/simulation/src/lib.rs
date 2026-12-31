@@ -15,15 +15,11 @@ pub(crate) mod test_support;
 pub use compiled_catalog::SimulationCatalog;
 
 use std::{
-    fmt,
+    fmt, process,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
-};
-#[cfg(not(target_arch = "wasm32"))]
-use std::{
-    process,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -263,7 +259,7 @@ pub fn simulate_into<S: mechcore_frame::FrameSink>(
 
 /// Simulates a validated [`mechcore_document::Layout`] against `catalog`,
 /// streaming canonical ticks into a [`Send`] `sink` overlapped on a scoped
-/// worker thread (falling back to inline execution on `wasm32`).
+/// worker thread.
 ///
 /// # Errors
 ///
@@ -342,8 +338,7 @@ pub fn simulate_annotated_into<S: mechcore_frame::AnnotatedFrameSink>(
 /// Simulates a validated [`mechcore_document::Layout`] against `catalog`,
 /// streaming canonical [`mechcore_frame::TickFrame`]s paired with authoritative
 /// single-tick [`mechcore_frame::TickAnnotations`] into a [`Send`] `sink`
-/// overlapped on a scoped worker thread (falling back to inline execution on
-/// `wasm32`).
+/// overlapped on a scoped worker thread.
 ///
 /// # Errors
 ///
@@ -378,7 +373,6 @@ pub fn simulate_annotated_into_pipelined<S: mechcore_frame::AnnotatedFrameSink +
     )
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn generate_seed() -> Result<i32> {
     static COUNTER: AtomicU64 = AtomicU64::new(1);
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -395,17 +389,6 @@ fn generate_seed() -> Result<i32> {
     let seed = i32::from_le_bytes(hash.as_bytes()[..4].try_into().unwrap());
     // A recording embeds its resolved seed, and a layout cannot carry 0, so a
     // generated seed must never land on the sentinel.
-    Ok(if seed == 0 { 1 } else { seed })
-}
-
-#[cfg(target_arch = "wasm32")]
-#[allow(clippy::unnecessary_wraps)]
-fn generate_seed() -> Result<i32> {
-    static COUNTER: AtomicU64 = AtomicU64::new(1);
-    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let material = format!("wasm:{seq}");
-    let hash = blake3::hash(material.as_bytes());
-    let seed = i32::from_le_bytes(hash.as_bytes()[..4].try_into().unwrap());
     Ok(if seed == 0 { 1 } else { seed })
 }
 

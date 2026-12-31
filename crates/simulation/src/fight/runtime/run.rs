@@ -4,7 +4,6 @@ use super::*;
 
 #[derive(Clone, Copy)]
 pub(in crate::fight) struct Clock {
-    #[cfg(not(target_arch = "wasm32"))]
     inner: std::time::Instant,
 }
 
@@ -12,22 +11,13 @@ impl Clock {
     #[inline]
     pub(in crate::fight) fn now() -> Self {
         Self {
-            #[cfg(not(target_arch = "wasm32"))]
             inner: std::time::Instant::now(),
         }
     }
 
     #[inline]
-    #[cfg_attr(target_arch = "wasm32", allow(clippy::unused_self))]
     pub(in crate::fight) fn elapsed(self) -> Duration {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.inner.elapsed()
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            Duration::ZERO
-        }
+        self.inner.elapsed()
     }
 }
 
@@ -130,7 +120,6 @@ impl Costs {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn merge_steps(&mut self, steps: &Self) {
         self.step += steps.step;
         self.snapshot += steps.snapshot;
@@ -714,23 +703,8 @@ fn execute_into_inline<C: StreamConsumer>(
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-#[allow(clippy::too_many_arguments)]
-fn execute_into_pipelined<C: StreamConsumer + Send>(
-    layout: &CompiledLayout,
-    catalog: &crate::SimulationCatalog,
-    seed: i32,
-    parallelism: crate::Parallelism,
-    cancel: Option<&std::sync::atomic::AtomicBool>,
-    sink: C,
-) -> Result<StreamExecution<C::Output>> {
-    execute_into_inline(layout, catalog, seed, parallelism, cancel, sink)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 const RECORD_CHANNEL_CAPACITY: usize = 32;
 
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Copy)]
 struct StepCost {
     tick: u32,
@@ -739,7 +713,6 @@ struct StepCost {
     live_units: usize,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 enum ConsumerOutcome<C> {
     Streaming(C, Costs),
     StoppedEarly { tick: u32, step_costs: Costs },
@@ -747,7 +720,6 @@ enum ConsumerOutcome<C> {
     ProducerAborted,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn run_consumer_loop<C: StreamConsumer>(
     rx: &std::sync::mpsc::Receiver<(C::Payload, StepCost)>,
     mut sink: C,
@@ -811,7 +783,6 @@ fn run_consumer_loop<C: StreamConsumer>(
 /// Runs the simulation loop on the calling thread while overlapping sink
 /// consumption (hashing, Parquet encoding, comparison, or timeline projection)
 /// on a scoped consumer thread fed through a bounded channel.
-#[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn execute_into_pipelined<C: StreamConsumer + Send>(
     layout: &CompiledLayout,

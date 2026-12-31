@@ -10,7 +10,7 @@ This crate owns
   `Parser::next_token` event stream (`yaml`) enforcing L1-C scalar typing,
   duplicate-key rejection, and fail-closed diagnostics without `YamlLoader`,
 - runtime `ModPack` loading from directories, in-memory JSON, and optional
-  `.mpack` ZIP archives behind the `archive-memory` (wasm32-compatible, pure
+  `.mpack` ZIP archives behind the `archive-memory` (pure
   in-memory ZIP) and `archive` (disk inspection, bundling, extraction, and
   SHA-256) Cargo features (`pack`, `pack_archive`),
 - declarative `PackProfile` storage and resolution (`pack_profile`),

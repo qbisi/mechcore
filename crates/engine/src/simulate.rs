@@ -102,7 +102,6 @@ fn build_simulation_result<T>(
     hashes: Hashes,
     recording: Option<MemoryRecording>,
 ) -> Result<SimulationResult> {
-    #[cfg(not(target_arch = "wasm32"))]
     let verify_started = std::time::Instant::now();
     #[cfg(feature = "archive")]
     let (file_size_bytes, member_sizes_bytes) = if let Some(path) = output {
@@ -123,7 +122,6 @@ fn build_simulation_result<T>(
     let (file_size_bytes, member_sizes_bytes) = (None, None);
 
     let mut profiling = streamed.profiling;
-    #[cfg(not(target_arch = "wasm32"))]
     if output.is_some() {
         let verify_ms = verify_started.elapsed().as_secs_f64() * 1_000.0;
         profiling.phases_milliseconds.finish += verify_ms;

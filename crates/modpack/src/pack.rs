@@ -436,8 +436,7 @@ impl ModPack {
     }
 
     /// Loads a base `.mpack` archive and ordered overlay `.mpack` archives
-    /// purely from in-memory byte slices (works in `wasm32-unknown-unknown`
-    /// with zero filesystem access).
+    /// purely from in-memory byte slices with zero filesystem access.
     ///
     /// # Errors
     ///

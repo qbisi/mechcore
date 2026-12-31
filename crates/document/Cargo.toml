@@ -8,7 +8,7 @@ rust-version.workspace = true
 # Replay and `.mpack` archive consumers opt in; bare document consumers need neither.
 default = []
 convert = ["dep:quick-xml"]
-# Pure in-memory `.mpack` ZIP reader (wasm32-compatible, no tempfile/sha2 dependency).
+# Pure in-memory `.mpack` ZIP reader (no tempfile/sha2 dependency).
 archive-memory = ["mechcore-modpack/archive-memory"]
 archive = ["archive-memory", "mechcore-modpack/archive"]
 # Opt-in tests that load the external `packs/mechabellum/` ModPack.
