@@ -9,6 +9,7 @@ use starlark::environment::{FrozenModule, Globals, GlobalsBuilder, Module};
 use starlark::eval::{Evaluator, ReturnFileLoader};
 use starlark::starlark_module;
 use starlark::syntax::{AstModule, Dialect};
+use starlark::values::Value;
 use starlark::values::none::NoneType;
 
 use crate::reinforcement::OrdinaryCatalogBuilder;
@@ -47,28 +48,64 @@ impl Script {
         Ok(Self(root))
     }
 
+    pub(crate) fn invoke<T>(
+        &self,
+        hook: &str,
+        transaction: &dyn starlark::any::AnyLifetime<'static>,
+        args: impl for<'v> FnOnce(&Module<'v>) -> Vec<Value<'v>>,
+        read: impl FnOnce(Value) -> Result<T>,
+    ) -> Result<T> {
+        let function = self.0.get(hook)?;
+        Module::with_temp_heap(|module| {
+            let mut eval = Evaluator::new(&module);
+            limit(&mut eval)?;
+            eval.extra = Some(transaction);
+            let result = eval
+                .eval_function(
+                    module.frozen_heap().alloc(function).to_value(),
+                    &args(&module),
+                    &[],
+                )
+                .map_err(starlark::Error::into_anyhow)?;
+            read(result)
+        })
+    }
+
+    pub(crate) fn validate_hooks(&self) -> Result<()> {
+        use starlark::typing::Ty;
+        for (name, arity) in [
+            ("initialize", 1),
+            ("refresh", 5),
+            ("eligible_cards", 4),
+            ("on_choose", 3),
+        ] {
+            let any = Ty::any();
+            self.0
+                .get(name)?
+                .value()
+                .check_callable_with(std::iter::repeat_n(&any, arity), [], None, None, &any)
+                .map_err(starlark::Error::into_anyhow)
+                .with_context(|| format!("invalid hook {name}"))?;
+        }
+        Ok(())
+    }
+
     // The caller only receives the draft after a successful, void-returning call.
     pub(crate) fn initialize(
         &self,
         draft: OrdinaryCatalogBuilder,
     ) -> Result<OrdinaryCatalogBuilder> {
-        let init = self.0.get("initialize")?;
         let tx = Initialization(RefCell::new(draft));
-        Module::with_temp_heap(|module| -> Result<()> {
-            let mut eval = Evaluator::new(&module);
-            limit(&mut eval)?;
-            eval.extra = Some(&tx);
-            let (_, catalog) = INITIALIZE.iter().next().context("missing catalog API")?;
-            let result = eval
-                .eval_function(
-                    module.frozen_heap().alloc(init).to_value(),
-                    &[catalog.to_value()],
-                    &[],
-                )
-                .map_err(starlark::Error::into_anyhow)?;
-            ensure!(result.is_none(), "initialize must return None");
-            Ok(())
-        })?;
+        let (_, catalog) = INITIALIZE.iter().next().context("missing catalog API")?;
+        self.invoke(
+            "initialize",
+            &tx,
+            |_| vec![catalog.to_value()],
+            |result| {
+                ensure!(result.is_none(), "initialize must return None");
+                Ok(())
+            },
+        )?;
         Ok(tx.0.into_inner())
     }
 }
@@ -133,6 +170,14 @@ fn draft<'a>(eval: &'a Evaluator) -> Result<std::cell::RefMut<'a, OrdinaryCatalo
 
 #[starlark_module]
 fn catalog_api(builder: &mut GlobalsBuilder) {
+    fn category(card: &str, eval: &mut Evaluator) -> anyhow::Result<String> {
+        Ok(draft(eval)?
+            .get(card)
+            .context("unknown ordinary card")?
+            .category
+            .as_str()
+            .to_owned())
+    }
     fn contains(card: &str, eval: &mut Evaluator) -> anyhow::Result<bool> {
         Ok(draft(eval)?.contains(card))
     }

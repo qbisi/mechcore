@@ -13,10 +13,10 @@ use mechcore_document::r#match::{
 use mechcore_document::names::OfferCardRef;
 use mechcore_modpack::CompiledRules;
 use mechcore_modpack::pack_rules::{
-    CardEconomy, EquipmentSpec, PerkSpec, ReinforcementCardSpec, UnitCardSpec, VariantSpec,
+    CardEconomy, EquipmentSpec, PerkSpec, UnitCardSpec, VariantSpec,
 };
 
-use super::test_support::{BaselinePack, MAP_ID, make_stated, make_turn, side_with};
+use super::test_support::{BaselinePack, MAP_ID, TestPolicy, make_stated, make_turn, side_with};
 use super::{
     OrdinaryCardCategory, OrdinaryCatalogBuilder, StandardMode, compact_pool, deal_checkpoint,
     derive_ordinary_level, expand_pool, initial_members, level_four_skills, opening, repeatable,
@@ -129,12 +129,6 @@ fn build_auto_discovery_mode() -> Arc<StandardMode> {
     bp.native
         .unit_cards
         .insert("trooper_1x_lv3@2".to_owned(), 10299);
-    assert!(
-        bp.rules.modes["standard_1v1"]
-            .reinforcements
-            .cards
-            .is_empty()
-    );
     bp.build()
 }
 
@@ -357,46 +351,11 @@ fn build_three_group_rules() -> Arc<CompiledRules> {
         // Pin non-contiguous group IDs intentionally out of alphabetical and unit-ID order:
         // brawler (unit 4) -> group 2; trooper (unit 1) -> group 10 (zeta ID < alpha ID);
         // sniper (unit 2) -> group 25.
-        .add_variant_card(
-            "brawler",
-            "v_b1",
-            3101,
-            2,
-            0,
-            ReinforcementCardSpec::default(),
-        )
-        .add_variant_card(
-            "brawler",
-            "v_b2",
-            3102,
-            2,
-            0,
-            ReinforcementCardSpec::default(),
-        )
-        .add_variant_card(
-            "trooper",
-            "zeta",
-            3201,
-            10,
-            0,
-            ReinforcementCardSpec::default(),
-        )
-        .add_variant_card(
-            "trooper",
-            "alpha",
-            3202,
-            10,
-            0,
-            ReinforcementCardSpec::default(),
-        )
-        .add_variant_card(
-            "sniper",
-            "solo",
-            3301,
-            25,
-            0,
-            ReinforcementCardSpec::default(),
-        );
+        .add_variant_card("brawler", "v_b1", 3101, 2, 0, TestPolicy::default())
+        .add_variant_card("brawler", "v_b2", 3102, 2, 0, TestPolicy::default())
+        .add_variant_card("trooper", "zeta", 3201, 10, 0, TestPolicy::default())
+        .add_variant_card("trooper", "alpha", 3202, 10, 0, TestPolicy::default())
+        .add_variant_card("sniper", "solo", 3301, 25, 0, TestPolicy::default());
     bp.rules.validate().unwrap();
     CompiledRules::from_rules(Arc::new(bp.rules), Some(&bp.native)).unwrap()
 }
@@ -482,15 +441,8 @@ fn exclusions_run_before_group_and_pool_formation_and_preserve_native_group_orde
 #[test]
 fn builder_fail_closed_matrix_and_r3_repeatable_separation() {
     let mut bp = BaselinePack::new()
-        .add_variant_card(
-            "trooper",
-            "alpha",
-            3501,
-            1,
-            0,
-            ReinforcementCardSpec::default(),
-        )
-        .add_specialist_card("perk_a", 3502, 50, ReinforcementCardSpec::default());
+        .add_variant_card("trooper", "alpha", 3501, 1, 0, TestPolicy::default())
+        .add_specialist_card("perk_a", 3502, 50, TestPolicy::default());
     bp.rules
         .equipments
         .insert("grant_only_eq".to_owned(), EquipmentSpec::default());
@@ -563,35 +515,12 @@ fn reinforcements_cards_rejects_non_ordinary_perks_and_policies() {
         .rules
         .perks
         .insert("supply_less_perk".to_owned(), PerkSpec::default());
-    supply_less
-        .rules
-        .modes
-        .get_mut("standard_1v1")
-        .unwrap()
-        .reinforcements
-        .cards
-        .insert(
-            "supply_less_perk".to_owned(),
-            ReinforcementCardSpec::default(),
-        );
     assert!(
         CompiledRules::from_rules(Arc::new(supply_less.rules), Some(&supply_less.native))
             .unwrap_err()
             .contains("must declare exactly one of `core_hp_delta` or `supply`")
     );
 
-    let mut opening_ref = BaselinePack::new();
-    opening_ref
-        .rules
-        .modes
-        .get_mut("standard_1v1")
-        .unwrap()
-        .reinforcements
-        .cards
-        .insert("open_spec_1".to_owned(), ReinforcementCardSpec::default());
-    assert!(
-        CompiledRules::from_rules(Arc::new(opening_ref.rules), Some(&opening_ref.native))
-            .unwrap_err()
-            .contains("cannot reference an opening perk")
-    );
+    let opening = BaselinePack::new().build();
+    assert!(!opening.ordinary_catalog.contains("open_spec_1"));
 }
