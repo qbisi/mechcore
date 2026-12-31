@@ -4,17 +4,15 @@ mod support;
 
 use std::{fs, path::Path, path::PathBuf, process::Command};
 
-use mechcore_document::CompiledCatalog;
+use mechcore_document::CompiledRules;
 use mechcore_mcfr::McfrReader;
 
-fn ref_catalog() -> &'static std::sync::Arc<CompiledCatalog> {
-    static CATALOG: std::sync::OnceLock<std::sync::Arc<CompiledCatalog>> =
-        std::sync::OnceLock::new();
+fn ref_catalog() -> &'static std::sync::Arc<CompiledRules> {
+    static CATALOG: std::sync::OnceLock<std::sync::Arc<CompiledRules>> = std::sync::OnceLock::new();
     CATALOG.get_or_init(|| {
-        std::sync::Arc::new(
-            CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
-                .expect("sandbox pack compiles"),
-        )
+        mechcore_modpack::testing::sandbox_pack()
+            .try_compiled_rules()
+            .expect("sandbox pack compiles")
     })
 }
 

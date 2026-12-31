@@ -2,9 +2,7 @@ use super::*;
 
 #[test]
 fn rvo_deflects_around_a_collision_building_ahead() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -46,9 +44,7 @@ fn rvo_deflects_around_a_collision_building_ahead() {
 
 #[test]
 fn zero_published_speed_still_snaps_a_tolerance_equal_rvo_delta() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -91,9 +87,7 @@ fn zero_published_speed_still_snaps_a_tolerance_equal_rvo_delta() {
 
 #[test]
 fn stopped_snap_reset_expires_on_a_moving_tick_before_the_rvo_boundary() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -115,9 +109,7 @@ fn stopped_snap_reset_expires_on_a_moving_tick_before_the_rvo_boundary() {
 
 #[test]
 fn snapshot_velocity_is_quantized_from_raw_agent_velocity() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let layout = CompiledLayout::of_units(
         1,
         vec![
@@ -154,9 +146,7 @@ fn snapshot_velocity_is_quantized_from_raw_agent_velocity() {
 
 #[test]
 fn rvo_pipeline_publishes_before_movement_consumes_velocity() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let layout = CompiledLayout::of_units(
         1,
         vec![
@@ -217,9 +207,7 @@ fn rvo_pipeline_publishes_before_movement_consumes_velocity() {
 
 #[test]
 fn rvo_boundary_recalculates_velocity_from_the_published_target_and_current_position() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let layout = CompiledLayout::of_units(
         1,
         vec![
@@ -292,9 +280,7 @@ fn rvo_boundary_recalculates_velocity_from_the_published_target_and_current_posi
 
 #[test]
 fn range_entry_stops_only_after_the_two_stage_rvo_delay() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let layout = CompiledLayout::of_units(
         1,
         vec![
@@ -391,9 +377,7 @@ fn range_entry_stops_only_after_the_two_stage_rvo_delay() {
 
 #[test]
 fn stopped_attacker_rate_limits_aim_without_rotating_root_body() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let layout = CompiledLayout::of_units(
         1,
         vec![

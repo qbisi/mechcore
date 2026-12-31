@@ -135,10 +135,7 @@ sides:
 ";
 
 fn parse_layout(yaml: &str) -> mechcore_document::Layout {
-    catalog()
-        .document
-        .parse_layout_yaml(yaml.as_bytes())
-        .unwrap()
+    mechcore_document::parse_layout_yaml_with(&catalog().rules, yaml.as_bytes()).unwrap()
 }
 
 struct RecordedFight {

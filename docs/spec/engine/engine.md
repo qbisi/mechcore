@@ -33,9 +33,10 @@
 
 | 模块 | 核心类型 / 入口 | 职责 |
 | :--- | :--- | :--- |
-| 根模块（`engine`） | `MechEngine`、`PackInfo` | 持有 `Arc<SimulationCatalog>` 的显式数据包门面：`load_pack`、`load_pack_with_overlays`、`load_resolved_profile`、`from_pack`、`from_pack_json`、`from_pack_json_with_compat`、`from_simulation_catalog`，并将静态规则导出、资产读取、文档解析、决策推演、战斗模拟、战果提取与时间轴计算绑定到显式注入的数据包 |
+| 根模块（`engine`） | `MechEngine`、`PackInfo` | 持有共享 `Arc<CompiledRules>` 之上构造的 `Arc<SimulationCatalog>` 与按需绑定的 `StandardMode`：`load_pack`、`load_pack_with_overlays`、`load_resolved_profile`、`from_pack`、`from_pack_json`、`from_pack_json_with_compat`、`from_simulation_catalog`，并将静态规则导出、资产读取、文档解析、模式编排、战斗模拟、战果提取与时间轴计算绑定到显式注入的数据包 |
 | `document` | `DocumentKind`、`identify`、`read_file` | 纯数据包无关的文档内容识别（委托 `mechcore-document::identify`）与流式文件读取 |
-| `assets` / `pack_profile` / `rules` | 子模块重导出（`mechcore_document::{assets, pack_profile, rules}`） | `ModPack` 视觉/本地化资产清单、声明式 Profile 解析与无战斗模拟确定性规则（商店定价、10 m 网格、单边部署校验、终局判定），保持在子模块命名空间下不向根模块平铺 |
+| `assets` / `pack_profile` | 子模块重导出（`mechcore_modpack::{assets, pack_profile}`） | `ModPack` 视觉/本地化资产清单与声明式 Profile 解析，保持在子模块命名空间下不向根模块平铺 |
+| `mode` / `rules` / `coverage` | `StandardMode`、`mode::*`、`rules::*`、`coverage` | 严格隔离的标准 1v1 对局策略模块（仅依赖 `mechcore-modpack` 与 `mechcore-document`，不持有引擎会话、仿真或录制依赖，作为未来独立 `mechcore-mode` crate 的提取入口）：经济、开局、增援、落点、单步/统一部署转移（`ShopPrice`、`BoardGeometry`、`SideDeployer`、终局判定）、状态投影与历史对局迁移；`coverage` 提供对局回放覆盖率诊断 |
 | `side` | `Side` | 1v1 双方阵营枚举（`Blue` / `Red`），统一席位索引与镜像部署标记 |
 | `state` | `StateContext`、`ActActions`、`RawActActions`、`ActResult`、`PreparedFight`、`PreparedCombat`、`AdvanceOptions`、`StatelessAdvance`、`MatchGame`、`MatchOptions`、`AdvanceResult` | 单回合无状态部署上下文（单边校验委托 `SideDeployer`，支持类型化与原始 JSON 动作步进/战前准备）、无状态跨回合战斗结算推进（`StateContext::advance` / `MechEngine::advance`）与整场对局开局发牌/推进 |
 | `simulate` | `ObservationOutput`、`ObservationPlan`、`SimulationOptions`、`SimulationResult`、`SimulationComparison`、`Parallelism`、`Record` | 全路径支持协作式取消（`&AtomicBool`）的战斗模拟选项与输出类型；模拟、录制比对与观测计划执行统一经由 `MechEngine` 门面调用 |
@@ -47,7 +48,7 @@
 
 ## 显式数据包门面（`MechEngine`）
 
-`MechEngine` 持有单个已编译的 `Arc<SimulationCatalog>`（内部封装 `Arc<CompiledCatalog>` 与全部战斗规则表），是所有上层宿主（`mechcore` CLI、外部 Rust 集成方）的统一入口：
+`MechEngine` 统一编译单份不可变静态规则 `Arc<CompiledRules>`，并以此共享构造 `Arc<SimulationCatalog>` 与按需绑定的 `StandardMode`（独立 `Layout`/`Fight` 入口不依赖模式即可运行），是所有上层宿主（`mechcore` CLI、外部 Rust 集成方）的统一入口：
 
 - **构造与叠加**：
   - `MechEngine::load_pack(path)`：从磁盘 `ModPack` 目录或 `.mpack` 归档（见 [`pack.md`](../modpack/pack.md)）加载并编译；
@@ -55,7 +56,7 @@
   - `MechEngine::from_pack(pack)` / `MechEngine::from_pack_json(manifest, rules, aliases)` / `MechEngine::from_pack_json_with_compat(manifest, rules, native_ids, aliases)`：从已加载内存 `ModPack` 或纯 `ModPack` v2 规范 JSON 字符串（含可选 `native_ids` 与 `aliases` 兼容表，用于嵌入式宿主、RPC 与测试环境）构建引擎；
   - `MechEngine::from_simulation_catalog(Arc<SimulationCatalog>)`：包装外部预编译目录。
 - **元数据、规则与资产查询**：
-  - `catalog()` / `simulation_catalog()` / `game_build()` / `default_map_id()` / `pack_info() -> PackInfo`（返回 `id`、`version`、`schema_version`、`compat_build`、内容指纹 `fingerprint` 及可选 `behavior_machines`；RPC 握手层在此基础上投影为 4 键身份 `{id, version, schema_version, fingerprint}`，见 [`rpc.md#initialize请求`](../mechcore/rpc.md#initialize请求)）；
+  - `rules()` / `simulation_catalog()` / `mode()` / `try_mode()` / `game_build()` / `default_map_id()` / `pack_info() -> PackInfo`（返回 `id`、`version`、`schema_version`、`compat_build`、内容指纹 `fingerprint` 及可选 `behavior_machines`；RPC 握手层在此基础上投影为 4 键身份 `{id, version, schema_version, fingerprint}`，见 [`rpc.md#initialize请求`](../mechcore/rpc.md#initialize请求)）；
   - `require_build(build: Option<&str>) -> Result<String>`：校验声明构建号；`None` 默认取当前加载规则包的 `compat_build`，传入空字符串或与当前包不匹配的版本按 `Refused` 拒绝；
   - `export_catalog_json(build: Option<&str>) -> Result<serde_json::Value>`：校验可选 `build` 后导出与 [`rpc.md` 的 `rules` 方法](../mechcore/rpc.md#rules请求) 同构的无损 `PackRules` v2 JSON（含 `schema_version: 2`、`build` 及全部静态规则实体配置；不含展示文案，多语言本地化与视觉资源统一由 `assets` 接口提供）；
   - `has_assets()` / `load_assets()` / `export_assets_json()` / `read_asset_bytes(pack_id, rel_path)` / `with_loaded_assets(LoadedAssets)`：按需只读加载、叠层合并、重定基校验并导出当前 `ModPack` 的 `assets/manifest.yaml` 与 `assets/i18n/`（无宿主绝对路径泄漏；纯仿真加载不触发资产文件 I/O，也不影响 `fingerprint`）；`read_asset_bytes(pack_id, rel_path) -> Result<Vec<u8>>` 按声明白名单与防逃逸规则从缓存资产（目录、磁盘 `.mpack` 或内存 `.mpack`，复用已索引归档句柄）读取单个已声明资产文件的原始字节，当前包未声明资产、路径非法/未声明或读取失败时按 `Refused` 拒绝；
@@ -90,7 +91,7 @@
   - 若 `path` 为目录，按 `Usage` 拒绝；
   - 若为 `DocumentKind::Mcfr`，仅校验前 4 字节魔数并返回空 `Vec<u8>`，避免把大体积录制档案读入内存（调用方直接用 `McfrReader::open(path)` 打开）；
   - 其余类型返回完整文件字节；I/O 失败返回 `Failed`，内容不合法返回 `Refused`。
-- `project_match(economy, opening, actions, round, map_id, seed) -> Result<Deployment>`：将一回合开局状态与双边决策投影为规范战斗布局（`Layout`）、部署后状态（`State`）与顺序敏感告警列表；任一决策或站位违规按 `Refused` 拒绝。
+- `MechEngine::project_match(&self, opening, actions, round, map_id, seed) -> Result<Deployment>`：委托当前绑定的 `StandardMode` 将一回合开局状态与双边决策投影为规范战斗布局（`Layout`）、部署后状态（`State`）与顺序敏感告警列表；未绑定单一模式或任一决策/站位违规按 `Refused` 拒绝。
 
 ---
 

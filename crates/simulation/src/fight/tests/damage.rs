@@ -2,9 +2,7 @@ use super::*;
 
 #[test]
 fn direct_splash_emits_one_damage_event_per_actual_target() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -58,9 +56,7 @@ fn direct_splash_emits_one_damage_event_per_actual_target() {
 
 #[test]
 fn direct_kill_emits_damage_before_death_with_raw_target_position() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -101,9 +97,7 @@ fn direct_kill_emits_damage_before_death_with_raw_target_position() {
 
 #[test]
 fn zero_radius_direct_attack_does_not_damage_an_overlapping_secondary_target() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -144,9 +138,7 @@ fn zero_radius_direct_attack_does_not_damage_an_overlapping_secondary_target() {
 
 #[test]
 fn direct_splash_takes_a_building_beside_the_unit() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -182,9 +174,7 @@ fn direct_splash_takes_a_building_beside_the_unit() {
 
 #[test]
 fn projectile_splash_emits_one_damage_event_per_actual_target() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -278,9 +268,7 @@ fn projectile_splash_emits_one_damage_event_per_actual_target() {
 
 #[test]
 fn dual_domain_projectile_splash_uses_the_main_targets_domain() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -342,9 +330,7 @@ fn dual_domain_projectile_splash_uses_the_main_targets_domain() {
 
 #[test]
 fn projectile_drain_does_not_late_teardown_the_defeated_teams_buildings() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -404,9 +390,7 @@ fn projectile_drain_does_not_late_teardown_the_defeated_teams_buildings() {
 
 #[test]
 fn projectile_splash_takes_a_building_beside_its_target() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -474,9 +458,7 @@ fn projectile_splash_takes_a_building_beside_its_target() {
 
 #[test]
 fn projectile_raw_target_cache_preserves_rounding_sequence() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let layout = CompiledLayout::of_units(
         1,
         vec![
@@ -538,9 +520,7 @@ fn projectile_raw_target_cache_preserves_rounding_sequence() {
 
 #[test]
 fn forced_exit_clears_the_projectile_container() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,

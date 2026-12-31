@@ -292,7 +292,7 @@ impl Simulation {
                     let compiled_buff = buff
                         .as_deref()
                         .map(|b| {
-                            crate::modifier::CompiledBuff::from_behavior_buff(b, &self.document)
+                            crate::modifier::CompiledBuff::from_behavior_buff(b, &self.rules)
                                 .map_err(Error::new)
                         })
                         .transpose()?;
@@ -455,7 +455,7 @@ impl Simulation {
                         ));
                     };
                     let compiled =
-                        crate::modifier::CompiledBuff::from_behavior_buff(buff, &self.document)
+                        crate::modifier::CompiledBuff::from_behavior_buff(buff, &self.rules)
                             .map_err(Error::new)?;
                     let (owner_ref, team) = {
                         let actor = &self.actors[&unit_id];

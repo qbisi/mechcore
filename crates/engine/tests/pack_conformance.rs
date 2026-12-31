@@ -192,7 +192,7 @@ fn engine_compiles_all_catalog_entities_and_exports_valid_json() {
         .as_object()
         .expect("exported catalog must have units map");
 
-    let catalog = engine.catalog();
+    let catalog = engine.rules();
     for (unit_slug, unit_spec) in &pack.rules.units {
         assert!(
             exported_units.contains_key(unit_slug),
@@ -273,9 +273,7 @@ fn smoke_fight_is_deterministic_and_consistent_across_apis() {
 
     let x = aligned_coord(0, unit_spec.formation.footprint.width);
     let y = aligned_coord(-50, unit_spec.formation.footprint.depth);
-    let bound = engine
-        .catalog()
-        .resolve_1v1_physical_map(None, None)
+    let bound = mechcore_document::territory::resolve_1v1_physical(engine.rules(), None, None)
         .expect("default physical map must bind 1v1");
     let [blue_slot, red_slot] = &bound.slots;
     let layout_yaml = format!(

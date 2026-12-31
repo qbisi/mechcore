@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 use arrow_array::RecordBatch;
 use arrow_schema::{Fields, Schema, SchemaRef};
-use mechcore_document::CompiledCatalog;
+use mechcore_document::CompiledRules;
 use serde::Serialize;
 
 use super::{
@@ -31,12 +31,12 @@ pub struct McfrTables {
 
 impl McfrTables {
     /// Opens the ZIP directory and three JSON members against an explicit
-    /// [`CompiledCatalog`]. Table data is read on demand.
+    /// [`CompiledRules`]. Table data is read on demand.
     ///
     /// # Errors
     ///
     /// Rejects malformed or unsupported recording headers.
-    pub fn open_with(path: impl AsRef<Path>, catalog: &Arc<CompiledCatalog>) -> Result<Self> {
+    pub fn open_with(path: impl AsRef<Path>, catalog: &Arc<CompiledRules>) -> Result<Self> {
         let members = open_members(path.as_ref())?;
         let (metadata, layout, identities) = super::read_headers(&members, Some(catalog))?;
         Ok(Self {
@@ -48,7 +48,7 @@ impl McfrTables {
     }
 
     /// Opens the ZIP directory and three JSON members without consulting any
-    /// active [`CompiledCatalog`], for pack-free inspection of self-contained
+    /// active [`CompiledRules`], for pack-free inspection of self-contained
     /// MCFR recordings.
     ///
     /// # Errors
@@ -71,7 +71,7 @@ impl McfrTables {
     ///
     /// Rejects malformed or unsupported recording headers.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+        let catalog = mechcore_document::active_rules().map_err(Error::invalid)?;
         Self::open_with(path, &catalog)
     }
 
@@ -91,7 +91,7 @@ impl McfrTables {
     }
 
     /// Returns the validated canonical `layout.json` member verbatim from the
-    /// container, without consulting any active [`CompiledCatalog`].
+    /// container, without consulting any active [`CompiledRules`].
     ///
     /// # Errors
     ///

@@ -564,7 +564,7 @@ impl ObservationPlan {
             return Err(Error::cancelled("simulation cancelled"));
         }
         catalog
-            .document
+            .rules
             .require_build(Some(&layout.game_build))
             .map_err(Error::new)?;
         let zero = matches!(self.until, Until::Tick(0));
@@ -981,17 +981,16 @@ mod tests {
     #[test]
     fn pre_cancelled_plan_marks_error_as_cancelled() {
         let catalog = sandbox_catalog();
-        let layout = catalog
-            .document
-            .parse_layout_yaml(
-                LayoutDraft::new()
-                    .seed(7)
-                    .blue("sniper", 0, -50)
-                    .red("brawler", 5, -105)
-                    .to_yaml()
-                    .as_bytes(),
-            )
-            .unwrap();
+        let layout = mechcore_document::parse_layout_yaml_with(
+            &catalog.rules,
+            LayoutDraft::new()
+                .seed(7)
+                .blue("sniper", 0, -50)
+                .red("brawler", 5, -105)
+                .to_yaml()
+                .as_bytes(),
+        )
+        .unwrap();
         let plan = ObservationPlan::parse(None, None).unwrap();
         let cancel = AtomicBool::new(true);
         let err = plan

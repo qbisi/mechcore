@@ -8,7 +8,7 @@
 
 - **引擎与游戏数据解耦**：核心引擎 crate（`mechcore-modpack`、`mechcore-document`、`mechcore-simulation`、`mechcore-mcfr`、`mechcore-engine`）不内嵌任何具体游戏的数据或版本号；一切规则数据通过运行时加载的 `ModPack` 注入。
 - **规则纯净性（零数字 ID、零本地化文案、全十进制）**：`rules/` 目录下的全部实体与跨表引用均使用规范蛇形标识（`slug`），不包含数字实体 ID、自然语言展示文案或原始 Q32.32 定点大整数。未提供 `compat/native_ids.yaml` 的规则包由编译器按各命名空间字典序确定性合成致密数字序号（`1..=N`），使原创与第三方规则包零负担运行。
-- **确定性与可复现性**：相同的基础包与规则叠层序列编译出完全一致的 `CompiledCatalog` 与 `blake3` 内容指纹（`fingerprint`），支撑回放校验、跨端联机与多包并存对比。
+- **确定性与可复现性**：相同的基础包与规则叠层序列编译出完全一致的 `CompiledRules` 与 `blake3` 内容指纹（`fingerprint`），支撑回放校验、跨端联机与多包并存对比。
 - **规则与表现分离（统一载体、独立校验）**：
   - `mechcore-modpack` 负责 `rules/`、`compat/` 与 `assets/`（清单结构校验、源包路径重定基与 RFC 7396 叠层合并）的静态解析；
   - `mechcore-simulation` 与 `mechcore-mcfr` 只读取编译后的规则目录，完全忽略 `assets/`；`assets/` 的任何变更均**不影响** `fingerprint`；

@@ -5,9 +5,7 @@ use mechcore_mcfr::{HASH_PROFILE, McfrReader, McfrWriter};
 
 #[test]
 fn converting_a_layout_to_mcfr_writes_it_and_prints_the_result() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("fight.mcfr");
     let layout =
@@ -60,9 +58,7 @@ fn converting_a_layout_to_mcfr_writes_it_and_prints_the_result() {
 
 #[test]
 fn converting_without_an_output_answers_the_result_and_writes_nothing() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let directory = tempfile::tempdir().unwrap();
     let layout = directory.path().join("layout.yaml");
     fs::copy(
@@ -124,9 +120,7 @@ fn converting_without_an_output_answers_the_result_and_writes_nothing() {
 
 #[test]
 fn verify_reports_the_first_divergent_tick_of_each_recording() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let directory = tempfile::tempdir().unwrap();
     let recording_path = directory.path().join("equal.mcfr");
     let divergent_path = directory.path().join("divergent.mcfr");
@@ -223,9 +217,7 @@ fn verify_reports_the_first_divergent_tick_of_each_recording() {
 /// simulator wrote the recording.
 #[test]
 fn a_recording_and_its_layout_convert_to_one_fight_document() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let directory = tempfile::tempdir().unwrap();
     let layout = directory.path().join("deployment.yaml");
     let recording = directory.path().join("fight.mcfr");
@@ -327,9 +319,7 @@ sides:
 
 #[test]
 fn a_formation_opens_the_simulated_fight_with_the_experience_its_layout_brings() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let directory = tempfile::tempdir().unwrap();
     let layout = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/experience.yaml");
     let recording = directory.path().join("fight.mcfr");
@@ -462,9 +452,7 @@ fn verify_text(
 /// comparing the result it states with the one the simulator arrives at.
 #[test]
 fn verify_fights_a_fight_document_again_and_names_what_differs() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let directory = tempfile::tempdir().unwrap();
     let document = simulated_fight(directory.path());
     let verify = |name: &str, text: &str| verify_text(directory.path(), name, text);
@@ -525,9 +513,7 @@ fn verify_fights_a_fight_document_again_and_names_what_differs() {
 /// one whose rows nobody recorded does not verify.
 #[test]
 fn verify_asks_each_assert_of_the_recording() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let directory = tempfile::tempdir().unwrap();
     let document = simulated_fight(directory.path());
     let verify = |name: &str, text: &str| verify_text(directory.path(), name, text);
@@ -567,9 +553,7 @@ fn verify_asks_each_assert_of_the_recording() {
 /// A game's fight is compared on its result and its trajectory alike.
 #[test]
 fn verify_compares_a_game_fight() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let directory = tempfile::tempdir().unwrap();
     let replay = simulated_fight(directory.path()).replace("source: simulator", "source: game");
     let verify = |name: &str, text: &str| verify_text(directory.path(), name, text);
@@ -599,9 +583,7 @@ fn verify_compares_a_game_fight() {
 /// projection, fought with its own seed, lands on the hash it states.
 #[test]
 fn a_fight_converts_to_the_recording_it_pins() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let directory = tempfile::tempdir().unwrap();
     let fight = directory.path().join("fight.yaml");
     fs::write(&fight, simulated_fight(directory.path())).unwrap();

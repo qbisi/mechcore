@@ -7,7 +7,7 @@
 //! preserving exact bit parity with the fixed-point stat pipeline. Unsupported
 //! or out-of-range fields fail closed with descriptive diagnostics.
 
-use mechcore_document::CompiledCatalog;
+use mechcore_modpack::CompiledRules;
 use mechcore_modpack::{
     CompiledBehavior, CompiledBehaviorBuff, CompiledBehaviorStatOverlay,
     fixed::Q32_ONE,
@@ -805,7 +805,7 @@ impl CompiledDamageRule {
     /// Validates and quantizes one [`DamageRuleEffect`].
     pub(crate) fn compile(
         effect: &DamageRuleEffect,
-        doc: &CompiledCatalog,
+        doc: &CompiledRules,
     ) -> std::result::Result<Self, String> {
         effect.validate("damage_rule")?;
         let action = match &effect.action {
@@ -1310,7 +1310,7 @@ impl CompiledBuff {
     /// unknown slugs or unsupported features.
     pub(crate) fn compile(
         spec: &BuffSpec,
-        doc: &CompiledCatalog,
+        doc: &CompiledRules,
     ) -> std::result::Result<Self, String> {
         let id = doc
             .buff_id(&spec.slug)
@@ -1390,7 +1390,7 @@ impl CompiledBuff {
     /// failing closed on unknown buff or excluded-unit slugs.
     pub(crate) fn from_behavior_buff(
         b: &CompiledBehaviorBuff,
-        doc: &CompiledCatalog,
+        doc: &CompiledRules,
     ) -> std::result::Result<Self, String> {
         let id = doc
             .buff_id(&b.slug)
@@ -1509,7 +1509,7 @@ pub(crate) struct CompiledBuffTerrain {
 }
 
 impl CompiledBuffTerrain {
-    fn compile(spec: &BuffTerrainSpec, doc: &CompiledCatalog) -> std::result::Result<Self, String> {
+    fn compile(spec: &BuffTerrainSpec, doc: &CompiledRules) -> std::result::Result<Self, String> {
         if spec.kind != TerrainKind::Acid {
             return Err(format!(
                 "buff_trigger spawn_terrain kind {:?} is not enabled in this simulator stage",
@@ -1578,7 +1578,7 @@ impl CompiledBuffTrigger {
     /// Validates and quantizes one [`BuffTriggerEffect`].
     pub(crate) fn compile(
         effect: &BuffTriggerEffect,
-        doc: &CompiledCatalog,
+        doc: &CompiledRules,
     ) -> std::result::Result<Self, String> {
         effect.validate("buff_trigger")?;
         let probability_q32 = decimal_to_q32_trunc(effect.probability)?;
@@ -1680,7 +1680,7 @@ impl CompiledBuffImmunity {
     /// Validates and resolves buff slugs in one [`BuffImmunityEffect`].
     pub(crate) fn compile(
         effect: &BuffImmunityEffect,
-        doc: &CompiledCatalog,
+        doc: &CompiledRules,
     ) -> std::result::Result<Self, String> {
         effect.validate("buff_immunity")?;
         let mut ignore_buff_ids = Vec::with_capacity(effect.ignore_buff_slugs.len());
@@ -1828,7 +1828,7 @@ impl CompiledProduction {
         declaration_index: u16,
         technology: Option<i32>,
         emp_immune: bool,
-        doc: &CompiledCatalog,
+        doc: &CompiledRules,
     ) -> std::result::Result<Self, String> {
         use mechcore_modpack::pack_rules::BuiltinProductionTrigger;
 
@@ -1907,7 +1907,7 @@ fn compile_production_spec(
     declaration_index: u16,
     technology: Option<i32>,
     emp_immune: bool,
-    doc: &CompiledCatalog,
+    doc: &CompiledRules,
 ) -> std::result::Result<BoundProductionLine, String> {
     let unit_type_id = doc
         .ids

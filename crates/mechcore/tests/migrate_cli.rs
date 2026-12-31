@@ -1,10 +1,10 @@
 #![cfg(feature = "mechabellum-tests")]
 
-use mechcore_document::CompiledCatalog;
+use mechcore_document::test_mechabellum_rules;
 use std::{fs, process::Command};
 
 fn mechabellum_build() -> &'static str {
-    CompiledCatalog::test_mechabellum().build.as_str()
+    test_mechabellum_rules().build.as_str()
 }
 
 const OLD_BUILD: &str = "0.0.0.0.1";

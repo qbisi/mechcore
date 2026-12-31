@@ -2365,8 +2365,8 @@ red:
   units: []
 ";
         let raw = crate::scope_document(&rules, Some(&refs), || {
-            // Confirm no CompiledCatalog is scoped!
-            assert!(crate::CompiledCatalog::active().is_err());
+            // Confirm pure static rules + passive ModeReferenceTable scope works without policy.
+            assert!(crate::active_mode_refs().is_ok());
             parse_raw_match_stream(stream_yaml, false)
         })
         .expect("structural raw match parses without policy")

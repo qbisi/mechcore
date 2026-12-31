@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use mechcore_document::{CompiledCatalog, Fight, Layout};
+use mechcore_document::{CompiledRules, Fight, Layout};
 #[cfg(feature = "archive")]
 use mechcore_mcfr::McfrReader;
 use mechcore_mcfr::{Recording, SettlementEvidence};
@@ -43,55 +43,55 @@ impl Reading {
     }
 }
 
-/// Opens a recording on disk against an explicit [`CompiledCatalog`].
+/// Opens a recording on disk against an explicit [`CompiledRules`].
 ///
 /// # Errors
 ///
 /// Returns a refusal when the file is not a readable recording for this catalog.
 #[cfg(feature = "archive")]
-pub(crate) fn open_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<McfrReader> {
+pub(crate) fn open_with(catalog: &Arc<CompiledRules>, path: &Path) -> Result<McfrReader> {
     mechcore_mcfr::outcome::open_with(catalog, path).map_err(Error::from)
 }
 
-/// Compact fight document read from a recording on disk using an explicit [`CompiledCatalog`].
+/// Compact fight document read from a recording on disk using an explicit [`CompiledRules`].
 ///
 /// # Errors
 ///
 /// Returns a refusal on invalid recording or unresolved settlement fields.
 #[cfg(feature = "archive")]
-pub(crate) fn fight_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<Fight> {
+pub(crate) fn fight_with(catalog: &Arc<CompiledRules>, path: &Path) -> Result<Fight> {
     mechcore_mcfr::outcome::fight_with(catalog, path).map_err(Error::from)
 }
 
-/// Expanded fight document read from a recording on disk using an explicit [`CompiledCatalog`].
+/// Expanded fight document read from a recording on disk using an explicit [`CompiledRules`].
 ///
 /// # Errors
 ///
 /// Returns a refusal on invalid recording or unresolved settlement fields.
 #[cfg(feature = "archive")]
-pub(crate) fn fight_expanded_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<Fight> {
+pub(crate) fn fight_expanded_with(catalog: &Arc<CompiledRules>, path: &Path) -> Result<Fight> {
     mechcore_mcfr::outcome::fight_expanded_with(catalog, path).map_err(Error::from)
 }
 
-/// Reads a recording against an explicit [`CompiledCatalog`].
+/// Reads a recording against an explicit [`CompiledRules`].
 ///
 /// # Errors
 ///
 /// Returns a refusal when the scene cannot be matched to the embedded layout.
-pub(crate) fn read_with(catalog: &Arc<CompiledCatalog>, reader: &dyn Recording) -> Result<Reading> {
+pub(crate) fn read_with(catalog: &Arc<CompiledRules>, reader: &dyn Recording) -> Result<Reading> {
     mechcore_mcfr::outcome::read_with(catalog, reader)
         .map(Reading::from_mcfr)
         .map_err(Error::from)
 }
 
 /// Reads a recording with full per-tick expanded outcome evidence against an
-/// explicit [`CompiledCatalog`].
+/// explicit [`CompiledRules`].
 ///
 /// # Errors
 ///
 /// Returns a refusal when the recording cannot be read or matched.
 pub(crate) fn read_expanded_with(
-    catalog: &Arc<CompiledCatalog>,
+    catalog: &Arc<CompiledRules>,
     reader: &dyn Recording,
 ) -> Result<Reading> {
     mechcore_mcfr::outcome::read_expanded_with(catalog, reader)
@@ -100,13 +100,13 @@ pub(crate) fn read_expanded_with(
 }
 
 /// Builds a compact [`Fight`] from simulator settlement evidence against an
-/// explicit [`CompiledCatalog`].
+/// explicit [`CompiledRules`].
 ///
 /// # Errors
 ///
 /// Returns a refusal on build mismatch or incomplete evidence.
 pub(crate) fn observed_with(
-    catalog: &Arc<CompiledCatalog>,
+    catalog: &Arc<CompiledRules>,
     layout: Layout,
     facts: SettlementEvidence,
     tick: u32,
@@ -115,13 +115,13 @@ pub(crate) fn observed_with(
 }
 
 /// Builds an expanded [`Fight`] from simulator settlement evidence against an
-/// explicit [`CompiledCatalog`].
+/// explicit [`CompiledRules`].
 ///
 /// # Errors
 ///
 /// Returns a refusal on build mismatch or incomplete evidence.
 pub(crate) fn observed_expanded_with(
-    catalog: &Arc<CompiledCatalog>,
+    catalog: &Arc<CompiledRules>,
     layout: Layout,
     facts: SettlementEvidence,
     tick: u32,

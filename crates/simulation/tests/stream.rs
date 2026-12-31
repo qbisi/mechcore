@@ -34,10 +34,9 @@ fn ref_catalog() -> &'static Arc<SimulationCatalog> {
 }
 
 fn ref_layout() -> Layout {
-    ref_catalog()
-        .document
-        .parse_layout_yaml(
-            br"kind: layout
+    mechcore_document::parse_layout_yaml_with(
+        &ref_catalog().rules,
+        br"kind: layout
 seed: 101
 round: 1
 sides:
@@ -50,8 +49,8 @@ sides:
     units:
     - {name: trooper, index: 0, position: {x: 5, y: -120}}
 ",
-        )
-        .unwrap()
+    )
+    .unwrap()
 }
 
 struct DigestSink {
@@ -559,10 +558,9 @@ fn build_annotated_test_catalog() -> SimulationCatalog {
 #[test]
 fn annotated_stream_is_transparent_and_emits_all_authoritative_annotations() {
     let catalog = build_annotated_test_catalog();
-    let layout = catalog
-        .document
-        .parse_layout_yaml(
-            br"kind: layout
+    let layout = mechcore_document::parse_layout_yaml_with(
+        &catalog.rules,
+        br"kind: layout
 seed: 77
 round: 1
 sides:
@@ -577,8 +575,8 @@ sides:
     units:
     - {name: sweeper, index: 0, position: {x: 0, y: -120}}
 ",
-        )
-        .unwrap();
+    )
+    .unwrap();
 
     let options = SimulationOptions::default();
     let plain_inline = simulate_into(&catalog, &layout, &options, DigestSink::new()).unwrap();

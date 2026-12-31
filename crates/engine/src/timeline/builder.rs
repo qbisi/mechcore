@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::ControlFlow;
 
-use mechcore_document::{CompiledCatalog, Layout};
+use mechcore_document::{CompiledRules, Layout};
 use mechcore_frame::{
     AbortReason, AnnotatedFrameSink, AnnotatedTick, BuffDataKind, BuffDataRef, BuffState,
     BuildingIdentity, BuildingKind, BuildingState, ControlState, DamageStatistics, Domain, Event,
@@ -65,7 +65,7 @@ struct TerminalSurvivor {
 /// `on_finish` resolves authoritative terminal identities, deployments,
 /// settlement damage, and survivor score attribution.
 pub struct TimelineBuilder<'a> {
-    catalog: &'a CompiledCatalog,
+    catalog: &'a CompiledRules,
     warnings: Option<&'a mut Vec<String>>,
     state: SinkState,
     producer: Option<Producer>,
@@ -150,7 +150,7 @@ struct ProjectileReleaseMeta {
 impl<'a> TimelineBuilder<'a> {
     /// Creates an unstarted [`TimelineBuilder`] bound to `catalog` and `layout`.
     #[must_use]
-    pub fn new(catalog: &'a CompiledCatalog, layout: Layout) -> Self {
+    pub fn new(catalog: &'a CompiledRules, layout: Layout) -> Self {
         let emp_buff_ids = collect_emp_buff_ids(catalog);
         let buff_keys = BuffKeyTable::from_catalog(catalog);
         Self {
@@ -999,17 +999,16 @@ impl<'a> TimelineBuilder<'a> {
         self.apply_terminal_identities(identities, settlement)?;
         let deployments = self.resolve_skills_and_deployments(identities)?;
 
-        let (layout_map, layout_slots, round) = {
-            let layout_ref = self.layout.as_ref().expect("checked above");
-            (
-                layout_ref.map.clone(),
-                layout_ref.team_slots().ok(),
-                layout_ref.round,
+        let layout_ref = self.layout.as_ref().expect("checked above");
+        let (round, active_map) = (
+            layout_ref.round,
+            mechcore_document::territory::resolve_1v1_physical(
+                catalog,
+                layout_ref.map.as_deref(),
+                layout_ref.team_slots().ok().as_ref(),
             )
-        };
-        let active_map = catalog
-            .resolve_1v1_physical_map(layout_map.as_deref(), layout_slots.as_ref())
-            .map_err(mechcore_frame::Error::invalid)?;
+            .map_err(mechcore_frame::Error::invalid)?,
+        );
         let regions = deployment_regions(&active_map);
         for region in &regions {
             self.reach = (
@@ -1212,7 +1211,7 @@ impl AnnotatedFrameSink for TimelineBuilder<'_> {
 }
 
 fn compute_score_sources(
-    catalog: &CompiledCatalog,
+    catalog: &CompiledRules,
     survivors: &[TerminalSurvivor],
     identities: &Identities,
     settlement: &Settlement,
@@ -1333,7 +1332,7 @@ struct OpenBuff {
 }
 
 impl UnitBuilder {
-    fn from_identity(catalog: &CompiledCatalog, identity: &UnitIdentity) -> Self {
+    fn from_identity(catalog: &CompiledRules, identity: &UnitIdentity) -> Self {
         let kind = unit_kind_with(catalog, identity.unit_type_id);
         let profile = catalog.unit_timeline_profile(&kind);
         let air = profile.is_some_and(|p| p.domain == UnitDomain::Air);
@@ -1376,7 +1375,7 @@ impl UnitBuilder {
         }
     }
 
-    fn fallback_from_state(catalog: &CompiledCatalog, state: &LiveUnitState) -> Self {
+    fn fallback_from_state(catalog: &CompiledRules, state: &LiveUnitState) -> Self {
         let kind = unit_kind_with(catalog, state.unit_type_id);
         let origin = state.formation_id.map_or(
             UnitOrigin::Produced {
@@ -1429,7 +1428,7 @@ impl UnitBuilder {
 
     fn apply_skill_binding(
         &mut self,
-        catalog: &CompiledCatalog,
+        catalog: &CompiledRules,
         binding: &UnitSkillBinding,
     ) -> mechcore_frame::Result<HashMap<u16, u16>> {
         let new_skills = build_skill_slot_metas(catalog, &self.kind, binding)?;
@@ -1548,7 +1547,7 @@ impl UnitBuilder {
 
     fn push(
         &mut self,
-        catalog: &CompiledCatalog,
+        catalog: &CompiledRules,
         buff_keys: &BuffKeyTable,
         tick: u32,
         state: &LiveUnitState,
@@ -1709,7 +1708,7 @@ impl UnitBuilder {
 
     fn push_production_lines(
         &mut self,
-        catalog: &CompiledCatalog,
+        catalog: &CompiledRules,
         tick: u32,
         lines: &[ProductionLineState],
     ) {
@@ -1780,7 +1779,7 @@ impl UnitBuilder {
         }
     }
 
-    fn finish(mut self, catalog: &CompiledCatalog, last_tick: u32) -> Unit {
+    fn finish(mut self, catalog: &CompiledRules, last_tick: u32) -> Unit {
         self.on_absent(last_tick.saturating_add(1));
         let tracked = self.skill_tracker.finish();
         let spans: Vec<UnitSpan> = self
@@ -2170,7 +2169,7 @@ struct BuildingBuilder {
 }
 
 fn fallback_building_identity(
-    catalog: &CompiledCatalog,
+    catalog: &CompiledRules,
     building_type_id: u32,
 ) -> (BuildingCategory, String, Option<i32>, Option<u64>) {
     if let Some((slug, _)) = catalog
@@ -2189,13 +2188,13 @@ fn fallback_building_identity(
     )
 }
 
-fn missile_contraption_kind(catalog: &CompiledCatalog) -> Option<String> {
+fn missile_contraption_kind(catalog: &CompiledRules) -> Option<String> {
     catalog.missile_contraption_slug().map(str::to_owned)
 }
 
 impl BuildingBuilder {
     fn new(
-        catalog: &CompiledCatalog,
+        catalog: &CompiledRules,
         tick: u32,
         state: &BuildingState,
         pos: (i64, i64, i64),
@@ -2610,7 +2609,7 @@ struct FormationBuilder {
 
 impl FormationBuilder {
     fn new(
-        catalog: &CompiledCatalog,
+        catalog: &CompiledRules,
         tick: u32,
         state: &FormationState,
         identity: Option<&FormationIdentity>,
@@ -2746,7 +2745,7 @@ impl StatisticBuilder {
     reason = "1:1 stateless event payload conversion across 15 variants"
 )]
 fn convert_stateless_event_payload(
-    catalog: &CompiledCatalog,
+    catalog: &CompiledRules,
     buff_keys: &BuffKeyTable,
     payload: &EventPayload,
 ) -> TimelineEventPayload {

@@ -10,9 +10,7 @@ use crate::{
 };
 
 fn compile_yaml(catalog: &crate::SimulationCatalog, yaml: &str) -> Result<CompiledLayout> {
-    let parsed = catalog
-        .document
-        .parse_layout_yaml(yaml.as_bytes())
+    let parsed = mechcore_document::parse_layout_yaml_with(&catalog.rules, yaml.as_bytes())
         .map_err(Error::new)?;
     compile_deployment(parsed, catalog, false).map(|(_, layout)| layout)
 }
@@ -303,8 +301,8 @@ fn facility_actions_compile_filter_and_apply_across_all_grouped_slots() {
     assert_eq!(supported.iter().filter(|&&(_, _, vis)| vis).count(), 2);
 
     let both = [
-        catalog.document.ids.facility_actions["enhanced_range"],
-        catalog.document.ids.facility_actions["high_mobility"],
+        catalog.rules.ids.facility_actions["enhanced_range"],
+        catalog.rules.ids.facility_actions["high_mobility"],
     ];
     let sniper = catalog.config.units.get("sniper").unwrap();
     let mut entries = Vec::new();
@@ -390,10 +388,9 @@ fn travelling_formation_compiles_and_combines_with_facility_actions() {
     assert!(layout.placements[0].travelling);
     assert!(!layout.placements[1].travelling);
 
-    let parsed = catalog
-        .document
-        .parse_layout_yaml(draft.to_yaml().as_bytes())
-        .unwrap();
+    let parsed =
+        mechcore_document::parse_layout_yaml_with(&catalog.rules, draft.to_yaml().as_bytes())
+            .unwrap();
     let result =
         crate::test_support::hash_layout(catalog, &parsed, &crate::SimulationOptions::default())
             .unwrap();
@@ -559,7 +556,7 @@ fn modeless_layout_preserves_modifier_order_stacking_scopes_and_round1_flank_tra
     );
     assert_eq!(
         plan_a.behaviors[&(0, 1)][0].source_id,
-        catalog.document.ids.specialists["berserk_brawler"]
+        catalog.rules.ids.specialists["berserk_brawler"]
     );
     // Two stacked copies of `tactical_officer` (+20% each) + `attack_boost` (+15%) produce
     // strictly higher attack damage than a single copy.

@@ -973,7 +973,7 @@ pub fn parse_json(bytes: &[u8]) -> Result<Layout, String> {
 }
 
 /// Reads an embedded MCFR `layout.json` without consulting any active
-/// [`crate::CompiledCatalog`], enabling pack-free inspection of self-contained
+/// [`mechcore_modpack::CompiledRules`], enabling pack-free inspection of self-contained
 /// MCFR archives (`diff`, `query`).
 ///
 /// # Errors
@@ -1313,8 +1313,7 @@ sides:
 
     #[test]
     fn compact_explicit_build_and_signed_seed_preserve_release_order() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let input = layout();
         let json = canonical_json(&input).unwrap();
         assert!(json.contains(&format!(
@@ -1332,8 +1331,7 @@ sides:
 
     #[test]
     fn only_canonical_executable_documents_are_admitted() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let mut input = layout();
         let json = canonical_json(&input).unwrap();
         for invalid in [

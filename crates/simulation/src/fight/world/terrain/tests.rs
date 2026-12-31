@@ -83,10 +83,9 @@ fn field() -> Simulation {
             }"#,None).unwrap();
             SimulationCatalog::from_pack(&pack).unwrap()
         });
-    let input = catalog
-        .document
-        .parse_layout_yaml(
-            br"kind: layout
+    let input = mechcore_document::parse_layout_yaml_with(
+        &catalog.rules,
+        br"kind: layout
 round: 2
 sides:
   south:
@@ -102,8 +101,8 @@ sides:
           control_points: [{x: 80, y: -60}, {x: 140, y: -60}]
           grid_rows: {0: [0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0], 2: []}
 ",
-        )
-        .unwrap();
+    )
+    .unwrap();
     let (_, layout, _) = prepare(input, catalog).unwrap();
     let mut sim = Simulation::new_unprepared_with_catalog(&layout, catalog, 7).unwrap();
     sim.prepare_and_enter_fight().unwrap();
@@ -329,12 +328,13 @@ fn line_oil_power_retains_restores_next_round_and_expires_while_weapon_rejects_m
     };
     let sim_base = field();
     let catalog =
-        SimulationCatalog::from_document(std::sync::Arc::clone(&sim_base.document)).unwrap();
+        SimulationCatalog::from_compiled_rules(std::sync::Arc::clone(&sim_base.rules)).unwrap();
     let open = |round: u32, skill_line: &str| {
         let yaml = format!(
             "kind: layout\nround: {round}\nsides:\n  south:\n    team: blue\n    units: [{{name: probe, index: 0, position: {{x: 0, y: -20}}}}]\n    tactics:\n      - {skill_line}\n  north:\n    team: red\n    units: [{{name: probe, index: 0, position: {{x: 0, y: -20}}}}]\n"
         );
-        let layout = catalog.document.parse_layout_yaml(yaml.as_bytes()).unwrap();
+        let layout =
+            mechcore_document::parse_layout_yaml_with(&catalog.rules, yaml.as_bytes()).unwrap();
         let (_, prepared, _) = prepare(layout, &catalog).unwrap();
         let mut sim = Simulation::new_unprepared_with_catalog(&prepared, &catalog, 7).unwrap();
         sim.prepare_and_enter_fight().unwrap();
@@ -381,7 +381,7 @@ fn line_oil_power_retains_restores_next_round_and_expires_while_weapon_rejects_m
     assert_eq!(sim2.terrains.snapshots().len(), 0);
 
     // Weapon spawn_terrain accepts rounds = 1 and rejects rounds > 1 fail-closed (30-C3).
-    let mut slot = sim_base.document.rules.units["probe"].skill_slots["main"].clone();
+    let mut slot = sim_base.rules.rules.units["probe"].skill_slots["main"].clone();
     slot.order = 1;
     slot.scheduling = SlotScheduling::Independent;
     slot.skill.as_mut().unwrap().on_hit =
@@ -394,14 +394,7 @@ fn line_oil_power_retains_restores_next_round_and_expires_while_weapon_rejects_m
             buff: Some(serde_json::from_str(r#"{"slug":"slow","duration":1}"#).unwrap()),
         })];
     let compile = |s: &mechcore_modpack::skills::SkillSlotSpec| {
-        crate::rules::compile_extra_skill_slot(
-            &sim_base.document,
-            "probe",
-            "oil_aux",
-            s,
-            None,
-            false,
-        )
+        crate::rules::compile_extra_skill_slot(&sim_base.rules, "probe", "oil_aux", s, None, false)
     };
     compile(&slot).unwrap();
     if let SkillEffectEntry::SpawnTerrain(t) = &mut slot.skill.as_mut().unwrap().on_hit[0] {
@@ -417,19 +410,17 @@ fn extra_skill_slot_refuses_unsupported_modifier_policies() {
         SlotPolicySpec, SlotScheduling,
     };
     let sim = field();
-    let mut slot = sim.document.rules.units["probe"].skill_slots["main"].clone();
+    let mut slot = sim.rules.rules.units["probe"].skill_slots["main"].clone();
     slot.order = 1;
     slot.scheduling = SlotScheduling::Independent;
 
     // Default (`policy: None`) and explicit `Extra` preset both compile cleanly.
     slot.policy = None;
-    crate::rules::compile_extra_skill_slot(&sim.document, "probe", "aux", &slot, None, false)
-        .unwrap();
+    crate::rules::compile_extra_skill_slot(&sim.rules, "probe", "aux", &slot, None, false).unwrap();
     slot.policy = Some(SlotPolicySpec {
         modifiers: Some(ModifierPolicySpec::Preset(ModifierPreset::Extra)),
     });
-    crate::rules::compile_extra_skill_slot(&sim.document, "probe", "aux", &slot, None, false)
-        .unwrap();
+    crate::rules::compile_extra_skill_slot(&sim.rules, "probe", "aux", &slot, None, false).unwrap();
 
     // Supported presets and explicit patches compile cleanly.
     for ok_policy in [
@@ -453,14 +444,14 @@ fn extra_skill_slot_refuses_unsupported_modifier_policies() {
         },
     ] {
         slot.policy = Some(ok_policy);
-        crate::rules::compile_extra_skill_slot(&sim.document, "probe", "aux", &slot, None, false)
+        crate::rules::compile_extra_skill_slot(&sim.rules, "probe", "aux", &slot, None, false)
             .unwrap();
     }
 
     // Unsupported extra-slot scheduling (`Primary`) still fails closed.
     slot.scheduling = SlotScheduling::Primary;
     assert!(
-        crate::rules::compile_extra_skill_slot(&sim.document, "probe", "aux", &slot, None, false)
+        crate::rules::compile_extra_skill_slot(&sim.rules, "probe", "aux", &slot, None, false)
             .is_err()
     );
 }

@@ -559,10 +559,9 @@ impl LayoutDraft {
     }
 
     pub(crate) fn record(&self, catalog: &SimulationCatalog) -> MemoryFrames {
-        let layout = catalog
-            .document
-            .parse_layout_yaml(self.to_yaml().as_bytes())
-            .expect("parse draft layout");
+        let layout =
+            mechcore_document::parse_layout_yaml_with(&catalog.rules, self.to_yaml().as_bytes())
+                .expect("parse draft layout");
         record_layout(catalog, &layout, &SimulationOptions::default())
             .expect("simulate draft layout")
             .output

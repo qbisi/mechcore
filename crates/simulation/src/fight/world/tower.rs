@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn a_level_chooses_the_loss_and_adds_the_life() {
         let catalog = crate::test_support::sandbox_catalog();
-        let energy_id = catalog.document.ids.towers["energy_tower"];
+        let energy_id = catalog.rules.ids.towers["energy_tower"];
         let tower = catalog.config.towers.tower_type(energy_id).unwrap();
         let ticks = (0..=4)
             .map(|level| tower.loss_ticks(level).unwrap())

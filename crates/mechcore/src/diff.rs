@@ -168,7 +168,7 @@ pub(crate) fn compare(
     engine: Option<&Arc<MechEngine>>,
 ) -> Result<(bool, serde_json::Value), String> {
     let open = |path: &Path| match engine {
-        Some(engine) => McfrReader::open_with(path, engine.catalog()),
+        Some(engine) => McfrReader::open_with(path, engine.rules()),
         None => McfrReader::open_self_contained(path),
     };
     let left = open(left_path).map_err(|error| error.to_string())?;

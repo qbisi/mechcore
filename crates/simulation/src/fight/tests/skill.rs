@@ -2,9 +2,7 @@ use super::*;
 
 #[test]
 fn has_body_attack_replacement_outside_range_exits_through_one_idle_tick() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -38,9 +36,7 @@ fn has_body_attack_replacement_outside_range_exits_through_one_idle_tick() {
 
 #[test]
 fn a_quick_switch_check_takes_the_unit_in_its_attack_area() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -126,9 +122,7 @@ fn a_quick_switch_check_takes_the_unit_in_its_attack_area() {
 
 #[test]
 fn has_body_attack_replacement_outside_weapon_angle_exits_through_idle() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -154,9 +148,7 @@ fn has_body_attack_replacement_outside_weapon_angle_exits_through_idle() {
 
 #[test]
 fn entering_attack_defers_weapon_tracking_until_the_next_tick() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -187,9 +179,7 @@ fn entering_attack_defers_weapon_tracking_until_the_next_tick() {
 
 #[test]
 fn completed_bodyless_melee_attack_uses_one_idle_tick_before_reapproach() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -222,9 +212,7 @@ fn completed_bodyless_melee_attack_uses_one_idle_tick_before_reapproach() {
 
 #[test]
 fn completed_bodyless_melee_attack_uses_idle_before_an_out_of_angle_reentry() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -258,9 +246,7 @@ fn completed_bodyless_melee_attack_uses_idle_before_an_out_of_angle_reentry() {
 
 #[test]
 fn allied_kill_during_backswing_retains_the_dead_target_until_finish() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -349,9 +335,7 @@ fn allied_kill_during_backswing_retains_the_dead_target_until_finish() {
 
 #[test]
 fn final_same_tick_allied_kill_retains_the_dead_backswing_target() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -380,9 +364,7 @@ fn final_same_tick_allied_kill_retains_the_dead_backswing_target() {
 
 #[test]
 fn later_final_enemy_death_does_not_clear_an_own_kill_backswing_target() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -418,9 +400,7 @@ fn later_final_enemy_death_does_not_clear_an_own_kill_backswing_target() {
 
 #[test]
 fn bodyless_attack_defers_a_dead_target_replacement_outside_attack_area() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -458,9 +438,7 @@ fn bodyless_attack_defers_a_dead_target_replacement_outside_attack_area() {
 
 #[test]
 fn bodyless_in_range_turn_barrier_preserves_attack_timing() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -495,9 +473,7 @@ fn bodyless_in_range_turn_barrier_preserves_attack_timing() {
 
 #[test]
 fn bodyless_projectile_idle_entry_holds_for_turning() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -519,9 +495,7 @@ fn bodyless_projectile_idle_entry_holds_for_turning() {
 
 #[test]
 fn bodyless_quick_switch_replaces_a_dead_target_immediately_in_range() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -574,9 +548,7 @@ fn bodyless_quick_switch_replaces_a_dead_target_immediately_in_range() {
 
 #[test]
 fn bodyless_non_quick_switch_defers_an_in_range_dead_target_replacement() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -608,9 +580,7 @@ fn bodyless_non_quick_switch_defers_an_in_range_dead_target_replacement() {
 
 #[test]
 fn bodyless_melee_attack_motion_exits_through_idle_when_target_leaves_range() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -643,9 +613,7 @@ fn bodyless_melee_attack_motion_exits_through_idle_when_target_leaves_range() {
 
 #[test]
 fn bodyless_projectile_attack_motion_exits_through_idle_when_target_leaves_range() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -679,9 +647,7 @@ fn bodyless_projectile_attack_motion_exits_through_idle_when_target_leaves_range
 
 #[test]
 fn bodyless_melee_retains_target_while_motion_attack_is_held() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -707,9 +673,7 @@ fn bodyless_melee_retains_target_while_motion_attack_is_held() {
 
 #[test]
 fn rejected_bodyless_melee_active_attack_reopens_idle_search_before_release() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -743,9 +707,7 @@ fn rejected_bodyless_melee_active_attack_reopens_idle_search_before_release() {
 
 #[test]
 fn bodyless_attack_cancels_a_pending_attack_when_an_ally_kills_its_target() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -794,9 +756,7 @@ fn bodyless_attack_cancels_a_pending_attack_when_an_ally_kills_its_target() {
 
 #[test]
 fn laser_own_kill_retains_then_clears_the_dead_target() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -842,9 +802,7 @@ fn laser_own_kill_retains_then_clears_the_dead_target() {
 
 #[test]
 fn laser_own_kill_skips_the_same_tick_bodyless_rotation() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -875,9 +833,7 @@ fn laser_own_kill_skips_the_same_tick_bodyless_rotation() {
 
 #[test]
 fn a_quick_switch_before_a_blow_takes_the_next_unit_in_its_attack_area() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -910,9 +866,7 @@ fn a_quick_switch_before_a_blow_takes_the_next_unit_in_its_attack_area() {
 
 #[test]
 fn reviewed_direct_kill_keeps_then_clears_the_mech_lock_target_state() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -966,9 +920,7 @@ fn reviewed_direct_kill_keeps_then_clears_the_mech_lock_target_state() {
 
 #[test]
 fn rhino_attack_angle_requires_every_weapon_and_accepts_the_boundary() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let config = SimulationConfig::load().unwrap();
     let rules = config.units.get("rhino").unwrap().clone();
     let mut actor = Actor::new(
@@ -1002,9 +954,7 @@ fn rhino_attack_angle_requires_every_weapon_and_accepts_the_boundary() {
 
 #[test]
 fn a_target_on_the_owners_own_position_is_in_every_attack_angle() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     // Angle calculation treats two equal positions as angle 0.
     assert!(Facing::Root(180_i64 << 32).faces_offset(0, 0, 20_000));
     assert!(Facing::Weapons(&[90_i64 << 32, 270_i64 << 32]).faces_offset(0, 0, 20_000));
@@ -1013,9 +963,7 @@ fn a_target_on_the_owners_own_position_is_in_every_attack_angle() {
 
 #[test]
 fn rhino_backswing_remains_active_through_its_ninth_wait_update() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let layout = CompiledLayout::of_units(
         1,
         vec![
@@ -1058,9 +1006,7 @@ fn rhino_backswing_remains_active_through_its_ninth_wait_update() {
 
 #[test]
 fn magazine_reload_preserves_lock_refills_and_records_reloading_state() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let catalog = crate::SimulationCatalog::test_mechabellum();
     let original = mechcore_document::parse_yaml(
         br"kind: layout

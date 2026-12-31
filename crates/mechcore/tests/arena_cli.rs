@@ -234,9 +234,7 @@ fn play(dir: &Path, args: &[&str]) -> Output {
 
 #[test]
 fn parallel_trials_match_the_recording_and_leave_both_openings_unchanged() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let dir = fixture();
     let dir = dir.path();
     fs::write(dir.join("limits.json"), "[null, 1]").unwrap();
@@ -381,9 +379,7 @@ fn assert_bot_wire_logs(dir: &Path, full_log: &[Value]) {
 
 #[test]
 fn deadline_and_illegal_deploy_adjudicate_as_concede() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     for (flag, expect_illegal_in_log) in [("stall", false), ("illegal", true)] {
         let dir = fixture();
         fs::write(dir.path().join("clock-test"), "").unwrap();
@@ -419,9 +415,7 @@ fn deadline_and_illegal_deploy_adjudicate_as_concede() {
 
 #[test]
 fn opening_illegal_or_timeout_fails_with_exit_5() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let dir = fixture();
     let bad_open = r#"import json, sys
 for line in sys.stdin:
@@ -443,9 +437,7 @@ for line in sys.stdin:
 fn load_reopens_only_the_selected_round_and_uses_the_new_bot_names() {
     use mechcore_document::r#match::{Action, Winner};
     let mode = mechcore_engine::StandardMode::test_mechabellum();
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
 
     let original = fixture();
     fs::write(original.path().join("clock-test"), "").unwrap();
@@ -541,9 +533,7 @@ fn load_reopens_only_the_selected_round_and_uses_the_new_bot_names() {
 
 #[test]
 fn bot_exit_fails_with_empty_match_output() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let dir = fixture();
     let output = play(
         dir.path(),
@@ -561,9 +551,7 @@ fn bot_exit_fails_with_empty_match_output() {
 
 #[test]
 fn log_retains_the_last_failed_exchange() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let dir = fixture();
     fs::write(
         dir.path().join("broken.py"),
@@ -603,9 +591,7 @@ fn log_retains_the_last_failed_exchange() {
 
 #[test]
 fn reference_bots_complete_verified_match_without_pyyaml() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let dir = fixture();
     let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/arena");
     let blue_cmd = format!(
@@ -645,9 +631,7 @@ fn reference_bots_complete_verified_match_without_pyyaml() {
 
 #[test]
 fn arena_new_supports_max_round_and_base_core_overrides() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let dir = fixture();
     let stdout = success(cli(
         dir.path(),
@@ -732,9 +716,7 @@ while True:
 #[test]
 fn arena_default_loadout_completeness_and_disabled_reinforcements() {
     use mechcore_document::{catalog, r#match::Source};
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("pass_bot.py"), PASS_BOT).unwrap();
     let stdout = success(cli(
@@ -807,9 +789,7 @@ fn arena_default_loadout_completeness_and_disabled_reinforcements() {
 
 #[test]
 fn arena_settles_centurion_technologies_and_reinforcement_checkpoints() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let dir = TempDir::new().unwrap();
     let bot = r#"import json
 while True:
@@ -919,9 +899,7 @@ fn assert_centurion_checkpoint(stdout: &[u8]) {
 
 #[test]
 fn arena_load_handles_captured_suffixes_missing_rounds_and_terminal_states() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("pass_bot.py"), PASS_BOT).unwrap();
     let full = success(cli(

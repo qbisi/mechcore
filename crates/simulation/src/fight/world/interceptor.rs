@@ -940,7 +940,7 @@ sides:
     units: [{name: guardian, index: 0, position: {x: 0, y: -150}}]
     contraptions: [{name: missile, index: 0, position: {x: 0, y: -10}}]
 ";
-        let parsed = catalog.document.parse_layout_yaml(yaml).unwrap();
+        let parsed = mechcore_document::parse_layout_yaml_with(&catalog.rules, yaml).unwrap();
         let (_, compiled) = crate::layout::compile_deployment(parsed, &catalog, false).unwrap();
         let mut sim = Simulation::new_unprepared_with_catalog(&compiled, &catalog, 42).unwrap();
         sim.prepare_and_enter_fight().unwrap();

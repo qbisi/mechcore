@@ -157,8 +157,8 @@ fn read(path: &Path) -> Result<(Kind, Vec<u8>), String> {
 }
 
 fn verify_layout(engine: &Arc<MechEngine>, path: &Path, bytes: &[u8]) -> Result<Report, String> {
-    let layout = engine.catalog().parse_layout_yaml(bytes)?;
-    let plan = engine.catalog().compile_layout(layout)?;
+    let layout = mechcore_document::parse_layout_yaml_with(engine.rules(), bytes)?;
+    let plan = mechcore_document::compile_layout_with(engine.rules(), layout)?;
     Ok(Report {
         schema: SCHEMA,
         valid: true,
@@ -218,7 +218,7 @@ fn verify_recording(engine: &Arc<MechEngine>, path: &Path) -> Result<Report, Str
 /// hash that differs says the trajectories part and not where: the recording
 /// the document was read from answers that under `verify <mcfr>`.
 fn verify_fight(engine: &Arc<MechEngine>, path: &Path, bytes: &[u8]) -> Result<Report, String> {
-    let document = engine.catalog().parse_fight_yaml(bytes)?.normalized();
+    let document = mechcore_document::parse_fight_yaml_with(engine.rules(), bytes)?.normalized();
     let report = |error: Option<String>, differences: Vec<FightDifference>| Report {
         schema: SCHEMA,
         valid: error.is_none(),
@@ -370,7 +370,8 @@ fn candidate(
     if kind != Kind::Fight {
         return Err("--candidate requires a fight document".into());
     }
-    let mut document = engine.catalog().parse_fight_yaml(&bytes)?.normalized();
+    let mut document =
+        mechcore_document::parse_fight_yaml_with(engine.rules(), &bytes)?.normalized();
     if document.source != mechcore_document::fight::Source::Game {
         return Err("--candidate requires source: game".into());
     }
@@ -405,10 +406,7 @@ fn candidate(
         let yaml = engine.scope(|| {
             mechcore_document::fight::render_preserving_header(&bytes, recorded.clone(), format)
         })?;
-        if engine
-            .catalog()
-            .parse_fight_yaml(yaml.as_bytes())?
-            .normalized()
+        if mechcore_document::parse_fight_yaml_with(engine.rules(), yaml.as_bytes())?.normalized()
             != recorded
         {
             return Err("the candidate changed when written as YAML".into());
@@ -645,7 +643,7 @@ fn checked_pair(
         }
         let mut embedded = reader.layout().clone();
         let mut expected = layout.clone();
-        let default_map = engine.catalog().default_physical_map().to_owned();
+        let default_map = engine.rules().default_physical_map().to_owned();
         for layout in [&mut embedded, &mut expected] {
             layout.map.get_or_insert_with(|| default_map.clone());
         }
@@ -731,7 +729,7 @@ fn execute(engine: &Arc<MechEngine>, job: Job) -> Result<Value, PairError> {
             simulator,
         } => {
             if let (Kind::Layout, bytes) = read(&input)? {
-                let layout = engine.catalog().parse_layout_yaml(&bytes)?;
+                let layout = mechcore_document::parse_layout_yaml_with(engine.rules(), &bytes)?;
                 checked_pair(engine, &layout, &game, &simulator)?;
                 return Ok(serde_json::json!({"valid":true,"kind":"layout","differences":[]}));
             }

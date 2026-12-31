@@ -32,9 +32,11 @@ contracts.
 
 ## Boundaries
 
-- **Facade-driven execution**: combat simulation, document compilation, and
-  non-combat rules route through `mechcore-engine` rather than duplicating
-  kernel logic in CLI handlers.
+- **Facade-driven execution**: combat simulation, match policy, match
+  migration, coverage, and pack validation/bundling route through
+  `mechcore-engine`, while pure format/diff helpers and MCFR querying use
+  `mechcore-document` and `mechcore-mcfr` directly without duplicating kernel
+  logic in CLI handlers.
 - **Explicit runtime `ModPack` loading**: rule data is loaded at runtime from a
   configured `ModPack` (and optional overlays); the binary embeds no commercial
   game data, no repository version pin, and no live-game adapter or

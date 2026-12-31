@@ -150,7 +150,7 @@
 
 ## 核心事实与非哈希扩展事件边界
 
-- **逐帧编码保持紧凑**：`WorldSnapshot` 与 `TransitionEvents` 在帧流中维持 Q32.32 定点数与紧凑整型编码，确保高频仿真、外部实时录制与 Parquet 归档均无字符串膨胀；整型编码到 `ModPack` 语义键的解析统一由 `Identities` 与当前加载的 `CompiledCatalog` 完成。
+- **逐帧编码保持紧凑**：`WorldSnapshot` 与 `TransitionEvents` 在帧流中维持 Q32.32 定点数与紧凑整型编码，确保高频仿真、外部实时录制与 Parquet 归档均无字符串膨胀；整型编码到 `ModPack` 语义键的解析统一由 `Identities` 与当前加载的 `CompiledRules` 完成。
 - **非哈希扩展观测事件**：凡不满足 [`mcfr.md#入哈希准入条件`](mcfr.md#入哈希准入条件)（例如仅服务于回放视觉几何或声明式自定义状态机呈现的瞬时事件），不得改动 `hashed-content.txt` 所锁定的哈希域；当上游生产者未产生此类可选扩展事件时，下游消费者必须合法接受该流并按各自契约降级或忽略。
 
 ---

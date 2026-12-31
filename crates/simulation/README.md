@@ -18,9 +18,10 @@ deterministic core kernel, and extensible combat subsystems:
 
 - **Pre-battle preparation & compilation** (`compiled_catalog`, `rules`, `data`,
   `layout/`, `modifier/{mod,effects,tests}`): compiles read-only
-  world/entity/structure/map specs from `CompiledCatalog`, translates neutral
-  `effects[]` and `UnitFilter` declarations into source-tagged three-channel
-  stat overlays, and validates layouts fail-closed.
+  world/entity/structure/map specs from shared `Arc<CompiledRules>`, translates
+  neutral `effects[]` and `UnitFilter` declarations into source-tagged
+  three-channel stat overlays, and validates layouts fail-closed via
+  `mechcore-document`.
 - **Simulation orchestration & tick pipeline** (`fight/{mod,step}`): core
   `Simulation` / `Actor` / `ActorMap` state and battle-start assembly (`mod`),
   plus the ten-stage deterministic tick loop, event ordering, fight-ending

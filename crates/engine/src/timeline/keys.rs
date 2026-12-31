@@ -1,10 +1,10 @@
-//! Deterministic `CompiledCatalog` ID-to-semantic-key resolution helpers for
+//! Deterministic `CompiledRules` ID-to-semantic-key resolution helpers for
 //! `Timeline` v3 (`docs/spec/engine/timeline.md`).
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
-use mechcore_document::CompiledCatalog;
+use mechcore_document::CompiledRules;
 use mechcore_frame::{BuffDataKind, BuffDataRef};
 use mechcore_modpack::behaviors::{BehaviorOwnerKey, CompiledBehaviorAction};
 use mechcore_modpack::pack_rules::{
@@ -15,7 +15,7 @@ use mechcore_modpack::pack_rules::{
 /// `unit_kind`'s technology table when provided.
 #[must_use]
 pub(crate) fn technology_key<'a>(
-    catalog: &'a CompiledCatalog,
+    catalog: &'a CompiledRules,
     unit_kind: Option<&str>,
     id: i32,
 ) -> Option<&'a str> {
@@ -37,7 +37,7 @@ pub(crate) fn technology_key<'a>(
 /// key.
 #[must_use]
 pub(crate) fn production_source_key(
-    catalog: &CompiledCatalog,
+    catalog: &CompiledRules,
     unit_kind: &str,
     source_id: i32,
 ) -> String {
@@ -79,7 +79,7 @@ fn insert_unique_key(map: &mut HashMap<u32, Option<String>>, id: u32, key: &str)
 }
 
 fn register_effect_buffs(
-    catalog: &CompiledCatalog,
+    catalog: &CompiledRules,
     by_buff_id: &mut HashMap<u32, Option<String>>,
     effects: &[Effect],
     semantic_key: &str,
@@ -146,7 +146,7 @@ pub(crate) struct BuffKeyTable {
 
 impl BuffKeyTable {
     #[must_use]
-    pub(crate) fn from_catalog(catalog: &CompiledCatalog) -> Self {
+    pub(crate) fn from_catalog(catalog: &CompiledRules) -> Self {
         let rules = &catalog.rules;
         let mut by_buff_id = HashMap::new();
         let mut by_tech_id = HashMap::new();
@@ -284,8 +284,9 @@ mod tests {
     use mechcore_modpack::NativeIds;
     use mechcore_modpack::skills::SkillSlotSpec;
 
-    fn build_buff_key_test_catalog() -> CompiledCatalog {
-        let base_catalog = CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
+    fn build_buff_key_test_catalog() -> Arc<CompiledRules> {
+        let base_catalog = mechcore_modpack::testing::sandbox_pack()
+            .try_compiled_rules()
             .expect("sandbox pack compiles");
         let mut rules = (*base_catalog.rules).clone();
 
@@ -349,7 +350,7 @@ mod tests {
             .or_default()
             .insert("double_burst".to_owned(), 2012);
 
-        CompiledCatalog::from_rules(Arc::new(rules), Some(&native_ids))
+        CompiledRules::from_rules(Arc::new(rules), Some(&native_ids))
             .expect("modified catalog compiles")
     }
 

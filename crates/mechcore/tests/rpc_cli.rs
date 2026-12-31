@@ -3,10 +3,10 @@
 
 mod support;
 
-use mechcore_document::CompiledCatalog;
+use mechcore_document::{CompiledRules, test_mechabellum_rules};
 
-fn mechabellum() -> &'static std::sync::Arc<CompiledCatalog> {
-    CompiledCatalog::test_mechabellum()
+fn mechabellum() -> &'static std::sync::Arc<CompiledRules> {
+    test_mechabellum_rules()
 }
 
 fn mechabellum_build() -> &'static str {

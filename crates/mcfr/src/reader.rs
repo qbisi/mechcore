@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, fs, path::Path, sync::Arc};
 
-use mechcore_document::CompiledCatalog;
+use mechcore_document::CompiledRules;
 
 use crate::{
     DurableContext, Error, FrameSink, Hashes, Identities, Meta, Producer, Result, TickSlice,
@@ -27,13 +27,13 @@ pub struct Published {
 
 impl McfrReader {
     /// Opens an MCFR and validates its ZIP64/Parquet structure and metadata
-    /// against an explicit [`CompiledCatalog`].
+    /// against an explicit [`CompiledRules`].
     ///
     /// # Errors
     ///
     /// Returns an error for I/O failures, unsupported formats, malformed metadata, or invalid
     /// Parquet tracks.
-    pub fn open_with(path: impl AsRef<Path>, catalog: &Arc<CompiledCatalog>) -> Result<Self> {
+    pub fn open_with(path: impl AsRef<Path>, catalog: &Arc<CompiledRules>) -> Result<Self> {
         let path = path.as_ref();
         let file_size_bytes = fs::metadata(path)?.len();
         let storage = StorageReader::open_with(path, catalog)?;
@@ -54,7 +54,7 @@ impl McfrReader {
     }
 
     /// Opens a self-contained MCFR without consulting any active
-    /// [`CompiledCatalog`], validating container structure, hashes, and
+    /// [`CompiledRules`], validating container structure, hashes, and
     /// cross-table identities independently of any loaded pack.
     ///
     /// # Errors
@@ -91,7 +91,7 @@ impl McfrReader {
     /// Returns an error for I/O failures, unsupported formats, malformed metadata, or invalid
     /// Parquet tracks.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+        let catalog = mechcore_document::active_rules().map_err(Error::invalid)?;
         Self::open_with(path, &catalog)
     }
 

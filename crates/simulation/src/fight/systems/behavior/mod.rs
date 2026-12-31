@@ -2481,18 +2481,16 @@ impl Simulation {
             RuleSourceKind::Technology => {
                 let unit_type = self.actors.get(&unit_id)?.rules.unit_type_id;
                 let uid = i32::try_from(unit_type).ok()?;
-                self.document
+                self.rules
                     .technology_key(uid, inst.source_id)
                     .map(str::to_owned)
             }
-            RuleSourceKind::Equipment => self
-                .document
-                .equipment_key(inst.source_id)
-                .map(str::to_owned),
-            RuleSourceKind::Specialist if inst.source_id != 0 => self
-                .document
-                .specialist_key(inst.source_id)
-                .map(str::to_owned),
+            RuleSourceKind::Equipment => {
+                self.rules.equipment_key(inst.source_id).map(str::to_owned)
+            }
+            RuleSourceKind::Specialist if inst.source_id != 0 => {
+                self.rules.specialist_key(inst.source_id).map(str::to_owned)
+            }
             RuleSourceKind::Specialist => None,
         }
     }

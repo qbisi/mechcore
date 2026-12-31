@@ -137,10 +137,7 @@ fn rebirth_sort_follow_point_extension_and_short_cost_time_refusal() {
         .red("guardian", 0, -150)
         .to_yaml();
     let err = prepare(
-        catalog
-            .document
-            .parse_layout_yaml(bad_yaml.as_bytes())
-            .unwrap(),
+        mechcore_document::parse_layout_yaml_with(&catalog.rules, bad_yaml.as_bytes()).unwrap(),
         &catalog,
     )
     .unwrap_err()

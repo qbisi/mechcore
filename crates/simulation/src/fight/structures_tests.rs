@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use mechcore_document::CompiledCatalog;
+use mechcore_modpack::CompiledRules;
 use mechcore_modpack::pack_rules::{StructureSpec, TowerDestroyedBuffSpec, TowerLevelSpec};
 use mechcore_modpack::testing::sandbox_builder;
 
@@ -82,8 +82,8 @@ fn heterogeneous_sim_catalog(distinct_divides: bool) -> SimulationCatalog {
             amplify_damage_rate: 0.5,
         };
     }
-    let doc = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
-    SimulationCatalog::from_document(doc).unwrap()
+    let doc = CompiledRules::from_rules(Arc::new(rules), None).unwrap();
+    SimulationCatalog::from_compiled_rules(doc).unwrap()
 }
 
 #[test]
@@ -103,7 +103,7 @@ structure_levels:
   south_research: 2
   north_research: 1
 ";
-    let parsed = sim_cat.document.parse_layout_yaml(yaml).unwrap();
+    let parsed = mechcore_document::parse_layout_yaml_with(&sim_cat.rules, yaml).unwrap();
     let (_, compiled, _) = prepare(parsed, &sim_cat).unwrap();
     let mut sim = Simulation::new_unprepared_with_catalog(&compiled, &sim_cat, 11).unwrap();
     sim.prepare_and_enter_fight().unwrap();
@@ -135,7 +135,7 @@ structure_levels:
     sim.lose_tower(blue_research_id).unwrap();
 
     let blue_unit = sim.actors.values().find(|a| a.placement.team == 0).unwrap();
-    let expected_buff = sim_cat.document.buff_id("energy_loss_lv1").unwrap();
+    let expected_buff = sim_cat.rules.buff_id("energy_loss_lv1").unwrap();
     assert_eq!(blue_unit.buffs.len(), 1);
     assert_eq!(blue_unit.buffs[0].buff_id, expected_buff);
     assert_eq!(blue_unit.buffs[0].duration, 70);
@@ -158,7 +158,7 @@ structure_levels:
   south_energy: 1
   south_research: 2
 ";
-    let parsed = sim_cat.document.parse_layout_yaml(yaml).unwrap();
+    let parsed = mechcore_document::parse_layout_yaml_with(&sim_cat.rules, yaml).unwrap();
     let (_, compiled, _) = prepare(parsed, &sim_cat).unwrap();
     let mut sim = Simulation::new_unprepared_with_catalog(&compiled, &sim_cat, 13).unwrap();
     sim.prepare_and_enter_fight().unwrap();

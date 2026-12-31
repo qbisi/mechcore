@@ -1,4 +1,4 @@
-//! Compiled simulation rules derived from a `ModPack` v2 [`CompiledCatalog`].
+//! Compiled simulation rules derived from a `ModPack` v2 [`CompiledRules`].
 //!
 //! Converts human-readable SI rule values (metres, seconds, degrees, decimals)
 //! into the deterministic integer/Q32.32 representations consumed by the combat
@@ -7,8 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use mechcore_document::CompiledCatalog;
 use mechcore_frame::Visibility;
+use mechcore_modpack::CompiledRules;
 use mechcore_modpack::{fixed::Q32_ONE, pack_rules as pr, skills as sk};
 
 use crate::{Error, Result};
@@ -1119,7 +1119,7 @@ pub(crate) struct SuperDeploymentConfig {
 }
 
 impl SuperDeploymentConfig {
-    fn from_document(doc: &CompiledCatalog) -> Result<Self> {
+    fn from_rules(doc: &CompiledRules) -> Result<Self> {
         let spec = doc.rules.world.super_deployment;
         let travel_time_q32 = pr::decimal_to_q32_trunc(spec.travel_time).map_err(Error::new)?;
         let life_rate_q32 = pr::decimal_to_q32_trunc(spec.life_rate).map_err(Error::new)?;
@@ -1150,7 +1150,7 @@ pub(crate) struct GroundFireConfig {
 }
 
 impl GroundFireConfig {
-    fn from_document(doc: &CompiledCatalog) -> Result<Self> {
+    fn from_rules(doc: &CompiledRules) -> Result<Self> {
         let spec = doc.rules.world.ground_fire;
         if spec.damage <= 0 {
             return Err(Error::new("world.ground_fire.damage must be positive"));
@@ -1235,7 +1235,7 @@ pub(crate) struct ExtraSkillConfig {
 /// scheduling, topology, policy, or delivery outside the active simulator stage.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn compile_extra_skill_slot(
-    doc: &CompiledCatalog,
+    doc: &CompiledRules,
     unit_slug: &str,
     slot_id: &str,
     slot: &sk::SkillSlotSpec,
@@ -1367,7 +1367,7 @@ pub(crate) fn compile_extra_skill_slot(
 fn compile_skill_terrain(
     spec: &sk::SpawnTerrainEffect,
     default_splash: f64,
-    doc: &CompiledCatalog,
+    doc: &CompiledRules,
 ) -> std::result::Result<CompiledSkillTerrain, String> {
     let terrain = spec.to_terrain_spec(default_splash, "spawn_terrain")?;
     let buff = terrain
@@ -1496,15 +1496,15 @@ pub(crate) struct BuildingPosition {
 }
 
 impl SimulationConfig {
-    pub(crate) fn from_document(doc: &CompiledCatalog) -> Result<Self> {
-        let towers = TowersConfig::from_document(doc)?;
-        let maps = MapsConfig::from_document(doc)?;
-        let units = UnitConfigs::from_document(doc)?;
-        let structures = crate::layout::StructureConfigs::from_document(doc)?;
-        let contraptions = crate::layout::ContraptionConfigs::from_document(doc)?;
-        let tactics = crate::layout::PowerConfigs::from_document(doc)?;
-        let super_deployment = SuperDeploymentConfig::from_document(doc)?;
-        let ground_fire = GroundFireConfig::from_document(doc)?;
+    pub(crate) fn from_rules(doc: &CompiledRules) -> Result<Self> {
+        let towers = TowersConfig::from_rules(doc)?;
+        let maps = MapsConfig::from_rules(doc)?;
+        let units = UnitConfigs::from_rules(doc)?;
+        let structures = crate::layout::StructureConfigs::from_rules(doc)?;
+        let contraptions = crate::layout::ContraptionConfigs::from_rules(doc)?;
+        let tactics = crate::layout::PowerConfigs::from_rules(doc)?;
+        let super_deployment = SuperDeploymentConfig::from_rules(doc)?;
+        let ground_fire = GroundFireConfig::from_rules(doc)?;
         Ok(Self {
             game_build: doc.build.clone(),
             units,
@@ -1520,12 +1520,12 @@ impl SimulationConfig {
 
     #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn load() -> Result<Self> {
-        Self::from_document(CompiledCatalog::test_mechabellum())
+        Self::from_rules(mechcore_document::test_mechabellum_rules())
     }
 }
 
 impl TowersConfig {
-    fn from_document(doc: &CompiledCatalog) -> Result<Self> {
+    fn from_rules(doc: &CompiledRules) -> Result<Self> {
         let rules = &doc.rules;
         let ids = &doc.ids;
         let mut types = BTreeMap::new();
@@ -1634,7 +1634,7 @@ impl TowersConfig {
 }
 
 impl MapsConfig {
-    fn from_document(doc: &CompiledCatalog) -> Result<Self> {
+    fn from_rules(doc: &CompiledRules) -> Result<Self> {
         let rules = &doc.rules;
         let ids = &doc.ids;
         let mut maps = BTreeMap::new();
@@ -1782,7 +1782,7 @@ impl BuildingConfig {
 }
 
 impl UnitConfigs {
-    pub(crate) fn from_document(doc: &CompiledCatalog) -> Result<Self> {
+    pub(crate) fn from_rules(doc: &CompiledRules) -> Result<Self> {
         let mut isolated_channels = BTreeSet::new();
         for name in doc.rules.units.keys() {
             if let Some(machine) = doc.resolved_unit_locomotion(name) {
@@ -2398,7 +2398,7 @@ fn quantize_u64(value: f64, scale: f64) -> u64 {
 
 #[allow(clippy::cast_possible_truncation)]
 fn unit_config_from_document(
-    doc: &CompiledCatalog,
+    doc: &CompiledRules,
     type_name: &str,
     src: &pr::UnitSpec,
     isolated_rvo_layers: &BTreeMap<&str, i32>,
@@ -2496,7 +2496,7 @@ fn unit_config_from_document(
 
 #[allow(clippy::too_many_lines, clippy::cast_possible_truncation)]
 pub(crate) fn attack_config_from_slot_and_skill(
-    doc: &CompiledCatalog,
+    doc: &CompiledRules,
     unit_slug: &str,
     extra_slot_id: Option<(&str, Option<i32>)>,
     slot: &sk::SkillSlotSpec,
@@ -2831,12 +2831,14 @@ mod tests {
         assert_eq!(sniper.attack.interval_offset_time_units(), 800);
         assert!(sniper.has_body);
         assert!(!config.units.get("brawler").unwrap().has_body);
-        let default_map = sandbox_catalog().document.default_physical_map();
-        let slot_teams = sandbox_catalog()
-            .document
-            .resolve_1v1_map_by_slug(default_map, None)
-            .unwrap()
-            .slot_teams();
+        let default_map = sandbox_catalog().rules.default_physical_map();
+        let slot_teams = mechcore_document::territory::resolve_1v1_physical(
+            &sandbox_catalog().rules,
+            Some(default_map),
+            None,
+        )
+        .unwrap()
+        .slot_teams();
         let towers = config
             .maps
             .towers_for_slots(default_map, &slot_teams)
@@ -2989,7 +2991,7 @@ mod tests {
 
     #[test]
     fn weapon_arc_distinguishes_free_rotation_from_zero_lock() {
-        let catalog = &sandbox_catalog().document;
+        let catalog = &sandbox_catalog().rules;
         let mut slot = catalog
             .rules
             .units

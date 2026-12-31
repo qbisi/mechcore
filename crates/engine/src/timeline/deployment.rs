@@ -2,7 +2,7 @@
 //! layout. Their presentation is independent of the damage or terrain.
 
 use mechcore_document::compiled_catalog::SkillPresentationGeometry;
-use mechcore_document::{BattleSkillEntry, CompiledCatalog, Layout};
+use mechcore_document::{BattleSkillEntry, CompiledRules, Layout};
 use serde::Serialize;
 
 use super::{centimetres, scaled};
@@ -55,7 +55,7 @@ pub struct Deployment {
 }
 
 pub(crate) fn deployments_with(
-    catalog: &CompiledCatalog,
+    catalog: &CompiledRules,
     layout: Option<&Layout>,
 ) -> Vec<Deployment> {
     let Some(layout) = layout else {
@@ -114,13 +114,11 @@ pub(crate) fn deployments_with(
 #[cfg(test)]
 #[cfg(feature = "mechabellum-tests")]
 mod tests {
-    use super::{CompiledCatalog, DeploymentGeometry, deployments_with};
+    use super::{DeploymentGeometry, deployments_with};
 
     fn parse_and_deployments(yaml: &[u8]) -> Vec<super::Deployment> {
-        let catalog = CompiledCatalog::test_mechabellum();
-        let layout = CompiledCatalog::scope(catalog, || {
-            mechcore_document::parse_embedded_yaml(yaml).unwrap()
-        });
+        let catalog = mechcore_document::test_mechabellum_rules();
+        let layout = mechcore_document::parse_embedded_layout_yaml_with(catalog, yaml).unwrap();
         deployments_with(catalog, Some(&layout))
     }
 

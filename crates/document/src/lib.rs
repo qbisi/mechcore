@@ -44,15 +44,19 @@ pub use catalog::{
 pub use compile::{
     BattleSkill, Placement, Plan, SidePlan, StandingOil, StandingShield, compile, compile_layout,
 };
+#[cfg(feature = "mechabellum-tests")]
+pub use compiled_catalog::test_mechabellum_rules;
 pub use compiled_catalog::{
-    CompiledCatalog, CompiledSideModifier, OilTacticSpec, UnitTimelineProfile, active_mode_refs,
-    active_rules, canonical_fight_yaml_with, canonical_layout_json_with,
-    canonical_layout_yaml_with, catalog_json, catalog_json_with, compile_layout_value_with,
-    compile_layout_with, compile_placement_layout_with, fight_to_json_value_with,
-    parse_embedded_layout_yaml_with, parse_fight_yaml_with, parse_layout_json_with,
-    parse_layout_yaml_with, require_current_build, scope_document, scope_rules,
-    validate_fight_with, version,
+    CompiledSideModifier, OilTacticSpec, UnitTimelineProfile, active_mode_refs, active_rules,
+    canonical_fight_yaml_with, canonical_layout_json_with, canonical_layout_yaml_with,
+    catalog_json, catalog_json_with, compile_layout_value_with, compile_layout_with,
+    compile_placement_layout_with, fight_to_json_value_with, migrate_fight_layout_with,
+    migrate_layout_with_report_with, parse_embedded_layout_yaml_with, parse_fight_yaml_with,
+    parse_layout_json_with, parse_layout_yaml_with, require_current_build, scope_document,
+    scope_rules, validate_fight_with, version,
 };
+#[cfg(any(test, feature = "mechabellum-tests"))]
+pub use compiled_catalog::{TestScopeGuard, enter_rules_scope};
 pub use fight::{
     ConstructionOutcome, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome,
     InterceptorOutcomeStats, MissileOutcome, MissileOutcomeStats, MissileStatus, MissileTarget,
@@ -130,8 +134,7 @@ mod tests {
 
     #[test]
     fn a_document_of_another_kind_is_rejected_as_that_kind() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let state = br"
 kind: state
 round: 1
@@ -174,8 +177,7 @@ sides:
 
     #[test]
     fn a_document_of_another_build_is_refused() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let foreign = br"
 kind: layout
 game_build: 0.0.0.0.1
@@ -207,14 +209,13 @@ sides:
 ";
         assert_eq!(
             parse_embedded_yaml(silent).unwrap().game_build,
-            crate::CompiledCatalog::test_mechabellum().build.as_str()
+            crate::test_mechabellum_rules().build.as_str()
         );
     }
 
     #[test]
     fn requires_a_positive_round() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let missing = compile(&json!({
             "kind": "layout",
             "sides": {
@@ -257,8 +258,7 @@ sides:
     /// is every list item that carries one.
     #[test]
     fn every_coordinate_pair_is_written_on_one_line() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let layout: Layout = serde_json::from_value(json!({
             "kind": "layout",
             "round": 2,
@@ -302,8 +302,7 @@ sides:
 
     #[test]
     fn normalization_reaches_its_fixed_point_in_one_pass() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let denormalized: Layout = serde_json::from_value(json!({
             "kind": "layout",
             "round": 2,
@@ -394,8 +393,7 @@ sides:
 
     #[test]
     fn map_slug_is_optional_valid_and_preserved() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let mut value = json!({
             "kind": "layout",
             "round": 1,
@@ -420,8 +418,7 @@ sides:
 
     #[test]
     fn leaves_an_unspecified_seed_absent_and_rejects_the_zero_sentinel() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let layout = |seed| {
             let mut value = json!({
                 "kind": "layout",
@@ -448,8 +445,7 @@ sides:
 
     #[test]
     fn compiles_and_counts_valid_standing_oil() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let plan = compile(&layout_with_blue_oil(&json!([
             {"control_points": [{"x": -50, "y": 40}, {"x": 55, "y": 40}]},
             {"control_points": [{"x": -50, "y": 40}, {"x": 55, "y": 40}], "grid_rows": {"0": [], "1": vec![0x0fff_u32; 12]}}
@@ -469,8 +465,7 @@ sides:
 
     #[test]
     fn standing_oil_fields_and_grid_shape_are_fail_closed() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         // Only two skills leave anything standing, and any other is refused by
         // name.
         let mut fire = layout_with_blue_oil(&json!([
@@ -560,8 +555,7 @@ sides:
 
     #[test]
     fn compiles_formations_in_declaration_order() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let plan = compile(&json!({
             "kind": "layout",
             "round": 3,
@@ -593,8 +587,7 @@ sides:
 
     #[test]
     fn enforces_round_rules_for_ambush_units() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         // Standalone Layout accepts flank placements on any round and honors
         // `travelling` directly without consulting mode history.
         let layout = |round, travelling| {
@@ -616,8 +609,7 @@ sides:
 
     #[test]
     fn a_layout_omits_legacy_and_keeps_joined_sources() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let mut value = json!({
             "kind": "layout", "round": 2,
             "sides": {
@@ -640,8 +632,7 @@ sides:
 
     #[test]
     fn round_one_accepts_joined_and_legacy_units() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let mut layout = json!({
             "kind": "layout", "round": 1,
             "sides": {
@@ -658,8 +649,7 @@ sides:
 
     #[test]
     fn travelling_requires_an_ambush_position() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let main_error = compile(&json!({
             "kind": "layout",
             "round": 3,
@@ -676,8 +666,7 @@ sides:
 
     #[test]
     fn ambush_unit_footprint_must_fit_one_flank_region() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let error = compile(&json!({
             "kind": "layout",
             "round": 3,
@@ -694,8 +683,7 @@ sides:
 
     #[test]
     fn ambush_region_orientation_changes_the_effective_unit_footprint() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let plan = compile(&json!({
             "kind": "layout",
             "round": 3,
@@ -731,8 +719,7 @@ sides:
 
     #[test]
     fn compiles_unit_defaults_for_both_sides() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let plan = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -762,8 +749,7 @@ sides:
 
     #[test]
     fn compiles_stable_unit_indices_and_experience() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let plan = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -832,8 +818,7 @@ sides:
 
     #[test]
     fn compiles_one_equipment_for_a_unit() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let plan = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -857,8 +842,8 @@ sides:
     /// Mode (`SideState::check_board`) enforces the per-mode `equipment_slots` quota.
     #[test]
     fn a_second_equipment_needs_a_second_slot() {
-        let catalog = crate::CompiledCatalog::test_mechabellum();
-        let _scope = crate::CompiledCatalog::enter_scope(catalog);
+        let catalog = crate::test_mechabellum_rules();
+        let _scope = crate::enter_rules_scope(catalog);
         let layout = json!({
             "kind": "layout",
             "round": 1,
@@ -878,8 +863,7 @@ sides:
 
     #[test]
     fn constructions_reject_unit_only_fields() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -902,8 +886,7 @@ sides:
 
     #[test]
     fn rejects_an_equipment_name_the_build_does_not_carry() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -926,8 +909,7 @@ sides:
 
     #[test]
     fn validates_tech_ids() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let valid = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -1022,8 +1004,7 @@ sides:
 
     #[test]
     fn rejects_tower_levels_outside_the_runtime_catalog() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -1044,8 +1025,7 @@ sides:
 
     #[test]
     fn rejects_unknown_structure_level_instance() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -1063,8 +1043,7 @@ sides:
 
     #[test]
     fn compiles_red_tower_levels_from_document_to_native_order() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let plan = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -1086,8 +1065,7 @@ sides:
 
     #[test]
     fn rejects_an_energy_tower_skill_no_fight_can_see() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -1109,8 +1087,7 @@ sides:
 
     #[test]
     fn rejects_construction_types_in_formations() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -1133,8 +1110,7 @@ sides:
 
     #[test]
     fn requires_nonempty_formations_for_both_sides() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let missing = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -1164,8 +1140,7 @@ sides:
 
     #[test]
     fn rejects_positive_area_unit_overlap_but_allows_edge_contact() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let layout = |second_x| {
             json!({
                 "kind": "layout",
@@ -1191,8 +1166,7 @@ sides:
 
     #[test]
     fn rejects_fixture_whose_center_is_inside_but_footprint_crosses_boundary() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let value = yaml_fixture(include_str!(
             "../tests/fixtures/invalid-footprint-boundary.yaml"
         ));
@@ -1205,8 +1179,7 @@ sides:
 
     #[test]
     fn rejects_a_placement_on_a_tower_but_allows_edge_contact() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         // Measured against the game: `CheckAction` answers `RegionLimit` (16)
         // for the rejected positions and places the others.
         let layout = |blue: (i32, i32), red: (i32, i32)| {
@@ -1242,8 +1215,7 @@ sides:
 
     #[test]
     fn rejects_collision_fixture_and_names_both_units() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let value = yaml_fixture(include_str!(
             "../tests/fixtures/invalid-unit-collision.yaml"
         ));
@@ -1256,8 +1228,7 @@ sides:
 
     #[test]
     fn rejects_unit_construction_collision_and_names_both_placements() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let value = yaml_fixture(include_str!(
             "../tests/fixtures/invalid-unit-construction-collision.yaml"
         ));
@@ -1270,8 +1241,7 @@ sides:
 
     #[test]
     fn rejects_center_that_does_not_match_its_footprint_grid_class() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -1293,8 +1263,7 @@ sides:
 
     #[test]
     fn derives_center_grid_class_from_footprint_dimension() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         assert_eq!(grid_center_remainder(20), Some(0));
         assert_eq!(grid_center_remainder(40), Some(0));
         assert_eq!(grid_center_remainder(30), Some(5));
@@ -1305,8 +1274,7 @@ sides:
 
     #[test]
     fn formation_specs_cover_all_public_unit_footprints() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let groups: &[(&[&str], (i64, i64))] = &[
             (&["marksman", "arclight", "vortex"], (20, 20)),
             (
@@ -1359,8 +1327,7 @@ sides:
 
     #[test]
     fn construction_specs_cover_the_three_constructions() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         for (type_name, footprint) in [
             ("defensive_wall", (60, 10)),
             ("anti_armor_turret", (20, 20)),
@@ -1374,8 +1341,7 @@ sides:
 
     #[test]
     fn contraption_specs_cover_all_public_types() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         assert_eq!(
             resolve_contraption_type("interceptor").unwrap().footprint,
             Some((30, 30))
@@ -1393,8 +1359,7 @@ sides:
 
     #[test]
     fn battle_skill_reverse_catalog_matches_the_compiler_catalog() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         for id in [
             100_002, 200_001, 200_002, 200_003, 300_001, 300_003, 300_004, 300_005, 300_006,
             300_007, 300_016, 400_002, 500_002, 600_002, 800_001, 1_200_001, 1_200_002, 1_200_003,
@@ -1402,7 +1367,7 @@ sides:
         ] {
             let type_name = battle_skill_type_from_id(id).unwrap();
             // A layout's release and a match's panel name a skill alike.
-            let catalog = crate::CompiledCatalog::test_mechabellum();
+            let catalog = crate::test_mechabellum_rules();
             assert_eq!(catalog.power_key(id), Some(type_name.as_str()), "{id}");
             assert_eq!(
                 resolve_battle_skill_type(&type_name)
@@ -1425,8 +1390,7 @@ sides:
 
     #[test]
     fn compiles_interceptor_and_reuses_formation_collision_validation() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let layout = |interceptor_y| {
             json!({
                 "kind": "layout",
@@ -1461,8 +1425,7 @@ sides:
 
     #[test]
     fn shield_and_missile_skip_grid_and_collision_validation() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let plan = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -1500,8 +1463,8 @@ sides:
     /// A standing object preserves its skill name across YAML/JSON roundtrips.
     #[test]
     fn a_standing_object_names_its_skill_as_the_catalogue_does() {
-        let catalog = crate::CompiledCatalog::test_mechabellum();
-        let _scope = crate::CompiledCatalog::enter_scope(catalog);
+        let catalog = crate::test_mechabellum_rules();
+        let _scope = crate::enter_rules_scope(catalog);
         for (name, standing) in [
             (
                 "shield_airdrop",
@@ -1529,8 +1492,7 @@ sides:
 
     #[test]
     fn standing_shields_are_not_contraptions() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let mut value = json!({
             "kind": "layout",
             "round": 2,
@@ -1579,8 +1541,7 @@ sides:
 
     #[test]
     fn shield_requires_its_complete_edge_inside_the_own_side() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let layout = |x, y| {
             json!({
                 "kind": "layout",
@@ -1609,8 +1570,7 @@ sides:
 
     #[test]
     fn missile_requires_only_its_center_inside_the_own_side() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let layout = |x, y| {
             json!({
                 "kind": "layout",
@@ -1639,8 +1599,7 @@ sides:
 
     #[test]
     fn compiles_all_three_construction_types_in_document_order() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let plan = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -1687,8 +1646,7 @@ sides:
 
     #[test]
     fn construction_and_contraption_indices_are_required_and_ordered() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let layout = |constructions: Value, contraptions: Value| {
             json!({
                 "kind": "layout",
@@ -1749,8 +1707,7 @@ sides:
 
     #[test]
     fn compiles_position_targeted_battle_skills_in_document_order() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let plan = compile(&json!({
             "kind": "layout",
             "round": 1,
@@ -1796,8 +1753,7 @@ sides:
 
     #[test]
     fn battle_skill_circle_requires_only_map_overlap() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         compile(&layout_with_blue_battle_skill(
             "electromagnetic_impact",
             json!([{"x": 420, "y": 0}]),
@@ -1814,8 +1770,7 @@ sides:
 
     #[test]
     fn random_circle_overlap_includes_the_sub_effect_radius() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         compile(&layout_with_blue_battle_skill(
             "orbital_bombardment",
             json!([{"x": 520, "y": 0}]),
@@ -1832,8 +1787,7 @@ sides:
 
     #[test]
     fn line_skill_requires_its_full_width_to_overlap_the_map() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         compile(&layout_with_blue_battle_skill(
             "ion_blast",
             json!([{"x": -90, "y": 320}, {"x": 90, "y": 320}]),
@@ -1883,8 +1837,7 @@ sides:
 
     #[test]
     fn shield_airdrop_requires_its_center_inside_the_map() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         compile(&layout_with_blue_battle_skill(
             "shield_airdrop",
             json!([{"x": 360, "y": 0}]),
@@ -1901,8 +1854,7 @@ sides:
 
     #[test]
     fn mobile_beacon_requires_its_half_width_inside_the_map() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         compile(&layout_with_blue_battle_skill(
             "mobile_beacon",
             json!([
@@ -1929,8 +1881,7 @@ sides:
     fn beacon_segments_admit_native_truncation_but_refuse_unreachable_points() {
         use crate::compile::validate_battle_skill_path;
         use crate::layout::Position;
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         for name in ["mobile_beacon", "mobile_beacon_card"] {
             for (from, to, valid) in [
                 ((0, 0), (200, 0), true),
@@ -1974,8 +1925,7 @@ sides:
     #[allow(clippy::cast_possible_truncation)] // Mirrors MapVector(Vector3).
     fn native_float_beacon_clamp_can_cross_a_tangent_truncation_edge() {
         use crate::layout::Position;
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
 
         // CalculateEffectPosition normalizes the mouse direction in floats,
         // scales it to 200, then MapVector(Vector3) truncates the endpoint.
@@ -1999,8 +1949,7 @@ sides:
 
     #[test]
     fn summon_skills_use_their_effect_range_for_map_and_tower_clearance() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         compile(&layout_with_blue_battle_skill(
             "rhino_assault",
             json!([{"x": 340, "y": 0}]),
@@ -2074,8 +2023,7 @@ sides:
 
     #[test]
     fn shield_airdrop_uses_its_effect_range_for_tower_clearance() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let error = compile(&layout_with_blue_battle_skill(
             "shield_airdrop",
             json!([{"x": -349, "y": 170}]),
@@ -2091,8 +2039,7 @@ sides:
 
     #[test]
     fn rejects_an_unknown_skill_and_a_wrong_length_release_and_allows_a_repeat() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let layout = |tactics| {
             json!({
                 "kind": "layout",
@@ -2157,8 +2104,7 @@ sides:
 
     #[test]
     fn resolves_representative_public_formation_types() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let formations = [
             ("fortress", NativeFormation::Unit(1)),
             ("mountain", NativeFormation::Unit(2002)),

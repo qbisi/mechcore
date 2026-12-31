@@ -2,11 +2,11 @@
 //! (shield domes, sentry missiles, and missile interceptors).
 //!
 //! Reads [`mechcore_modpack::pack_rules::ContraptionSpec`] declarations from
-//! `ModPack` v2 `CompiledCatalog` by canonical slug.
+//! `ModPack` v2 `CompiledRules` by canonical slug.
 
 use std::collections::BTreeMap;
 
-use mechcore_document::{CompiledCatalog, NativeFormation, Placement};
+use mechcore_document::{CompiledRules, NativeFormation, Placement};
 use mechcore_modpack::{
     fixed::{LOGIC_DELTA_RAW, Q32_ONE},
     pack_rules::{self as pr, BuffDuration, decimal_to_q32_trunc},
@@ -126,7 +126,7 @@ impl ContraptionConfigs {
     /// Fails closed if any supported contraption field violates numeric or
     /// quantization invariants.
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn from_document(doc: &CompiledCatalog) -> Result<Self> {
+    pub(crate) fn from_rules(doc: &CompiledRules) -> Result<Self> {
         let mut specs = BTreeMap::new();
         for (slug, spec) in &doc.rules.contraptions {
             let compiled = match spec {
@@ -392,7 +392,7 @@ fn scale_contraption_stat(
 }
 
 fn compile_contraption_buff(
-    doc: &CompiledCatalog,
+    doc: &CompiledRules,
     contraption_slug: &str,
     buff: &pr::BuffSpec,
 ) -> Result<CompiledContraptionBuff> {

@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use mechcore_document::CompiledCatalog;
+use mechcore_document::CompiledRules;
 #[cfg(feature = "archive")]
 use mechcore_document::Layout;
 #[cfg(feature = "archive")]
@@ -16,13 +16,12 @@ use mechcore_mcfr::{
     UnitIdentity, UnitOrigin, Visibility, WorldSnapshot,
 };
 
-fn ref_catalog() -> &'static Arc<CompiledCatalog> {
-    static CATALOG: OnceLock<Arc<CompiledCatalog>> = OnceLock::new();
+fn ref_catalog() -> &'static Arc<CompiledRules> {
+    static CATALOG: OnceLock<Arc<CompiledRules>> = OnceLock::new();
     CATALOG.get_or_init(|| {
-        Arc::new(
-            CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
-                .expect("sandbox pack compiles"),
-        )
+        mechcore_modpack::testing::sandbox_pack()
+            .try_compiled_rules()
+            .expect("sandbox pack compiles")
     })
 }
 
@@ -40,9 +39,9 @@ fn context() -> DurableContext {
 
 #[cfg(feature = "archive")]
 fn sample_layout() -> Layout {
-    ref_catalog()
-        .parse_layout_yaml(
-            br"kind: layout
+    mechcore_document::parse_layout_yaml_with(
+        ref_catalog(),
+        br"kind: layout
 seed: 42
 round: 1
 sides:
@@ -55,8 +54,8 @@ sides:
     units:
     - {name: trooper, index: 0, position: {x: 5, y: -50}}
 ",
-        )
-        .unwrap()
+    )
+    .unwrap()
 }
 
 fn header() -> FrameHeader {

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use mechcore_document::CompiledCatalog;
+use mechcore_document::CompiledRules;
 use mechcore_frame::TerrainGridState;
 use mechcore_modpack::pack_rules::{
     MapRegionSpec, MapRegionType, MapSlotSpec, MapSpec, MapStructureSpec, SlotFacing,
@@ -106,8 +106,8 @@ fn deployment_regions_project_each_seat_from_active_asymmetric_map() {
         crystals: Vec::new(),
     };
     rules.maps = BTreeMap::from([("asym_no_flanks".to_owned(), asym)]);
-    let catalog = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
-    let bound = catalog.resolve_1v1_physical_map(None, None).unwrap();
+    let catalog = CompiledRules::from_rules(Arc::new(rules), None).unwrap();
+    let bound = mechcore_document::territory::resolve_1v1_physical(&catalog, None, None).unwrap();
     let regions = deployment_regions(&bound);
     assert_eq!(regions.len(), 2);
     assert_eq!(
@@ -137,7 +137,7 @@ fn deployment_regions_project_each_seat_from_active_asymmetric_map() {
 #[cfg(feature = "mechabellum-tests")]
 #[test]
 fn unit_kind_resolves_standard_and_summoned_units() {
-    let catalog = CompiledCatalog::test_mechabellum();
+    let catalog = mechcore_document::test_mechabellum_rules();
     assert_eq!(unit_kind_with(catalog, 23), "sandworm");
     assert_eq!(unit_kind_with(catalog, 1001), "larva");
     assert_eq!(unit_kind_with(catalog, 1002), "spider_mine");

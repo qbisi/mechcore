@@ -20,11 +20,8 @@ mod tests {
 
     #[test]
     fn every_sold_unit_has_eight_levels() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let table = crate::CompiledCatalog::test_mechabellum()
-            .experience
-            .as_map();
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
+        let table = crate::test_mechabellum_rules().experience.as_map();
         assert_eq!(table.len(), 35);
         assert!(table.values().all(|row| row.len() == 8));
         assert_eq!(full("marksman", 1), Some(650));
@@ -48,11 +45,8 @@ mod tests {
             (629_639, 100_000),
             (672_735, 100_000),
         ];
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let table = crate::CompiledCatalog::test_mechabellum()
-            .experience
-            .as_map();
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
+        let table = crate::test_mechabellum_rules().experience.as_map();
         let predict = |base: i64| -> Vec<i32> {
             FACTORS
                 .iter()

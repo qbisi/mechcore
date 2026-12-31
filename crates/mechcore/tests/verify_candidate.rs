@@ -9,15 +9,15 @@ use std::{
 };
 
 mod support;
-use mechcore_document::CompiledCatalog;
+use mechcore_document::{CompiledRules, enter_rules_scope, scope_rules, test_mechabellum_rules};
 use mechcore_mcfr::{
     DurableContext, HASH_PROFILE, MCFR_FORMAT, McfrWriter, Producer, Rational, Settlement,
     TeamSettlement, TransitionEvents,
 };
 use serde_json::{Value, json};
 
-fn mechabellum() -> &'static std::sync::Arc<CompiledCatalog> {
-    CompiledCatalog::test_mechabellum()
+fn mechabellum() -> &'static std::sync::Arc<CompiledRules> {
+    test_mechabellum_rules()
 }
 
 const TEMPLATE: &str = "# Recording test\n\nkind: fight
@@ -41,7 +41,7 @@ asserts:
 
 fn recording(path: &Path, producer: Producer, seed: i32, rate: u32, ticks: u32) {
     let catalog = mechabellum();
-    let _scope = CompiledCatalog::enter_scope(catalog);
+    let _scope = enter_rules_scope(catalog);
     let document = mechcore_document::fight::parse_yaml(TEMPLATE.as_bytes()).unwrap();
     let mut layout = mechcore_document::fight::project(&document);
     layout.seed = Some(seed);
@@ -136,7 +136,7 @@ fn reuses_the_game_recording_and_keeps_every_query_and_the_header() {
     );
     let yaml = report["candidate"].as_str().unwrap();
     assert!(yaml.starts_with("# Recording test\n\n"));
-    let fight = CompiledCatalog::scope(mechabellum(), || {
+    let fight = scope_rules(mechabellum(), || {
         mechcore_document::fight::parse_yaml(yaml.as_bytes()).unwrap()
     });
     assert_eq!(fight.source, mechcore_document::fight::Source::Game);

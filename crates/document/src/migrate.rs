@@ -556,8 +556,7 @@ sides:
 
     #[test]
     fn peek_build_detects_old_and_current_builds() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let old_layout = sample_old_layout();
         let stated = peek_build(old_layout.as_bytes()).unwrap();
         assert_eq!(stated.as_deref(), Some(OLD_BUILD));
@@ -567,20 +566,19 @@ sides:
         assert_eq!(peek_build(implicit.as_bytes()).unwrap(), None);
         assert!(is_current_build(None));
         assert!(is_current_build(Some(
-            crate::CompiledCatalog::test_mechabellum().build.as_str()
+            crate::test_mechabellum_rules().build.as_str()
         )));
     }
 
     #[test]
     fn migrate_layout_applies_aliases_refreshes_exp_and_reports_diagnostics() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let (layout, report) = migrate_layout_with_report(sample_old_layout().as_bytes()).unwrap();
         assert_eq!(
             layout.game_build,
-            crate::CompiledCatalog::test_mechabellum().build.as_str()
+            crate::test_mechabellum_rules().build.as_str()
         );
-        let catalog = crate::CompiledCatalog::test_mechabellum();
+        let catalog = crate::test_mechabellum_rules();
         let expected_equip = catalog.names.equipment.id("basic_amplifying_core").unwrap();
         let expected_red_equip = catalog.names.equipment.id("basic_heavy_armor").unwrap();
         let blue = layout.blue().unwrap();
@@ -600,7 +598,7 @@ sides:
         assert_eq!(report.source_build.as_deref(), Some(OLD_BUILD));
         assert_eq!(
             report.target_build,
-            crate::CompiledCatalog::test_mechabellum().build.as_str()
+            crate::test_mechabellum_rules().build.as_str()
         );
         assert_eq!(report.round, None);
         assert_eq!(report.supply_top_up, SupplyTopUp::default());
@@ -619,8 +617,7 @@ sides:
 
     #[test]
     fn migrate_fight_layout_projects_starting_layout_without_reading_outcome() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let old_fight = format!(
             "\
 kind: fight
@@ -654,11 +651,11 @@ hash: 25:0000000000000000000000000000000000000000000000000000000000000000
         let layout = migrate_fight_layout(old_fight.as_bytes()).unwrap();
         assert_eq!(
             layout.game_build,
-            crate::CompiledCatalog::test_mechabellum().build.as_str()
+            crate::test_mechabellum_rules().build.as_str()
         );
         assert_eq!(layout.seed, Some(7));
         assert_eq!(layout.round, 1);
-        let catalog = crate::CompiledCatalog::test_mechabellum();
+        let catalog = crate::test_mechabellum_rules();
         assert_eq!(
             layout.blue().unwrap().units[0].equipments,
             vec![catalog.names.equipment.id("basic_amplifying_core").unwrap()]

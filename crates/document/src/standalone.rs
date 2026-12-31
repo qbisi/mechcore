@@ -404,12 +404,6 @@ impl StandaloneState {
         self.build.as_deref().unwrap_or(&rules.build)
     }
 
-    /// Declared `build`, defaulting to `catalog.build` when omitted.
-    #[must_use]
-    pub fn effective_build_in<'a>(&'a self, catalog: &'a crate::CompiledCatalog) -> &'a str {
-        self.effective_build_in_rules(&catalog.static_rules)
-    }
-
     /// Whether either reactor core has reached zero or below.
     #[must_use]
     pub fn is_terminal(&self) -> bool {
@@ -822,7 +816,7 @@ red:
   units: []
 ";
         let raw_omitted = crate::scope_document(&rules, Some(&refs), || {
-            assert!(crate::CompiledCatalog::active().is_err());
+            assert!(crate::active_mode_refs().is_ok());
             parse_raw_standalone_yaml_bytes(omitted_yaml)
         })
         .expect("structural round state parses without policy");

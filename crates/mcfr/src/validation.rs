@@ -8,7 +8,7 @@ use crate::{
     scene::{self, ContraptionRole},
 };
 use mechcore_document::{
-    BattleSkillEntry, CompiledCatalog, ContraptionPlacement, Layout, Side, Standing,
+    BattleSkillEntry, CompiledRules, ContraptionPlacement, Layout, Side, Standing,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,7 +39,7 @@ fn sequential(ids: impl Iterator<Item = u64>, name: &str) -> Result<()> {
 }
 
 fn check_device<'a>(
-    catalog: Option<&CompiledCatalog>,
+    catalog: Option<&CompiledRules>,
     layout: &'a Layout,
     team: u32,
     index: i32,
@@ -69,7 +69,7 @@ fn release(layout: &Layout, team: u32, ordinal: u32) -> Result<&BattleSkillEntry
 
 pub(crate) fn validate_identities(
     identities: &Identities,
-    catalog: Option<&CompiledCatalog>,
+    catalog: Option<&CompiledRules>,
     layout: &Layout,
     meta: &Meta,
 ) -> Result<()> {
@@ -89,7 +89,7 @@ impl std::ops::Deref for IdentitiesValidator<'_> {
 impl IdentitiesValidator<'_> {
     fn validate(
         &self,
-        catalog: Option<&CompiledCatalog>,
+        catalog: Option<&CompiledRules>,
         layout: &Layout,
         meta: &Meta,
     ) -> Result<()> {
@@ -107,7 +107,7 @@ impl IdentitiesValidator<'_> {
 
     fn check_deployments(
         &self,
-        catalog: Option<&CompiledCatalog>,
+        catalog: Option<&CompiledRules>,
         layout: &Layout,
         meta: &Meta,
     ) -> Result<()> {
@@ -208,7 +208,7 @@ impl IdentitiesValidator<'_> {
 
     fn check_skills(
         &self,
-        catalog: Option<&CompiledCatalog>,
+        catalog: Option<&CompiledRules>,
         layout: &Layout,
         meta: &Meta,
     ) -> Result<()> {
@@ -263,7 +263,7 @@ impl IdentitiesValidator<'_> {
         Ok(())
     }
 
-    fn check_buildings(&self, catalog: Option<&CompiledCatalog>, layout: &Layout) -> Result<()> {
+    fn check_buildings(&self, catalog: Option<&CompiledRules>, layout: &Layout) -> Result<()> {
         let mut ids = BTreeSet::new();
         let mut previous = 0;
         let mut slots = BTreeSet::new();
@@ -328,7 +328,7 @@ impl IdentitiesValidator<'_> {
 
     fn check_devices(
         &self,
-        catalog: Option<&CompiledCatalog>,
+        catalog: Option<&CompiledRules>,
         layout: &Layout,
         meta: &Meta,
     ) -> Result<()> {
@@ -412,7 +412,7 @@ impl IdentitiesValidator<'_> {
     }
 
     fn check_oil_skill_sub(
-        catalog: Option<&CompiledCatalog>,
+        catalog: Option<&CompiledRules>,
         skill_name: &str,
         sub_index: u32,
     ) -> Result<bool> {
@@ -426,7 +426,7 @@ impl IdentitiesValidator<'_> {
     }
 
     fn check_standing_oil(
-        catalog: Option<&CompiledCatalog>,
+        catalog: Option<&CompiledRules>,
         layout: &Layout,
         team: u32,
         ordinal: u32,
@@ -448,7 +448,7 @@ impl IdentitiesValidator<'_> {
         }
     }
 
-    fn check_terrains(&self, catalog: Option<&CompiledCatalog>, layout: &Layout) -> Result<()> {
+    fn check_terrains(&self, catalog: Option<&CompiledRules>, layout: &Layout) -> Result<()> {
         sequential(self.terrains.iter().map(|t| t.terrain_id), "terrain")?;
         for t in &self.terrains {
             if let Some(team) = t.team_id {
@@ -1086,7 +1086,7 @@ mod tests {
     use super::*;
     use crate::{SkillIdentity, TerrainIdentity};
 
-    fn multi_oil_catalog() -> Arc<CompiledCatalog> {
+    fn multi_oil_catalog() -> Arc<CompiledRules> {
         let base = mechcore_modpack::testing::sandbox_pack();
         let mut rules = (*base.rules).clone();
         rules.tactics.insert(
@@ -1110,10 +1110,10 @@ mod tests {
             )
             .unwrap(),
         );
-        Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap())
+        CompiledRules::from_rules(Arc::new(rules), None).unwrap()
     }
 
-    fn oil_identities(catalog: &CompiledCatalog, terrains: Vec<TerrainIdentity>) -> Identities {
+    fn oil_identities(catalog: &CompiledRules, terrains: Vec<TerrainIdentity>) -> Identities {
         let skill_id = u32::try_from(catalog.battle_skill_id("single_oil").unwrap()).unwrap();
         Identities {
             formations: Vec::new(),
@@ -1137,9 +1137,9 @@ mod tests {
     #[test]
     fn check_terrains_enforces_source_power_count_and_allows_single_round_oil_ignition() {
         let catalog = multi_oil_catalog();
-        let layout = catalog
-            .parse_layout_yaml(
-                br"kind: layout
+        let layout = mechcore_document::parse_layout_yaml_with(
+            &catalog,
+            br"kind: layout
 round: 2
 sides:
   south:
@@ -1153,9 +1153,9 @@ sides:
     team: red
     units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
 ",
-            )
-            .unwrap()
-            .normalized();
+        )
+        .unwrap()
+        .normalized();
         let valid = oil_identities(
             &catalog,
             vec![

@@ -177,7 +177,8 @@ fn conflicting_overlays_and_max_life_overflow_fail_closed() {
     let catalog = draft.compile();
 
     let sim_err = |yaml: String| {
-        let layout = catalog.document.parse_layout_yaml(yaml.as_bytes()).unwrap();
+        let layout =
+            mechcore_document::parse_layout_yaml_with(&catalog.rules, yaml.as_bytes()).unwrap();
         crate::test_support::hash_layout(&catalog, &layout, &SimulationOptions::default())
             .unwrap_err()
             .to_string()

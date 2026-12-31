@@ -1,3 +1,4 @@
+#![cfg(feature = "archive")]
 //! Cross-crate simulation + MCFR recording, comparison, and streaming archive
 //! orchestration integration tests (`mechcore-simulation` + `mechcore-mcfr` via
 //! `mechcore-engine`).
@@ -10,7 +11,6 @@ use std::{
 use mechcore_document::Layout;
 use mechcore_engine::{MechEngine, Record, SimulationOptions};
 use mechcore_frame::{AbortReason, FrameHeader, FrameSink, Identities, Settlement, TickFrame};
-#[cfg(feature = "archive")]
 use mechcore_mcfr::{EventKind, HashSink, McfrReader, McfrWriter, Recording, TeeSink};
 use mechcore_simulation::simulate_into_pipelined;
 
@@ -36,10 +36,7 @@ sides:
 ";
 
 fn parse_layout(yaml: &str) -> Layout {
-    engine()
-        .catalog()
-        .parse_layout_yaml(yaml.as_bytes())
-        .unwrap()
+    engine().parse_layout(yaml.as_bytes()).unwrap()
 }
 
 #[cfg(feature = "archive")]
@@ -55,7 +52,7 @@ fn simulate_file_memory_hash_and_compare_recording_agree() {
     let written = engine()
         .simulate_fight(&layout, Record::File(&output), &options)
         .unwrap();
-    assert_eq!(written.game_build, engine().catalog().build);
+    assert_eq!(written.game_build, engine().rules().build);
     assert_eq!(written.seed, 7);
     assert_eq!(written.seed_source, "external");
     assert_eq!(written.end_reason, "natural_module_drain");
@@ -154,7 +151,7 @@ sides:
     let mut writer = McfrWriter::create_with(
         &permuted,
         source.producer(),
-        engine().catalog(),
+        engine().rules(),
         source.context(),
         source.layout(),
     )
@@ -260,12 +257,12 @@ fn tee_sink_with_mcfr_writer_matches_and_aborts_cleanly_on_early_stop_or_cancel(
 
     let tee = TeeSink::new(
         HashSink::new(),
-        McfrWriter::for_archive(&path, Arc::clone(&sim.document), layout.clone()),
+        McfrWriter::for_archive(&path, Arc::clone(&sim.rules), layout.clone()),
     );
     let result = simulate_into_pipelined(sim, &layout, &SimulationOptions::default(), tee).unwrap();
     let (hash_out, archive_out) = result.output.unwrap();
     assert_eq!(hash_out, archive_out);
-    let reader = McfrReader::open_with(&path, &sim.document).unwrap();
+    let reader = McfrReader::open_with(&path, &sim.rules).unwrap();
     assert_eq!(reader.hashes(), &hash_out);
     let replayed = reader.replay_into(HashSink::new()).unwrap().unwrap();
     assert_eq!(replayed, hash_out);
@@ -278,7 +275,7 @@ fn tee_sink_with_mcfr_writer_matches_and_aborts_cleanly_on_early_stop_or_cancel(
             stop_at: 2,
             aborted: Arc::clone(&aborted),
         },
-        McfrWriter::for_archive(&partial_path, Arc::clone(&sim.document), layout.clone()),
+        McfrWriter::for_archive(&partial_path, Arc::clone(&sim.rules), layout.clone()),
     );
     let stopped =
         simulate_into_pipelined(sim, &layout, &SimulationOptions::default(), tee_stop).unwrap();
@@ -297,7 +294,7 @@ fn tee_sink_with_mcfr_writer_matches_and_aborts_cleanly_on_early_stop_or_cancel(
             cancel: Arc::clone(&cancel_flag),
             aborted: Arc::clone(&cancel_aborted),
         },
-        McfrWriter::for_archive(&cancelled_path, Arc::clone(&sim.document), layout.clone()),
+        McfrWriter::for_archive(&cancelled_path, Arc::clone(&sim.rules), layout.clone()),
     );
     let err = simulate_into_pipelined(
         sim,

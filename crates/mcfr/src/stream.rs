@@ -5,7 +5,7 @@
 
 use std::{ops::ControlFlow, sync::Arc};
 
-use mechcore_document::{CompiledCatalog, Layout};
+use mechcore_document::{CompiledRules, Layout};
 use mechcore_frame::{ObservedEntityIds, SinkState};
 
 use crate::{
@@ -177,7 +177,7 @@ impl FrameSink for HashSink {
 
 /// In-memory [`FrameSink`] producing a validated [`MemoryRecording`].
 pub struct MemorySink {
-    catalog: Arc<CompiledCatalog>,
+    catalog: Arc<CompiledRules>,
     input_layout: Layout,
     state: SinkState,
     producer: Option<Producer>,
@@ -189,7 +189,7 @@ pub struct MemorySink {
 
 impl MemorySink {
     #[must_use]
-    pub fn new(catalog: Arc<CompiledCatalog>, layout: Layout) -> Self {
+    pub fn new(catalog: Arc<CompiledRules>, layout: Layout) -> Self {
         Self {
             catalog,
             input_layout: layout,

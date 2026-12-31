@@ -93,8 +93,7 @@ fn emp_sweep_suspends_tech_overlays_reconciles_slow_once_and_preserves_equipment
     );
     assert!(boosted_dmg > equip_only_dmg);
 
-    let emp =
-        CompiledBuff::compile(&emp_buff("test_emp_slow", 0.1, -0.4), &catalog.document).unwrap();
+    let emp = CompiledBuff::compile(&emp_buff("test_emp_slow", 0.1, -0.4), &catalog.rules).unwrap();
     events.clear();
     assert!(
         sim.try_apply_compiled_buff(
@@ -158,8 +157,7 @@ fn emp_on_equipment_only_unit_preserves_staggered_interval() {
             ))],
         );
     let catalog = draft.compile();
-    let emp =
-        CompiledBuff::compile(&emp_buff("test_emp_slow", 0.1, -0.4), &catalog.document).unwrap();
+    let emp = CompiledBuff::compile(&emp_buff("test_emp_slow", 0.1, -0.4), &catalog.rules).unwrap();
     let mut sim_eq = LayoutDraft::new()
         .blue_opts("guardian", 0, -50, "equipments: [equip_damage]")
         .red_tech("guardian", &["tech_emp"])
@@ -220,7 +218,7 @@ fn buff_immunity_skips_rng_while_invincible_consumes_rng_before_rejecting_debuff
             })],
         );
     let catalog = draft.compile();
-    let dot = CompiledBuff::compile(&dot_spec, &catalog.document).unwrap();
+    let dot = CompiledBuff::compile(&dot_spec, &catalog.rules).unwrap();
     let half_prob = Q32_ONE / 2;
 
     let mut sim_imm = LayoutDraft::new()
@@ -480,7 +478,7 @@ fn terrain_system_applies_at_center_and_emits_created_time_and_round_expired() {
         .sim(&catalog);
     let (blue, red) = (unit_on(&sim, 0), unit_on(&sim, 1));
     let red_pos = (sim.actors[&red].x_q32, sim.actors[&red].z_q32);
-    let acid = CompiledBuff::compile(&acid_spec, &catalog.document).unwrap();
+    let acid = CompiledBuff::compile(&acid_spec, &catalog.rules).unwrap();
 
     let tid1 = sim
         .spawn_buff_terrain(
@@ -584,9 +582,9 @@ fn overlapping_emp_buffs_refresh_stats_when_shorter_expires() {
     let blue = unit_on(&sim, 0);
     let base_speed = sim.actors[&blue].stats.move_speed_q32();
     let short_emp =
-        CompiledBuff::compile(&emp_buff("emp_short_slow", 0.1, -0.4), &catalog.document).unwrap();
+        CompiledBuff::compile(&emp_buff("emp_short_slow", 0.1, -0.4), &catalog.rules).unwrap();
     let long_emp =
-        CompiledBuff::compile(&emp_buff("emp_long_slow", 0.5, -0.1), &catalog.document).unwrap();
+        CompiledBuff::compile(&emp_buff("emp_long_slow", 0.5, -0.1), &catalog.rules).unwrap();
 
     let mut events = Vec::new();
     sim.try_apply_compiled_buff(blue, None, 1, &short_emp, Q32_ONE, &mut events)
@@ -659,8 +657,7 @@ fn emp_with_squad_link_scales_current_life_and_relinks_on_same_tick_expiry() {
         (base_life * 3 / 2, base_life * 3 / 2)
     );
 
-    let emp =
-        CompiledBuff::compile(&emp_buff("emp_link_test", 0.1, 0.0), &catalog.document).unwrap();
+    let emp = CompiledBuff::compile(&emp_buff("emp_link_test", 0.1, 0.0), &catalog.rules).unwrap();
     let mut events = Vec::new();
     for &id in &blues {
         sim.try_apply_compiled_buff(id, None, 1, &emp, Q32_ONE, &mut events)

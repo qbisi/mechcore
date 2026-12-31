@@ -113,10 +113,7 @@ fn periodic_gated_and_recursive_production_respect_limits_and_fail_closed() {
         .red("guardian", 0, -200)
         .to_yaml();
     let (_, compiled_self, _) = prepare(
-        catalog
-            .document
-            .parse_layout_yaml(self_yaml.as_bytes())
-            .unwrap(),
+        mechcore_document::parse_layout_yaml_with(&catalog.rules, self_yaml.as_bytes()).unwrap(),
         &catalog,
     )
     .unwrap();
@@ -136,10 +133,7 @@ fn periodic_gated_and_recursive_production_respect_limits_and_fail_closed() {
         .red("guardian", 0, -200)
         .to_yaml();
     let err = prepare(
-        catalog
-            .document
-            .parse_layout_yaml(loop_yaml.as_bytes())
-            .unwrap(),
+        mechcore_document::parse_layout_yaml_with(&catalog.rules, loop_yaml.as_bytes()).unwrap(),
         &catalog,
     )
     .unwrap_err()
@@ -250,10 +244,7 @@ fn gate_production_fixed_level_multi_slot_matching_and_surfacing_owner_cleanup()
         .red("guardian", 0, -200)
         .to_yaml();
     let err = prepare(
-        bad_cat
-            .document
-            .parse_layout_yaml(bad_yaml.as_bytes())
-            .unwrap(),
+        mechcore_document::parse_layout_yaml_with(&bad_cat.rules, bad_yaml.as_bytes()).unwrap(),
         &bad_cat,
     )
     .unwrap_err()

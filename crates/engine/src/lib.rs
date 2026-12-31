@@ -33,11 +33,11 @@ pub use engine::{MechEngine, PackInfo};
 pub use engine::{bundle_pack_dir, inspect_pack};
 pub use error::{Error, ErrorKind, Result};
 pub use mechcore_document::{
-    CompiledCatalog, Fight, Layout,
+    Fight, Layout,
     r#match::{Action, Match, MatchFormat, TurnActions},
     standalone::StandaloneState,
 };
-pub use mechcore_modpack::{ModPack, PackKind, PackManifest, assets, pack_profile};
+pub use mechcore_modpack::{CompiledRules, ModPack, PackKind, PackManifest, assets, pack_profile};
 pub use mechcore_simulation::SimulationCatalog;
 pub use mode::{StandardMode, rules};
 pub use side::Side;

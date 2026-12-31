@@ -2419,7 +2419,7 @@ mod cache_tests {
         let catalog = crate::test_support::sandbox_catalog();
         let layout = CompiledLayout::of_units_on(
             1,
-            catalog.document.default_physical_map(),
+            catalog.rules.default_physical_map(),
             vec![
                 unit_placement(0, "sniper", 0),
                 unit_placement(1, "sniper", 0),
@@ -2475,7 +2475,7 @@ mod cache_tests {
         let catalog = draft.compile();
         let layout = CompiledLayout::of_units_on(
             1,
-            catalog.document.default_physical_map(),
+            catalog.rules.default_physical_map(),
             vec![
                 unit_placement(0, "guardian", 0),
                 unit_placement(1, "sniper", 0),

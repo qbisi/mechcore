@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use mechcore_document::CompiledCatalog;
+use mechcore_modpack::CompiledRules;
 use mechcore_modpack::pack_rules::{
     MapCrystalSpec, MapRegionSpec, MapRegionType, MapSlotSpec, MapSpec, MapStructureSpec,
     SlotFacing,
@@ -122,13 +122,14 @@ fn two_maps_spawn_independent_towers_crystals_and_instance_levels() {
         .maps
         .insert("small_twin".to_owned(), small_same_type_map(false));
 
-    let doc = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
-    let sim_cat = SimulationCatalog::from_document(doc).unwrap();
+    let doc = CompiledRules::from_rules(Arc::new(rules), None).unwrap();
+    let sim_cat = SimulationCatalog::from_compiled_rules(doc).unwrap();
     let run_snap = |map_slug: &str, blue_t0: &str, red_t1: &str| {
         let yaml = format!(
             "kind: layout\nmap: {map_slug}\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n  north:\n    team: red\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\nstructure_levels:\n  {blue_t0}: 1\n  {red_t1}: 2\n"
         );
-        let parsed = sim_cat.document.parse_layout_yaml(yaml.as_bytes()).unwrap();
+        let parsed =
+            mechcore_document::parse_layout_yaml_with(&sim_cat.rules, yaml.as_bytes()).unwrap();
         let (_, compiled, _) = prepare(parsed, &sim_cat).unwrap();
         let mut sim = Simulation::new_unprepared_with_catalog(&compiled, &sim_cat, 7).unwrap();
         sim.prepare_and_enter_fight().unwrap();
@@ -192,8 +193,8 @@ fn renaming_structure_keys_does_not_change_combat_building_ids_or_order() {
         let mut rules = sandbox_builder().build().rules.as_ref().clone();
         rules.modes.clear();
         rules.maps = BTreeMap::from([("arena".to_owned(), small_same_type_map(rename_keys))]);
-        let doc = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
-        let sim_cat = SimulationCatalog::from_document(doc).unwrap();
+        let doc = CompiledRules::from_rules(Arc::new(rules), None).unwrap();
+        let sim_cat = SimulationCatalog::from_compiled_rules(doc).unwrap();
         let (s0, s1, n0, n1) = if rename_keys {
             ("z_south_a", "a_south_b", "z_north_a", "a_north_b")
         } else {
@@ -202,7 +203,8 @@ fn renaming_structure_keys_does_not_change_combat_building_ids_or_order() {
         let yaml = format!(
             "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n  north:\n    team: red\n    units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\nstructure_levels:\n  {s0}: 2\n  {s1}: 1\n  {n1}: 1\n  {n0}: 3\n"
         );
-        let parsed = sim_cat.document.parse_layout_yaml(yaml.as_bytes()).unwrap();
+        let parsed =
+            mechcore_document::parse_layout_yaml_with(&sim_cat.rules, yaml.as_bytes()).unwrap();
         let (_, compiled, _) = prepare(parsed, &sim_cat).unwrap();
         let mut sim = Simulation::new_unprepared_with_catalog(&compiled, &sim_cat, 19).unwrap();
         sim.prepare_and_enter_fight().unwrap();

@@ -114,9 +114,7 @@ impl Probe {
 
 #[test]
 fn turning_is_visible_at_the_transfer() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let probe = Probe::new(
         br"kind: layout
 round: 1
@@ -178,9 +176,7 @@ sides:
 
 #[test]
 fn a_laser_kill_is_followed_by_teardown_without_a_combat_attacker() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+    let _scope = mechcore_document::enter_rules_scope(mechcore_document::test_mechabellum_rules());
     let probe = Probe::new(
         br"kind: layout
 round: 1
