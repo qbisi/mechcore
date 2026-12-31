@@ -1,0 +1,24 @@
+cooldown:
+  initial: 0
+  spent: 3
+deployment:
+  positions: 2
+  shape:
+    type: line
+    width: 30
+    length: 105
+  map_rule: overlap
+effect:
+  category: terrain
+  kind: oil
+  count: 7
+  rounds: 2
+  start_time: 3
+  move_speed: 650
+  move_time: 4.5
+  interval: 0.2
+  fire_life_time: 35
+  buff:
+    slug: sticky_oil_slow
+    duration: 1
+    move_speed_rate: -0.55

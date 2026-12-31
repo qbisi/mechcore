@@ -1,8 +1,0 @@
-{
-  "effects": [
-    {
-      "type": "stat_modifiers",
-      "damage_rate": 0.25
-    }
-  ]
-}

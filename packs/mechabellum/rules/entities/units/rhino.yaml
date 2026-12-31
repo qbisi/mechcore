@@ -1,0 +1,142 @@
+deployable: true
+max_level: 9
+formation:
+  members: 1
+  slot_size: 30
+  footprint: {width: 30, depth: 30}
+domain: ground
+size: medium
+max_life: 19297
+collision_radius: 11
+move_speed: 16
+rotate_speed: 100
+has_body: false
+rvo:
+  outer_radius: 10
+  inner_radius: 6
+  size: l
+  collider_priority: 8
+  priority: 1
+price:
+  supply: 200
+  unlock_supply: 50
+experience:
+  upgrade_exp: [1150, 2591, 4096, 5164, 5992, 6669, 7241, 7736]
+  loot_exp: [200, 600, 1000, 1400, 1800, 2200, 2600, 3000, 3400]
+core_score: 200
+main_weapon:
+  mounts: [0, 1]
+  targets: ground
+  range: 6
+  attack_half_angle: 40
+  melee: true
+  crosses_shields: true
+  quick_switch_target: false
+  timing:
+    interval: 0.9
+    attack_point: 0.4
+    backswing: 0.45
+  delivery: instant
+  splash_radius: 6
+  damage: 3560
+technologies:
+  armor_enhancement:
+    supply: 200
+    effects:
+      - type: stat_modifiers
+        max_life_rate: 0.5
+        armor_add: [60, 120, 180, 240, 300, 360, 420, 480, 540]
+  combat_evolvement:
+    supply: 150
+    effects:
+      - type: buff_trigger
+        trigger: on_battle_start
+        target: self
+        buff:
+          slug: combat_evolvement
+          duration: permanent
+          step_time: 1
+          clear_on_emp: true
+          damage_rate: 0.045
+          max_life_rate: 0.025
+          stacking:
+            condition: periodic_step
+  field_maintenance:
+    supply: 200
+    effects:
+      - type: behavior
+        template: auto_recovery
+        params:
+          start_time: 0
+          interval: 0.1
+          life_rate: 0.0045
+          underground_only: false
+  final_blitz:
+    supply: 250
+    effects:
+      - type: behavior
+        template: death_explosion
+        params:
+          multiplier: 1
+          radius: 48
+          friendly_fire: true
+  mechanical_rage:
+    supply: 100
+    effects:
+      - {type: stat_modifiers, move_speed_add: 5, attack_interval_add: -0.3}
+  photon_coating:
+    supply: 300
+    effects:
+      - type: buff_trigger
+        trigger: on_battle_start
+        target: self
+        buff:
+          slug: photon_coating
+          duration: 30
+          invincible: true
+          clear_on_emp: true
+          amplify_damage_rate: -0.3
+  power_armor:
+    supply: 300
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.25}
+      - {type: buff_immunity, ignore_buff_slow: true}
+  whirlwind:
+    supply: 150
+    effects:
+      - {type: behavior, template: whirlwind}
+    weapon:
+      scheduling: transient_preemptive
+      mounts: []
+      modifier_group: main
+      policy:
+        modifiers: main_corrected_shared
+      targets: ground
+      range: 25
+      attack_half_angle: 360
+      melee: true
+      crosses_shields: true
+      quick_switch_target: false
+      timing:
+        interval: 1.5
+        attack_point: 0.6
+        backswing: 0.5
+      delivery: main
+      origin: self
+      splash_radius: 35
+      windup_interrupt: uninterruptible
+      retained_reaches_stealth: true
+      shield_blocks_center: false
+      damage:
+        rate_of_main: 1.4
+  wreckage_recycling:
+    supply: 100
+    effects:
+      - {type: stat_modifiers, damage_rate: 0.6}
+      - type: behavior
+        template: wreckage_recycling
+        params:
+          window: 2
+          distance: 15
+          main_skill: true
+          extra_skill: true

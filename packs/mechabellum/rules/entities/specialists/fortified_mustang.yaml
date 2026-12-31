@@ -1,0 +1,6 @@
+card:
+  supply: 50
+filter:
+  units: [mustang]
+effects:
+  - {type: stat_modifiers, max_life_rate: 2, attack_range_add: -20}

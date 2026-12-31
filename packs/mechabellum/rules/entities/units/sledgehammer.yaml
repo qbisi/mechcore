@@ -1,0 +1,88 @@
+deployable: true
+max_level: 9
+formation:
+  members: 5
+  slot_size: 10
+  footprint: {width: 50, depth: 20}
+domain: ground
+size: medium
+max_life: 3478
+collision_radius: 4
+move_speed: 7
+rotate_speed: 50
+has_body: true
+rvo:
+  outer_radius: 5.5
+  inner_radius: 3.5
+  size: m
+  collider_priority: 4
+  priority: 0.2
+price:
+  supply: 200
+experience:
+  upgrade_exp: [1300, 2929, 4630, 5837, 6774, 7539, 8185, 8746]
+  loot_exp: [40, 120, 200, 280, 360, 440, 520, 600, 680]
+core_score: 40
+main_weapon:
+  targets: ground
+  range: 95
+  attack_half_angle: 15
+  timing:
+    interval: 4.5
+    interval_offset: 0.6
+  delivery:
+    type: projectile
+    speed: 300
+  splash_radius: 5
+  damage: 608
+technologies:
+  armor_enhancement:
+    supply: 250
+    effects:
+      - type: stat_modifiers
+        max_life_rate: 0.35
+        armor_add: [60, 120, 180, 240, 300, 360, 420, 480, 540]
+  armor_piercing_bullets:
+    supply: 150
+    effects:
+      - {type: stat_modifiers, damage_rate: 2.5, attack_interval_rate: 0.3}
+  damage_sharing:
+    supply: 200
+    effects:
+      - {type: stat_modifiers, max_life_rate: 1.2}
+      - type: squad_link
+        link_distance: 25
+        mode:
+          kind: share_damage
+  electromagnetic_shot:
+    supply: 350
+    effects:
+      - type: buff_trigger
+        trigger: on_hit
+        target: enemies
+        buff:
+          slug: emp_sledgehammer
+          duration: 5.3
+          debuff: true
+          disable_technology: true
+          clear_on_emp: true
+          move_speed_rate: -0.4
+  field_maintenance:
+    supply: 200
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.3}
+      - type: behavior
+        template: auto_recovery
+        params:
+          start_time: 0
+          interval: 0.1
+          life_rate: 0.0045
+          underground_only: false
+  mechanical_rage:
+    supply: 150
+    effects:
+      - {type: stat_modifiers, move_speed_add: 6, attack_interval_add: -1}
+  range_enhancement:
+    supply: 300
+    effects:
+      - {type: stat_modifiers, attack_range_add: 40}

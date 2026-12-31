@@ -1,0 +1,4 @@
+opening_core_hp: -300
+grants:
+  - {round: 1, unlock: typhoon}
+  - {round: 4, unit: typhoon}

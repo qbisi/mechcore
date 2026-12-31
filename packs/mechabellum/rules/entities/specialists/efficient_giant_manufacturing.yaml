@@ -1,0 +1,14 @@
+card:
+  supply: 100
+economy:
+  unit_supply: -50
+  units:
+    - fortress
+    - vulcan
+    - melting_point
+    - overlord
+    - war_factory
+    - sandworm
+    - raiden
+    - abyss
+    - mountain

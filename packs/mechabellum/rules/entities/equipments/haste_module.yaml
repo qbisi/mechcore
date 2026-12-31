@@ -1,0 +1,4 @@
+card:
+  supply: 0
+effects:
+  - {type: stat_modifiers, damage_rate: 0.35, move_speed_add: 5}

@@ -1,0 +1,6 @@
+card:
+  supply: 0
+filter:
+  units: [fortress]
+effects:
+  - {type: stat_modifiers, max_life_rate: -0.3, attack_range_add: 20}

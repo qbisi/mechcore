@@ -1,0 +1,7 @@
+opening_core_hp: 0
+economy:
+  technology_supply: -50
+  units: [fire_badger]
+grants:
+  - {round: 1, unlock: fire_badger}
+  - {round: 3, unit: fire_badger}

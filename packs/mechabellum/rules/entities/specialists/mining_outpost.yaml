@@ -1,0 +1,5 @@
+card:
+  supply: 50
+economy:
+  shop_buy_count: -1
+  round_supply: 100

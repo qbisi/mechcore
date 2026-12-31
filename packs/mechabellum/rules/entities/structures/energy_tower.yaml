@@ -1,0 +1,25 @@
+template: standard_tower
+actions:
+  elite_recruitment:
+    supply: 100
+    economy:
+      shop_unit_level: 1
+  enhanced_range:
+    supply: 100
+    filter:
+      attack_kind: ranged
+    effects:
+      - {type: stat_modifiers, attack_range_add: 15}
+  high_mobility:
+    supply: 50
+    effects:
+      - {type: stat_modifiers, move_speed_add: 3}
+  mass_recruitment:
+    supply: 50
+    economy:
+      shop_buy_count: 1
+  rapid_resupply:
+    supply: 0
+    economy:
+      granted: 200
+      owed: 300

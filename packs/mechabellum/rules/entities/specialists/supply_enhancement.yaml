@@ -1,0 +1,4 @@
+card:
+  supply: 100
+economy:
+  round_supply: 50

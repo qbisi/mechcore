@@ -1,0 +1,88 @@
+deployable: true
+max_level: 9
+formation:
+  members: 4
+  slot_size: 12
+  footprint: {width: 50, depth: 20}
+domain: ground
+size: medium
+max_life: 1149
+collision_radius: 6
+move_speed: 6
+rotate_speed: 50
+has_body: true
+rvo:
+  outer_radius: 6.5
+  inner_radius: 3
+  size: m
+  collider_priority: 4
+  priority: 0.004
+price:
+  supply: 200
+  unlock_supply: 50
+experience:
+  upgrade_exp: [1100, 2479, 3918, 4939, 5732, 6379, 6926, 7400]
+  loot_exp: [50, 150, 250, 350, 450, 550, 650, 750, 850]
+core_score: 50
+main_weapon:
+  mounts: [0, 1]
+  targets: ground
+  min_range: 70
+  range: 180
+  attack_half_angle: 20
+  lock_target: false
+  timing:
+    interval: 6.6
+    attack_point: 0.9
+  delivery:
+    type: projectile
+    count: 4
+    release_interval: 0.15
+    speed: 60
+    target_offset_radius: 30
+    interceptible: true
+    max_life: 42000
+  splash_radius: 5.5
+  damage: 772
+technologies:
+  electromagnetic_explosion:
+    supply: 300
+    effects:
+      - type: buff_trigger
+        trigger: on_hit
+        target: enemies
+        buff:
+          slug: emp_stormcaller
+          duration: 7
+          debuff: true
+          disable_technology: true
+          move_speed_rate: -0.4
+          clear_on_emp: true
+  heavy_missile:
+    supply: 200
+    effects:
+      - type: stat_modifiers
+        damage_rate: 0.8
+        attack_interval_rate: 0.25
+        projectile_life_rate: 2
+  high_explosive_ammo:
+    supply: 150
+    effects:
+      - {type: stat_modifiers, damage_rate: -0.5, splash_range_add: 5}
+  incendiary_bomb:
+    supply: 250
+    effects:
+      - {type: stat_modifiers, attack_range_add: -15, fire_range_add: 5.5, fire_life_time_add: 15}
+      - type: damage_rule
+        trigger: on_hit
+        skill_scope: main
+        action:
+          kind: spawn_ground_fire
+  launcher_overload:
+    supply: 250
+    effects:
+      - {type: stat_modifiers, move_speed_add: 5, attack_range_add: -30, attack_interval_rate: -0.5}
+  range_enhancement:
+    supply: 300
+    effects:
+      - {type: stat_modifiers, attack_range_add: 40}

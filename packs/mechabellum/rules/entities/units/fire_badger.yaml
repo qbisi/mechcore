@@ -1,0 +1,133 @@
+deployable: true
+max_level: 9
+formation:
+  members: 3
+  slot_size: 15
+  footprint: {width: 50, depth: 20}
+domain: ground
+size: medium
+max_life: 4222
+collision_radius: 6
+move_speed: 9
+rotate_speed: 80
+has_body: false
+rvo:
+  outer_radius: 8
+  inner_radius: 3
+  size: m
+  collider_priority: 4
+  priority: 0.4
+price:
+  supply: 200
+experience:
+  upgrade_exp: [1400, 3154, 4987, 6286, 7295, 8118, 8815, 9418]
+  loot_exp: [67, 201, 335, 469, 603, 737, 871, 1005, 1139]
+core_score: 67
+main_weapon:
+  targets: ground
+  range: 75
+  attack_half_angle: 15
+  timing:
+    interval: 0.1
+  delivery:
+    type: projectile
+    speed: 400
+    simulated_motion: true
+  splash_radius: 7
+  on_hit:
+    - type: damage
+      amount:
+        kind: flat
+        value: 27
+      ignites_oil: true
+technologies:
+  counter_fire:
+    supply: 200
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.5}
+      - type: buff_trigger
+        trigger: on_damaged
+        target: self
+        buff:
+          slug: counter_fire_buff
+          duration: 20
+          clear_on_emp: true
+          attack_range_value: 70
+  field_maintenance:
+    supply: 150
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.3}
+      - type: behavior
+        template: auto_recovery
+        params:
+          start_time: 0
+          interval: 0.1
+          life_rate: 0.0045
+          underground_only: false
+  ignite:
+    supply: 100
+    effects:
+      - type: buff_trigger
+        trigger: on_hit
+        target: enemies
+        buff:
+          slug: ignite_burn
+          duration: 2
+          step_time: 0.5
+          debuff: true
+          disable_recover: true
+          clear_on_emp: true
+          life_change_rate: -0.03
+        probability: 0.7
+  napalm:
+    supply: 250
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.3, fire_range_add: 12, fire_life_time_add: 8}
+      - type: damage_rule
+        trigger: on_hit
+        skill_scope: main
+        action:
+          kind: spawn_ground_fire
+  range_enhancement:
+    supply: 300
+    effects:
+      - {type: stat_modifiers, attack_range_add: 40}
+  scorching_charge:
+    supply: 200
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.8}
+      - {type: behavior, template: scorching_charge}
+      - {type: behavior, template: scorching_charge_explosion}
+    weapon:
+      scheduling: fsm_controlled
+      initially_locked: true
+      mounts: [0]
+      modifier_group: main
+      policy:
+        modifiers: main_corrected_shared
+      targets: ground
+      range: 1
+      attack_half_angle: 360
+      melee: true
+      extra_shield_range: 5
+      lock_target: false
+      quick_switch_target: false
+      timing: {}
+      delivery: instant
+      splash_radius: 40
+      on_cast:
+        - type: self_destruct
+          explosion:
+            attack_base: 27
+            amount:
+              kind: owner_stat
+              basis: current_life
+              multiplier: 1
+            friendly_fire: true
+            dead_fire:
+              life_time: 7
+              radius: 40
+  scorching_fire:
+    supply: 300
+    effects:
+      - {type: stat_modifiers, damage_rate: 0.85}

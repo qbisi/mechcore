@@ -1,0 +1,20 @@
+cooldown:
+  initial: 0
+  spent: 4
+card:
+  supply: 150
+deployment:
+  positions: 1
+  shape:
+    type: random_circle
+    outer_radius: 130
+    radius: 30
+  map_rule: overlap
+effect:
+  category: damage
+  damage: 2500
+  count: 15
+  start_time: 3
+  move_speed: 650
+  move_time: 4.5
+  interval: 1

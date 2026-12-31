@@ -1,0 +1,7 @@
+opening_core_hp: 0
+economy:
+  technology_supply: -50
+  units: [sabertooth]
+grants:
+  - {round: 1, unlock: sabertooth}
+  - {round: 3, unit: sabertooth}
