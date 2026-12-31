@@ -4,6 +4,7 @@
 //! in-memory `ModPack` fixtures with ZERO disk pack reads and ZERO mode TLS.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use mechcore_document::layout::{
@@ -21,8 +22,8 @@ use mechcore_document::{
 };
 use mechcore_modpack::CompiledRules;
 use mechcore_modpack::pack_rules::{
-    Effect, FacilityUpgradeSpec, OpeningSpecialistSpec, PackRules, PerkEconomySpec, PerkSpec,
-    ScalarOrByLevel, StarterSpec, StatModifiersEffect, StructureSpec, VariantSpec,
+    Effect, FacilityUpgradeSpec, PackRules, PerkEconomySpec, PerkSpec, ScalarOrByLevel,
+    StatModifiersEffect, StructureSpec, VariantSpec,
 };
 
 use super::StandardMode;
@@ -43,6 +44,7 @@ fn add_opening_and_reinforcement_variety(rules: &mut PackRules) {
     // DIFFERENT_UNIT_FLOOR (3) is always satisfiable across 4 opening offers.
     let scout = rules.units["trooper"].clone();
     rules.units.insert("scout".to_owned(), scout);
+    let mut extra_opening = String::new();
     for idx in 1..=7 {
         let slug = format!("open_spec_{idx}");
         rules.perks.insert(
@@ -57,15 +59,8 @@ fn add_opening_and_reinforcement_variety(rules: &mut PackRules) {
                 effects: Vec::new(),
             },
         );
-        rules
-            .modes
-            .get_mut("standard_1v1")
-            .unwrap()
-            .opening
-            .specialists
-            .insert(slug, OpeningSpecialistSpec::default());
+        writeln!(extra_opening, "    mode.opening.add_specialist({slug:?})").unwrap();
     }
-    let mode = rules.modes.get_mut("standard_1v1").unwrap();
     for (idx, (u1, u2)) in [
         ("trooper", "brawler"),
         ("trooper", "tank"),
@@ -80,15 +75,21 @@ fn add_opening_and_reinforcement_variety(rules: &mut PackRules) {
     .into_iter()
     .enumerate()
     {
-        mode.opening.starters.insert(
-            format!("starter_{idx}"),
-            StarterSpec {
-                units: vec![u1.to_owned(), u2.to_owned()],
-                core_hp_delta: 0,
-            },
-        );
+        writeln!(
+            extra_opening,
+            "    mode.opening.add_starter(\"starter_{idx}\", [{u1:?}, {u2:?}], core_hp_delta = 0)"
+        )
+        .unwrap();
     }
-    mode.reinforcements.weights.insert(3, [100, 0, 0, 0]);
+    let scripts = &mut rules.modes.get_mut("standard_1v1").unwrap().scripts;
+    scripts
+        .get_mut("opening.star")
+        .unwrap()
+        .push_str(&extra_opening);
+    scripts
+        .get_mut("reinforcements.star")
+        .unwrap()
+        .push_str("    mode.reinforcements.set_weights(3, [100, 0, 0, 0])\n");
 }
 
 fn rich_sandbox_mode() -> Arc<StandardMode> {
@@ -808,7 +809,9 @@ fn multi_mode_fail_closed_and_mode_vs_layout_boundary() {
         .unwrap();
     let mut multi_rules = (*rules.rules).clone();
     let mut blitz = multi_rules.modes["standard_1v1"].clone();
-    blitz.economy.reinforce_decline = 80;
+    let patched_econ = blitz.scripts["economy.star"]
+        .replace("set_reinforce_decline(50)", "set_reinforce_decline(80)");
+    blitz.scripts.insert("economy.star".into(), patched_econ);
     multi_rules.modes.insert("blitz_1v1".to_owned(), blitz);
     let multi = CompiledRules::from_rules(Arc::new(multi_rules), None).unwrap();
     assert!(StandardMode::validate_all_modes(&multi).is_ok());

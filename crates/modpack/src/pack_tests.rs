@@ -651,11 +651,12 @@ fn overlay_validates_manifest_first_and_protects_root_schema_version() {
 #[test]
 fn root_mode_and_entity_overlays_are_merged_by_slug() {
     let tmp = tempfile::tempdir().unwrap();
+    let custom_econ = "def configure(mode):\n    mode.economy.set_technology_repeat_step(200)\n    mode.economy.set_reinforce_decline(71)\n    mode.economy.set_round_supply(first = 200, increase = 200, max = 4000)\n";
     let mode = write_overlay(
         tmp.path(),
         "mode",
         &ref_overlay_manifest("mode"),
-        &[("modes/standard_1v1/economy.yaml", "reinforce_decline: 71\n")],
+        &[("modes/standard_1v1/economy.star", custom_econ)],
     );
     let entity = write_overlay(
         tmp.path(),
@@ -665,32 +666,74 @@ fn root_mode_and_entity_overlays_are_merged_by_slug() {
     );
     let pack = ModPack::load_with_overlays(sandbox_dir(), &[mode, entity]).unwrap();
     assert_eq!(
-        pack.rules.modes["standard_1v1"].economy.reinforce_decline,
-        71
+        pack.rules.modes["standard_1v1"].scripts["economy.star"],
+        custom_econ
     );
     assert_eq!(pack.rules.perks["test_card"].supply, Some(23));
 }
 
 #[test]
-fn mode_sources_merge_by_filename_and_affect_fingerprint() {
+fn mode_sources_merge_by_filename_support_script_delete_and_affect_fingerprint() {
     let base = ModPack::load(sandbox_dir()).unwrap();
     let tmp = tempfile::tempdir().unwrap();
-    let source = "def initialize(catalog):\n    catalog.exclude('range_optic')\n";
+    let pool_source = "def configure_catalog(catalog):\n    catalog.exclude('range_optic')\n";
     let overlay = write_overlay(
         tmp.path(),
         "policy",
         &ref_overlay_manifest("policy"),
-        &[("modes/standard_1v1/mode.star", source)],
+        &[("modes/standard_1v1/pool.star", pool_source)],
     );
-    let patched = ModPack::load_with_overlays(sandbox_dir(), &[overlay]).unwrap();
+    let patched = ModPack::load_with_overlays(sandbox_dir(), &[&overlay]).unwrap();
     assert_ne!(base.fingerprint, patched.fingerprint);
     let mode = &patched.rules.modes["standard_1v1"];
-    assert_eq!(mode.scripts["mode.star"], source);
-    assert_eq!(mode.opening, base.rules.modes["standard_1v1"].opening);
+    assert_eq!(mode.scripts["pool.star"], pool_source);
+    assert_eq!(
+        mode.scripts["mode.star"],
+        base.rules.modes["standard_1v1"].scripts["mode.star"]
+    );
+    assert_eq!(
+        mode.scripts["economy.star"],
+        base.rules.modes["standard_1v1"].scripts["economy.star"]
+    );
+
+    // An overlay can delete an auxiliary script with `delete` while replacing `mode.star`.
+    let drop_pool = write_overlay(
+        tmp.path(),
+        "drop_pool",
+        &ref_overlay_manifest("drop-pool"),
+        &[
+            ("modes/standard_1v1/pool.star", "delete\n"),
+            (
+                "modes/standard_1v1/mode.star",
+                "def initialize(mode):\n    pass\n",
+            ),
+        ],
+    );
+    let dropped = ModPack::load_with_overlays(sandbox_dir(), &[&drop_pool]).unwrap();
+    assert!(
+        !dropped.rules.modes["standard_1v1"]
+            .scripts
+            .contains_key("pool.star")
+    );
+    assert!(
+        dropped.rules.modes["standard_1v1"]
+            .scripts
+            .contains_key("mode.star")
+    );
+
+    // Deleting `mode.star` itself fails closed at validation.
+    let drop_entry = write_overlay(
+        tmp.path(),
+        "drop_entry",
+        &ref_overlay_manifest("drop-entry"),
+        &[("modes/standard_1v1/mode.star", "delete\n")],
+    );
+    let err = ModPack::load_with_overlays(sandbox_dir(), &[&drop_entry]).unwrap_err();
+    assert!(err.contains("missing mode.star"), "{err}");
 }
 
 #[test]
-fn rejects_retired_paths_and_yaml_mode_entry() {
+fn rejects_retired_paths_and_yaml_mode_files() {
     for (path, body, token) in [
         ("rules/tactics/powers.json", "{}", "obsolete"),
         ("rules/tactics/powers.yaml", "{}", "obsolete"),
@@ -707,13 +750,33 @@ fn rejects_retired_paths_and_yaml_mode_entry() {
         (
             "modes/standard_1v1/bad-name.star",
             "x = 0",
-            "unexpected mode rules file",
+            "unexpected mode file",
         ),
         ("rules/modes/duel/mode.yaml", "{}", "pack root"),
         (
             "modes/standard_1v1/mode.yaml",
             "driver: unknown\n",
-            "unexpected mode rules file",
+            "obsolete YAML mode file",
+        ),
+        (
+            "modes/standard_1v1/economy.yaml",
+            "reinforce_decline: 50\n",
+            "obsolete YAML mode file",
+        ),
+        (
+            "modes/standard_1v1/opening.yaml",
+            "default_scenario: arena_default\n",
+            "obsolete YAML mode file",
+        ),
+        (
+            "modes/standard_1v1/reinforcements.yaml",
+            "ordinary_count: 4\n",
+            "obsolete YAML mode file",
+        ),
+        (
+            "modes/standard_1v1.yaml",
+            "null\n",
+            "obsolete YAML mode tombstone",
         ),
     ] {
         let tmp = tempfile::tempdir().unwrap();
@@ -724,7 +787,7 @@ fn rejects_retired_paths_and_yaml_mode_entry() {
             &[(path, body)],
         );
         let err = ModPack::load_with_overlays(sandbox_dir(), &[overlay]).unwrap_err();
-        assert!(err.contains(token), "{err}");
+        assert!(err.contains(token), "case {path}: got {err}");
     }
 }
 
@@ -754,24 +817,24 @@ fn rejects_invalid_entity_and_mode_filename_slugs_and_stray_mode_files() {
         ("rules/world.json", "{}", "obsolete"),
         ("compat/aliases.json", "{}", "obsolete"),
         (
-            "modes/Bad-Mode/mode.yaml",
-            "driver: standard\n",
+            "modes/Bad-Mode/mode.star",
+            "def initialize(mode):\n    pass\n",
             "invalid mode directory slug",
         ),
         (
-            "modes/extra_file.yaml",
-            "{}",
+            "modes/extra_file.star",
+            "x = 1\n",
             "unexpected file under modes/",
         ),
         (
             "modes/standard_1v1/extra.yaml",
             "{}",
-            "unexpected mode rules file",
+            "unexpected mode file",
         ),
         (
             "modes/standard_1v1/economy.json",
             "{}",
-            "unexpected mode rules file",
+            "unexpected mode file",
         ),
     ];
     for (path, body, token) in cases {
@@ -785,36 +848,41 @@ fn rejects_invalid_entity_and_mode_filename_slugs_and_stray_mode_files() {
         let err = ModPack::load_with_overlays(sandbox_dir(), &[&overlay]).unwrap_err();
         assert!(err.contains(token), "case {path}: got {err}");
     }
+
+    // Conflict: both modes/<slug>.star (`delete`) and modes/<slug>/ directory in same overlay.
+    let tmp = tempfile::tempdir().unwrap();
+    let conflict = write_overlay(
+        tmp.path(),
+        "conflict",
+        &ref_overlay_manifest("conflict"),
+        &[
+            ("modes/standard_1v1.star", "delete\n"),
+            (
+                "modes/standard_1v1/mode.star",
+                "def initialize(mode):\n    pass\n",
+            ),
+        ],
+    );
+    let err = ModPack::load_with_overlays(sandbox_dir(), &[&conflict]).unwrap_err();
+    assert!(
+        err.contains("both a directory and a delete tombstone"),
+        "{err}"
+    );
 }
 
 #[test]
 fn overlay_deleting_referenced_entities_fails_closed() {
-    let cases = [
-        (
-            "rules/entities/perks/supply_officer.yaml",
-            "null",
-            "unknown perk \"supply_officer\"",
-        ),
-        (
-            "rules/entities/units/sniper.yaml",
-            "null",
-            "unknown unit \"sniper\"",
-        ),
-    ];
-    for (path, body, token) in cases {
-        let tmp = tempfile::tempdir().unwrap();
-        let overlay = write_overlay(
-            tmp.path(),
-            "del_ref",
-            &ref_overlay_manifest("del-ref"),
-            &[(path, body)],
-        );
-        let err = ModPack::load_with_overlays(sandbox_dir(), &[&overlay]).unwrap_err();
-        assert!(err.contains(token), "case {path}: got {err}");
-    }
+    let tmp = tempfile::tempdir().unwrap();
+    let del_tower = write_overlay(
+        tmp.path(),
+        "del_tower",
+        &ref_overlay_manifest("del-tower"),
+        &[("rules/entities/structures/energy_tower.yaml", "null")],
+    );
+    let err = ModPack::load_with_overlays(sandbox_dir(), &[&del_tower]).unwrap_err();
+    assert!(err.contains("energy_tower"), "got {err}");
 
     // Deleting an unreferenced tactic succeeds cleanly and changes fingerprint.
-    let tmp = tempfile::tempdir().unwrap();
     let del_tactic = write_overlay(
         tmp.path(),
         "del_tactic",
@@ -832,28 +900,20 @@ fn multiple_modes_never_implicitly_select_a_primary_mode() {
     let tmp = tempfile::tempdir().unwrap();
     let base = ModPack::load(sandbox_dir()).unwrap();
     let extra_mode = &base.rules.modes["standard_1v1"];
+    let extra_files: Vec<(String, String)> = extra_mode
+        .scripts
+        .iter()
+        .map(|(name, src)| (format!("modes/blitz_1v1/{name}"), src.clone()))
+        .collect();
+    let extra_refs: Vec<(&str, &str)> = extra_files
+        .iter()
+        .map(|(p, s)| (p.as_str(), s.as_str()))
+        .collect();
     let add_mode = write_overlay(
         tmp.path(),
         "add_mode",
         &ref_overlay_manifest("add-mode"),
-        &[
-            (
-                "modes/blitz_1v1/mode.star",
-                &extra_mode.scripts["mode.star"],
-            ),
-            (
-                "modes/blitz_1v1/economy.yaml",
-                &serde_json::to_string(&extra_mode.economy).unwrap(),
-            ),
-            (
-                "modes/blitz_1v1/opening.yaml",
-                &serde_json::to_string(&extra_mode.opening).unwrap(),
-            ),
-            (
-                "modes/blitz_1v1/reinforcements.yaml",
-                &serde_json::to_string(&extra_mode.reinforcements).unwrap(),
-            ),
-        ],
+        &extra_refs,
     );
     let multi = ModPack::load_with_overlays(sandbox_dir(), &[&add_mode]).unwrap();
     assert_eq!(multi.rules.modes.len(), 2);
@@ -861,7 +921,6 @@ fn multiple_modes_never_implicitly_select_a_primary_mode() {
     let err = multi.rules.single_mode().unwrap_err();
     assert!(err.contains("multiple modes"), "{err}");
     // Static IDs and CompiledRules succeed across 2 valid modes sharing a physical map.
-    let static_ids = crate::pack_rules::ResolvedIds::resolve(&multi.rules, None).unwrap();
     let compiled_a = multi.compiled_rules();
     let compiled_b = crate::CompiledRules::from_pack(&multi);
     assert!(std::sync::Arc::ptr_eq(&compiled_a, &compiled_b));
@@ -869,50 +928,37 @@ fn multiple_modes_never_implicitly_select_a_primary_mode() {
         &compiled_a.behaviors,
         &compiled_b.behaviors
     ));
-    // Single-mode ID resolution fails closed on ambiguity instead of picking the first mode.
-    let mode_err =
-        crate::pack_rules::ModeResolvedIds::resolve_single(&static_ids, &multi.rules, None)
-            .unwrap_err();
-    assert!(mode_err.contains("multiple modes"), "{mode_err}");
-    // Explicit per-mode resolution succeeds for both declared modes independently.
-    assert!(compiled_a.resolve_mode_ids("standard_1v1").is_ok());
-    assert!(compiled_a.resolve_mode_ids("blitz_1v1").is_ok());
+    let inv = crate::ModeSlugInventory {
+        starters: ["vanguard_squad".to_owned()].into_iter().collect(),
+        scenarios: ["arena_default".to_owned()].into_iter().collect(),
+        structure_groups: ["group_71".to_owned()].into_iter().collect(),
+        unit_round_pools: ["pool_1".to_owned()].into_iter().collect(),
+        unit_cards: ["trooper_1x_lv1@2".to_owned()].into_iter().collect(),
+    };
+    assert!(compiled_a.resolve_mode_ids(&inv).is_ok());
 
-    // Removing the extra mode via a modes/<slug>.yaml null tombstone restores single mode.
+    // Removing the extra mode via a modes/<slug>.star `delete` tombstone restores single mode.
     let del_mode = write_overlay(
         tmp.path(),
         "del_mode",
         &ref_overlay_manifest("del-mode"),
-        &[("modes/blitz_1v1.yaml", "null")],
+        &[("modes/blitz_1v1.star", "delete\n")],
     );
     let restored = ModPack::load_with_overlays(sandbox_dir(), &[&add_mode, &del_mode]).unwrap();
     assert_eq!(restored.rules.modes.len(), 1);
     assert_eq!(restored.fingerprint, base.fingerprint);
     assert!(restored.rules.single_mode().unwrap().is_some());
-    assert!(
-        restored
-            .compiled_rules()
-            .resolve_single_mode_ids()
-            .unwrap()
-            .is_some()
-    );
 
     // Removing all modes yields a valid mode-less pack whose CompiledRules still compile.
     let del_standard = write_overlay(
         tmp.path(),
         "del_standard",
         &ref_overlay_manifest("del-standard"),
-        &[("modes/standard_1v1.yaml", "null")],
+        &[("modes/standard_1v1.star", "delete\n")],
     );
     let modeless = ModPack::load_with_overlays(sandbox_dir(), &[&del_standard]).unwrap();
     assert!(modeless.rules.modes.is_empty());
-    assert!(
-        modeless
-            .compiled_rules()
-            .resolve_single_mode_ids()
-            .unwrap()
-            .is_none()
-    );
+    assert!(modeless.rules.single_mode().unwrap().is_none());
     assert!(
         modeless
             .compiled_rules()
@@ -963,28 +1009,33 @@ fn standalone_json_dir_mpack_and_pure_modes_overlay_are_equivalent() {
     assert_eq!(mem_base.fingerprint, dir_base.fingerprint);
 
     // Pure modes/ overlay (no rules/ directory): directory vs .mpack vs in-memory .mpack vs rules_file.
+    let patched_econ = "def configure(mode):\n    mode.economy.set_technology_repeat_step(200)\n    mode.economy.set_reinforce_decline(85)\n    mode.economy.set_round_supply(first = 200, increase = 200, max = 4000)\n";
     let mode_ov_dir = write_overlay(
         tmp.path(),
         "pure_mode_ov",
         &ref_overlay_manifest("pure-mode-ov"),
-        &[(
-            "modes/standard_1v1/economy.yaml",
-            "# comment ignored by fingerprint\nreinforce_decline: 85\n",
-        )],
+        &[("modes/standard_1v1/economy.star", patched_econ)],
     );
     let insp = crate::pack_archive::inspect_pack(&mode_ov_dir).unwrap();
     assert!(insp.has_data);
 
     let mode_ov_mpack = tmp.path().join("pure_mode_ov.mpack");
     crate::pack_archive::bundle_pack_dir(&mode_ov_dir, &mode_ov_mpack, true).unwrap();
+    let patch_json = serde_json::json!({
+        "modes": {
+            "standard_1v1": {
+                "scripts": {
+                    "economy.star": patched_econ
+                }
+            }
+        }
+    })
+    .to_string();
     let file_ov_dir = write_overlay(
         tmp.path(),
         "file_mode_ov",
         &ref_overlay_manifest_with("file-mode-ov", r#""rules_file":"patch.json""#),
-        &[(
-            "patch.json",
-            r#"{"modes":{"standard_1v1":{"economy":{"reinforce_decline":85}}}}"#,
-        )],
+        &[("patch.json", &patch_json)],
     );
 
     let from_dir_ov = ModPack::load_with_overlays(sandbox_dir(), &[&mode_ov_dir]).unwrap();
@@ -998,13 +1049,11 @@ fn standalone_json_dir_mpack_and_pure_modes_overlay_are_equivalent() {
         assert_eq!(variant.fingerprint, from_dir_ov.fingerprint);
     }
     assert_eq!(
-        from_dir_ov.rules.modes["standard_1v1"]
-            .economy
-            .reinforce_decline,
-        85
+        from_dir_ov.rules.modes["standard_1v1"].scripts["economy.star"],
+        patched_econ
     );
 
-    // Archives with uppercase `.YAML` or legacy `.json` entity/mode filenames must fail closed
+    // Archives with uppercase `.YAML` or legacy `.json`/`.yaml` entity/mode filenames must fail closed
     // rather than silently colliding or being ignored.
     for (entry_path, body, token) in [
         (
@@ -1020,12 +1069,17 @@ fn standalone_json_dir_mpack_and_pure_modes_overlay_are_equivalent() {
         (
             "modes/standard_1v1/economy.YAML",
             "reinforce_decline: 85\n",
-            "unexpected mode rules file",
+            "unexpected mode file",
         ),
         (
             "modes/standard_1v1/economy.json",
             r#"{"reinforce_decline":85}"#,
-            "unexpected mode rules file",
+            "unexpected mode file",
+        ),
+        (
+            "modes/standard_1v1/economy.yaml",
+            "reinforce_decline: 85\n",
+            "obsolete YAML mode file",
         ),
     ] {
         let mut buf = Vec::new();

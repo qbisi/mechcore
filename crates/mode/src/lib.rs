@@ -2,6 +2,7 @@
 //! shared static rules. The host runs combat and supplies its outcome.
 
 pub mod codec;
+pub mod config;
 pub mod economy;
 pub mod landing;
 pub(crate) mod ledger;
@@ -42,6 +43,7 @@ use mechcore_document::territory::Standard1v1Map;
 use mechcore_document::{DocumentKind, Layout, ModeReferenceTable, Position, scope_document};
 use mechcore_modpack::{CompiledRules, ModeResolvedIds};
 
+use self::config::{ModeDraft, build_mode_reference_table};
 use self::economy::Economy;
 use self::maps::ScenarioMapRegistry;
 use self::opening::Setup as OpeningSetup;
@@ -134,7 +136,6 @@ impl StandardMode {
             .modes
             .get(mode_slug)
             .ok_or_else(|| format!("unknown mode {mode_slug:?} in pack {:?}", rules.pack_id))?;
-        let mode_ids = rules.resolve_mode_ids(mode_slug)?;
 
         let mut catalog_builder = OrdinaryCatalogBuilder::from_rules(&rules)?;
         configure_catalog(&mut catalog_builder)?;
@@ -143,41 +144,35 @@ impl StandardMode {
         script
             .validate_hooks()
             .map_err(|e| format!("mode {mode_slug:?}: {e:#}"))?;
-        let catalog_builder = script
-            .initialize(catalog_builder)
+        let draft = script
+            .initialize(ModeDraft::new(catalog_builder))
             .map_err(|e| format!("mode {mode_slug:?} initialize: {e:#}"))?;
-        let ordinary_catalog = Arc::new(catalog_builder.freeze()?);
-        for spec_slug in mode.opening.specialists.keys() {
-            if ordinary_catalog.contains(spec_slug)
-                || rules
-                    .ids
-                    .perk_id(spec_slug)
-                    .is_some_and(|id| ordinary_catalog.contains_id(id))
-            {
-                return Err(format!(
-                    "opening specialist {spec_slug:?} cannot overlap with the ordinary reinforcement catalog"
-                ));
-            }
-        }
+        let (config, mode_ids, ordinary_catalog) = draft.compile(&rules)?;
+        let ordinary_catalog = Arc::new(ordinary_catalog);
 
-        let pair = Some((mode, &mode_ids));
-        let economy = Economy::from_pack_rules(&rules.rules, &rules.ids, pair, &ordinary_catalog)?;
-        let mut raw_refs = ModeReferenceTable::from_mode(&rules, mode, &mode_ids)?;
-        raw_refs.apply_ordinary_card_costs(
-            ordinary_catalog
-                .cards()
-                .map(|entry| (entry.native_id, entry.supply)),
-        );
-        let name_refs = Arc::new(raw_refs);
-        let opening = OpeningSetup::from_mode(&rules.ids, pair, &ordinary_catalog)?;
-        let reinforcement = ReinforcementConfig::from_pack_rules(
+        let economy = Economy::from_config(
             &rules.rules,
             &rules.ids,
-            pair,
+            &config,
+            &mode_ids,
             &ordinary_catalog,
         )?;
-        let maps = ScenarioMapRegistry::from_mode(&rules, mode, &mode_ids)?;
-        let retired_unit_card_ids = mode
+        let name_refs = Arc::new(build_mode_reference_table(
+            &rules,
+            &config,
+            &mode_ids,
+            &ordinary_catalog,
+        )?);
+        let opening = OpeningSetup::from_config(&rules.ids, &config, &mode_ids, &ordinary_catalog)?;
+        let reinforcement = ReinforcementConfig::from_config(
+            &rules.rules,
+            &rules.ids,
+            &config,
+            &mode_ids,
+            &ordinary_catalog,
+        )?;
+        let maps = ScenarioMapRegistry::from_config(&rules, &config, &mode_ids)?;
+        let retired_unit_card_ids = config
             .reinforcements
             .unit_cards
             .iter()

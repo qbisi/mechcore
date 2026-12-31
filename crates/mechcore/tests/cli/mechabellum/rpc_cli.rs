@@ -1296,16 +1296,26 @@ fn rpc_rules_export_and_param_validation() {
     );
     assert_exported_rules_entities(cat1);
     let mode = &cat1["modes"]["standard_1v1"];
-    assert_eq!(mode["opening"]["starters"].as_object().unwrap().len(), 29);
-    let unit_cards = mode["reinforcements"]["unit_cards"].as_array().unwrap();
-    assert_eq!(unit_cards.len(), 537);
-    assert_eq!(
-        unit_cards
-            .iter()
-            .filter(|entry| entry.get("retired").and_then(Value::as_bool) != Some(true))
-            .count(),
-        491
-    );
+    let scripts = mode["scripts"].as_object().unwrap();
+    for expected in [
+        "mode.star",
+        "economy.star",
+        "opening.star",
+        "reinforcements.star",
+        "unit_cards.star",
+        "pool.star",
+    ] {
+        assert!(
+            scripts
+                .get(expected)
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty()),
+            "missing exported mode script {expected}"
+        );
+    }
+    assert!(mode.get("economy").is_none());
+    assert!(mode.get("opening").is_none());
+    assert!(mode.get("reinforcements").is_none());
     assert_eq!(
         cat1["tactics"]["orbital_bombardment"]["deployment"]["shape"]["type"],
         "random_circle"

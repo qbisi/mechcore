@@ -2232,21 +2232,30 @@ red: {reactor_core: 1500}
     #[test]
     fn migrate_match_honors_and_reports_retired_unit_reinforcement_card() {
         let mode = StandardMode::test_mechabellum();
-        let retired_card = mode
-            .rules
-            .rules
-            .primary_mode()
-            .unwrap()
-            .reinforcements
-            .unit_cards
+        let (unit_name, level, squads) = mode
+            .name_refs
+            .offer_cards
             .iter()
-            .find(|c| c.retired && c.from_round == 4)
-            .expect("unit_cards holds a retired round 4 unit card");
-        let unit_name = retired_card.unit.as_str();
-        let card_name = format!(
-            "{unit_name}_{}x_lv{}",
-            retired_card.squads, retired_card.level
-        );
+            .find_map(|(&id, entry)| {
+                if !mode.is_retired_unit_card(id) {
+                    return None;
+                }
+                let reinf = mode.economy.unit_reinforcement(id)?;
+                if reinf.from_round != 4 {
+                    return None;
+                }
+                match entry {
+                    mechcore_document::OfferCardRef::Unit {
+                        unit,
+                        level,
+                        squads,
+                        ..
+                    } => Some((unit.as_str(), *level, *squads)),
+                    _ => None,
+                }
+            })
+            .expect("mode holds a retired round 4 unit card");
+        let card_name = format!("{unit_name}_{squads}x_lv{level}");
         let doc = format!(
             "\
 kind: match
@@ -2267,7 +2276,7 @@ kind: state
 round: 4
 random_state: [1, 2, 3, 4]
 reinforce_offers:
-- {{type: unit, name: {card_name}, unit: {unit_name}, level: {}, squads: {}, cost: 999}}
+- {{type: unit, name: {card_name}, unit: {unit_name}, level: {level}, squads: {squads}, cost: 999}}
 - {{type: supply, name: refund_50, cost: -50}}
 blue:
   random_state: [1, 2, 3, 4]
@@ -2296,8 +2305,7 @@ blue:
 - {{type: choose_reinforce_item, index: 0, name: {card_name}}}
 red:
 - {{type: choose_reinforce_item, index: 1, name: refund_50}}
-",
-            retired_card.level, retired_card.squads
+"
         );
         let (migrated, report) =
             migrate_match_turn_with_report(mode, doc.as_bytes(), Some(4)).unwrap();

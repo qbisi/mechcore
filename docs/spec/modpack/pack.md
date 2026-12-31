@@ -49,7 +49,7 @@
 │   │   │   └── <structure>.yaml
 │   │   ├── contraptions/<slug>.yaml
 │   │   ├── equipments/<slug>.yaml
-│   │   ├── specialists/<slug>.yaml
+│   │   ├── perks/<slug>.yaml
 │   │   └── tactics/<slug>.yaml
 │   ├── behaviors/                    # 可选：编译期类型化状态机模板（整体替换，规范树参与规则指纹）
 │   │   └── <template>.fsm            # skill 或 movement 状态机源文件
@@ -59,10 +59,7 @@
 ├── modes/
 │   └── <mode>/
 │       ├── mode.star                 # Starlark 唯一入口
-│       ├── <slug>.star               # 可选，同模式辅助模块
-│       ├── economy.yaml
-│       ├── opening.yaml
-│       └── reinforcements.yaml
+│       └── <slug>.star               # 可选，同模式辅助模块（如 economy.star / opening.star / reinforcements.star / unit_cards.star / pool.star）
 ├── compat/                           # 可选（原创包与参考包完全省略）
 │   ├── native_ids.yaml               # 可选：原生数字 ID 与回放/编排兼容映射表
 │   └── aliases.yaml                  # 可选：历史实体 slug 重命名映射表
@@ -89,11 +86,11 @@
 
 ### 受限 YAML 1.2 作者源格式契约
 
-所有规则包作者 `.yaml` 源文件（`pack.yaml`、`rules/**/*.yaml`、`modes/**/*.yaml`、`compat/*.yaml`、`assets/manifest.yaml` 与 `assets/i18n/*.yaml`）均使用独立实现的受限 YAML 1.2 读取器直接解析为规范 JSON 值树，遵循 fail-closed 约束（报错给出文件路径、1 基行列号与键路径，并强制最大嵌套深度上限 `64`）：
+所有规则包作者 `.yaml` 源文件（`pack.yaml`、`rules/**/*.yaml`、`compat/*.yaml`、`assets/manifest.yaml` 与 `assets/i18n/*.yaml`）均使用独立实现的受限 YAML 1.2 读取器直接解析为规范 JSON 值树，遵循 fail-closed 约束（报错给出文件路径、1 基行列号与键路径，并强制最大嵌套深度上限 `64`）：
 
 1. **禁止高级与歧义语法**：拒绝锚点（`&a`）、别名（`*a`）、合并键（`<<`）、标签（`!tag` / `!!str` / `!`）、隐式空键、容器键（映射或序列作键）、多文档流（`---` 第二文档）与流尾多余输入。
 2. **对象键与重复键**：标量映射键按解码后文本直接入树（如 `2`、`true`、`null` 均为字符串键）；转义后等价的重复键（含 `2` 与 `"2"`）一律 fail-closed 拒绝，绝不后写覆盖。
-3. **整数映射边界校验**：`02` 与 `2` 在语法层保留为不同键文本；目标 Schema 为整数映射（如 `unit_decline_supply`、`weights`）时在类型边界严格拒绝非规范十进制键（如 `02`、`+2`、`-0`、空白包裹或越界整数）及转换冲突。
+3. **整数键区分**：`02` 与 `2` 在语法层保留为不同键文本，不自动隐式合一。
 4. **受限隐式类型推断**：仅小写裸 `true` / `false` 与合法 JSON 十进制数字推断为布尔或数值；YAML 1.1 布尔/数字拼写（如 `TRUE`、`on`、`yes`、`01`、`.5`、`+2`、`0x10`）一律保持字符串文本。
 5. **引号与块文本语义**：单引号、双引号与块标量（`|`、`>` 及其缩进/裁剪修饰）永远保留为字符串（含空字符串 `''`、`""`、`|-`）。
 6. **显式空值与禁止隐式缺值**：仅小写裸 `null` 解析为空值（用于叠加层删除键或可选空字段）；`~` 与 `Null` 保持文本；缺值（如 `a:`、`a: # comment`、`{a: }`）及空序列项（`-` 后无值）一律拒绝。
@@ -247,18 +244,21 @@ assets_manifest: assets/manifest.yaml
   - **护盾拦截与地形裁剪**：下落中的地形效果可被任一方的护盾拦截；拦截后不生成地形，若声明 `buff: BuffSpec`，则以拦截点为中心对范围内未受己方护盾保护的单位施加该效果，来源保留为施放技能。正常落地时按 5 米网格裁去护盾覆盖区域。
 - **塔建筑托管设施行动与升级**：`rules/tactics/facilities.json` 已废弃并由加载器显式拒绝；设施行动（`actions`）与设施升级（`upgrades`）直接定义在对应 `kind: "tower"` 建筑文件内（详见 [`unit.md`](unit.md#1-基地能量塔kind-tower)），编译期按全局唯一 `slug` 派生索引，确保单一真源。
 - **自动导出命名阵营修正（`side_modifiers`）**：引擎在规则校验与目录编译期直接从 `perks`、单位 `variants`、`structures.*.upgrades` 与 `structures.*.actions` 中所有具备战斗存在（`effects` 非空或绑定副武器）的条目自动导出命名阵营修正表（独立加载合并规则树可重建同一张表），并强制校验跨表战斗修正 slug 全局唯一（重名歧义一律 fail-closed 拒绝）；空 `effects[]` 且无副武器的纯经济实体不进入战斗修正表，在 `layout` 中引用时按纯经济项显式拒绝。
-- **`modes/<mode>/mode.star`** 是标准模式的 Starlark 入口。完整模式包含入口和下列三个 YAML 文件。可用 `load("pool.star", _init = "initialize")` 引用同目录的 `<slug>.star`。合并规则树与 `rules` RPC 在 `modes.<mode>.scripts` 按文件名保存 UTF-8 源文，叠层逐文件整体替换，源码参与规则指纹。磁盘目录、归档和内存规则使用同一份合并后的源码。空白文件、非法文件名与缺失入口在规则加载时拒绝。
-  - 标准驱动只从合并后的源码表加载模块。缺失引用、循环、超过 32 层的依赖链、入口不可达的模块及求值错误均导致模式构造失败。模块求值后冻结并跨对局共享。每次求值使用独立环境，设置一百万 tick 和 16 MiB Starlark 堆预算，这两项不等同于进程资源上限。
-  - 入口定义 `initialize(catalog)`，构造模式时执行一次，返回 `None`。通过 `catalog.contains(card)` 查询规范卡名，通过 `exclude(card)`、`override_supply(card, supply)`、`override_repeatable(card, repeatable)` 三个目录方法调整普通卡。未知写入目标、负费用、同字段重复覆盖或排除与覆盖冲突均使整次初始化失败。成功后冻结目录并派生有效等级和改型组。
-- **`modes/<mode>/economy.yaml`**：对局经济常量（`technology_repeat_step`、`reinforce_decline`、`round_supply`）。
-- **`modes/<mode>/opening.yaml`**：开局配置（`default_scenario`、`starters` [保留独立 `core_hp_delta`]、显式开局专家白名单 `specialists` [键须为声明 `core_hp_delta` 的 `perk`，空对象 `{}` 继承实体默认或显式覆写 `core_hp_delta`]、可选 `scenario_defaults` [`slots`、`structure_groups`、`centers`、`core_hp`、`max_round`]、`scenarios` [映射至已声明的 `rules/maps/<map>.yaml`，按需覆写场景默认值并绑定双席位 `slots: [blue_slot, red_slot]`]、`opening_structures`）；单位改型互斥组由各单位内嵌 `variants` 按所属单位自动推导，单位回合发牌池集合由 `reinforcements.yaml` 的 `pools` 推导。
-- **`modes/<mode>/reinforcements.yaml`**：增援发牌配置（`ordinary_count`、`unit_count`、`unit_cards` [要求指向 `deployable: true` 单位、`squads >= 1` 且 `level` 落在 `1..=max_level`；退役卡以 `retired: true` 标记，保留解析兼容而不进入活跃发牌池]、`unit_decline_supply` [按规范整数回合键映射的单位增援拒选返还表]、`pools` [每池声明 `rounds` 与可选 per-pool `decline_supply` 覆写：非空时长度须等于 `rounds.len()`，为空时每个回合均须存在于 `unit_decline_supply`]、`weights` [按规范整数回合键映射的 4 阶权重 `[i32; 4]`]、可选 `prevented` [键为 `perk` 或 `<unit>.<variant>`]、可选 `unit_cost_overrides` [`tech_step`/`tech_cap`/`unlock` 默认 `0`]）。
+- **`modes/<mode>/mode.star`** 是模式目录的唯一 Starlark 入口。模式目录仅包含 `mode.star` 与可选同目录辅助模块 `<slug>.star`，不再包含任何 `.yaml`/`.json` 业务文件（残留旧 `mode.yaml`、`economy.yaml`、`opening.yaml`、`reinforcements.yaml` 或旧模式删除标记 `modes/<slug>.yaml` 时加载器显式报错）。可用 `load("economy.star", ...)` 引用同目录的 `<slug>.star`。合并规则树与 `rules` RPC 在 `modes.<mode>.scripts` 按文件名保存完整 UTF-8 源文（不附加初始化结果或运行时 IR），源码参与规则指纹；磁盘目录、`.mpack` 归档与合并 JSON 使用同一份合并源码。空白文件、非法文件名与缺失入口在规则加载时拒绝。
+  - **叠层合并与删除语义**：叠层按 `modes.<mode>.scripts.<file>.star` 同名整文件替换，可只覆盖单个辅助模块（如仅替换 `economy.star` 或 `pool.star`）；叠层中若某辅助脚本 `modes/<mode>/<file>.star` 内容修剪空白后为 `delete`（JSON 叠层中对应值为 `null`），则从合并脚本集移除该文件；叠层中若顶层文件 `modes/<mode>.star` 内容修剪空白后为 `delete`（JSON 叠层中 `modes.<mode>: null`），则删除整个模式（同叠层同时出现 `modes/<mode>.star` 与 `modes/<mode>/` 目录时冲突拒绝）。
+  - **模块图与沙盒求值**：`mechcore-mode` 独占 Starlark 依赖，只从合并后的源码表加载模块。缺失引用、循环、超过 32 层的依赖链、入口不可达的模块及求值错误均导致模式编译失败。模块求值后冻结并跨对局共享。每次求值使用独立环境，设置一百万 tick 和 16 MiB Starlark 堆预算，这两项不等同于进程资源上限。
+  - **静态声明与初始化（`initialize(mode)`）**：入口定义 `initialize(mode)`，构造模式时在独立事务草稿上执行一次并返回 `None`（失败丢弃草稿、不发布半成品，运行期不重复注册）。`mode` 提供四个子命名空间，作者可自由组织表、常量与循环生成声明：
+    - `mode.economy`：`set_technology_repeat_step(step)`、`set_reinforce_decline(supply)`、`set_round_supply(first, increase, max)`；
+    - `mode.opening`：`set_default_scenario(scenario)`、`set_scenario_defaults(slots?, structure_groups?, centers?, core_hp?, max_round?)`、`add_scenario(slug, map, slots?, structure_groups?, centers?, core_hp?, max_round?)`、`add_structure_group(slug, [(structure, x, y), ...])`、`add_starter(slug, units, core_hp_delta = 0)`、`add_specialist(perk, core_hp_delta = None)`；
+    - `mode.reinforcements`：`set_counts(ordinary, unit)`、`add_unit_card(unit, squads, level, from_round, supply, slug = None, retired = False)`、`set_unit_decline_supply(round, supply)`、`add_unit_pool(slug, rounds, decline_supply = None)`、`set_weights(round, [w1, w2, w3, w4])`、`add_prevented(card, units)`、`override_unit_cost(unit, supply, upgrade, unlock = 0, tech_step = 0, tech_cap = 0)`；
+    - `mode.catalog`：查验自动发现普通卡（`cards()`、`contains(card)`、`category(card)`、`owner(card)`、`supply(card)`、`level(card)`、`repeatable(card)`）及配置例外（`exclude(card)`、`override_supply(card, supply)`、`override_repeatable(card, repeatable)`）。
+  - **收齐后统一校验与确定性绑定**：`initialize(mode)` 返回后，宿主对前向引用（`default_scenario`、场景 `structure_groups`、池 `unit_decline_supply`）、重复声明、保留字、实体存在性、可部署性与等级边界、开局专家与普通卡互斥及原生兼容 ID 映射（`starters`、`maps` [场景]、`opening_groups.structure_groups`、`unit_round_pools`、`unit_cards`）执行统一校验与字典序确定性绑定；脚本注册顺序不影响 ID、开局与发牌结果。
 
 ### 标准模式普通增援脚本
 
-普通候选来自声明 `supply` 的 Perk 和 Variant（含零费用），以及声明 `card` 的装备和战术。有效费用按下界 0、50、100、200 推导一至四级。改型默认不可重复，其余类别默认可重复。模式在 `initialize` 中校验引用并覆盖例外。单位增援、权重、退款和原生随机流由驱动维护。
+普通候选来自声明 `supply` 的 Perk 和 Variant（含零费用），以及声明 `card` 的装备和战术。有效费用按下界 0、50、100、200 推导一至四级。改型默认不可重复，其余类别默认可重复。模式在 `initialize(mode)` 中经 `mode.catalog` 校验引用并覆盖例外。单位增援、权重、退款和原生随机流由驱动维护。
 
-入口除 `initialize(catalog)` 外还须导出以下三个函数。模块内可将实现分到 `pool.star` 并在入口显式绑定。运行时通过规范卡名访问只读 `catalog` 的 `category(card)`、`level(card)`、`repeatable(card)`、`group(card)` 和改型专用的 `owner(card)`。分组按原生卡 ID 排序。
+入口除 `initialize(mode)` 外还须导出以下三个函数。模块内可将实现分到 `pool.star` 并在入口显式绑定。运行时通过规范卡名访问只读 `catalog` 的 `category(card)`、`level(card)`、`repeatable(card)`、`group(card)` 和改型专用的 `owner(card)`。分组按原生卡 ID 排序。
 
 - `refresh(catalog, pool, players, rng, round)` 在普通轮抽牌前执行，返回 `None`。蓝红双方分别提供发牌前的 `has_unit(unit)`、`investment(unit)`、`total_investment()`。只有刷新可调用 `rng.index(n)`，正整数上限为 2147483647，返回半开区间 [0, n) 的索引。单候选也消耗随机流。
 - `eligible_cards(catalog, cards, round, previous)` 接收刷新后按等级、原生 ID 排序的活跃卡名列表。上一普通轮的牌面以 `(category, level)` 元组列表表示，只取紧邻的上一轮。单位轮或无牌轮后传空列表。函数返回可抽卡名列表，未知、重复、非活跃项均拒绝。返回顺序不改变抽牌顺序，资格随原池交换中的卡牌移动。此函数无写权限和随机流。

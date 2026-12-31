@@ -9,11 +9,12 @@ pub use self::catalog::{
 };
 
 use super::StandardMode;
+use super::config::ModeConfig;
 use super::economy::Economy;
 use super::opening::{self, Prediction, Stated, Stream};
 use mechcore_document::catalog::{NativeFormation, resolve_unit_type_in};
 use mechcore_document::r#match::{Action, Offers, PoolDelta, SideState, State, Turn};
-use mechcore_modpack::{CompiledRules, ModeResolvedIds, ModeRulesSpec, PackRules, ResolvedIds};
+use mechcore_modpack::{CompiledRules, ModeResolvedIds, PackRules, ResolvedIds};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -113,15 +114,13 @@ fn delivered_before(economy: &Economy, side: &SideState, round: i32) -> Result<i
 
 impl Config {
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn from_pack_rules(
+    pub(crate) fn from_config(
         rules: &PackRules,
         ids: &ResolvedIds,
-        single_mode: Option<(&ModeRulesSpec, &ModeResolvedIds)>,
+        mode: &ModeConfig,
+        mode_ids: &ModeResolvedIds,
         ordinary_catalog: &OrdinaryCatalog,
     ) -> Result<Self, String> {
-        let Some((mode, mode_ids)) = single_mode else {
-            return Ok(Self::default());
-        };
         let src = &mode.reinforcements;
 
         let unit_i32 = |slug: &str| -> Result<i32, String> {

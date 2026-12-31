@@ -212,14 +212,6 @@ pub const fn rect_within(min_x: i64, max_x: i64, min_y: i64, max_y: i64, bound: 
     min_x >= bound.min_x && max_x <= bound.max_x && min_y >= bound.min_y && max_y <= bound.max_y
 }
 
-/// The income a round hands out, shared across versus maps in a game mode.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct RoundSupply {
-    pub first: i32,
-    pub increase: i32,
-    pub max: i32,
-}
-
 /// Unit size class matched by small, medium, or huge target filters.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

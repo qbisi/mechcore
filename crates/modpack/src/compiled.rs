@@ -16,9 +16,10 @@ use crate::maps::{CompiledMap, PhysicalMapRegistry};
 use crate::pack::{ModPack, compute_fingerprint};
 use crate::pack_rules::{
     AliasesCatalog, BattleSkillMapRuleSpec, BattleSkillShapeSpec, ContraptionKind, ModeResolvedIds,
-    NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds, SemanticBindings,
-    SideModifierOrigin, StructureSpec, TacticEffectSpec, TechInitOrder, TerrainKind, UnitDomain,
-    decimal_to_q32_trunc, derive_semantic_bindings, format_variant_ref, int_to_q32,
+    ModeSlugInventory, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds,
+    SemanticBindings, SideModifierOrigin, StructureSpec, TacticEffectSpec, TechInitOrder,
+    TerrainKind, UnitDomain, decimal_to_q32_trunc, derive_semantic_bindings, format_variant_ref,
+    int_to_q32,
 };
 use crate::reactor_damage::{ReactorDamageTable, Survivor};
 use crate::skills::{ResolvedSkillSlot, SkillSlotRole, SlotUnlock, resolve_unit_skill_slots};
@@ -372,12 +373,6 @@ impl CompiledRules {
         let ids = Arc::new(ResolvedIds::resolve(&rules, native_ref)?);
         for (slug, tpl) in &rules.behaviors {
             tpl.validate(slug)?;
-        }
-        // Validate each declared mode's ID resolution independently without
-        // requiring a single mode to be chosen.
-        for (mode_slug, mode) in &rules.modes {
-            let _ = ModeResolvedIds::resolve(&ids, mode, native_ref)
-                .map_err(|error| format!("mode {mode_slug:?}: {error}"))?;
         }
 
         // 1. Units (deployable + spawned-only), locomotions, & timeline profiles.
@@ -819,28 +814,15 @@ impl CompiledRules {
         Ok(value)
     }
 
-    /// Resolves mode-scoped IDs for `mode_slug`, or returns `Err` if unknown.
+    /// Resolves mode-scoped IDs for a mode's declared [`ModeSlugInventory`],
+    /// preserving the shared card/officer/starter ID space and honoring any
+    /// pinned [`NativeIds`].
     ///
     /// # Errors
     ///
-    /// Returns an error if `mode_slug` is absent or ID resolution fails.
-    pub fn resolve_mode_ids(&self, mode_slug: &str) -> Result<ModeResolvedIds, String> {
-        let mode = self
-            .rules
-            .modes
-            .get(mode_slug)
-            .ok_or_else(|| format!("unknown mode {mode_slug:?}"))?;
-        ModeResolvedIds::resolve(&self.ids, mode, self.native_ids.as_deref())
-    }
-
-    /// Resolves mode-scoped IDs for the sole mode in this pack, returning
-    /// `Ok(None)` when mode-less and failing closed when multiple modes exist.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if multiple modes are configured or ID resolution fails.
-    pub fn resolve_single_mode_ids(&self) -> Result<Option<ModeResolvedIds>, String> {
-        ModeResolvedIds::resolve_single(&self.ids, &self.rules, self.native_ids.as_deref())
+    /// Returns an error if ID resolution detects a collision or invalid pin.
+    pub fn resolve_mode_ids(&self, slugs: &ModeSlugInventory) -> Result<ModeResolvedIds, String> {
+        ModeResolvedIds::resolve(&self.ids, slugs, self.native_ids.as_deref())
     }
 
     /// Returns whether an optional stated build matches this pack's build.

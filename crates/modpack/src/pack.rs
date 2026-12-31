@@ -1382,14 +1382,29 @@ fn load_rules_tree_from_source(
         }
     }
 
-    // 5. modes/<mode>/*.star and {economy,opening,reinforcements}.yaml
+    // 5. modes/<mode>/*.star (and overlay modes/<mode>.star `delete` tombstones)
     let modes_root = Path::new("modes");
     if source.has_dir(modes_root) {
         let mut modes_map = serde_json::Map::new();
         for file_rel in source.list_files(modes_root, None)? {
-            if file_rel.extension().and_then(|ext| ext.to_str()) != Some("yaml") {
+            let ext = file_rel.extension().and_then(|ext| ext.to_str());
+            if ext == Some("yaml") {
                 return Err(format!(
-                    "{} ({}): mode tombstone filename must use lowercase `.yaml` suffix",
+                    "{} ({}): obsolete YAML mode tombstone under modes/; use modes/<slug>.star containing `delete` in overlays",
+                    file_rel.display(),
+                    source.path().display()
+                ));
+            }
+            if is_base {
+                return Err(format!(
+                    "{} ({}): unexpected file under modes/ (modes must be subdirectories)",
+                    file_rel.display(),
+                    source.path().display()
+                ));
+            }
+            if ext != Some("star") {
+                return Err(format!(
+                    "{} ({}): unexpected file under modes/ (overlay mode tombstones must be <slug>.star containing `delete`)",
                     file_rel.display(),
                     source.path().display()
                 ));
@@ -1397,7 +1412,15 @@ fn load_rules_tree_from_source(
             let stem = file_stem_string(&file_rel)?;
             if !crate::skills::is_valid_skill_slug(&stem) {
                 return Err(format!(
-                    "{} ({}): invalid mode filename slug {stem:?}",
+                    "{} ({}): invalid mode tombstone slug {stem:?}",
+                    file_rel.display(),
+                    source.path().display()
+                ));
+            }
+            let text = source.read_text(&file_rel)?;
+            if text.trim() != "delete" {
+                return Err(format!(
+                    "{} ({}): unexpected file under modes/ (overlay mode tombstones must contain only `delete`)",
                     file_rel.display(),
                     source.path().display()
                 ));
@@ -1409,17 +1432,7 @@ fn load_rules_tree_from_source(
                     source.path().display()
                 ));
             }
-            let val = read_yaml_value_from_source(source, &file_rel)?;
-            if !is_base && val.is_null() {
-                modes_map.insert(stem, Value::Null);
-            } else {
-                return Err(format!(
-                    "{} ({}): unexpected file under modes/ (modes must be subdirectories{}; only null tombstones are allowed in overlays)",
-                    file_rel.display(),
-                    source.path().display(),
-                    if is_base { "" } else { " or null tombstones" }
-                ));
-            }
+            modes_map.insert(stem, Value::Null);
         }
         let mode_names = source.list_subdirs(modes_root)?;
         for mode_name in mode_names {
@@ -1431,7 +1444,7 @@ fn load_rules_tree_from_source(
             }
             if modes_map.contains_key(&mode_name) {
                 return Err(format!(
-                    "{}: mode {mode_name:?} has both a directory and a null tombstone under modes/",
+                    "{}: mode {mode_name:?} has both a directory and a delete tombstone under modes/",
                     source.path().display()
                 ));
             }
@@ -1449,50 +1462,41 @@ fn load_rules_tree_from_source(
                     .file_name()
                     .and_then(|n| n.to_str())
                     .ok_or_else(|| format!("invalid UTF-8 filename in {}", file_rel.display()))?;
-                if file_name
-                    .strip_suffix(".star")
-                    .is_some_and(crate::skills::is_valid_skill_slug)
-                {
-                    scripts.insert(
-                        file_name.to_owned(),
-                        Value::String(source.read_text(&file_rel)?),
-                    );
-                    continue;
-                }
-                if !matches!(
+                if matches!(
                     file_name,
-                    "economy.yaml" | "opening.yaml" | "reinforcements.yaml"
+                    "mode.yaml" | "economy.yaml" | "opening.yaml" | "reinforcements.yaml"
                 ) {
                     return Err(format!(
-                        "{} ({}): unexpected mode rules file {file_name:?}",
+                        "{} ({}): obsolete YAML mode file {file_name:?}; mode configuration belongs in .star scripts",
                         file_rel.display(),
                         source.path().display()
                     ));
                 }
+                if file_name
+                    .strip_suffix(".star")
+                    .is_some_and(crate::skills::is_valid_skill_slug)
+                {
+                    let text = source.read_text(&file_rel)?;
+                    let val = if !is_base && text.trim() == "delete" {
+                        Value::Null
+                    } else {
+                        Value::String(text)
+                    };
+                    scripts.insert(file_name.to_owned(), val);
+                    continue;
+                }
+                return Err(format!(
+                    "{} ({}): unexpected mode file {file_name:?} (expected <slug>.star)",
+                    file_rel.display(),
+                    source.path().display()
+                ));
             }
-            let mut mode_obj = serde_json::Map::new();
             if is_base && !scripts.contains_key("mode.star") {
                 return Err(format!("missing required {}/mode.star", mode_dir.display()));
             }
             if !scripts.is_empty() {
+                let mut mode_obj = serde_json::Map::new();
                 mode_obj.insert("scripts".into(), Value::Object(scripts));
-            }
-            for section in ["economy", "opening", "reinforcements"] {
-                let sec_rel = mode_dir.join(format!("{section}.yaml"));
-                if source.has_file(&sec_rel) {
-                    mode_obj.insert(
-                        section.to_owned(),
-                        read_yaml_object_from_source(source, &sec_rel)?,
-                    );
-                } else if is_base {
-                    return Err(format!(
-                        "missing required mode rules file {} in {}",
-                        sec_rel.display(),
-                        source.path().display()
-                    ));
-                }
-            }
-            if !mode_obj.is_empty() {
                 modes_map.insert(mode_name, Value::Object(mode_obj));
             }
         }

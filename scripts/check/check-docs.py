@@ -25,12 +25,6 @@ REPO = Path(__file__).resolve().parents[2]
 SLUG_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 RESERVED_SLUGS = frozenset({"true", "false", "null"})
 
-MODE_FILES = (
-    "economy.yaml",
-    "opening.yaml",
-    "reinforcements.yaml",
-)
-
 COMPAT_V2_FILES = ("native_ids.yaml", "aliases.yaml")
 
 
@@ -1063,13 +1057,12 @@ def _check_modpack_v2(
             if not isinstance(crystal.get("x"), int) or not isinstance(crystal.get("y"), int):
                 fail(f"{pack_rel}/{rules_rel}/maps/{mf.name}: crystals[{idx}] x/y must be integer meters")
 
-    # 7. modes/<mode>/{mode,economy,opening,reinforcements}.yaml
+    # 7. modes/<mode>/*.star (sole entry mode.star, no YAML/JSON mode files)
     modes_dir = pack_dir / "modes"
     if modes_dir.is_dir():
         for entry in sorted(modes_dir.iterdir()):
             if entry.is_file():
-                if entry.suffix != ".yaml":
-                    fail(f"{pack_rel}/modes/{entry.name}: expected lowercase .yaml source file")
+                fail(f"{pack_rel}/modes/{entry.name}: unexpected file under base pack modes/")
                 continue
             if not entry.is_dir():
                 continue
@@ -1080,20 +1073,8 @@ def _check_modpack_v2(
                 fail(f"{pack_rel}/modes/{mode_sub.name}: missing mode.star")
             for sub_entry in sorted(mode_sub.iterdir()):
                 script = sub_entry.suffix == ".star" and _is_valid_slug(sub_entry.stem)
-                if not sub_entry.is_file() or not (script or sub_entry.name in MODE_FILES):
-                    fail(f"{pack_rel}/modes/{mode_sub.name}/{sub_entry.name}: invalid mode file")
-            for name in MODE_FILES:
-                m_obj = _load_yaml_object(
-                    mode_sub / name,
-                    f"{pack_rel}/modes/{mode_sub.name}/{name}",
-                    fail,
-                )
-                if m_obj is not None:
-                    _check_rules_purity(
-                        m_obj,
-                        f"{pack_rel}/modes/{mode_sub.name}/{name}",
-                        fail,
-                    )
+                if not sub_entry.is_file() or not script:
+                    fail(f"{pack_rel}/modes/{mode_sub.name}/{sub_entry.name}: expected <slug>.star mode script")
 
     # 8. Source layout only. The Rust pack loader validates FSM syntax and bindings.
     beh_dir = rules_dir / "behaviors"

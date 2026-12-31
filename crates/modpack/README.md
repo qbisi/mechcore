@@ -13,8 +13,10 @@ This crate owns
   `.mpack` ZIP archives behind the `archive-memory` (pure
   in-memory ZIP) and `archive` (disk inspection, bundling, extraction, and
   SHA-256) Cargo features (`pack`, `pack_archive`),
-- raw `modes/<mode>/*.star` source assembly, overlay and fingerprinting.
-  Only `mechcore-mode` loads imports and executes Starlark,
+- raw `modes/<mode>/*.star` source assembly, per-file overlay replacement,
+  `delete` tombstones, fingerprinting, and mode-agnostic `ModeSlugInventory`
+  ID resolution (zero mode business schemas). Only `mechcore-mode` loads
+  imports and executes Starlark,
 - declarative `PackProfile` storage and resolution (`pack_profile`),
 - thin `assets/` manifest validation, source-pack path rebasing, RFC 7396
   overlay merging, and uniform directory/`.mpack` file byte reading (`assets`),

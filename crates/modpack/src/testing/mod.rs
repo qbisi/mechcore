@@ -27,21 +27,19 @@ use crate::behaviors::{
 };
 use crate::pack::{BUILTIN_CAPABILITY, ModPack, PACK_SCHEMA_VERSION, PackKind, PackManifest};
 use crate::pack_rules::{
-    AttackTargets, AttackTiming, CoreScoreRatesSpec, EconomyModeSpec, EquipmentSpec,
-    ExperienceSpec, Footprint, FormationConfig, FormationFootprint, GroundFireSpec, MapRegionSpec,
-    MapRegionType, MapSlotSpec, MapSpec, MapStructureSpec, ModeRulesSpec, OpeningModeSpec,
-    OpeningStructureSpec, PACK_RULES_SCHEMA_VERSION, PackRules, PerkSpec, ReinforcementModeSpec,
-    RvoConfig, RvoSize, ScalarOrByLevel, ScenarioDefaultsSpec, ScenarioSpec, SlotFacing,
-    StarterSpec, StructureSpec, SuperDeploymentSpec, TacticSpec, TechSpec, TowerDestroyedBuffSpec,
-    TowerLevelSpec, UnitCardSpec, UnitDomain, UnitExperienceSpec, UnitLocomotionSpec, UnitPoolSpec,
-    UnitPriceSpec, UnitSpec, VariantSpec, WorldSpec,
+    AttackTargets, AttackTiming, CoreScoreRatesSpec, EquipmentSpec, ExperienceSpec, Footprint,
+    FormationConfig, FormationFootprint, GroundFireSpec, MapRegionSpec, MapRegionType, MapSlotSpec,
+    MapSpec, MapStructureSpec, ModeRulesSpec, PACK_RULES_SCHEMA_VERSION, PackRules, PerkSpec,
+    RvoConfig, RvoSize, ScalarOrByLevel, SlotFacing, StructureSpec, SuperDeploymentSpec,
+    TacticSpec, TechSpec, TowerDestroyedBuffSpec, TowerLevelSpec, UnitDomain, UnitExperienceSpec,
+    UnitLocomotionSpec, UnitPriceSpec, UnitSpec, VariantSpec, WorldSpec,
 };
 use crate::skills::{
     DamageAmount, DamageEffect, ImpactOrigin, RangeSource, SkillDelivery, SkillEffectEntry,
     SkillSlotSpec, SkillSpec, SlotScheduling, SlotTopology, SlotUnlock, WeaponLayout,
     WindupInterrupt,
 };
-use crate::types::{Position, RoundSupply, UnitSize};
+use crate::types::UnitSize;
 
 /// Canonical 5-state `burrow` movement behavior template JSON used by
 /// [`TestPackBuilder::with_burrow_template`].
@@ -506,9 +504,6 @@ state emerging_visible {
                 }
                 fs::write(mode_dir.join(name), source).map_err(|e| e.to_string())?;
             }
-            write_yaml(&mode_dir.join("economy.yaml"), &mode.economy)?;
-            write_yaml(&mode_dir.join("opening.yaml"), &mode.opening)?;
-            write_yaml(&mode_dir.join("reinforcements.yaml"), &mode.reinforcements)?;
         }
         Ok(dir.to_path_buf())
     }
@@ -1624,12 +1619,12 @@ fn default_main_slot(
     }
 }
 
-/// Neutral fixture policy. A sandbox can drop or replace any of these entities.
+/// Neutral fixture ordinary-pool helper script (`pool.star`).
+/// A sandbox can drop or replace any of these entities.
 #[must_use]
 pub fn test_pool_script(single: &[&str], limited: &[&str]) -> String {
     format!(
-        r"
-def initialize(catalog):
+        r"def configure_catalog(catalog):
     for card in {single:?}:
         if catalog.contains(card):
             catalog.override_repeatable(card, False)
@@ -1648,80 +1643,45 @@ def on_choose(catalog, pool, card):
 }
 
 fn default_mode() -> ModeRulesSpec {
+    let mode_star = r#"load("pool.star", _init_pool = "configure_catalog", _refresh = "refresh", _eligible = "eligible_cards", _choose = "on_choose")
+
+def initialize(mode):
+    mode.economy.set_technology_repeat_step(200)
+    mode.economy.set_reinforce_decline(50)
+    mode.economy.set_round_supply(first = 200, increase = 200, max = 4000)
+
+    mode.opening.set_default_scenario("arena_default")
+    mode.opening.set_scenario_defaults(
+        slots = ["south", "north"],
+        structure_groups = ["group_1"],
+        centers = [(0, -160), (0, -160)],
+        core_hp = [4000],
+        max_round = 40,
+    )
+    mode.opening.add_scenario("arena_default", map = "arena_default")
+    mode.opening.add_structure_group("group_1", [("defensive_wall", 140, 105)])
+    mode.opening.add_starter("starter_a", ["melee", "ranged"], core_hp_delta = 0)
+
+    mode.reinforcements.set_counts(ordinary = 1, unit = 1)
+    mode.reinforcements.add_unit_card("melee", 1, 1, 2, 100)
+    mode.reinforcements.set_unit_decline_supply(2, 50)
+    mode.reinforcements.add_unit_pool("pool_1", [2])
+    mode.reinforcements.set_weights(2, [100, 0, 0, 0])
+
+    _init_pool(mode.catalog)
+
+refresh = _refresh
+eligible_cards = _eligible
+on_choose = _choose
+"#;
     ModeRulesSpec {
-        scripts: BTreeMap::from([(
-            "mode.star".into(),
-            test_pool_script(&["tactical_officer"], &["tactical_officer"]),
-        )]),
-        economy: EconomyModeSpec {
-            technology_repeat_step: 200,
-            reinforce_decline: 50,
-            round_supply: RoundSupply {
-                first: 200,
-                increase: 200,
-                max: 4000,
-            },
-        },
-        opening: OpeningModeSpec {
-            default_scenario: "arena_default".to_owned(),
-            starters: BTreeMap::from([(
-                "starter_a".to_owned(),
-                StarterSpec {
-                    units: vec!["melee".to_owned(), "ranged".to_owned()],
-                    core_hp_delta: 0,
-                },
-            )]),
-            specialists: BTreeMap::new(),
-            scenario_defaults: ScenarioDefaultsSpec {
-                slots: Some(["south".to_owned(), "north".to_owned()]),
-                structure_groups: vec!["group_1".to_owned()],
-                centers: Some([Position { x: 0, y: -160 }, Position { x: 0, y: -160 }]),
-                core_hp: vec![4000],
-                max_round: Some(40),
-            },
-            scenarios: BTreeMap::from([(
-                "arena_default".to_owned(),
-                ScenarioSpec {
-                    map: "arena_default".to_owned(),
-                    slots: None,
-                    structure_groups: None,
-                    centers: None,
-                    core_hp: None,
-                    max_round: None,
-                },
-            )]),
-            opening_structures: BTreeMap::from([(
-                "group_1".to_owned(),
-                vec![OpeningStructureSpec {
-                    structure: "defensive_wall".to_owned(),
-                    position: Position { x: 140, y: 105 },
-                }],
-            )]),
-        },
-        reinforcements: ReinforcementModeSpec {
-            ordinary_count: 1,
-            unit_count: 1,
-            unit_cards: vec![UnitCardSpec {
-                slug: "melee_1x_lv1@2".to_owned(),
-                unit: "melee".to_owned(),
-                squads: 1,
-                level: 1,
-                from_round: 2,
-                supply: 100,
-                retired: false,
-            }],
-            unit_decline_supply: BTreeMap::from([(2, 50)]),
-            pools: BTreeMap::from([(
-                "pool_1".to_owned(),
-                UnitPoolSpec {
-                    rounds: vec![2],
-                    decline_supply: Vec::new(),
-                },
-            )]),
-            weights: BTreeMap::from([(2, [100, 0, 0, 0])]),
-            prevented: BTreeMap::new(),
-            unit_cost_overrides: BTreeMap::new(),
-        },
+        scripts: BTreeMap::from([
+            ("mode.star".into(), mode_star.into()),
+            (
+                "pool.star".into(),
+                test_pool_script(&["tactical_officer"], &["tactical_officer"]),
+            ),
+        ]),
     }
 }
 

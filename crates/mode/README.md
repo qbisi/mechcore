@@ -4,9 +4,13 @@ Standard 1v1 match policy. A `StandardMode` binds a declared mode to the
 shared `Arc<CompiledRules>` and owns mode-specific IDs, name references,
 economy, scenarios, opening setup and reinforcement tables.
 
-- `script` compiles the pack-local `mode.star` import graph, freezes each
-  module once per mode and runs `initialize(catalog)` in an isolated evaluator
-  on a private draft. A failed initialization never publishes a catalog.
+- `config` and `script` own all mode static declaration types, transactional
+  `ModeDraft` validation, deterministic `ModeSlugInventory` ID binding, and
+  passive `ModeReferenceTable` assembly. `script` compiles the pack-local
+  `mode.star` import graph, freezes each module once per mode, and runs
+  `initialize(mode)` (`mode.{economy,opening,reinforcements,catalog}`) in an
+  isolated evaluator on a private draft. A failed initialization never
+  publishes partial state.
 - `private_state` owns the standard reinforcement wire format shared by match
   openings and standalone checkpoints. Only snapshots carry player choices.
 - `codec`, `normalize` and `migrate` apply mode-dependent document semantics.

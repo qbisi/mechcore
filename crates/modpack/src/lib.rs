@@ -75,11 +75,11 @@ pub use pack_profile::{
     RemovedProfile, ResolvedProfile, StoredProfile,
 };
 pub use pack_rules::{
-    AliasesCatalog, BuffDuration, ContraptionKind, ModeResolvedIds, ModeRulesSpec, NativeIds,
-    PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds, SemanticBindings, SideModifierOrigin,
-    SideModifierRef,
+    AliasesCatalog, BuffDuration, ContraptionKind, ModeResolvedIds, ModeRulesSpec,
+    ModeSlugInventory, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds,
+    SemanticBindings, SideModifierOrigin, SideModifierRef,
 };
 pub use types::{
-    Category, Position, Rect, Region, RoundSupply, Territory, UnitSize, grid_center_remainder,
-    position_within, rect_within,
+    Category, Position, Rect, Region, Territory, UnitSize, grid_center_remainder, position_within,
+    rect_within,
 };

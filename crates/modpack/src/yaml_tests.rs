@@ -2,7 +2,6 @@ use std::fmt::Write as _;
 
 use serde_json::{Value, json};
 
-use crate::pack_rules::ReinforcementModeSpec;
 use crate::skills::is_valid_skill_slug;
 use crate::yaml::{MAX_YAML_NESTING_DEPTH, parse_str};
 
@@ -81,44 +80,10 @@ fn l1_c1_and_c2_scalar_keys_duplicate_rejection_and_forbidden_key_forms() {
 }
 
 #[test]
-fn l1_c3_integer_map_canonical_keys_enforced_at_type_boundary() {
+fn l1_c3_integer_map_keys_stay_distinct_strings_in_yaml() {
     // At the YAML layer, "02" and "2" remain distinct text keys.
     let raw = parse_str("intmap.yaml", "02: 50\n2: 100\n").unwrap();
     assert_eq!(raw, json!({"02": 50, "2": 100}));
-
-    // At the ReinforcementModeSpec integer-map boundary, canonical keys pass
-    // while non-canonical forms (02, +2, -0, whitespace, overflow) fail closed.
-    let make = |decline_yaml: &str, weights_yaml: &str| {
-        let src = format!(
-            "ordinary_count: 1\nunit_count: 1\nunit_cards: []\n\
-             unit_decline_supply:\n{decline_yaml}\npools: {{}}\nweights:\n{weights_yaml}\n"
-        );
-        let val = parse_str("reinforcements.yaml", &src).unwrap();
-        serde_json::from_value::<ReinforcementModeSpec>(val)
-    };
-
-    let ok = make("  0: 10\n  2: 50\n  -1: 5\n", "  2: [100, 0, 0, 0]\n").unwrap();
-    assert_eq!(ok.unit_decline_supply.get(&2), Some(&50));
-    assert_eq!(ok.unit_decline_supply.get(&-1), Some(&5));
-    assert_eq!(ok.weights.get(&2), Some(&[100, 0, 0, 0]));
-
-    for bad_key in [
-        "  02: 50\n",
-        "  \"02\": 50\n",
-        "  +2: 50\n",
-        "  \"-0\": 50\n",
-        "  -0: 50\n",
-        "  \" 2\": 50\n",
-        "  2147483648: 50\n",
-        "  -2147483649: 50\n",
-    ] {
-        assert!(
-            make(bad_key, "  2: [100, 0, 0, 0]\n").is_err(),
-            "expected unit_decline_supply reject for {bad_key:?}"
-        );
-    }
-    assert!(make("  2: 50\n", "  02: [100, 0, 0, 0]\n").is_err());
-    assert!(make("  2: 50\n", "  +2: [100, 0, 0, 0]\n").is_err());
 }
 
 #[test]
@@ -368,16 +333,5 @@ fn l1_c8_and_c9_schema_independence_and_reserved_slugs() {
         let m = bad_mode.modes["standard_1v1"].clone();
         bad_mode.modes.insert(reserved.to_owned(), m);
         assert!(bad_mode.validate().is_err(), "mode slug {reserved}");
-
-        let mut bad_pool = rules.clone();
-        let p = bad_pool.modes["standard_1v1"].reinforcements.pools["pool_1"].clone();
-        bad_pool
-            .modes
-            .get_mut("standard_1v1")
-            .unwrap()
-            .reinforcements
-            .pools
-            .insert(reserved.to_owned(), p);
-        assert!(bad_pool.validate().is_err(), "pool slug {reserved}");
     }
 }

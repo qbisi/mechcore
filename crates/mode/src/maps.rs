@@ -6,10 +6,11 @@
 
 use std::collections::BTreeMap;
 
+use crate::config::ModeConfig;
 use mechcore_document::territory::{Standard1v1Map, bind_1v1, resolve_1v1_physical};
 use mechcore_modpack::CompiledRules;
 use mechcore_modpack::maps::CompiledMap;
-use mechcore_modpack::pack_rules::{ModeResolvedIds, ModeRulesSpec};
+use mechcore_modpack::pack_rules::ModeResolvedIds;
 
 /// Registry of mode scenario bindings layered over a pack's physical maps.
 #[derive(Clone, Debug)]
@@ -29,9 +30,9 @@ impl ScenarioMapRegistry {
     /// # Errors
     ///
     /// Returns an error if any scenario ID or `default_scenario` is missing.
-    pub fn from_mode(
+    pub fn from_config(
         static_rules: &CompiledRules,
-        mode: &ModeRulesSpec,
+        mode: &ModeConfig,
         mode_ids: &ModeResolvedIds,
     ) -> Result<Self, String> {
         let mut scenario_bindings = BTreeMap::new();

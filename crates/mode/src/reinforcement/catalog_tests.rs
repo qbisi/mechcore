@@ -7,14 +7,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::config::UnitCardSpec;
 use mechcore_document::r#match::{
     Action, Offers, PoolDelta, ReinforceChoice, SideState, TurnActions,
 };
 use mechcore_document::names::OfferCardRef;
 use mechcore_modpack::CompiledRules;
-use mechcore_modpack::pack_rules::{
-    CardEconomy, EquipmentSpec, PerkSpec, UnitCardSpec, VariantSpec,
-};
+use mechcore_modpack::pack_rules::{CardEconomy, EquipmentSpec, PerkSpec, VariantSpec};
 
 use super::test_support::{BaselinePack, MAP_ID, TestPolicy, make_stated, make_turn, side_with};
 use super::{
@@ -111,21 +110,15 @@ fn build_auto_discovery_mode() -> Arc<StandardMode> {
         .insert("card_tactic".to_owned(), card_tactic);
     bp.native.tactics.insert("card_tactic".to_owned(), 5004);
 
-    bp.rules
-        .modes
-        .get_mut("standard_1v1")
-        .unwrap()
-        .reinforcements
-        .unit_cards
-        .push(UnitCardSpec {
-            slug: "trooper_1x_lv3@2".to_owned(),
-            unit: "trooper".to_owned(),
-            squads: 1,
-            level: 3,
-            from_round: 2,
-            supply: 0,
-            retired: false,
-        });
+    bp.config.reinforcements.unit_cards.push(UnitCardSpec {
+        slug: "trooper_1x_lv3@2".to_owned(),
+        unit: "trooper".to_owned(),
+        squads: 1,
+        level: 3,
+        from_round: 2,
+        supply: 0,
+        retired: false,
+    });
     bp.native
         .unit_cards
         .insert("trooper_1x_lv3@2".to_owned(), 10299);
@@ -180,13 +173,10 @@ fn unregistered_ordinary_cards_auto_discover_and_exclude_non_card_entities() {
     ] {
         assert!(!cat.contains(absent), "unexpectedly discovered {absent}");
     }
-    for spec in mode.rules.rules.modes["standard_1v1"]
-        .opening
-        .specialists
-        .keys()
-    {
-        assert!(!cat.contains(spec));
-        assert!(!cat.contains_id(mode.rules.ids.perks[spec]));
+    for idx in 1..=8 {
+        let spec = format!("open_spec_{idx}");
+        assert!(!cat.contains(&spec));
+        assert!(!cat.contains_id(mode.rules.ids.perks[&spec]));
     }
 
     for (canonical, id, category, supply, level, rep) in [
@@ -273,8 +263,7 @@ fn build_supply_override_rules() -> Arc<CompiledRules> {
     bp.rules.tactics.insert("promo_tactic".to_owned(), tac);
     bp.native.tactics.insert("promo_tactic".to_owned(), 6002);
     bp.native.legacy.level_four_powers_extra = vec![999_001];
-    bp.rules.validate().unwrap();
-    CompiledRules::from_rules(Arc::new(bp.rules), Some(&bp.native)).unwrap()
+    bp.compile_rules()
 }
 
 #[test]
@@ -356,8 +345,7 @@ fn build_three_group_rules() -> Arc<CompiledRules> {
         .add_variant_card("trooper", "zeta", 3201, 10, 0, TestPolicy::default())
         .add_variant_card("trooper", "alpha", 3202, 10, 0, TestPolicy::default())
         .add_variant_card("sniper", "solo", 3301, 25, 0, TestPolicy::default());
-    bp.rules.validate().unwrap();
-    CompiledRules::from_rules(Arc::new(bp.rules), Some(&bp.native)).unwrap()
+    bp.compile_rules()
 }
 
 #[test]
@@ -446,8 +434,7 @@ fn builder_fail_closed_matrix_and_r3_repeatable_separation() {
     bp.rules
         .equipments
         .insert("grant_only_eq".to_owned(), EquipmentSpec::default());
-    bp.rules.validate().unwrap();
-    let compiled = CompiledRules::from_rules(Arc::new(bp.rules), Some(&bp.native)).unwrap();
+    let compiled = bp.compile_rules();
 
     for bad_ref in [
         "ghost_card",
