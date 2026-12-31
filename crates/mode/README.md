@@ -8,7 +8,14 @@ economy, scenarios, opening setup and reinforcement tables.
   Preserve omitted values, compact and expanded representations, and the
   distinction between round openings and deployment snapshots.
 - `opening`, `reinforcement`, `economy` and `ledger` own deterministic dealing,
-  investment, prices and income. Preserve draw order when resuming a checkpoint.
+  investment, prices and income. `reinforcement::catalog` builds and freezes
+  the mode's sole static ordinary card candidate catalog (`OrdinaryCatalog` /
+  `OrdinaryCatalogBuilder`) by auto-discovering supply/card-bearing perks,
+  unit variants (auto-grouped by owning unit in native group/card ID order),
+  equipments, and tactics, deriving tiers (`1..=4`) from effective supply, and
+  sharing effective costs, repeatability, and variant groups across opening,
+  dealing, economy, offer display, and pool validation. Preserve draw order
+  when resuming a checkpoint.
 - `maps`, `rules`, `landing`, `mobility`, `transition` and `project` validate
   deployment, project the battle layout and apply the supplied outcome.
 

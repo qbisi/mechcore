@@ -214,6 +214,25 @@ impl ModeReferenceTable {
         })
     }
 
+    /// Updates the displayed offer cost for active ordinary cards whose
+    /// effective supply was overridden by the mode's ordinary catalog.
+    ///
+    /// Leaves static entity entries intact so historical offer decoding never
+    /// depends on current pool membership, and never alters unit card entries.
+    pub fn apply_ordinary_card_costs(&mut self, costs: impl IntoIterator<Item = (i32, i32)>) {
+        for (id, supply) in costs {
+            if let Some(
+                OfferCardRef::Perk { cost }
+                | OfferCardRef::Variant { cost }
+                | OfferCardRef::Equipment { cost }
+                | OfferCardRef::CommanderSkill { cost },
+            ) = self.offer_cards.get_mut(&id)
+            {
+                *cost = supply;
+            }
+        }
+    }
+
     /// Computes an opening offer's net reactor-core delta from passive tables.
     ///
     /// # Errors

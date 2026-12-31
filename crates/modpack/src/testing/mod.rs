@@ -1629,10 +1629,6 @@ fn default_mode() -> ModeRulesSpec {
                 },
             )]),
             specialists: BTreeMap::new(),
-            specialist_groups: BTreeMap::from([(
-                "group_1".to_owned(),
-                vec!["tactical_officer".to_owned()],
-            )]),
             scenario_defaults: ScenarioDefaultsSpec {
                 slots: Some(["south".to_owned(), "north".to_owned()]),
                 structure_groups: vec!["group_1".to_owned()],
@@ -1665,10 +1661,9 @@ fn default_mode() -> ModeRulesSpec {
             cards: BTreeMap::from([(
                 "tactical_officer".to_owned(),
                 ReinforcementCardSpec {
-                    level: 1,
                     earliest: 0,
                     latest: 10,
-                    repeated: false,
+                    repeated: Some(false),
                     absent_units: Vec::new(),
                     supply_share: None,
                 },

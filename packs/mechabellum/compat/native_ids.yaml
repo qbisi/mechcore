@@ -568,34 +568,34 @@ maps:
   railway_town_dusk: 1031
   railway_town_night: 1032
 opening_groups:
-  specialist_groups:
-    group_1: 1
-    group_2: 2
-    group_3: 3
-    group_4: 4
-    group_5: 5
-    group_6: 6
-    group_7: 7
-    group_8: 8
-    group_9: 9
-    group_10: 10
-    group_11: 11
-    group_12: 12
-    group_13: 13
-    group_14: 14
-    group_15: 15
-    group_16: 16
-    group_17: 17
-    group_18: 18
-    group_19: 19
-    group_21: 21
-    group_23: 23
-    group_24: 24
-    group_25: 25
-    group_26: 26
-    group_27: 27
-    group_28: 28
-    group_30: 30
+  variant_groups:
+    fortress: 1
+    marksman: 2
+    vulcan: 3
+    melting_point: 4
+    rhino: 5
+    wasp: 6
+    mustang: 7
+    steel_ball: 8
+    fang: 9
+    crawler: 10
+    overlord: 11
+    stormcaller: 12
+    sledgehammer: 13
+    hacker: 14
+    arclight: 15
+    phoenix: 16
+    war_factory: 17
+    wraith: 18
+    scorpion: 19
+    sabertooth: 21
+    sandworm: 23
+    tarantula: 24
+    phantom_ray: 25
+    farseer: 26
+    raiden: 27
+    hound: 28
+    void_eye: 30
   structure_groups:
     group_71: 71
 unit_round_pools:

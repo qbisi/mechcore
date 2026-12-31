@@ -67,16 +67,16 @@ fn share_mode() -> Arc<StandardMode> {
             "share_zero",
             CARD_SHARE_ZERO,
             0,
-            card_share(1, 0, 15, &["trooper"]),
+            card_share(0, 15, &["trooper"]),
         )
         .add_specialist_card(
             "share_floor",
             CARD_SHARE_FLOOR,
             0,
-            card_share(1, 1, 15, &["trooper"]),
+            card_share(1, 15, &["trooper"]),
         )
-        .add_specialist_card("filler_a", CARD_FILLER_A, 0, card_spec(1, true))
-        .add_specialist_card("filler_b", CARD_FILLER_B, 0, card_spec(1, true))
+        .add_specialist_card("filler_a", CARD_FILLER_A, 0, card_spec(true))
+        .add_specialist_card("filler_b", CARD_FILLER_B, 0, card_spec(true))
         .build()
 }
 
@@ -218,10 +218,10 @@ fn investment_formula_applies_tech_step_cap_and_excludes_unfielded_unlocks() {
                 "share_zero",
                 CARD_SHARE_ZERO,
                 0,
-                card_share(1, 0, 15, &["trooper"]),
+                card_share(0, 15, &["trooper"]),
             )
-            .add_specialist_card("filler_a", CARD_FILLER_A, 0, card_spec(1, true))
-            .add_specialist_card("filler_b", CARD_FILLER_B, 0, card_spec(1, true))
+            .add_specialist_card("filler_a", CARD_FILLER_A, 0, card_spec(true))
+            .add_specialist_card("filler_b", CARD_FILLER_B, 0, card_spec(true))
             .build()
     };
 
@@ -288,14 +288,9 @@ fn absent_units_fails_when_either_side_fields_and_ignores_unfielded_unlocks() {
         .ordinary_count(2)
         .unit_rounds(vec![99], BTreeMap::from([(99, 50)]))
         .weights(BTreeMap::from([(2, [100, 0, 0, 0])]))
-        .add_specialist_card(
-            "absent_tank",
-            CARD_ABSENT_TANK,
-            0,
-            card_absent(1, &["tank"]),
-        )
-        .add_specialist_card("filler_a", CARD_FILLER_A, 0, card_spec(1, true))
-        .add_specialist_card("filler_b", CARD_FILLER_B, 0, card_spec(1, true))
+        .add_specialist_card("absent_tank", CARD_ABSENT_TANK, 0, card_absent(&["tank"]))
+        .add_specialist_card("filler_a", CARD_FILLER_A, 0, card_spec(true))
+        .add_specialist_card("filler_b", CARD_FILLER_B, 0, card_spec(true))
         .build();
     let seed = 19;
 
@@ -361,16 +356,16 @@ fn pre_delivery_mode() -> Arc<StandardMode> {
             "absent_trooper",
             CARD_ABSENT_TROOPER,
             0,
-            card_absent(1, &["trooper"]),
+            card_absent(&["trooper"]),
         )
         .add_specialist_card(
             "share_trooper",
             CARD_SHARE_TROOPER,
             0,
-            card_share(1, 0, 15, &["trooper"]),
+            card_share(0, 15, &["trooper"]),
         )
-        .add_specialist_card("filler_a", CARD_FILLER_A, 0, card_spec(1, true))
-        .add_specialist_card("filler_b", CARD_FILLER_B, 0, card_spec(1, true))
+        .add_specialist_card("filler_a", CARD_FILLER_A, 0, card_spec(true))
+        .add_specialist_card("filler_b", CARD_FILLER_B, 0, card_spec(true))
         .build()
 }
 
@@ -541,9 +536,9 @@ fn fail_closed_invalid_share_bounds_late_unlock_and_out_of_loadout_tech() {
         .ordinary_count(2)
         .unit_rounds(vec![99], BTreeMap::from([(99, 50)]))
         .weights(BTreeMap::from([(2, [100, 0, 0, 0])]))
-        .add_specialist_card("bad_share", 3199, 0, card_share(1, 20, 10, &["trooper"]))
-        .add_specialist_card("filler_a", CARD_FILLER_A, 0, card_spec(1, true))
-        .add_specialist_card("filler_b", CARD_FILLER_B, 0, card_spec(1, true))
+        .add_specialist_card("bad_share", 3199, 0, card_share(20, 10, &["trooper"]))
+        .add_specialist_card("filler_a", CARD_FILLER_A, 0, card_spec(true))
+        .add_specialist_card("filler_b", CARD_FILLER_B, 0, card_spec(true))
         .build();
     let err = deal_r2_err(&bad_share, 17, empty.clone(), empty.clone());
     assert!(err.contains("above its floor"), "unexpected error: {err}");
@@ -563,8 +558,8 @@ fn fail_closed_invalid_share_bounds_late_unlock_and_out_of_loadout_tech() {
                 },
             }],
         )
-        .add_specialist_card("filler_a", CARD_FILLER_A, 0, card_spec(1, true))
-        .add_specialist_card("filler_b", CARD_FILLER_B, 0, card_spec(1, true))
+        .add_specialist_card("filler_a", CARD_FILLER_A, 0, card_spec(true))
+        .add_specialist_card("filler_b", CARD_FILLER_B, 0, card_spec(true))
         .build();
     let mut blue_u = empty.clone();
     blue_u.perks.push(OFFICER_UNLOCK_R2);

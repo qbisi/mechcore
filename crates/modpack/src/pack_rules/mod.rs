@@ -890,6 +890,14 @@ impl PackRules {
             if !is_valid_skill_slug(slug) {
                 return Err(format!("invalid equipment slug {slug:?}"));
             }
+            if let Some(card) = equip.card
+                && card.supply < 0
+            {
+                return Err(format!(
+                    "equipment {slug:?} card.supply must be >= 0 (got {})",
+                    card.supply
+                ));
+            }
             if let Some(filter) = &equip.filter {
                 filter.validate(self, &format!("equipment {slug}"))?;
             }
@@ -947,7 +955,44 @@ impl PackRules {
             if !is_valid_skill_slug(slug) {
                 return Err(format!("invalid tactic slug {slug:?}"));
             }
+            if let Some(card) = tactic.card
+                && card.supply < 0
+            {
+                return Err(format!(
+                    "tactic {slug:?} card.supply must be >= 0 (got {})",
+                    card.supply
+                ));
+            }
             tactic.validate(&self.units, &format!("tactic {slug}"))?;
+        }
+
+        // Enforce unique canonical card identities across flat ordinary card
+        // namespaces (`perks` with `supply`, `equipments` with `card`,
+        // `tactics` with `card`). Variants use `<unit>.<variant>` and cannot
+        // collide with flat slugs.
+        let mut ordinary_flat_slugs: BTreeMap<&str, &str> = BTreeMap::new();
+        for (slug, perk) in &self.perks {
+            if perk.supply.is_some() {
+                ordinary_flat_slugs.insert(slug.as_str(), "perk");
+            }
+        }
+        for (slug, equip) in &self.equipments {
+            if equip.card.is_some()
+                && let Some(prev) = ordinary_flat_slugs.insert(slug.as_str(), "equipment")
+            {
+                return Err(format!(
+                    "duplicate ordinary card identity {slug:?} across {prev} and equipment"
+                ));
+            }
+        }
+        for (slug, tactic) in &self.tactics {
+            if tactic.card.is_some()
+                && let Some(prev) = ordinary_flat_slugs.insert(slug.as_str(), "tactic")
+            {
+                return Err(format!(
+                    "duplicate ordinary card identity {slug:?} across {prev} and tactic"
+                ));
+            }
         }
 
         for (map_slug, map) in &self.maps {
@@ -992,38 +1037,6 @@ impl PackRules {
                     return Err(format!(
                         "mode {mode_slug:?} opening.specialists entry {spec_slug:?} must be an opening perk with `core_hp_delta`"
                     ));
-                }
-            }
-            let mut seen_grouped = BTreeSet::new();
-            for (group_slug, members) in &mode.opening.specialist_groups {
-                if !is_valid_skill_slug(group_slug) {
-                    return Err(format!(
-                        "mode {mode_slug:?}: invalid specialist_groups slug {group_slug:?}"
-                    ));
-                }
-                for member in members {
-                    let is_valid_member = if let Some((_, _, _)) = self.variant_by_ref(member) {
-                        true
-                    } else if let Some(perk) = self.perks.get(member) {
-                        if perk.is_opening() {
-                            return Err(format!(
-                                "mode {mode_slug:?} specialist_groups.{group_slug} cannot include opening perk {member:?}"
-                            ));
-                        }
-                        true
-                    } else {
-                        false
-                    };
-                    if !is_valid_member {
-                        return Err(format!(
-                            "mode {mode_slug:?} specialist_groups.{group_slug} references unknown perk or variant {member:?}"
-                        ));
-                    }
-                    if !seen_grouped.insert(member.as_str()) {
-                        return Err(format!(
-                            "mode {mode_slug:?}: card {member:?} appears in multiple specialist_groups (including {group_slug:?})"
-                        ));
-                    }
                 }
             }
             for (sc_slug, sc) in &mode.opening.scenarios {
@@ -1074,10 +1087,20 @@ impl PackRules {
                 }
             }
             for (card_slug, card) in &mode.reinforcements.cards {
+                if card.earliest < 0 || card.latest < 0 {
+                    return Err(format!(
+                        "mode {mode_slug:?} reinforcement card {card_slug:?} earliest/latest must be >= 0"
+                    ));
+                }
                 if card_slug.contains('.') {
-                    if self.variant_by_ref(card_slug).is_none() {
+                    let Some((_, _, variant)) = self.variant_by_ref(card_slug) else {
                         return Err(format!(
                             "mode {mode_slug:?} reinforcement card {card_slug:?} references unknown unit variant"
+                        ));
+                    };
+                    if variant.supply.is_none() {
+                        return Err(format!(
+                            "mode {mode_slug:?} reinforcement card {card_slug:?} references variant without `supply`"
                         ));
                     }
                 } else {
@@ -1086,9 +1109,12 @@ impl PackRules {
                             "mode {mode_slug:?} reinforcement card {card_slug:?} cannot reference an opening perk"
                         ));
                     }
-                    let table_hits = usize::from(self.equipments.contains_key(card_slug))
-                        + usize::from(self.perks.contains_key(card_slug))
-                        + usize::from(self.tactics.contains_key(card_slug));
+                    let equip = self.equipments.get(card_slug);
+                    let perk = self.perks.get(card_slug);
+                    let tactic = self.tactics.get(card_slug);
+                    let table_hits = usize::from(equip.is_some())
+                        + usize::from(perk.is_some())
+                        + usize::from(tactic.is_some());
                     if table_hits == 0 {
                         return Err(format!(
                             "mode {mode_slug:?} reinforcement card {card_slug:?} does not exist in equipments, perks, variants, or tactics"
@@ -1097,6 +1123,21 @@ impl PackRules {
                     if table_hits > 1 {
                         return Err(format!(
                             "mode {mode_slug:?} reinforcement card {card_slug:?} is ambiguous across multiple entity tables"
+                        ));
+                    }
+                    if perk.is_some_and(|p| p.supply.is_none()) {
+                        return Err(format!(
+                            "mode {mode_slug:?} reinforcement card {card_slug:?} references perk without `supply`"
+                        ));
+                    }
+                    if equip.is_some_and(|e| e.card.is_none()) {
+                        return Err(format!(
+                            "mode {mode_slug:?} reinforcement card {card_slug:?} references equipment without `card`"
+                        ));
+                    }
+                    if tactic.is_some_and(|t| t.card.is_none()) {
+                        return Err(format!(
+                            "mode {mode_slug:?} reinforcement card {card_slug:?} references tactic without `card`"
                         ));
                     }
                 }

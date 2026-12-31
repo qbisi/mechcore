@@ -15,6 +15,7 @@ use mechcore_modpack::CompiledRules;
 use mechcore_modpack::pack_rules::{
     CardEconomy, EquipmentSpec, GrantSpec, NativeIds, OpeningSpecialistSpec, PackRules, PerkSpec,
     ReinforcementCardSpec, StarterSpec, SupplyShareSpec, UnitCardSpec, UnitCostSpec, UnitPoolSpec,
+    VariantSpec, format_variant_ref,
 };
 
 use super::super::StandardMode;
@@ -68,6 +69,14 @@ impl BaselinePack {
         }
         self.native.maps.insert("arena_default".to_owned(), MAP_ID);
 
+        for unit in self.rules.units.values_mut() {
+            unit.variants.clear();
+        }
+        self.rules.perks.clear();
+        self.rules.equipments.clear();
+        for tactic in self.rules.tactics.values_mut() {
+            tactic.card = None;
+        }
         self.rules
             .modes
             .get_mut("standard_1v1")
@@ -116,7 +125,6 @@ impl BaselinePack {
                 idx += 1;
             }
         }
-        mode.opening.specialist_groups.clear();
         mode.reinforcements.cards.clear();
         mode.reinforcements.prevented.clear();
         mode.reinforcements.unit_cost_overrides.clear();
@@ -220,13 +228,61 @@ impl BaselinePack {
             },
         );
         self.native.perks.insert(slug.to_owned(), id);
+        if !card.is_empty() {
+            self.rules
+                .modes
+                .get_mut("standard_1v1")
+                .unwrap()
+                .reinforcements
+                .cards
+                .insert(slug.to_owned(), card);
+        }
+        self
+    }
+
+    pub(crate) fn add_variant_card(
+        mut self,
+        unit: &str,
+        variant_slug: &str,
+        id: i32,
+        group_id: i32,
+        supply: i32,
+        mut card: ReinforcementCardSpec,
+    ) -> Self {
         self.rules
-            .modes
-            .get_mut("standard_1v1")
-            .unwrap()
-            .reinforcements
-            .cards
-            .insert(slug.to_owned(), card);
+            .units
+            .get_mut(unit)
+            .expect("baseline unit exists")
+            .variants
+            .insert(
+                variant_slug.to_owned(),
+                VariantSpec {
+                    supply: Some(supply),
+                    ..VariantSpec::default()
+                },
+            );
+        self.native
+            .variants
+            .entry(unit.to_owned())
+            .or_default()
+            .insert(variant_slug.to_owned(), id);
+        self.native
+            .opening_groups
+            .variant_groups
+            .insert(unit.to_owned(), group_id);
+        // Variants inherit `repeatable = false` by default; drop redundant explicit false.
+        if card.repeated == Some(false) {
+            card.repeated = None;
+        }
+        if !card.is_empty() {
+            self.rules
+                .modes
+                .get_mut("standard_1v1")
+                .unwrap()
+                .reinforcements
+                .cards
+                .insert(format_variant_ref(unit, variant_slug), card);
+        }
         self
     }
 
@@ -248,13 +304,15 @@ impl BaselinePack {
             },
         );
         self.native.equipments.insert(slug.to_owned(), id);
-        self.rules
-            .modes
-            .get_mut("standard_1v1")
-            .unwrap()
-            .reinforcements
-            .cards
-            .insert(slug.to_owned(), card);
+        if !card.is_empty() {
+            self.rules
+                .modes
+                .get_mut("standard_1v1")
+                .unwrap()
+                .reinforcements
+                .cards
+                .insert(slug.to_owned(), card);
+        }
         self
     }
 
@@ -269,22 +327,27 @@ impl BaselinePack {
         tactic.card = Some(CardEconomy { supply });
         self.rules.tactics.insert(slug.to_owned(), tactic);
         self.native.tactics.insert(slug.to_owned(), id);
-        self.rules
-            .modes
-            .get_mut("standard_1v1")
-            .unwrap()
-            .reinforcements
-            .cards
-            .insert(slug.to_owned(), card);
+        if !card.is_empty() {
+            self.rules
+                .modes
+                .get_mut("standard_1v1")
+                .unwrap()
+                .reinforcements
+                .cards
+                .insert(slug.to_owned(), card);
+        }
         self
     }
 
     pub(crate) fn add_grant_officer(mut self, slug: &str, id: i32, grants: Vec<GrantSpec>) -> Self {
+        // Opening-style perk (core_hp_delta: Some(0), supply: None, omitted from
+        // `opening.specialists`) so it fires round-timed grants without entering
+        // the auto-discovered ordinary card catalog.
         self.rules.perks.insert(
             slug.to_owned(),
             PerkSpec {
-                core_hp_delta: None,
-                supply: Some(0),
+                core_hp_delta: Some(0),
+                supply: None,
                 economy: None,
                 grants,
                 filter: None,
@@ -293,24 +356,6 @@ impl BaselinePack {
             },
         );
         self.native.perks.insert(slug.to_owned(), id);
-        self
-    }
-
-    pub(crate) fn add_group(mut self, slug: &str, group_id: i32, members: &[&str]) -> Self {
-        self.rules
-            .modes
-            .get_mut("standard_1v1")
-            .unwrap()
-            .opening
-            .specialist_groups
-            .insert(
-                slug.to_owned(),
-                members.iter().map(|s| (*s).to_owned()).collect(),
-            );
-        self.native
-            .opening_groups
-            .specialist_groups
-            .insert(slug.to_owned(), group_id);
         self
     }
 
@@ -333,50 +378,41 @@ impl BaselinePack {
     }
 }
 
-pub(crate) fn card_spec(level: i32, repeated: bool) -> ReinforcementCardSpec {
+pub(crate) fn card_spec(repeated: bool) -> ReinforcementCardSpec {
     ReinforcementCardSpec {
-        level,
         earliest: 0,
         latest: 0,
-        repeated,
+        repeated: (!repeated).then_some(false),
         absent_units: Vec::new(),
         supply_share: None,
     }
 }
 
-pub(crate) fn card_window(
-    level: i32,
-    earliest: i32,
-    latest: i32,
-    repeated: bool,
-) -> ReinforcementCardSpec {
+pub(crate) fn card_window(earliest: i32, latest: i32, repeated: bool) -> ReinforcementCardSpec {
     ReinforcementCardSpec {
-        level,
         earliest,
         latest,
-        repeated,
+        repeated: (!repeated).then_some(false),
         absent_units: Vec::new(),
         supply_share: None,
     }
 }
 
-pub(crate) fn card_absent(level: i32, units: &[&str]) -> ReinforcementCardSpec {
+pub(crate) fn card_absent(units: &[&str]) -> ReinforcementCardSpec {
     ReinforcementCardSpec {
-        level,
         earliest: 0,
         latest: 0,
-        repeated: false,
+        repeated: Some(false),
         absent_units: units.iter().map(|u| (*u).to_owned()).collect(),
         supply_share: None,
     }
 }
 
-pub(crate) fn card_share(level: i32, low: i32, high: i32, units: &[&str]) -> ReinforcementCardSpec {
+pub(crate) fn card_share(low: i32, high: i32, units: &[&str]) -> ReinforcementCardSpec {
     ReinforcementCardSpec {
-        level,
         earliest: 0,
         latest: 0,
-        repeated: false,
+        repeated: Some(false),
         absent_units: Vec::new(),
         supply_share: Some(SupplyShareSpec {
             low,

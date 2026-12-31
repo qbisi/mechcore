@@ -71,15 +71,14 @@ fn choice_mode() -> Arc<StandardMode> {
         .ordinary_count(4)
         .unit_rounds(vec![99], BTreeMap::from([(99, 50)]))
         .weights(BTreeMap::from([(2, [100, 0, 0, 0])]))
-        .add_specialist_card("ga_1", CH_GA_1, 0, card_absent(1, &["trooper"]))
-        .add_specialist_card("ga_2", CH_GA_2, 0, card_spec(1, false))
-        .add_specialist_card("nonrep_solo", CH_NONREP_SOLO, 0, card_spec(1, false))
-        .add_specialist_card("nonrep_dual", CH_NONREP_DUAL, 0, card_spec(1, false))
-        .add_specialist_card("rep_keep", CH_REP_KEEP, 0, card_spec(1, true))
-        .add_specialist_card("rep_filler_a", CH_REP_FILLER_A, 0, card_spec(1, true))
-        .add_specialist_card("rep_filler_b", CH_REP_FILLER_B, 0, card_spec(1, true))
-        .add_specialist_card("rep_filler_c", CH_REP_FILLER_C, 0, card_spec(1, true))
-        .add_group("group_a", 1, &["ga_1", "ga_2"])
+        .add_variant_card("trooper", "ga_1", CH_GA_1, 1, 0, card_absent(&["trooper"]))
+        .add_variant_card("trooper", "ga_2", CH_GA_2, 1, 0, card_spec(false))
+        .add_specialist_card("nonrep_solo", CH_NONREP_SOLO, 0, card_spec(false))
+        .add_specialist_card("nonrep_dual", CH_NONREP_DUAL, 0, card_spec(false))
+        .add_specialist_card("rep_keep", CH_REP_KEEP, 0, card_spec(true))
+        .add_specialist_card("rep_filler_a", CH_REP_FILLER_A, 0, card_spec(true))
+        .add_specialist_card("rep_filler_b", CH_REP_FILLER_B, 0, card_spec(true))
+        .add_specialist_card("rep_filler_c", CH_REP_FILLER_C, 0, card_spec(true))
         .build()
 }
 
@@ -334,31 +333,61 @@ fn golden_mode() -> Arc<StandardMode> {
             (3, [25, 25, 25, 25]),
             (4, [25, 25, 25, 25]),
         ]))
-        .add_specialist_card("g_cross_l1", G_CROSS_L1, 0, card_absent(1, &["trooper"]))
-        .add_specialist_card("g_cross_l2_a", G_CROSS_L2_A, 50, card_spec(2, false))
-        .add_specialist_card("g_cross_l2_b", G_CROSS_L2_B, 50, card_spec(2, false))
-        .add_specialist_card(
+        .add_variant_card(
+            "trooper",
+            "g_cross_l1",
+            G_CROSS_L1,
+            1,
+            0,
+            card_absent(&["trooper"]),
+        )
+        .add_variant_card(
+            "trooper",
+            "g_cross_l2_a",
+            G_CROSS_L2_A,
+            1,
+            50,
+            card_spec(false),
+        )
+        .add_variant_card(
+            "trooper",
+            "g_cross_l2_b",
+            G_CROSS_L2_B,
+            1,
+            50,
+            card_spec(false),
+        )
+        .add_variant_card(
+            "sniper",
             "g_single_l1",
             G_SINGLE_L1,
+            2,
             0,
-            card_share(1, 0, 15, &["trooper"]),
+            card_share(0, 15, &["trooper"]),
         )
-        .add_specialist_card("g_single_rep", G_SINGLE_REP, 0, card_spec(1, false))
-        .add_specialist_card("g_empty_l2", G_EMPTY_L2, 50, card_absent(2, &["trooper"]))
-        .add_specialist_card("g_win_early", G_WIN_L1_EARLY, 0, card_window(1, 0, 3, true))
-        .add_specialist_card("g_win_late", G_WIN_L3_LATE, 100, card_window(3, 4, 0, true))
-        .add_specialist_card("g_rep_l1", G_REP_L1, 0, card_spec(1, true))
-        .add_specialist_card("g_rep_l2", G_REP_L2, 50, card_spec(2, true))
-        .add_specialist_card("g_nonrep_l3", G_NONREP_L3, 100, card_spec(3, false))
-        .add_tactic_card("g_l4_tactic", G_L4_TACTIC, 200, card_spec(4, true))
-        .add_equipment_card("g_l4_equip", G_L4_EQUIP, 200, card_spec(4, true))
-        .add_group(
-            "g_cross",
-            1,
-            &["g_cross_l1", "g_cross_l2_a", "g_cross_l2_b"],
+        .add_variant_card(
+            "sniper",
+            "g_single_rep",
+            G_SINGLE_REP,
+            2,
+            0,
+            card_spec(false),
         )
-        .add_group("g_single", 2, &["g_single_l1", "g_single_rep"])
-        .add_group("g_empty", 3, &["g_empty_l2"])
+        .add_variant_card(
+            "brawler",
+            "g_empty_l2",
+            G_EMPTY_L2,
+            3,
+            50,
+            card_absent(&["trooper"]),
+        )
+        .add_specialist_card("g_win_early", G_WIN_L1_EARLY, 0, card_window(0, 3, true))
+        .add_specialist_card("g_win_late", G_WIN_L3_LATE, 100, card_window(4, 0, true))
+        .add_specialist_card("g_rep_l1", G_REP_L1, 0, card_spec(true))
+        .add_specialist_card("g_rep_l2", G_REP_L2, 50, card_spec(true))
+        .add_specialist_card("g_nonrep_l3", G_NONREP_L3, 100, card_spec(false))
+        .add_tactic_card("g_l4_tactic", G_L4_TACTIC, 200, card_spec(true))
+        .add_equipment_card("g_l4_equip", G_L4_EQUIP, 200, card_spec(true))
         .build()
 }
 

@@ -43,7 +43,7 @@ use mechcore_modpack::{CompiledRules, ModeResolvedIds};
 use self::economy::Economy;
 use self::maps::ScenarioMapRegistry;
 use self::opening::Setup as OpeningSetup;
-use self::reinforcement::Config as ReinforcementConfig;
+use self::reinforcement::{Config as ReinforcementConfig, OrdinaryCatalog, OrdinaryCatalogBuilder};
 
 /// Explicit standard-mode context owning all mode-derived tables on top of
 /// shared immutable [`CompiledRules`].
@@ -55,6 +55,7 @@ pub struct StandardMode {
     pub rules: Arc<CompiledRules>,
     pub mode_slug: String,
     pub mode_ids: ModeResolvedIds,
+    pub ordinary_catalog: Arc<OrdinaryCatalog>,
     pub economy: Economy,
     pub opening: OpeningSetup,
     pub reinforcement: ReinforcementConfig,
@@ -71,6 +72,24 @@ impl StandardMode {
     /// Fails closed if `rules` declares zero modes, declares multiple modes
     /// (ambiguous), or fails cross-table mode validation.
     pub fn from_compiled_rules(rules: Arc<CompiledRules>) -> Result<Self, String> {
+        Self::from_compiled_rules_with_catalog(rules, |_| Ok(()))
+    }
+
+    /// Compiles the single unambiguous mode declared in `rules`, allowing the
+    /// caller to inspect, exclude, or override ordinary cards in
+    /// [`OrdinaryCatalogBuilder`] before freezing.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed if `rules` declares zero or multiple modes, catalog
+    /// customization fails, or cross-table mode validation fails.
+    pub fn from_compiled_rules_with_catalog<F>(
+        rules: Arc<CompiledRules>,
+        configure_catalog: F,
+    ) -> Result<Self, String>
+    where
+        F: FnOnce(&mut OrdinaryCatalogBuilder) -> Result<(), String>,
+    {
         let Some((slug, _)) = rules.rules.single_mode()? else {
             return Err(format!(
                 "pack {:?} declares no game modes: mode-dependent match operations require an active mode",
@@ -78,7 +97,7 @@ impl StandardMode {
             ));
         };
         let slug = slug.to_owned();
-        Self::from_mode(rules, &slug)
+        Self::from_mode_with_catalog(rules, &slug, configure_catalog)
     }
 
     /// Compiles an explicitly named mode `mode_slug` declared in `rules`.
@@ -87,17 +106,82 @@ impl StandardMode {
     ///
     /// Fails closed if `mode_slug` is unknown or fails cross-table mode validation.
     pub fn from_mode(rules: Arc<CompiledRules>, mode_slug: &str) -> Result<Self, String> {
+        Self::from_mode_with_catalog(rules, mode_slug, |_| Ok(()))
+    }
+
+    /// Compiles an explicitly named mode `mode_slug` declared in `rules`,
+    /// running `configure_catalog` on the auto-discovered
+    /// [`OrdinaryCatalogBuilder`] before freezing the shared read-only
+    /// [`OrdinaryCatalog`].
+    ///
+    /// # Errors
+    ///
+    /// Fails closed if `mode_slug` is unknown, catalog customization or
+    /// disjointness validation fails, or cross-table mode validation fails.
+    pub fn from_mode_with_catalog<F>(
+        rules: Arc<CompiledRules>,
+        mode_slug: &str,
+        configure_catalog: F,
+    ) -> Result<Self, String>
+    where
+        F: FnOnce(&mut OrdinaryCatalogBuilder) -> Result<(), String>,
+    {
         let mode = rules
             .rules
             .modes
             .get(mode_slug)
             .ok_or_else(|| format!("unknown mode {mode_slug:?} in pack {:?}", rules.pack_id))?;
         let mode_ids = rules.resolve_mode_ids(mode_slug)?;
+
+        let mut catalog_builder = OrdinaryCatalogBuilder::from_rules(&rules)?;
+        configure_catalog(&mut catalog_builder)?;
+        // Temporary bridge until Starlark pool policy owns non-default
+        // repeatability exceptions: apply explicit `repeated` values declared
+        // in `mode.reinforcements.cards` unless the caller already excluded or
+        // explicitly overrode that card.
+        for (card_ref, spec) in &mode.reinforcements.cards {
+            if !catalog_builder.contains(card_ref) && !catalog_builder.is_excluded(card_ref) {
+                return Err(format!(
+                    "mode {mode_slug:?} reinforcements.cards entry {card_ref:?} does not name an ordinary reinforcement card"
+                ));
+            }
+            if let Some(repeated) = spec.repeated
+                && !catalog_builder.is_excluded(card_ref)
+                && !catalog_builder.has_repeatable_override(card_ref)
+            {
+                catalog_builder.override_repeatable(card_ref, repeated)?;
+            }
+        }
+        let ordinary_catalog = Arc::new(catalog_builder.freeze()?);
+        for spec_slug in mode.opening.specialists.keys() {
+            if ordinary_catalog.contains(spec_slug)
+                || rules
+                    .ids
+                    .perk_id(spec_slug)
+                    .is_some_and(|id| ordinary_catalog.contains_id(id))
+            {
+                return Err(format!(
+                    "opening specialist {spec_slug:?} cannot overlap with the ordinary reinforcement catalog"
+                ));
+            }
+        }
+
         let pair = Some((mode, &mode_ids));
-        let economy = Economy::from_pack_rules(&rules.rules, &rules.ids, pair)?;
-        let name_refs = Arc::new(ModeReferenceTable::from_mode(&rules, mode, &mode_ids)?);
-        let opening = OpeningSetup::from_mode(&rules.ids, pair)?;
-        let reinforcement = ReinforcementConfig::from_pack_rules(&rules.rules, &rules.ids, pair)?;
+        let economy = Economy::from_pack_rules(&rules.rules, &rules.ids, pair, &ordinary_catalog)?;
+        let mut raw_refs = ModeReferenceTable::from_mode(&rules, mode, &mode_ids)?;
+        raw_refs.apply_ordinary_card_costs(
+            ordinary_catalog
+                .cards()
+                .map(|entry| (entry.native_id, entry.supply)),
+        );
+        let name_refs = Arc::new(raw_refs);
+        let opening = OpeningSetup::from_mode(&rules.ids, pair, &ordinary_catalog)?;
+        let reinforcement = ReinforcementConfig::from_pack_rules(
+            &rules.rules,
+            &rules.ids,
+            pair,
+            &ordinary_catalog,
+        )?;
         let maps = ScenarioMapRegistry::from_mode(&rules, mode, &mode_ids)?;
         let retired_unit_card_ids = mode
             .reinforcements
@@ -110,6 +194,7 @@ impl StandardMode {
             rules,
             mode_slug: mode_slug.to_owned(),
             mode_ids,
+            ordinary_catalog,
             economy,
             opening,
             reinforcement,

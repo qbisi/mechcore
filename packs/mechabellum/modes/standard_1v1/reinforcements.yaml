@@ -1,462 +1,269 @@
 ordinary_count: 4
 unit_count: 4
 cards:
-  super_supply_enhancement: {level: 4, earliest: 0, latest: 8, repeated: true}
-  additional_deployment_slot: {level: 3, earliest: 0, latest: 0, repeated: true}
-  advanced_shield_device: {level: 1, earliest: 0, latest: 0, repeated: false}
-  advanced_missile_device: {level: 1, earliest: 0, latest: 0, repeated: false}
-  quick_teleport: {level: 1, earliest: 0, latest: 0, repeated: false}
-  mass_produced_laser_sight: {level: 3, earliest: 0, latest: 0, repeated: true}
-  mass_produced_fire_control_system: {level: 3, earliest: 0, latest: 0, repeated: true}
-  mass_produced_heavy_armor: {level: 3, earliest: 0, latest: 0, repeated: true}
-  equipment_expansion: {level: 1, earliest: 0, latest: 0, repeated: false}
-  mining_outpost: {level: 2, earliest: 0, latest: 6, repeated: false}
-  advanced_defensive_tactics: {level: 4, earliest: 0, latest: 0, repeated: true}
-  advanced_offensive_tactics: {level: 4, earliest: 0, latest: 0, repeated: true}
-  efficient_tech_research: {level: 3, earliest: 0, latest: 0, repeated: true}
-  advanced_power_system: {level: 3, earliest: 0, latest: 0, repeated: false}
-  advanced_targeting_system: {level: 4, earliest: 0, latest: 0, repeated: true}
-  supply_enhancement: {level: 3, earliest: 0, latest: 5, repeated: true}
-  efficient_giant_manufacturing: {level: 3, earliest: 0, latest: 0, repeated: true}
-  efficient_light_manufacturing: {level: 4, earliest: 0, latest: 0, repeated: true}
+  super_supply_enhancement: {latest: 8}
+  advanced_shield_device: {repeated: false}
+  advanced_missile_device: {repeated: false}
+  quick_teleport: {repeated: false}
+  equipment_expansion: {repeated: false}
+  mining_outpost: {latest: 6, repeated: false}
+  advanced_power_system: {repeated: false}
+  supply_enhancement: {latest: 5}
   fortress.mass_produced:
-    level: 2
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [fortress]
   fortress.assault:
-    level: 2
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [fortress]
-  fortress.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [fortress]}
+  fortress.improved: {absent_units: [fortress]}
   fortress.extended_range:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [fortress]
   marksman.extended_range:
-    level: 2
-    earliest: 0
     latest: 4
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [marksman]
   marksman.smart:
-    level: 1
-    earliest: 0
     latest: 4
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [marksman]
   marksman.subsidized:
-    level: 3
-    earliest: 0
     latest: 5
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [marksman]
-  marksman.elite: {level: 1, earliest: 5, latest: 0, repeated: false, absent_units: [marksman]}
+  marksman.elite: {earliest: 5, absent_units: [marksman]}
   vulcan.extended_range:
-    level: 2
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [vulcan]
   vulcan.assault:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [vulcan]
   melting_point.assault:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [melting_point]
-  melting_point.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [melting_point]}
+  melting_point.improved: {absent_units: [melting_point]}
   melting_point.mass_produced:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [melting_point]
   rhino.mass_produced:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [rhino]
   rhino.berserk:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [rhino]
-  rhino.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [rhino]}
+  rhino.elite: {absent_units: [rhino]}
   wasp.mass_produced:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [wasp]
-  wasp.improved: {level: 2, earliest: 0, latest: 0, repeated: false, absent_units: [wasp]}
-  wasp.elite: {level: 1, earliest: 4, latest: 0, repeated: false, absent_units: [wasp]}
+  wasp.improved: {absent_units: [wasp]}
+  wasp.elite: {earliest: 4, absent_units: [wasp]}
   mustang.subsidized:
-    level: 3
-    earliest: 0
     latest: 5
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [mustang]
   mustang.fortified:
-    level: 2
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [mustang]
-  mustang.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [mustang]}
+  mustang.elite: {absent_units: [mustang]}
   steel_ball.subsidized:
-    level: 3
-    earliest: 0
     latest: 5
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [steel_ball]
-  steel_ball.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [steel_ball]}
-  steel_ball.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [steel_ball]}
+  steel_ball.improved: {absent_units: [steel_ball]}
+  steel_ball.elite: {absent_units: [steel_ball]}
   fang.elite:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [fang]
   fang.assault:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [fang]
   crawler.subsidized:
-    level: 3
-    earliest: 0
     latest: 5
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [crawler]
   crawler.elite:
-    level: 1
     earliest: 4
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [crawler]
   overlord.fortified:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [overlord]
   overlord.mass_produced:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [overlord]
-  overlord.improved: {level: 2, earliest: 0, latest: 0, repeated: false, absent_units: [overlord]}
+  overlord.improved: {absent_units: [overlord]}
   stormcaller.assault:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [stormcaller]
   stormcaller.extended_range:
-    level: 2
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [stormcaller]
   stormcaller.subsidized:
-    level: 2
-    earliest: 0
     latest: 5
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [stormcaller]
-  stormcaller.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [stormcaller]}
+  stormcaller.elite: {absent_units: [stormcaller]}
   sledgehammer.mass_produced:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [sledgehammer]
-  sledgehammer.extended_range:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
-    absent_units: [sledgehammer]
-  sledgehammer.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [sledgehammer]}
-  sledgehammer.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [sledgehammer]}
-  hacker.fortified: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [hacker]}
-  hacker.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [hacker]}
+  sledgehammer.extended_range: {absent_units: [sledgehammer]}
+  sledgehammer.improved: {absent_units: [sledgehammer]}
+  sledgehammer.elite: {absent_units: [sledgehammer]}
+  hacker.fortified: {absent_units: [hacker]}
+  hacker.elite: {absent_units: [hacker]}
   arclight.subsidized:
-    level: 3
-    earliest: 0
     latest: 5
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [arclight]
   arclight.smart:
-    level: 1
-    earliest: 0
     latest: 4
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [arclight]
   arclight.fortified:
-    level: 3
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [arclight]
   arclight.extended_range:
-    level: 2
-    earliest: 0
     latest: 4
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [arclight]
-  arclight.elite: {level: 1, earliest: 4, latest: 0, repeated: false, absent_units: [arclight]}
+  arclight.elite: {earliest: 4, absent_units: [arclight]}
   phoenix.mass_produced:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [phoenix]
   phoenix.extended_range:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [phoenix]
-  phoenix.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [phoenix]}
-  phoenix.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [phoenix]}
-  war_factory.extended_range:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
-    absent_units: [war_factory]
-  war_factory.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [war_factory]}
+  phoenix.improved: {absent_units: [phoenix]}
+  phoenix.elite: {absent_units: [phoenix]}
+  war_factory.extended_range: {absent_units: [war_factory]}
+  war_factory.improved: {absent_units: [war_factory]}
   wraith.mass_produced:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [wraith]
-  wraith.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [wraith]}
+  wraith.improved: {absent_units: [wraith]}
   scorpion.assault:
-    level: 2
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [scorpion]
   scorpion.mass_produced:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [scorpion]
-  scorpion.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [scorpion]}
+  scorpion.improved: {absent_units: [scorpion]}
   sabertooth.extended_range:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [sabertooth]
   sabertooth.mass_produced:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [sabertooth]
-  sabertooth.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [sabertooth]}
-  sandworm.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [sandworm]}
+  sabertooth.improved: {absent_units: [sabertooth]}
+  sandworm.improved: {absent_units: [sandworm]}
   sandworm.mass_produced:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [sandworm]
-  tarantula.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [tarantula]}
-  tarantula.elite: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [tarantula]}
+  tarantula.improved: {absent_units: [tarantula]}
+  tarantula.elite: {absent_units: [tarantula]}
   phantom_ray.extended_range:
-    level: 1
-    earliest: 0
-    latest: 0
-    repeated: false
     supply_share:
       low: 0
       high: 15
       units: [phantom_ray]
-  farseer.mass_produced: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [farseer]}
-  farseer.fortified: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [farseer]}
-  raiden.assault: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [raiden]}
-  hound.strike: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [hound]}
-  void_eye.improved: {level: 1, earliest: 0, latest: 0, repeated: false, absent_units: [void_eye]}
-  incendiary_bomb: {level: 3, earliest: 0, latest: 0, repeated: false}
-  regeneration_barrier: {level: 4, earliest: 0, latest: 0, repeated: true}
-  anti_air_radar: {level: 4, earliest: 0, latest: 0, repeated: true}
-  electromagnetic_impact: {level: 2, earliest: 0, latest: 0, repeated: false}
-  electromagnetic_blast: {level: 4, earliest: 0, latest: 0, repeated: false}
-  photon_emission: {level: 3, earliest: 0, latest: 0, repeated: true}
-  missile_strike: {level: 2, earliest: 0, latest: 0, repeated: true}
-  orbital_bombardment: {level: 3, earliest: 0, latest: 0, repeated: false}
-  nuke: {level: 4, earliest: 0, latest: 0, repeated: false}
-  lightning_storm: {level: 4, earliest: 0, latest: 0, repeated: false}
-  ion_blast: {level: 4, earliest: 0, latest: 0, repeated: false}
-  orbital_javelin: {level: 4, earliest: 0, latest: 0, repeated: false}
-  acid_blast: {level: 3, earliest: 0, latest: 0, repeated: false}
-  smoke_bomb: {level: 3, earliest: 0, latest: 0, repeated: true}
-  shield_airdrop: {level: 3, earliest: 0, latest: 0, repeated: true}
-  redeployment: {level: 1, earliest: 0, latest: 0, repeated: false}
-  intensive_training: {level: 2, earliest: 0, latest: 0, repeated: true}
-  underground_threat: {level: 2, earliest: 3, latest: 0, repeated: true}
-  rhino_assault: {level: 2, earliest: 3, latest: 0, repeated: true}
-  wasp_swarm: {level: 2, earliest: 3, latest: 0, repeated: true}
-  mobilize_battleship: {level: 4, earliest: 0, latest: 0, repeated: true}
-  vulcans_descent: {level: 4, earliest: 0, latest: 0, repeated: true}
-  photon_coating: {level: 1, earliest: 0, latest: 0, repeated: true}
-  tank_production_line: {level: 4, earliest: 0, latest: 0, repeated: true}
-  mustang_production_line: {level: 4, earliest: 0, latest: 0, repeated: true}
-  steel_ball_production_line: {level: 4, earliest: 0, latest: 0, repeated: true}
-  barrier: {level: 3, earliest: 0, latest: 0, repeated: true}
-  anti_interference_module: {level: 1, earliest: 0, latest: 0, repeated: true}
-  nullifier_armor: {level: 4, earliest: 0, latest: 0, repeated: true}
-  absorption_module: {level: 3, earliest: 0, latest: 0, repeated: true}
-  mobile_beacon_card: {level: 1, earliest: 0, latest: 0, repeated: true}
-  portable_shield: {level: 3, earliest: 0, latest: 0, repeated: true}
-  nano_repair_kit: {level: 3, earliest: 0, latest: 0, repeated: true}
-  laser_sights: {level: 2, earliest: 3, latest: 0, repeated: true}
-  heavy_armor: {level: 2, earliest: 3, latest: 0, repeated: true}
-  improved_firepower_control_system: {level: 2, earliest: 3, latest: 0, repeated: true}
-  enhancement_module: {level: 4, earliest: 0, latest: 0, repeated: true}
-  haste_module: {level: 1, earliest: 0, latest: 0, repeated: true}
-  super_heavy_armor: {level: 4, earliest: 0, latest: 0, repeated: true}
-  amplifying_core: {level: 3, earliest: 0, latest: 0, repeated: true}
-  dominion_core: {level: 2, earliest: 0, latest: 0, repeated: false}
-  vanguard_module: {level: 1, earliest: 0, latest: 0, repeated: true}
-  dominator_module: {level: 3, earliest: 0, latest: 0, repeated: true}
-  deployment_module: {level: 1, earliest: 0, latest: 0, repeated: true}
-  explosive_ammo: {level: 3, earliest: 0, latest: 0, repeated: true}
+  farseer.mass_produced: {absent_units: [farseer]}
+  farseer.fortified: {absent_units: [farseer]}
+  raiden.assault: {absent_units: [raiden]}
+  hound.strike: {absent_units: [hound]}
+  void_eye.improved: {absent_units: [void_eye]}
+  incendiary_bomb: {repeated: false}
+  electromagnetic_impact: {repeated: false}
+  electromagnetic_blast: {repeated: false}
+  orbital_bombardment: {repeated: false}
+  nuke: {repeated: false}
+  lightning_storm: {repeated: false}
+  ion_blast: {repeated: false}
+  orbital_javelin: {repeated: false}
+  acid_blast: {repeated: false}
+  redeployment: {repeated: false}
+  underground_threat: {earliest: 3}
+  rhino_assault: {earliest: 3}
+  wasp_swarm: {earliest: 3}
+  laser_sights: {earliest: 3}
+  heavy_armor: {earliest: 3}
+  improved_firepower_control_system: {earliest: 3}
+  dominion_core: {repeated: false}
 unit_cards:
   - {slug: rhino_1x_lv1@2, unit: rhino, squads: 1, level: 1, from_round: 2, supply: 50}
   - {slug: wasp_1x_lv1@2, unit: wasp, squads: 1, level: 1, from_round: 2, supply: 50}
