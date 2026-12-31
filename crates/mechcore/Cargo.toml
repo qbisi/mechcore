@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 description = "Deterministic battle simulator and recording toolkit"
-homepage = "https://github.com/qbisi/mechcore"
 repository = "https://github.com/qbisi/mechcore"
 
 [features]

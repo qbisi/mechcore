@@ -80,10 +80,7 @@ impl UnitFilter {
                 return false;
             }
         }
-        if !self.units.is_empty() && !self.units.iter().any(|slug| slug == unit.type_name) {
-            return false;
-        }
-        true
+        self.units.is_empty() || self.units.iter().any(|slug| slug == unit.type_name)
     }
 
     pub(super) fn validate(&self, rules: &PackRules, who: &str) -> Result<(), String> {
