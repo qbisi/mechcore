@@ -97,9 +97,9 @@ impl ReportCollector {
 
     fn check_retired_unit_card(&mut self, catalog: &CompiledCatalog, card_name: &str, round: i32) {
         if let Some(&id) = catalog
-            .mode_names
-            .unit_card_ids
-            .get(&(card_name.to_owned(), round))
+            .mode_refs
+            .as_deref()
+            .and_then(|refs| refs.unit_card_ids.get(&(card_name.to_owned(), round)))
             && catalog.is_retired_unit_card(id)
         {
             self.record_retired(card_name);
@@ -155,7 +155,36 @@ pub fn peek_build(bytes: &[u8]) -> Result<Option<String>, String> {
 /// (an omitted build always targets the active build).
 #[must_use]
 pub fn is_current_build(stated: Option<&str>) -> bool {
-    CompiledCatalog::with_current(|catalog| stated.is_none_or(|build| build == catalog.build))
+    crate::compiled_catalog::with_active_rules(|rules| {
+        stated.is_none_or(|build| build == rules.build)
+    })
+}
+
+/// Migrates a `layout` YAML document against explicit static [`mechcore_modpack::CompiledRules`].
+///
+/// # Errors
+///
+/// Refuses malformed documents, unmapped deleted entities, or layouts that fail
+/// current-build compilation.
+pub fn migrate_layout_with_report_in(
+    rules: &std::sync::Arc<mechcore_modpack::CompiledRules>,
+    bytes: &[u8],
+) -> Result<(Layout, MigrationReport), String> {
+    crate::compiled_catalog::scope_rules(rules, || migrate_layout_with_report(bytes))
+}
+
+/// Projects the starting [`Layout`] of a historical `fight` document against
+/// explicit static [`mechcore_modpack::CompiledRules`].
+///
+/// # Errors
+///
+/// Refuses malformed fights, unmapped deleted entities, or starting layouts
+/// that fail current-build compilation.
+pub fn migrate_fight_layout_in(
+    rules: &std::sync::Arc<mechcore_modpack::CompiledRules>,
+    bytes: &[u8],
+) -> Result<Layout, String> {
+    crate::compiled_catalog::scope_rules(rules, || migrate_fight_layout(bytes))
 }
 
 /// Migrates a `layout` YAML document (from any build) to the active pack's build.
@@ -179,9 +208,8 @@ pub fn migrate_layout(bytes: &[u8]) -> Result<Layout, String> {
 /// Refuses malformed documents, unmapped deleted entities, or layouts that fail
 /// current-build compilation.
 pub fn migrate_layout_with_report(bytes: &[u8]) -> Result<(Layout, MigrationReport), String> {
-    let catalog_arc = CompiledCatalog::active()?;
-    let catalog = catalog_arc.as_ref();
-    let aliases = &catalog.aliases;
+    let rules_arc = crate::compiled_catalog::active_rules()?;
+    let aliases = &rules_arc.aliases;
     let mut value: Value =
         yaml_serde::from_slice(bytes).map_err(|error| format!("invalid layout YAML: {error}"))?;
     let root = value
@@ -222,9 +250,8 @@ pub fn migrate_layout_with_report(bytes: &[u8]) -> Result<(Layout, MigrationRepo
 /// Refuses malformed fights, unmapped deleted entities, or starting layouts
 /// that fail current-build compilation.
 pub fn migrate_fight_layout(bytes: &[u8]) -> Result<Layout, String> {
-    let catalog_arc = CompiledCatalog::active()?;
-    let catalog = catalog_arc.as_ref();
-    let aliases = &catalog.aliases;
+    let rules_arc = crate::compiled_catalog::active_rules()?;
+    let aliases = &rules_arc.aliases;
     let value: Value =
         yaml_serde::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?;
     let root = value
@@ -584,6 +611,11 @@ pub fn adapt_match_all_rounds(bytes: &[u8]) -> Result<Stated, String> {
         }
     };
 
+    let result = stream
+        .result
+        .as_ref()
+        .map(|raw| crate::r#match::validate_raw_match_result(raw, header.max_round))
+        .transpose()?;
     Ok(Stated {
         has_opening,
         build: crate::economy::this_build(),
@@ -597,7 +629,7 @@ pub fn adapt_match_all_rounds(bytes: &[u8]) -> Result<Stated, String> {
         turns,
         opening: opening_actions,
         ends_on_actions,
-        result: stream.result,
+        result,
     })
 }
 
@@ -962,9 +994,13 @@ fn parse_migrated_opening_side(
         let team_name = resolve_advance_team_alias(team_raw, aliases, catalog, collector);
         let specialist_name = aliases.officer(specialist_raw);
         collector.record_alias("officers", specialist_raw, specialist_name);
-        let team = catalog.mode_names.teams.id(&team_name).ok_or_else(|| {
-            format!("round 0 `{side_name}.offers[{idx}]`: unknown opening team {team_name:?}")
-        })?;
+        let team = catalog
+            .mode_refs
+            .as_deref()
+            .and_then(|refs| refs.teams.id(&team_name))
+            .ok_or_else(|| {
+                format!("round 0 `{side_name}.offers[{idx}]`: unknown opening team {team_name:?}")
+            })?;
         let specialist = catalog.names.officers.id(specialist_name).ok_or_else(|| {
             format!("round 0 `{side_name}.offers[{idx}]`: unknown specialist {specialist_name:?}")
         })?;
@@ -1523,9 +1559,9 @@ fn rewrite_offer_entry(
                     Value::String(canonical_name.clone()),
                 );
                 if let Some(&id) = catalog
-                    .mode_names
-                    .unit_card_ids
-                    .get(&(canonical_name, round))
+                    .mode_refs
+                    .as_deref()
+                    .and_then(|refs| refs.unit_card_ids.get(&(canonical_name, round)))
                     && let Some(cost) = catalog.economy.card(id)
                 {
                     offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
@@ -1883,14 +1919,22 @@ fn resolve_advance_team_alias(
         collector.record_alias("advance_teams", name, direct);
         return direct.to_owned();
     }
-    if catalog.mode_names.teams.id(direct).is_some() {
+    if catalog
+        .mode_refs
+        .as_deref()
+        .is_some_and(|refs| refs.teams.id(direct).is_some())
+    {
         return direct.to_owned();
     }
     if let Some((a, b)) = name.split_once('-') {
         let mapped_a = aliases.unit(a);
         let mapped_b = aliases.unit(b);
         let candidate = format!("{mapped_a}-{mapped_b}");
-        if catalog.mode_names.teams.id(&candidate).is_some() {
+        if catalog
+            .mode_refs
+            .as_deref()
+            .is_some_and(|refs| refs.teams.id(&candidate).is_some())
+        {
             collector.record_alias("units", a, mapped_a);
             collector.record_alias("units", b, mapped_b);
             return candidate;
@@ -2430,5 +2474,61 @@ red:
         assert_eq!(stated.turns.len(), 2);
         assert_eq!(stated.turns[0].state.blue.supply, 100);
         assert!(stated.result.is_some());
+    }
+}
+
+#[cfg(test)]
+mod static_migrate_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn static_layout_and_fight_migration_work_on_modeless_compiled_rules() {
+        let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
+        Arc::make_mut(&mut pack.rules).modes.clear();
+        pack.aliases
+            .units
+            .insert("old_sniper".to_owned(), "sniper".to_owned());
+        let rules = pack.try_compiled_rules().expect("modeless pack compiles");
+
+        let old_layout = br"kind: layout
+game_build: 0.9.0
+round: 1
+seed: 7
+sides:
+  south:
+    team: blue
+    units: [{name: old_sniper, index: 0, position: {x: 0, y: -120}}]
+  north:
+    team: red
+    units: [{name: trooper, index: 0, position: {x: 5, y: -120}}]
+";
+        let (migrated, report) =
+            migrate_layout_with_report_in(&rules, old_layout).expect("layout migrates statically");
+        assert_eq!(migrated.game_build, rules.build);
+        assert_eq!(migrated.blue().unwrap().units[0].type_name, "sniper");
+        assert_eq!(report.source_build.as_deref(), Some("0.9.0"));
+        assert_eq!(report.aliases_applied.len(), 1);
+
+        let old_fight = br"kind: fight
+game_build: 0.9.0
+source: simulator
+round: 1
+seed: 7
+sides:
+  south:
+    team: blue
+    units: [{name: old_sniper, index: 0, position: {x: 0, y: -120}}]
+  north:
+    team: red
+    units: [{name: trooper, index: 0, position: {x: 5, y: -120}}]
+outcome:
+  winner: blue
+  blue: {damage: 0}
+  red: {damage: 10}
+";
+        let projected =
+            migrate_fight_layout_in(&rules, old_fight).expect("fight layout migrates statically");
+        assert_eq!(projected.blue().unwrap().units[0].type_name, "sniper");
     }
 }
