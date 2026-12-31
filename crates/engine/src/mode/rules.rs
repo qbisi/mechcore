@@ -3,31 +3,35 @@
 //! and cross-round match result evaluation.
 //!
 //! Everything here is pure rule evaluation with zero combat-simulation
-//! dependency, sharing the exact same single source of truth as [`crate::transition`],
-//! [`crate::compile`], and [`crate::landing`].
+//! dependency, sharing the exact same single source of truth as [`super::transition`],
+//! [`mechcore_document::compile`], and [`super::landing`].
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use mechcore_modpack::ContraptionKind;
-
-use crate::{
-    CompiledCatalog, Position, Region,
-    catalog::unit_id_from_type,
-    compile::{compile_side_placement, validate_battle_skill_area_by_name},
-    economy::Economy,
-    landing::{
-        GRID, Occupant, Rect, bounds_in, local, occupants_for, occupants_on_map, placement_on_map,
-        unit_size,
-    },
-    ledger::Purse,
-    r#match::{Action, FinalCore, MatchResult, Offers, OpeningOffer, SideState, Winner},
-    project::{InitializationHistory, project_side_with_opening, record_legacy_pose},
-    territory::{Standard1v1Map, Territory},
-    transition,
+use mechcore_document::compile::{
+    compile_side_placement_in, project_battle_skill_positions, validate_battle_skill_area_on,
+    validate_battle_skill_position_count,
 };
+use mechcore_document::layout::{Position, Region, Team};
+use mechcore_document::r#match::{
+    Action, FinalCore, MatchResult, Offers, OpeningOffer, SideState, Winner,
+};
+use mechcore_document::territory::{Standard1v1Map, Territory};
+use mechcore_modpack::experience::MAX_LEVEL;
+use mechcore_modpack::{CompiledRules, ContraptionKind};
 
-pub use crate::compile::project_line_endpoints;
-pub use crate::transition::technology_price;
+use super::StandardMode;
+use super::codec::check_flank_round;
+use super::landing::{
+    GRID, Occupant, Rect, bounds_in, local, occupants_on_map, placement_on_map, unit_size,
+};
+use super::ledger::Purse;
+use super::project::{InitializationHistory, project_side_with_opening, record_legacy_pose};
+use super::transition;
+
+pub use super::transition::technology_price;
+pub use mechcore_document::compile::project_line_endpoints;
 
 /// Projects a commander skill's target coordinates to canonical placement
 /// endpoints (for fixed-length `line` skills, projects `[start, aim]` onto the
@@ -38,25 +42,18 @@ pub use crate::transition::technology_price;
 ///
 /// Returns an error if `skill_id` is unknown or `area` has the wrong point count.
 pub fn project_battle_skill_area(
+    rules: &CompiledRules,
     skill_id: i32,
     area: &[Position],
 ) -> Result<Vec<Position>, String> {
-    CompiledCatalog::with_current(|catalog| {
-        let type_name = catalog
-            .battle_skill_type_from_id(skill_id)
-            .ok_or_else(|| format!("unknown battle skill id {skill_id}"))?;
-        let spec = catalog
-            .battle_skill_spec(type_name)
-            .ok_or_else(|| format!("unknown battle skill {type_name:?}"))?;
-        crate::compile::validate_battle_skill_position_count(
-            &format!("battle skill {type_name:?}"),
-            area.len(),
-            spec,
-        )?;
-        Ok(crate::compile::project_battle_skill_positions(
-            area, spec.shape,
-        ))
-    })
+    let type_name = rules
+        .battle_skill_type_from_id(skill_id)
+        .ok_or_else(|| format!("unknown battle skill id {skill_id}"))?;
+    let spec = rules
+        .battle_skill_spec(type_name)
+        .ok_or_else(|| format!("unknown battle skill {type_name:?}"))?;
+    validate_battle_skill_position_count(&format!("battle skill {type_name:?}"), area.len(), spec)?;
+    Ok(project_battle_skill_positions(area, spec.shape))
 }
 
 /// Effective shop prices and starting level for one deployable unit given a
@@ -79,16 +76,15 @@ pub struct ShopPrice {
 
 /// Resolves the effective [`ShopPrice`] for `unit` on a side holding `state`.
 #[must_use]
-pub fn unit_shop_price(economy: &Economy, state: &SideState, unit: i32) -> Option<ShopPrice> {
+pub fn unit_shop_price(mode: &StandardMode, state: &SideState, unit: i32) -> Option<ShopPrice> {
+    let economy = &mode.economy;
     let purse = Purse::for_side(economy, state);
     let level = purse.shop_level(unit);
-    let max_level = CompiledCatalog::try_with_current(|catalog| {
-        Ok(catalog
-            .unit_type_from_id(unit)
-            .and_then(|(type_name, _)| catalog.unit_max_level(type_name))
-            .unwrap_or(crate::experience::MAX_LEVEL))
-    })
-    .unwrap_or(crate::experience::MAX_LEVEL);
+    let max_level = mode
+        .rules
+        .unit_type_from_id(unit)
+        .and_then(|(type_name, _)| mode.rules.unit_max_level(type_name))
+        .unwrap_or(MAX_LEVEL);
     if !(1..=max_level).contains(&level) {
         return None;
     }
@@ -106,70 +102,77 @@ pub fn unit_shop_price(economy: &Economy, state: &SideState, unit: i32) -> Optio
 /// `state`, accounting for officers and any worn equipment upgrade modifiers.
 #[must_use]
 pub fn formation_upgrade_price(
-    economy: &Economy,
+    mode: &StandardMode,
     state: &SideState,
     formation_index: i32,
 ) -> Option<i32> {
     let formation = state.active_units().find(|u| u.index == formation_index)?;
-    let unit = unit_id_from_type(&formation.type_name)?;
+    let unit = mode.rules.unit_id_from_type(&formation.type_name)?;
     let worn: i32 = formation
         .equipments
         .iter()
-        .map(|&item| economy.equipment_upgrade_supply(item))
+        .map(|&item| mode.economy.equipment_upgrade_supply(item))
         .sum();
-    Purse::for_side(economy, state).upgrade_wearing(unit, worn)
+    Purse::for_side(&mode.economy, state).upgrade_wearing(unit, worn)
 }
 
 /// Validates whether `area` (in side-local coordinates) is a legal target for
-/// commander skill `skill_id`, checking point count, path range, map rule, and
-/// enemy-tower exclusion.
+/// commander skill `skill_id` on `mode`'s default 1v1 map, checking point
+/// count, path range, map rule, and enemy-tower exclusion.
 ///
 /// # Errors
 ///
-/// Returns a human-readable rule violation when the skill ID is unknown or
-/// `area` violates any placement constraint.
-pub fn validate_battle_skill_area(skill_id: i32, area: &[Position]) -> Result<(), String> {
-    let type_name = CompiledCatalog::with_current(|catalog| {
-        catalog
-            .battle_skill_type_from_id(skill_id)
-            .map(str::to_owned)
-    })
-    .ok_or_else(|| format!("unknown battle skill id {skill_id}"))?;
-    validate_battle_skill_area_by_name(&type_name, area)
+/// Returns a human-readable rule violation when the skill ID is unknown, the
+/// default map is not 1v1, or `area` violates any placement constraint.
+pub fn validate_battle_skill_area(
+    mode: &StandardMode,
+    skill_id: i32,
+    area: &[Position],
+) -> Result<(), String> {
+    let type_name = mode
+        .rules
+        .battle_skill_type_from_id(skill_id)
+        .ok_or_else(|| format!("unknown battle skill id {skill_id}"))?;
+    let map = mode.maps.require_default_1v1(&mode.rules)?;
+    validate_battle_skill_area_on(&mode.rules, map, type_name, area)
 }
 
 /// Boolean convenience wrapper over [`validate_battle_skill_area`].
 #[must_use]
-pub fn battle_skill_area_legal(skill_id: i32, area: &[Position]) -> bool {
-    validate_battle_skill_area(skill_id, area).is_ok()
+pub fn battle_skill_area_legal(mode: &StandardMode, skill_id: i32, area: &[Position]) -> bool {
+    validate_battle_skill_area(mode, skill_id, area).is_ok()
 }
 
 /// Cached deployment occupancy snapshot for one side, enabling fast legality
 /// checks and 10 m grid enumeration for unit buys, moves, and contraptions.
 #[derive(Clone, Debug)]
 pub struct BoardGeometry {
+    rules: Arc<CompiledRules>,
     territory: Territory,
     occupants: Vec<Occupant>,
 }
 
 impl BoardGeometry {
     /// Captures all current deployment collision footprints (units, constructions,
-    /// towers, and solid contraptions) from `state` on the default 1v1 map.
+    /// towers, and solid contraptions) from `state` on `map` for the blue seat.
     #[must_use]
-    pub fn new(state: &SideState) -> Self {
-        Self {
-            territory: crate::territory::territory(),
-            occupants: occupants_for(state, false),
-        }
+    pub fn on_map(rules: &Arc<CompiledRules>, map: &Standard1v1Map, state: &SideState) -> Self {
+        Self::for_map(rules, map, false, state)
     }
 
     /// Captures all current deployment collision footprints from `state` on the
     /// resolved `map` for the specified seat (`red`).
     #[must_use]
-    pub fn for_map(map: &Standard1v1Map, red: bool, state: &SideState) -> Self {
+    pub fn for_map(
+        rules: &Arc<CompiledRules>,
+        map: &Standard1v1Map,
+        red: bool,
+        state: &SideState,
+    ) -> Self {
         Self {
+            rules: Arc::clone(rules),
             territory: map.side_territory(red),
-            occupants: occupants_on_map(map, red, state),
+            occupants: occupants_on_map(rules, map, red, state),
         }
     }
 
@@ -205,17 +208,14 @@ impl BoardGeometry {
         rotated: bool,
         ignore_unit_index: Option<i32>,
     ) -> bool {
-        let Some(type_name) = CompiledCatalog::with_current(|c| {
-            c.unit_type_from_id(unit_id)
-                .map(|(name, _)| name.to_owned())
-        }) else {
+        let Some((type_name, _)) = self.rules.unit_type_from_id(unit_id) else {
             return false;
         };
         let region = self.territory.region_of(position);
         if !self.region_open(round, region) {
             return false;
         }
-        let Some(size) = unit_size(&type_name, rotated, region) else {
+        let Some(size) = unit_size(&self.rules, type_name, rotated, region) else {
             return false;
         };
         let rect = Rect::around(local(position), size);
@@ -294,14 +294,11 @@ impl BoardGeometry {
         rotated: bool,
         ignore_unit_index: Option<i32>,
     ) -> Vec<Position> {
-        let Some(type_name) = CompiledCatalog::with_current(|c| {
-            c.unit_type_from_id(unit_id)
-                .map(|(name, _)| name.to_owned())
-        }) else {
+        let Some((type_name, _)) = self.rules.unit_type_from_id(unit_id) else {
             return Vec::new();
         };
         self.enumerate_grid_positions(round, ignore_unit_index, |region| {
-            unit_size(&type_name, rotated, region)
+            unit_size(&self.rules, type_name, rotated, region)
         })
     }
 
@@ -316,22 +313,18 @@ impl BoardGeometry {
         contraption_id: i32,
         position: Position,
     ) -> bool {
-        let Some((kind, footprint, shield_radius)) = CompiledCatalog::with_current(|c| {
-            let name = c.contraption_type_from_id(contraption_id)?;
-            let entry = c.contraptions.get(name)?;
-            Some((
-                entry.kind,
-                entry.footprint,
-                entry
-                    .shield_radius
-                    .unwrap_or_else(|| c.default_shield_radius()),
-            ))
-        }) else {
+        let Some(name) = self.rules.contraption_type_from_id(contraption_id) else {
             return false;
         };
+        let Some(entry) = self.rules.contraptions.get(name) else {
+            return false;
+        };
+        let shield_radius = entry
+            .shield_radius
+            .unwrap_or_else(|| self.rules.default_shield_radius());
         let main = self.region_bounds(Region::Main);
         let (x, y) = local(position);
-        match kind {
+        match entry.kind {
             ContraptionKind::Shield => {
                 x >= main.min.0 + shield_radius
                     && x <= main.max.0 - shield_radius
@@ -342,7 +335,7 @@ impl BoardGeometry {
                 x >= main.min.0 && x <= main.max.0 && y >= main.min.1 && y <= main.max.1
             }
             ContraptionKind::Interceptor => {
-                let Some(size) = footprint else {
+                let Some(size) = entry.footprint else {
                     return false;
                 };
                 let region = self.territory.region_of(position);
@@ -361,21 +354,17 @@ impl BoardGeometry {
     /// `round`.
     #[must_use]
     pub fn legal_contraption_positions(&self, round: i32, contraption_id: i32) -> Vec<Position> {
-        let Some((kind, footprint, shield_radius)) = CompiledCatalog::with_current(|c| {
-            let name = c.contraption_type_from_id(contraption_id)?;
-            let entry = c.contraptions.get(name)?;
-            Some((
-                entry.kind,
-                entry.footprint,
-                entry
-                    .shield_radius
-                    .unwrap_or_else(|| c.default_shield_radius()),
-            ))
-        }) else {
+        let Some(name) = self.rules.contraption_type_from_id(contraption_id) else {
             return Vec::new();
         };
+        let Some(entry) = self.rules.contraptions.get(name) else {
+            return Vec::new();
+        };
+        let shield_radius = entry
+            .shield_radius
+            .unwrap_or_else(|| self.rules.default_shield_radius());
         let main = self.region_bounds(Region::Main);
-        match kind {
+        match entry.kind {
             ContraptionKind::Shield => Self::enumerate_stepped_grid(
                 main.min.0 + shield_radius,
                 main.max.0 - shield_radius,
@@ -386,7 +375,7 @@ impl BoardGeometry {
                 Self::enumerate_stepped_grid(main.min.0, main.max.0, main.min.1, main.max.1)
             }
             ContraptionKind::Interceptor => {
-                let Some(size) = footprint else {
+                let Some(size) = entry.footprint else {
                     return Vec::new();
                 };
                 self.enumerate_grid_positions(round, None, |_| Some(size))
@@ -405,7 +394,7 @@ impl BoardGeometry {
 /// (10 m grid, ambush round rules, and commander skill area/path/tower rules).
 #[derive(Clone)]
 pub struct SideDeployer<'a> {
-    economy: &'a Economy,
+    mode: &'a StandardMode,
     round: i32,
     red: bool,
     map_id: Option<i32>,
@@ -423,9 +412,9 @@ pub struct SideDeployer<'a> {
 impl<'a> SideDeployer<'a> {
     /// Creates a new single-side deployment session starting from `opened`.
     #[must_use]
-    pub fn new(economy: &'a Economy, round: i32, red: bool, opened: SideState) -> Self {
+    pub fn new(mode: &'a StandardMode, round: i32, red: bool, opened: SideState) -> Self {
         Self {
-            economy,
+            mode,
             round,
             red,
             map_id: None,
@@ -441,7 +430,7 @@ impl<'a> SideDeployer<'a> {
         }
     }
 
-    /// Binds this deployment session to a specific scenario or physical `map_id`.
+    /// Binds this deployment session to a specific scenario `map_id`.
     #[must_use]
     pub const fn with_map_id(mut self, map_id: Option<i32>) -> Self {
         self.map_id = map_id;
@@ -511,19 +500,29 @@ impl<'a> SideDeployer<'a> {
     }
 
     /// Snapshot of current deployment occupancy for fast legal-move queries.
+    ///
+    /// # Panics
+    ///
+    /// Panics only if neither the session's `map_id` nor the mode's default
+    /// scenario map is a valid standard 1v1 map.
     #[must_use]
     pub fn geometry(&self) -> BoardGeometry {
-        if let Ok(map) = CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(self.map_id)) {
-            BoardGeometry::for_map(&map, self.red, &self.state)
+        if let Ok(map) = self.mode.resolve_1v1_map(self.map_id) {
+            BoardGeometry::for_map(&self.mode.rules, &map, self.red, &self.state)
         } else {
-            BoardGeometry::new(&self.state)
+            let map = self
+                .mode
+                .maps
+                .require_default_1v1(&self.mode.rules)
+                .expect("default scenario map is not a standard 1v1 map");
+            BoardGeometry::for_map(&self.mode.rules, map, self.red, &self.state)
         }
     }
 
     /// Effective shop prices for `unit_id` at the current deployment state.
     #[must_use]
     pub fn unit_price(&self, unit_id: i32) -> Option<ShopPrice> {
-        unit_shop_price(self.economy, &self.state, unit_id)
+        unit_shop_price(self.mode, &self.state, unit_id)
     }
 
     /// Order-sensitivity warnings accumulated across the actions applied so far.
@@ -532,13 +531,11 @@ impl<'a> SideDeployer<'a> {
         if self.round <= 0 {
             return Vec::new();
         }
-        crate::compiled_catalog::with_active_rules(|rules| {
-            self.history
-                .warnings_with(rules.init_order(), &self.opened, &self.state)
-                .into_iter()
-                .map(|warning| format!("round {} {}: {warning}", self.round, self.side_name()))
-                .collect()
-        })
+        self.history
+            .warnings_with(self.mode.rules.init_order(), &self.opened, &self.state)
+            .into_iter()
+            .map(|warning| format!("round {} {}: {warning}", self.round, self.side_name()))
+            .collect()
     }
 
     /// Validates and applies one [`Action`] in place.
@@ -555,12 +552,13 @@ impl<'a> SideDeployer<'a> {
             return Err("concede ends the sequence".to_owned());
         }
         self.check_allowed(action)?;
-        transition::check_operation(&self.state, action).map_err(|err| err.to_string())?;
-        let active_map = CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(self.map_id))?;
+        transition::check_operation(&self.mode.rules, &self.state, action)
+            .map_err(|err| err.to_string())?;
+        let active_map = self.mode.resolve_1v1_map(self.map_id)?;
         let mut after = {
-            let mut place = placement_on_map(active_map.clone(), self.red);
+            let mut place = placement_on_map(&self.mode.rules, active_map.clone(), self.red);
             transition::step_placing_on_map(
-                self.economy,
+                self.mode,
                 &active_map,
                 self.red,
                 &self.state,
@@ -572,13 +570,17 @@ impl<'a> SideDeployer<'a> {
         };
         record_legacy_pose(&self.state, &mut after);
         self.validate_side_placement(&after)?;
-        transition::check_place_on_map(&active_map, self.red, &self.state, action)
-            .map_err(|err| err.to_string())?;
+        transition::check_place_on_map(
+            &self.mode.rules,
+            &active_map,
+            self.red,
+            &self.state,
+            action,
+        )
+        .map_err(|err| err.to_string())?;
         if self.round > 0 {
-            crate::compiled_catalog::with_active_rules(|rules| {
-                self.history
-                    .record_with(rules.init_order(), &self.state, &after, action);
-            });
+            self.history
+                .record_with(self.mode.rules.init_order(), &self.state, &after, action);
         }
         if matches!(action, Action::ChooseAdvanceTeam { .. }) {
             self.opening_chosen = true;
@@ -677,7 +679,9 @@ impl<'a> SideDeployer<'a> {
                         )
                     })?;
                 if dealt.team != *id || dealt.specialist != *specialist {
-                    let held = serde_json::to_string(dealt).unwrap_or_default();
+                    let held = self
+                        .mode
+                        .scope(|| serde_json::to_string(dealt).unwrap_or_default());
                     return Err(format!(
                         "offer {offer} holds {held}, and the decision names another"
                     ));
@@ -705,23 +709,26 @@ impl<'a> SideDeployer<'a> {
         if self.round <= 0 {
             return Ok(());
         }
-        let active_map = CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(self.map_id))?;
-        position
-            .check_flank_round(self.round, &active_map, self.red)
+        let active_map = self.mode.resolve_1v1_map(self.map_id)?;
+        check_flank_round(position, self.round, &active_map, self.red)
             .map_err(|e| format!("side {}: {e}", self.side_name()))?;
-        let team = if self.red {
-            crate::Team::Red
-        } else {
-            crate::Team::Blue
-        };
+        let team = if self.red { Team::Red } else { Team::Blue };
         let slot_name = &active_map.slots[usize::from(self.red)];
-        let projected = project_side_with_opening(&self.opened, position, team, self.side_name())?;
+        let projected =
+            project_side_with_opening(self.mode, &self.opened, position, team, self.side_name())?;
         let structure_levels = if self.red {
             active_map.structure_levels_from_sides(&[], &position.tower_strengthen_levels)?
         } else {
             active_map.structure_levels_from_sides(&position.tower_strengthen_levels, &[])?
         };
-        compile_side_placement(slot_name, projected, &active_map, &structure_levels).map(|_| ())
+        compile_side_placement_in(
+            &self.mode.rules,
+            slot_name,
+            projected,
+            &active_map,
+            &structure_levels,
+        )
+        .map(|_| ())
     }
 }
 
@@ -762,39 +769,32 @@ mod tests {
 
     #[test]
     fn unit_shop_price_reflects_officers_and_elite_recruitment() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let catalog = CompiledCatalog::test_mechabellum();
-        let economy = &catalog.economy;
-        let marksman_id = catalog.unit_id_from_type("marksman").unwrap();
+        let mode = StandardMode::test_mechabellum();
+        let marksman_id = mode.rules.unit_id_from_type("marksman").unwrap();
         let base_state = SideState::default();
-        let base = unit_shop_price(economy, &base_state, marksman_id).unwrap();
+        let base = unit_shop_price(mode, &base_state, marksman_id).unwrap();
         assert_eq!(base.level, 1);
         assert_eq!(base.buy, base.base_buy);
 
         let mut raised_state = SideState::default();
         // Energy tower skill 4 = Elite Recruitment (+1 shop level).
         raised_state.energy_tower_skills.push(4);
-        let raised = unit_shop_price(economy, &raised_state, marksman_id).unwrap();
+        let raised = unit_shop_price(mode, &raised_state, marksman_id).unwrap();
         assert_eq!(raised.level, 2);
         assert_eq!(raised.buy, base.base_buy + base.upgrade);
     }
 
     #[test]
     fn board_geometry_matches_grid_flanks_towers_and_contraptions() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let catalog = CompiledCatalog::test_mechabellum();
-        let marksman_id = catalog.unit_id_from_type("marksman").unwrap();
+        let mode = StandardMode::test_mechabellum();
+        let marksman_id = mode.rules.unit_id_from_type("marksman").unwrap();
         let state = SideState::default();
-        let geom = BoardGeometry::new(&state);
+        let map = mode.maps.require_default_1v1(&mode.rules).unwrap();
+        let geom = BoardGeometry::on_map(&mode.rules, map, &state);
 
         let r1 = geom.legal_unit_positions(1, marksman_id, false, None);
         assert_ne!(r1.as_slice(), []);
-        assert!(
-            r1.iter()
-                .all(|&p| !crate::territory::region_of(p).is_flank())
-        );
+        assert!(r1.iter().all(|&p| !map.region_of(false, p).is_flank()));
         assert!(
             r1.iter()
                 .all(|&p| geom.unit_position_legal(1, marksman_id, p, false, None))
@@ -820,38 +820,38 @@ mod tests {
         ));
 
         let r2 = geom.legal_unit_positions(2, marksman_id, false, None);
-        assert!(
-            r2.iter()
-                .any(|&p| crate::territory::region_of(p).is_flank())
-        );
+        assert!(r2.iter().any(|&p| map.region_of(false, p).is_flank()));
 
-        let shield_id = catalog.contraptions["shield"].id;
+        let shield_id = mode.rules.contraptions["shield"].id;
         assert!(geom.contraption_position_legal(1, shield_id, Position { x: -37, y: -89 }));
         assert!(!geom.contraption_position_legal(1, shield_id, Position { x: -300, y: -200 }));
-        let missile_id = catalog.contraptions["missile"].id;
+        let missile_id = mode.rules.contraptions["missile"].id;
         assert!(geom.contraption_position_legal(1, missile_id, Position { x: -37, y: -10 }));
         assert!(!geom.contraption_position_legal(1, missile_id, Position { x: 0, y: 50 }));
     }
 
     #[test]
     fn battle_skill_area_legality_checks_map_path_and_tower_rules() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let mode = StandardMode::test_mechabellum();
         // Underground Threat: radius 32, contained, enemy tower exclusion 32.
         assert!(battle_skill_area_legal(
+            mode,
             1_200_001,
             &[Position { x: 0, y: -200 }]
         ));
         assert!(!battle_skill_area_legal(
+            mode,
             1_200_001,
             &[Position { x: 140, y: 170 }]
         ));
         assert!(!battle_skill_area_legal(
+            mode,
             1_200_001,
             &[Position { x: 400, y: 0 }]
         ));
         // Mobile Beacon: 3-point path, max segment 200.
         assert!(battle_skill_area_legal(
+            mode,
             1_500_001,
             &[
                 Position { x: 0, y: -200 },
@@ -860,6 +860,7 @@ mod tests {
             ]
         ));
         assert!(!battle_skill_area_legal(
+            mode,
             1_500_001,
             &[
                 Position { x: 0, y: -200 },
@@ -871,21 +872,18 @@ mod tests {
 
     #[test]
     fn side_deployer_validates_economy_loadout_geometry_and_concede() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let catalog = CompiledCatalog::test_mechabellum();
-        let economy = &catalog.economy;
-        let marksman_id = catalog.unit_id_from_type("marksman").unwrap();
+        let mode = StandardMode::test_mechabellum();
+        let marksman_id = mode.rules.unit_id_from_type("marksman").unwrap();
         let mut opened = SideState {
             supply: 1000,
             tower_strengthen_levels: vec![0, 0],
             unlocked_units: vec![marksman_id],
             ..SideState::default()
         };
-        transition::open_allowances(&mut opened);
+        transition::open_allowances(mode, &mut opened);
 
         let loadout = BTreeMap::new();
-        let deployer = SideDeployer::new(economy, 1, false, opened).with_loadout(Some(&loadout));
+        let deployer = SideDeployer::new(mode, 1, false, opened).with_loadout(Some(&loadout));
 
         // Tech not in loadout is refused.
         assert!(

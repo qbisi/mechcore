@@ -280,9 +280,8 @@ fn convert_to_state(
             }
             reject_match_only_opts(params.round, params.apply_actions)?;
             let standalone = engine
-                .catalog()
                 .parse_standalone_state_json(&params.input)
-                .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+                .map_err(|e| engine_rpc_error("convert", e))?;
             Ok((
                 "state",
                 convert_standalone_state(engine, &standalone, format)?,
@@ -296,9 +295,8 @@ fn convert_to_state(
                 Kind::State => {
                     reject_match_only_opts(params.round, params.apply_actions)?;
                     let standalone = engine
-                        .catalog()
                         .parse_standalone_state_yaml(bytes)
-                        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+                        .map_err(|e| engine_rpc_error("convert", e))?;
                     Ok((
                         "state",
                         convert_standalone_state(engine, &standalone, format)?,
@@ -531,9 +529,8 @@ fn convert_to_match(
         return Err(RpcError::cancelled("convert"));
     }
     let (game, segments) = engine
-        .catalog()
         .parse_match_with_segments(bytes)
-        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
+        .map_err(|e| engine_rpc_error("convert", e))?
         .ok_or_else(|| {
             RpcError::from_failure("convert", Failure::refused("input is not a match document"))
         })?;
@@ -543,8 +540,8 @@ fn convert_to_match(
 
     let opening_state = if segments.has_opening_state {
         let standalone = engine
-            .scope(|| StandaloneState::from_match_round(&game, 0))
-            .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+            .standalone_from_match_round(&game, 0)
+            .map_err(|e| engine_rpc_error("convert", e))?;
         Some(convert_standalone_state(engine, &standalone, format)?)
     } else {
         None
@@ -556,8 +553,8 @@ fn convert_to_match(
             return Err(RpcError::cancelled("convert"));
         }
         let standalone = engine
-            .scope(|| StandaloneState::from_match_round(&game, r.round))
-            .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+            .standalone_from_match_round(&game, r.round)
+            .map_err(|e| engine_rpc_error("convert", e))?;
         let state_json = convert_standalone_state(engine, &standalone, format)?;
         rounds.push(json!({
             "round": r.round,
@@ -599,8 +596,8 @@ fn convert_standalone_state(
     format: MatchFormat,
 ) -> Result<Value, RpcError> {
     engine
-        .scope(|| standalone.to_json_value(format, false))
-        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))
+        .standalone_to_json_value(standalone, format, false)
+        .map_err(|e| engine_rpc_error("convert", e))
 }
 
 fn convert_match_to_state(
@@ -615,9 +612,8 @@ fn convert_match_to_state(
         return Err(RpcError::cancelled("convert"));
     }
     let (game, segments) = engine
-        .catalog()
         .parse_match_with_segments(bytes)
-        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
+        .map_err(|e| engine_rpc_error("convert", e))?
         .ok_or_else(|| {
             RpcError::from_failure("convert", Failure::refused("input is not a match document"))
         })?;
@@ -642,8 +638,8 @@ fn convert_match_to_state(
     };
 
     let standalone = engine
-        .scope(|| StandaloneState::from_match_round(&game, target_round))
-        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+        .standalone_from_match_round(&game, target_round)
+        .map_err(|e| engine_rpc_error("convert", e))?;
 
     if !apply_actions {
         return convert_standalone_state(engine, &standalone, format);
@@ -770,8 +766,8 @@ pub(crate) fn run_act(
         MatchFormat::Compact
     };
     let state_json = engine
-        .scope(|| acted.state.to_json_value(format, true))
-        .map_err(|e| RpcError::from_failure("act", Failure::refused(e)))?;
+        .standalone_to_json_value(&acted.state, format, true)
+        .map_err(|e| engine_rpc_error("act", e))?;
 
     Ok(json!({ "state": state_json }))
 }

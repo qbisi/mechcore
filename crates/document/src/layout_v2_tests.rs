@@ -11,8 +11,7 @@ use mechcore_modpack::pack_rules::{
     UnitFilter,
 };
 
-use crate::r#match::{SideState, StateUnit};
-use crate::{CompiledCatalog, Position, Team, UnitSource};
+use crate::CompiledCatalog;
 
 fn chain_upgrade(supply: i32, successor: Option<&str>, rate: f64) -> FacilityUpgradeSpec {
     FacilityUpgradeSpec {
@@ -285,7 +284,6 @@ fn modifier_validation_rejects_economy_only_duplicates_and_superseded_chains() {
 #[test]
 fn mode_vs_layout_boundary_splits_flank_and_equipment_rules_cleanly() {
     let catalog = layout_v2_catalog(true);
-    let map = catalog.resolve_1v1_physical_map(None, None).unwrap();
 
     // Standalone Layout: accepts round-1 flank (travelling true & false) and multi-equipment,
     // while still enforcing entity `wears_equipment` and `equipment.filter`.
@@ -318,41 +316,4 @@ fn mode_vs_layout_boundary_splits_flank_and_equipment_rules_cleanly() {
             .and_then(|l| catalog.compile_layout(l))
             .is_err()
     );
-
-    // Mode (`SideState`): still enforces equipment slot quota & round-1/2 flank rules,
-    // and projection strips pure-economic officers while keeping combat modifiers.
-    CompiledCatalog::scope(&catalog, || {
-        let range_id = catalog.names.equipment.id("range_optic").unwrap();
-        let vital_id = catalog.names.equipment.id("vital_core").unwrap();
-        let expander_id = catalog.ids.specialists["slot_expander"];
-        let supply_id = catalog.ids.specialists["supply_officer"];
-        let tactical_id = catalog.ids.specialists["tactical_officer"];
-        let mut state = SideState {
-            officers: vec![supply_id, tactical_id],
-            units: vec![StateUnit {
-                type_name: "sniper".into(),
-                index: 0,
-                value: None,
-                level: None,
-                exp: None,
-                position: Some(Position { x: -330, y: 100 }),
-                rotated: None,
-                record_position: None,
-                record_rotated: None,
-                equipments: vec![range_id, vital_id],
-                travelling: Some(true),
-                source: UnitSource::Joined,
-                recovered: false,
-            }],
-            ..Default::default()
-        };
-        assert!(state.check_board(false).unwrap_err().contains("exceeding"));
-        state.officers.push(expander_id);
-        assert!(state.check_board(false).is_ok());
-        assert!(state.check_flank_round(1, &map, false).is_err());
-        assert!(state.check_flank_round(2, &map, false).is_ok());
-
-        let projected = crate::project::project_side(&state, Team::Blue, "blue").unwrap();
-        assert_eq!(projected.modifiers, vec!["tactical_officer".to_owned()]);
-    });
 }

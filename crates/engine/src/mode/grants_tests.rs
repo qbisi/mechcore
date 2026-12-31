@@ -1,17 +1,24 @@
-//! Zero-pack in-memory tests for Phase 02 economy attributes and typed grants.
+//! Zero-pack in-memory tests for economy attributes and typed grants.
 
 use std::sync::Arc;
 
+use mechcore_document::layout::{Position, UnitSource};
+use mechcore_document::r#match::{
+    Action, Offers, PanelSkill, ReinforceChoice, SideState, SkillTarget,
+};
+use mechcore_modpack::CompiledRules;
 use mechcore_modpack::pack_rules::{
     CardEconomy, EquipmentEconomySpec, EquipmentSpec, GrantPayload, GrantSpec, GrantTiming,
-    SpecialistSpec,
+    SpecialistEconomySpec, SpecialistSpec,
 };
 
-use crate::CompiledCatalog;
-use crate::layout::{Position, UnitSource};
-use crate::r#match::{Action, Offers, ReinforceChoice, SideState, SkillTarget};
-use crate::opening::Stream;
-use crate::transition::{Unsettled, open_round, player_draws, step, step_with_grants};
+use super::StandardMode;
+use super::landing;
+use super::opening::Stream;
+use super::rules;
+use super::transition::{
+    Unsettled, open_allowances, open_round, player_draws, step, step_placing, step_with_grants,
+};
 
 fn specialist_spec(
     opening_core_hp: Option<i32>,
@@ -44,33 +51,7 @@ fn econ_equipment(card_supply: i32, round_supply: i32, upgrade_supply: i32) -> E
     }
 }
 
-fn build_grants_catalog() -> Arc<CompiledCatalog> {
-    let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
-    let rules = Arc::make_mut(&mut pack.rules);
-
-    rules
-        .units
-        .get_mut("tank")
-        .unwrap()
-        .price
-        .as_mut()
-        .unwrap()
-        .upgrade_supply = Some(150);
-
-    for (slug, wears) in [("reward_plain", true), ("reward_bare", false)] {
-        let mut u = rules.units["trooper"].clone();
-        u.price = None;
-        u.wears_equipment = wears;
-        rules.units.insert(slug.to_owned(), u);
-    }
-
-    rules
-        .equipments
-        .insert("income_core".to_owned(), econ_equipment(50, 50, 0));
-    rules
-        .equipments
-        .insert("discount_mod".to_owned(), econ_equipment(200, 0, -100));
-
+fn insert_grants_specialists(rules: &mut mechcore_modpack::PackRules) {
     rules.specialists.insert(
         "multi_unit_spec".to_owned(),
         specialist_spec(
@@ -127,12 +108,6 @@ fn build_grants_catalog() -> Arc<CompiledCatalog> {
             }],
         ),
     );
-    rules
-        .tactics
-        .get_mut("orbital_strike")
-        .unwrap()
-        .cooldown
-        .initial = 1;
     rules.specialists.insert(
         "round_tactic_spec".to_owned(),
         specialist_spec(
@@ -146,23 +121,61 @@ fn build_grants_catalog() -> Arc<CompiledCatalog> {
             }],
         ),
     );
+}
+
+fn build_grants_mode() -> Arc<StandardMode> {
+    let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
+    let rules = Arc::make_mut(&mut pack.rules);
+
+    rules
+        .units
+        .get_mut("tank")
+        .unwrap()
+        .price
+        .as_mut()
+        .unwrap()
+        .upgrade_supply = Some(150);
+
+    for (slug, wears) in [("reward_plain", true), ("reward_bare", false)] {
+        let mut u = rules.units["trooper"].clone();
+        u.price = None;
+        u.wears_equipment = wears;
+        rules.units.insert(slug.to_owned(), u);
+    }
+
+    rules
+        .equipments
+        .insert("income_core".to_owned(), econ_equipment(50, 50, 0));
+    rules
+        .equipments
+        .insert("discount_mod".to_owned(), econ_equipment(200, 0, -100));
+    rules
+        .tactics
+        .get_mut("orbital_strike")
+        .unwrap()
+        .cooldown
+        .initial = 1;
+    insert_grants_specialists(rules);
 
     rules.validate().expect("grants test rules validate");
-    Arc::new(CompiledCatalog::from_pack(&pack).expect("grants test catalog compiles"))
+    let compiled = pack
+        .try_compiled_rules()
+        .expect("grants test rules compile");
+    Arc::new(StandardMode::from_compiled_rules(compiled).expect("grants mode compiles"))
 }
 
 #[test]
 fn multi_round_grants_every_round_random_equipment_and_tactic_cooldown_stay_deterministic() {
-    let catalog = build_grants_catalog();
-    let _scope = CompiledCatalog::enter_scope(&catalog);
-    let econ = &catalog.economy;
-    let multi_spec = catalog.ids.specialists["multi_unit_spec"];
-    let rand_spec = catalog.ids.specialists["every_round_equip_spec"];
-    let tactic_spec = catalog.ids.specialists["round_tactic_spec"];
-    let tank_id = i32::try_from(catalog.ids.unit_id("tank").unwrap()).unwrap();
-    let orbital_id = catalog.ids.tactics["orbital_strike"];
-    let vital_id = catalog.ids.equipments["vital_core"];
-    let optic_id = catalog.ids.equipments["range_optic"];
+    let mode = build_grants_mode();
+    let econ = &mode.economy;
+    let map = mode.resolve_1v1_map(None).unwrap();
+    let multi_spec = mode.rules.ids.specialists["multi_unit_spec"];
+    let rand_spec = mode.rules.ids.specialists["every_round_equip_spec"];
+    let tactic_spec = mode.rules.ids.specialists["round_tactic_spec"];
+    let tank_id = i32::try_from(mode.rules.ids.unit_id("tank").unwrap()).unwrap();
+    let orbital_id = mode.rules.ids.tactics["orbital_strike"];
+    let vital_id = mode.rules.ids.equipments["vital_core"];
+    let optic_id = mode.rules.ids.equipments["range_optic"];
 
     assert_eq!(player_draws(econ, &[rand_spec], 1), 1);
     assert_eq!(player_draws(econ, &[rand_spec], 60), 1);
@@ -176,10 +189,10 @@ fn multi_round_grants_every_round_random_equipment_and_tactic_cooldown_stay_dete
     let mut stream = Stream::seeded(77_777);
     let mut expected_stream = Stream::seeded(77_777);
     let pool = [vital_id, optic_id];
-    let mut place = crate::landing::placement(false);
+    let mut place = landing::placement_on_map(&mode.rules, map, false);
 
     // Round 1: unlocks tank, draws 1 random equipment, delivers no units or tactics.
-    state = open_round(econ, &state, 1, &mut place, Some(stream)).unwrap();
+    state = open_round(&mode, &state, 1, &mut place, Some(stream)).unwrap();
     stream = Stream::from_state(state.random_state).unwrap();
     let r1_item = pool[expected_stream.pick(0, pool.len())];
     assert_eq!(state.unlocked_units, vec![tank_id]);
@@ -189,7 +202,7 @@ fn multi_round_grants_every_round_random_equipment_and_tactic_cooldown_stay_dete
     assert_eq!(state.random_state, expected_stream.state());
 
     // Round 2: delivers level-2 tank as Delivered, draws 2nd random equipment.
-    state = open_round(econ, &state, 2, &mut place, Some(stream)).unwrap();
+    state = open_round(&mode, &state, 2, &mut place, Some(stream)).unwrap();
     stream = Stream::from_state(state.random_state).unwrap();
     let r2_item = pool[expected_stream.pick(0, pool.len())];
     assert_eq!(state.units.len(), 1);
@@ -202,7 +215,7 @@ fn multi_round_grants_every_round_random_equipment_and_tactic_cooldown_stay_dete
     assert_eq!(state.equipments, expected_eq);
 
     // Round 3: delivers orbital_strike AFTER reset -> cooldown stays at initial (1).
-    state = open_round(econ, &state, 3, &mut place, Some(stream)).unwrap();
+    state = open_round(&mode, &state, 3, &mut place, Some(stream)).unwrap();
     stream = Stream::from_state(state.random_state).unwrap();
     let r3_item = pool[expected_stream.pick(0, pool.len())];
     expected_eq.push(r3_item);
@@ -213,7 +226,7 @@ fn multi_round_grants_every_round_random_equipment_and_tactic_cooldown_stay_dete
     assert_eq!(state.battle_skills[0].cooldown, 1);
 
     // Round 4: delivers unpriced reward_plain (value: Some(0), Delivered), orbital_strike ticks down to 0.
-    state = open_round(econ, &state, 4, &mut place, Some(stream)).unwrap();
+    state = open_round(&mode, &state, 4, &mut place, Some(stream)).unwrap();
     let r4_item = pool[expected_stream.pick(0, pool.len())];
     expected_eq.push(r4_item);
     expected_eq.sort_unstable();
@@ -225,12 +238,12 @@ fn multi_round_grants_every_round_random_equipment_and_tactic_cooldown_stay_dete
     assert_eq!(state.random_state, expected_stream.state());
 
     // Surviving unpriced reward_plain still carries a valid 0-cost reinforcement entry in later rounds.
-    let reward_plain_id = i32::try_from(catalog.ids.unit_id("reward_plain").unwrap()).unwrap();
-    assert!(catalog.reinforcement.has_unit_cost(reward_plain_id));
+    let reward_plain_id = i32::try_from(mode.rules.ids.unit_id("reward_plain").unwrap()).unwrap();
+    assert!(mode.reinforcement.has_unit_cost(reward_plain_id));
 
     // Round 60 still draws via `every_round: true` without any 1..=50 limit.
     let r60 = open_round(
-        econ,
+        &mode,
         &state,
         60,
         &mut place,
@@ -242,25 +255,29 @@ fn multi_round_grants_every_round_random_equipment_and_tactic_cooldown_stay_dete
 
 #[test]
 fn on_acquire_multi_equipment_and_unpriced_unit_guards() {
-    let catalog = build_grants_catalog();
-    let _scope = CompiledCatalog::enter_scope(&catalog);
-    let econ = &catalog.economy;
-    let triple_card = catalog.ids.specialists["triple_equip_card"];
-    let optic_id = catalog.ids.equipments["range_optic"];
-    let tank_id = i32::try_from(catalog.ids.unit_id("tank").unwrap()).unwrap();
-    let trooper_id = i32::try_from(catalog.ids.unit_id("trooper").unwrap()).unwrap();
-    let reward_plain_id = i32::try_from(catalog.ids.unit_id("reward_plain").unwrap()).unwrap();
-    let reward_bare_id = i32::try_from(catalog.ids.unit_id("reward_bare").unwrap()).unwrap();
+    let mode = build_grants_mode();
+    let econ = &mode.economy;
+    let map = mode.resolve_1v1_map(None).unwrap();
+    let triple_card = mode.rules.ids.specialists["triple_equip_card"];
+    let optic_id = mode.rules.ids.equipments["range_optic"];
+    let tank_id = i32::try_from(mode.rules.ids.unit_id("tank").unwrap()).unwrap();
+    let trooper_id = i32::try_from(mode.rules.ids.unit_id("trooper").unwrap()).unwrap();
+    let reward_plain_id = i32::try_from(mode.rules.ids.unit_id("reward_plain").unwrap()).unwrap();
+    let reward_bare_id = i32::try_from(mode.rules.ids.unit_id("reward_bare").unwrap()).unwrap();
 
     assert_eq!(econ.unit(tank_id).unwrap().upgrade_supply, 150);
     assert_eq!(econ.unit(trooper_id).unwrap().upgrade_supply, 50);
 
-    assert!(crate::compile::wears("reward_plain", reward_plain_id, optic_id).is_ok());
-    assert!(
-        crate::compile::wears("reward_bare", reward_bare_id, optic_id)
-            .unwrap_err()
-            .contains("wears no equipment")
-    );
+    mode.scope(|| {
+        assert!(
+            mechcore_document::compile::wears("reward_plain", reward_plain_id, optic_id).is_ok()
+        );
+        assert!(
+            mechcore_document::compile::wears("reward_bare", reward_bare_id, optic_id)
+                .unwrap_err()
+                .contains("wears no equipment")
+        );
+    });
 
     let offers = Offers {
         dealt: vec![triple_card],
@@ -273,11 +290,11 @@ fn on_acquire_multi_equipment_and_unpriced_unit_guards() {
         tower_strengthen_levels: vec![0, 0],
         ..SideState::default()
     };
-    crate::transition::open_allowances(&mut state);
+    open_allowances(&mode, &mut state);
     let mut granted_log = Vec::new();
-    let mut place = crate::landing::placement(false);
+    let mut place = landing::placement_on_map(&mode.rules, map, false);
     state = step_with_grants(
-        econ,
+        &mode,
         &state,
         &Action::ChooseReinforceItem {
             index: 0,
@@ -294,7 +311,7 @@ fn on_acquire_multi_equipment_and_unpriced_unit_guards() {
 
     assert_eq!(
         step(
-            econ,
+            &mode,
             &state,
             &Action::UnlockUnit {
                 unit: reward_plain_id
@@ -307,7 +324,7 @@ fn on_acquire_multi_equipment_and_unpriced_unit_guards() {
     with_unpriced_unlock.unlocked_units.push(reward_plain_id);
     assert_eq!(
         step(
-            econ,
+            &mode,
             &with_unpriced_unlock,
             &Action::BuyUnit {
                 unit: reward_plain_id,
@@ -322,13 +339,12 @@ fn on_acquire_multi_equipment_and_unpriced_unit_guards() {
 
 #[test]
 fn equipment_economy_pays_active_wearers_only_and_applies_upgrade_discount() {
-    let catalog = build_grants_catalog();
-    let _scope = CompiledCatalog::enter_scope(&catalog);
-    let econ = &catalog.economy;
-    let income_core = catalog.ids.equipments["income_core"];
-    let discount_mod = catalog.ids.equipments["discount_mod"];
-    let recover_id = catalog.ids.tactics["recover"];
-    let tank_id = i32::try_from(catalog.ids.unit_id("tank").unwrap()).unwrap();
+    let mode = build_grants_mode();
+    let map = mode.resolve_1v1_map(None).unwrap();
+    let income_core = mode.rules.ids.equipments["income_core"];
+    let discount_mod = mode.rules.ids.equipments["discount_mod"];
+    let recover_id = mode.rules.ids.tactics["recover"];
+    let tank_id = i32::try_from(mode.rules.ids.unit_id("tank").unwrap()).unwrap();
 
     let mut state = SideState {
         supply: 500,
@@ -336,9 +352,9 @@ fn equipment_economy_pays_active_wearers_only_and_applies_upgrade_discount() {
         tower_strengthen_levels: vec![0, 0],
         ..SideState::default()
     };
-    crate::transition::open_allowances(&mut state);
+    open_allowances(&mode, &mut state);
     state = step(
-        econ,
+        &mode,
         &state,
         &Action::BuyUnit {
             unit: tank_id,
@@ -352,7 +368,7 @@ fn equipment_economy_pays_active_wearers_only_and_applies_upgrade_discount() {
     state.equipments.push(income_core);
     state.equipments.sort_unstable();
     state = step(
-        econ,
+        &mode,
         &state,
         &Action::UseEquipment {
             equipment: discount_mod,
@@ -361,17 +377,14 @@ fn equipment_economy_pays_active_wearers_only_and_applies_upgrade_discount() {
         None,
     )
     .unwrap();
-    assert_eq!(
-        crate::rules::formation_upgrade_price(econ, &state, 0),
-        Some(50)
-    );
+    assert_eq!(rules::formation_upgrade_price(&mode, &state, 0), Some(50));
 
-    let mut place = crate::landing::placement(false);
+    let mut place = landing::placement_on_map(&mode.rules, map, false);
     state.units[0].equipments = vec![income_core];
-    let r2_active = open_round(econ, &state, 2, &mut place, None).unwrap();
+    let r2_active = open_round(&mode, &state, 2, &mut place, None).unwrap();
     assert_eq!(r2_active.supply - state.supply, 400 + 50);
 
-    state.battle_skills.push(crate::r#match::PanelSkill {
+    state.battle_skills.push(PanelSkill {
         index: 0,
         id: recover_id,
         cooldown: 0,
@@ -379,7 +392,7 @@ fn equipment_economy_pays_active_wearers_only_and_applies_upgrade_discount() {
         release: None,
     });
     let after_recover = step(
-        econ,
+        &mode,
         &state,
         &Action::ReleaseCommanderSkill {
             index: 0,
@@ -389,12 +402,12 @@ fn equipment_economy_pays_active_wearers_only_and_applies_upgrade_discount() {
         None,
     )
     .unwrap();
-    let r2_recovered = open_round(econ, &after_recover, 2, &mut place, None).unwrap();
+    let r2_recovered = open_round(&mode, &after_recover, 2, &mut place, None).unwrap();
     assert_eq!(r2_recovered.supply - after_recover.supply, 400);
 }
 
 #[test]
-fn compiled_catalog_bounds_unit_max_level_fail_closed() {
+fn compiled_rules_bounds_unit_max_level_fail_closed() {
     for bad_max in [0, (i32::MAX as u32) + 1] {
         let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
         Arc::make_mut(&mut pack.rules)
@@ -402,13 +415,9 @@ fn compiled_catalog_bounds_unit_max_level_fail_closed() {
             .get_mut("trooper")
             .unwrap()
             .max_level = bad_max;
+        assert!(pack.try_compiled_rules().unwrap_err().contains("max_level"));
         assert!(
-            CompiledCatalog::from_pack(&pack)
-                .unwrap_err()
-                .contains("max_level")
-        );
-        assert!(
-            CompiledCatalog::from_rules(Arc::clone(&pack.rules), None)
+            CompiledRules::from_rules(Arc::clone(&pack.rules), None)
                 .unwrap_err()
                 .contains("max_level")
         );
@@ -419,8 +428,8 @@ fn compiled_catalog_bounds_unit_max_level_fail_closed() {
         .get_mut("trooper")
         .unwrap()
         .max_level = i32::MAX as u32;
-    let high_catalog = CompiledCatalog::from_pack(&high_pack).unwrap();
-    assert_eq!(high_catalog.unit_max_level("trooper"), Some(i32::MAX));
+    let high_rules = high_pack.try_compiled_rules().unwrap();
+    assert_eq!(high_rules.unit_max_level("trooper"), Some(i32::MAX));
 }
 
 #[test]
@@ -433,7 +442,7 @@ fn transition_place_and_shop_price_enforce_unit_max_level() {
         SpecialistSpec {
             opening_core_hp: None,
             card: Some(CardEconomy { supply: 0 }),
-            economy: Some(mechcore_modpack::pack_rules::SpecialistEconomySpec {
+            economy: Some(SpecialistEconomySpec {
                 shop_unit_level: 2,
                 ..Default::default()
             }),
@@ -462,12 +471,11 @@ fn transition_place_and_shop_price_enforce_unit_max_level() {
     let trooper_card_slug = trooper_card.slug.clone();
     assert!(rules.validate().unwrap_err().contains("1..=1"));
 
-    let catalog = Arc::new(CompiledCatalog::from_pack(&pack).unwrap());
-    let _scope = CompiledCatalog::enter_scope(&catalog);
-    let econ = &catalog.economy;
-    let trooper_id = i32::try_from(catalog.ids.units["trooper"]).unwrap();
-    let officer_id = catalog.ids.specialists["elite_recruiter"];
-    let card_id = catalog.mode_ids().unwrap().unit_cards[&trooper_card_slug];
+    let compiled = pack.try_compiled_rules().unwrap();
+    let mode = Arc::new(StandardMode::from_compiled_rules(compiled).unwrap());
+    let trooper_id = i32::try_from(mode.rules.ids.units["trooper"]).unwrap();
+    let officer_id = mode.rules.ids.specialists["elite_recruiter"];
+    let card_id = mode.mode_ids.unit_cards[&trooper_card_slug];
 
     let mut base = SideState {
         supply: 1000,
@@ -482,25 +490,22 @@ fn transition_place_and_shop_price_enforce_unit_max_level() {
         rotated: false,
     };
     assert_eq!(
-        crate::rules::unit_shop_price(econ, &base, trooper_id)
+        rules::unit_shop_price(&mode, &base, trooper_id)
             .unwrap()
             .level,
         1
     );
-    let bought = step(econ, &base, &buy_trooper, None).unwrap();
+    let bought = step(&mode, &base, &buy_trooper, None).unwrap();
     assert_eq!(bought.units.len(), 1);
     assert_eq!(bought.units[0].level, None);
 
     let mut raised = base.clone();
     raised.officers.push(officer_id);
-    assert_eq!(
-        crate::rules::unit_shop_price(econ, &raised, trooper_id),
-        None
-    );
+    assert_eq!(rules::unit_shop_price(&mode, &raised, trooper_id), None);
     let expected_err = Err(Unsettled::Refused(
         "placing a unit outside its allowed levels",
     ));
-    assert_eq!(step(econ, &raised, &buy_trooper, None), expected_err);
+    assert_eq!(step(&mode, &raised, &buy_trooper, None), expected_err);
 
     let mut card_state = base;
     card_state.reinforce_choice = Some(Offers::UNANSWERED);
@@ -510,8 +515,8 @@ fn transition_place_and_shop_price_enforce_unit_max_level() {
     };
     let mut placement = |_: &SideState, _: &str| Some(Position { x: 0, y: -150 });
     assert_eq!(
-        crate::transition::step_placing(
-            econ,
+        step_placing(
+            &mode,
             &card_state,
             &Action::ChooseReinforceItem {
                 index: 0,

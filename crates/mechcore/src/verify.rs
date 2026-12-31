@@ -136,8 +136,8 @@ fn check_input(
     match kind {
         Kind::Match => {
             let stated = engine
-                .catalog()
-                .stated_match(bytes)?
+                .stated_match(bytes)
+                .map_err(|err| err.reason().to_owned())?
                 .ok_or("the document names itself a match and holds no match stream")?;
             verify_match(engine, path, &stated)
         }
@@ -492,52 +492,46 @@ fn checked_recordings(
 fn verify_match(
     engine: &Arc<MechEngine>,
     path: &Path,
-    stated: &mechcore_document::opening::Stated,
+    stated: &mechcore_document::r#match::Stated,
 ) -> Result<Report, String> {
-    engine.catalog().require_build(Some(&stated.build))?;
-    let economy = &engine.catalog().economy;
-    let checked = engine.scope(|| {
-        mechcore_document::opening::verify(economy, stated).and_then(|opening| {
-            mechcore_document::reinforcement::verify(economy, stated, &opening)
-                .map(|reinforcements| (opening, reinforcements))
-        })
+    let mode = engine.mode().map_err(|err| err.reason().to_owned())?;
+    mode.rules.require_build(Some(&stated.build))?;
+    let checked = mechcore_engine::mode::opening::verify(mode, stated).and_then(|opening| {
+        mechcore_engine::mode::reinforcement::verify(mode, stated, &opening)
+            .map(|reinforcements| (opening, reinforcements))
     });
-    let coverage = engine.scope(|| {
-        mechcore_document::coverage::measure(
-            economy,
-            stated,
-            match &checked {
-                Ok((_, reinforcements)) => Ok(reinforcements),
-                Err(error) => Err(error.as_str()),
-            },
-        )
-    });
+    let coverage = mechcore_engine::coverage::measure(
+        mode,
+        stated,
+        match &checked {
+            Ok((_, reinforcements)) => Ok(reinforcements),
+            Err(error) => Err(error.as_str()),
+        },
+    );
     // Every round, projected from where it opens and from where it deploys,
     // has to be a layout the compiler takes: a match is what fights are run
     // from, so a round that cannot become one is not a match this build reads.
     let projected = checked
         .as_ref()
         .ok()
-        .map(|_| engine.scope(|| mechcore_document::project::every_round(economy, stated)));
+        .map(|_| mechcore_engine::mode::project::every_round(mode, stated));
     // Every round's fight, each from the position the match states for it,
     // so a round that does not agree does not keep the rounds after it from
     // being fought.
     let fights = checked.as_ref().ok().map(|_| {
         let options = mechcore_engine::SimulationOptions::default();
-        engine.scope(|| {
-            mechcore_document::coverage::fights(economy, stated, |layout| {
-                crate::convert::fought(
-                    engine,
-                    |record| engine.simulate_fight(layout, record, &options),
-                    false,
-                )
-                .map_err(|failure| failure.reason().to_owned())
-            })
+        mechcore_engine::coverage::fights(mode, stated, |layout| {
+            crate::convert::fought(
+                engine,
+                |record| engine.simulate_fight(layout, record, &options),
+                false,
+            )
+            .map_err(|failure| failure.reason().to_owned())
         })
     });
     if let Some(fights) = &fights {
         for round in &fights.rounds {
-            if let mechcore_document::coverage::Fought::Warning { warnings, .. } = round {
+            if let mechcore_engine::coverage::Fought::Warning { warnings, .. } = round {
                 for warning in warnings {
                     eprintln!("warning: {warning}");
                 }
@@ -552,7 +546,7 @@ fn verify_match(
             coverage.total.unequal, coverage.total.unimplemented
         )),
         Ok(_) => fights.as_ref().and_then(|fights| {
-            use mechcore_document::coverage::Fought;
+            use mechcore_engine::coverage::Fought;
             fights.first_stop().map(|stopped| match stopped {
                 Fought::Equal { .. } | Fought::Warning { .. } => {
                     unreachable!("a passing round does not stop a match")
@@ -719,7 +713,8 @@ fn execute(engine: &Arc<MechEngine>, job: Job) -> Result<Value, PairError> {
                 return Err("expected a fight or layout and a fresh output path".into());
             }
             let layout = engine
-                .scope(|| mechcore_document::project::layout_from_document(kind, &bytes, None))?
+                .layout_from_document(kind, &bytes, None)
+                .map_err(|err| err.reason().to_owned())?
                 .layout;
             engine
                 .simulate_fight(

@@ -1,28 +1,25 @@
-//! Transitional mode-aware [`CompiledCatalog`] wrapper over shared immutable
-//! [`mechcore_modpack::CompiledRules`], plus pure static document entry points.
+//! Transitional static [`CompiledCatalog`] wrapper over shared immutable
+//! [`mechcore_modpack::CompiledRules`], plus pure static document entry points
+//! and scoped codec helpers.
 //!
 //! Static entity tables, physical maps, semantic bindings, experience, reactor
 //! damage, tactical schedules, movement machines, and compiled behavior IR all
 //! live in [`mechcore_modpack::CompiledRules`]. Pure static `Layout` and
 //! `Fight` entry points run under [`scope_rules`] without selecting any mode.
+//! Match-mode policy (`economy`, `opening`, `reinforcement`, `transition`,
+//! `rules`, `project`, `normalize`, match migration) lives in `mechcore-engine::mode`.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
 use std::fmt;
 use std::ops::Deref;
 use std::sync::Arc;
 #[cfg(any(test, feature = "mechabellum-tests"))]
 use std::sync::OnceLock;
 
-use mechcore_modpack::{
-    CompiledRules, ModPack, ModeResolvedIds, ModeRulesSpec, NativeIds, PackRules,
-};
+use mechcore_modpack::{CompiledRules, ModPack, NativeIds, PackRules};
 
-use crate::economy::Economy;
 use crate::names::ModeReferenceTable;
-use crate::opening::Setup as OpeningSetup;
-use crate::reinforcement::Config as ReinforcementConfig;
-use crate::territory::{MapRegistry, Standard1v1Map, Territory, resolve_1v1_physical};
+use crate::territory::{Standard1v1Map, Territory, resolve_1v1_physical};
 
 pub use mechcore_modpack::compiled::{
     CompiledSideModifier, ConstructionCatalogEntry, ContraptionCatalogEntry, InitOrderMetadata,
@@ -30,6 +27,33 @@ pub use mechcore_modpack::compiled::{
     UnitTimelineProfile,
 };
 pub use mechcore_modpack::tactics::{OilTacticSpec, SkillPresentation, SkillPresentationGeometry};
+
+/// Binary build version formatted as `<pkg_version>-<rev>`.
+#[must_use]
+pub const fn version() -> &'static str {
+    env!("MECHCORE_VERSION")
+}
+
+/// Default build version when a document omits `build`/`game_build`.
+pub(crate) fn this_build() -> String {
+    with_active_rules(|rules| rules.build.clone())
+}
+
+/// Whether a layout or fight writer leaves the build out: when it matches the
+/// active pack's build, so a version is written only where it differs.
+pub(crate) fn is_this_build(stated: &str) -> bool {
+    with_active_rules(|rules| stated == rules.build)
+}
+
+/// Validates that an optional document `build` / `game_build` targets the
+/// active pack's build.
+///
+/// # Errors
+///
+/// Rejects empty strings and builds other than the active pack's build.
+pub fn require_current_build(stated: Option<&str>) -> Result<String, String> {
+    try_with_active_rules(|rules| rules.require_build(stated))
+}
 
 enum ActiveScope {
     Document {
@@ -118,14 +142,10 @@ pub fn active_mode_refs() -> Result<Arc<ModeReferenceTable>, String> {
             "active document scope carries no mode reference table: pass ModeReferenceTable via scope_document"
                 .to_owned(),
         ),
-        Some(ActiveScope::Catalog(catalog)) => catalog.mode_refs.clone().ok_or_else(|| {
-            catalog.mode_error.clone().unwrap_or_else(|| {
-                format!(
-                    "pack {:?} declares no game modes: mode reference table unavailable",
-                    catalog.static_rules.pack_id
-                )
-            })
-        }),
+        Some(ActiveScope::Catalog(_)) => Err(
+            "active CompiledCatalog scope carries no mode reference table: pass ModeReferenceTable via scope_document"
+                .to_owned(),
+        ),
         None => Err(
             "no active document scope: wrap in scope_document / CompiledCatalog::scope".to_owned(),
         ),
@@ -347,18 +367,11 @@ pub fn catalog_json_with(
     rules.export_json()
 }
 
-/// Transitional combination of shared immutable [`CompiledRules`] and
-/// single-mode match tables pending task 06.
+/// Transitional thin wrapper over shared immutable [`CompiledRules`] pending
+/// task 07 retirement in favor of `Arc<CompiledRules>` directly.
 pub struct CompiledCatalog {
     pub static_rules: Arc<CompiledRules>,
-    pub mode_ids: Option<ModeResolvedIds>,
-    mode_error: Option<String>,
-    pub economy: Economy,
-    pub mode_refs: Option<Arc<ModeReferenceTable>>,
-    pub(crate) opening: OpeningSetup,
-    pub(crate) reinforcement: ReinforcementConfig,
-    pub(crate) mode_maps: MapRegistry,
-    retired_unit_card_ids: BTreeSet<i32>,
+    default_physical_1v1: Option<Standard1v1Map>,
 }
 
 impl Deref for CompiledCatalog {
@@ -376,7 +389,6 @@ impl fmt::Debug for CompiledCatalog {
             .field("pack_id", &self.static_rules.pack_id)
             .field("pack_version", &self.static_rules.pack_version)
             .field("build", &self.static_rules.build)
-            .field("has_single_mode", &self.mode_ids.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -527,123 +539,17 @@ impl CompiledCatalog {
         Self::from_compiled_rules(static_rules)
     }
 
-    /// Compiles mode tables on top of already-compiled [`CompiledRules`].
-    ///
-    /// Validates every declared mode independently so broken references in any
-    /// mode fail closed immediately. Packs with zero or multiple modes still
-    /// construct cleanly for explicit `Layout` compilation while mode/match
-    /// entry points refuse ambiguous or missing mode selection.
+    /// Wraps already-compiled static [`CompiledRules`].
     ///
     /// # Errors
     ///
-    /// Returns an error if any declared mode fails cross-table compilation.
+    /// Currently infallible once static [`CompiledRules`] has compiled.
     pub fn from_compiled_rules(static_rules: Arc<CompiledRules>) -> Result<Self, String> {
-        let (mode_ids, mode_error, single_mode_slug) = match static_rules.rules.single_mode() {
-            Ok(Some((slug, _))) => {
-                let ids = static_rules.resolve_mode_ids(slug)?;
-                (Some(ids), None, Some(slug.to_owned()))
-            }
-            Ok(None) => (None, None, None),
-            Err(ambiguity) => {
-                // Validate every declared mode independently so pack inspection
-                // and bundling still catch cross-table errors in all modes.
-                Self::validate_all_modes(&static_rules)?;
-                (None, Some(ambiguity), None)
-            }
-        };
-
-        let single_mode: Option<(&ModeRulesSpec, &ModeResolvedIds)> = single_mode_slug
-            .as_deref()
-            .zip(mode_ids.as_ref())
-            .and_then(|(slug, ids)| static_rules.rules.modes.get(slug).map(|mode| (mode, ids)));
-
-        let economy =
-            Economy::from_pack_rules(&static_rules.rules, &static_rules.ids, single_mode)?;
-        let mode_refs = single_mode
-            .map(|(mode, ids)| {
-                ModeReferenceTable::from_mode(&static_rules, mode, ids).map(Arc::new)
-            })
-            .transpose()?;
-        let opening = OpeningSetup::from_mode(&static_rules.ids, single_mode)?;
-        let reinforcement = ReinforcementConfig::from_pack_rules(
-            &static_rules.rules,
-            &static_rules.ids,
-            single_mode,
-        )?;
-        let mode_maps = MapRegistry::from_compiled(&static_rules, single_mode, mode_error.clone())?;
-
-        let retired_unit_card_ids: BTreeSet<i32> = single_mode
-            .into_iter()
-            .flat_map(|(mode, ids)| {
-                mode.reinforcements
-                    .unit_cards
-                    .iter()
-                    .filter(|card| card.retired)
-                    .filter_map(|card| ids.unit_cards.get(&card.slug).copied())
-            })
-            .collect();
-
+        let default_physical_1v1 = resolve_1v1_physical(&static_rules, None, None).ok();
         Ok(Self {
             static_rules,
-            mode_ids,
-            mode_error,
-            economy,
-            mode_refs,
-            opening,
-            reinforcement,
-            mode_maps,
-            retired_unit_card_ids,
+            default_physical_1v1,
         })
-    }
-
-    /// Validates cross-table mode compilation for every mode declared in `rules`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the first mode compilation error, labeled with its mode slug.
-    pub fn validate_all_modes(static_rules: &CompiledRules) -> Result<(), String> {
-        for (mode_slug, mode) in &static_rules.rules.modes {
-            let mode_ids = static_rules
-                .resolve_mode_ids(mode_slug)
-                .map_err(|error| format!("mode {mode_slug:?}: {error}"))?;
-            let pair = Some((mode, &mode_ids));
-            let _ = Economy::from_pack_rules(&static_rules.rules, &static_rules.ids, pair)
-                .map_err(|error| format!("mode {mode_slug:?}: {error}"))?;
-            let _ = ModeReferenceTable::from_mode(static_rules, mode, &mode_ids)
-                .map_err(|error| format!("mode {mode_slug:?}: {error}"))?;
-            let _ = OpeningSetup::from_mode(&static_rules.ids, pair)
-                .map_err(|error| format!("mode {mode_slug:?}: {error}"))?;
-            let _ =
-                ReinforcementConfig::from_pack_rules(&static_rules.rules, &static_rules.ids, pair)
-                    .map_err(|error| format!("mode {mode_slug:?}: {error}"))?;
-            let _ = MapRegistry::from_compiled(static_rules, pair, None)
-                .map_err(|error| format!("mode {mode_slug:?}: {error}"))?;
-        }
-        Ok(())
-    }
-
-    /// Returns resolved mode-scoped IDs when this pack has a single active mode.
-    #[must_use]
-    pub const fn mode_ids(&self) -> Option<&ModeResolvedIds> {
-        self.mode_ids.as_ref()
-    }
-
-    /// Requires a single unambiguous game mode on this pack.
-    ///
-    /// # Errors
-    ///
-    /// Fails closed when the pack defines multiple modes (ambiguity) or zero modes.
-    pub fn require_single_mode(&self) -> Result<&ModeResolvedIds, String> {
-        if let Some(ref ids) = self.mode_ids {
-            return Ok(ids);
-        }
-        if let Some(ref err) = self.mode_error {
-            return Err(err.clone());
-        }
-        Err(format!(
-            "pack {:?} declares no game modes: mode-dependent match operations require an active mode",
-            self.static_rules.pack_id
-        ))
     }
 
     // ---- Static-delegating convenience wrappers ----
@@ -792,62 +698,6 @@ impl CompiledCatalog {
         fight_to_json_value_with(&self.static_rules, fight, format)
     }
 
-    // ---- Mode-scoped document wrappers ----
-
-    /// Parses a standalone `state` YAML document under this catalog.
-    ///
-    /// # Errors
-    ///
-    /// Propagates [`crate::standalone::StandaloneState::from_yaml_bytes`] errors.
-    pub fn parse_standalone_state_yaml(
-        self: &Arc<Self>,
-        bytes: &[u8],
-    ) -> Result<crate::standalone::StandaloneState, String> {
-        self.require_single_mode()?;
-        Self::scope(self, || {
-            crate::standalone::StandaloneState::from_yaml_bytes(bytes)
-        })
-    }
-
-    /// Parses a standalone `state` JSON document under this catalog.
-    ///
-    /// # Errors
-    ///
-    /// Propagates [`crate::standalone::StandaloneState::from_json_value`] errors.
-    pub fn parse_standalone_state_json(
-        self: &Arc<Self>,
-        value: &serde_json::Value,
-    ) -> Result<crate::standalone::StandaloneState, String> {
-        self.require_single_mode()?;
-        Self::scope(self, || {
-            crate::standalone::StandaloneState::from_json_value(value)
-        })
-    }
-
-    /// Captures deployment occupancy geometry for `state` under this catalog.
-    #[must_use]
-    pub fn board_geometry(
-        self: &Arc<Self>,
-        state: &crate::r#match::SideState,
-    ) -> crate::rules::BoardGeometry {
-        Self::scope(self, || crate::rules::BoardGeometry::new(state))
-    }
-
-    /// Validates whether `area` is legal for battle skill `skill_id` under this catalog.
-    ///
-    /// # Errors
-    ///
-    /// Propagates [`crate::rules::validate_battle_skill_area`] errors.
-    pub fn validate_battle_skill_area(
-        self: &Arc<Self>,
-        skill_id: i32,
-        area: &[crate::Position],
-    ) -> Result<(), String> {
-        Self::scope(self, || {
-            crate::rules::validate_battle_skill_area(skill_id, area)
-        })
-    }
-
     /// Migrates a historical layout YAML document onto this catalog's build.
     ///
     /// # Errors
@@ -873,110 +723,7 @@ impl CompiledCatalog {
         })
     }
 
-    /// Migrates one match round onto this catalog's build.
-    ///
-    /// # Errors
-    ///
-    /// Propagates [`crate::migrate::migrate_match_turn_with_report`] errors.
-    pub fn migrate_match_turn_with_report(
-        self: &Arc<Self>,
-        bytes: &[u8],
-        round: Option<i32>,
-    ) -> Result<
-        (
-            crate::migrate::MigratedMatch,
-            crate::migrate::MigrationReport,
-        ),
-        String,
-    > {
-        self.require_single_mode()?;
-        Self::scope(self, || {
-            crate::migrate::migrate_match_turn_with_report(bytes, round)
-        })
-    }
-
-    /// Adapts all rounds of a match YAML document onto this catalog's build for playback.
-    ///
-    /// # Errors
-    ///
-    /// Propagates [`crate::migrate::adapt_match_all_rounds`] errors.
-    pub fn adapt_match_all_rounds(
-        self: &Arc<Self>,
-        bytes: &[u8],
-    ) -> Result<crate::opening::Stated, String> {
-        self.require_single_mode()?;
-        Self::scope(self, || crate::migrate::adapt_match_all_rounds(bytes))
-    }
-
-    /// Projects one round of a match YAML document into its starting combat layout.
-    ///
-    /// # Errors
-    ///
-    /// Propagates [`crate::project::match_layout_bytes`] errors.
-    pub fn project_match_layout_bytes(
-        self: &Arc<Self>,
-        bytes: &[u8],
-        round: Option<i32>,
-    ) -> Result<crate::project::ProjectedLayout, String> {
-        self.require_single_mode()?;
-        Self::scope(self, || crate::project::match_layout_bytes(bytes, round))
-    }
-
-    /// Parses a `kind: match` YAML document against this catalog.
-    ///
-    /// # Errors
-    ///
-    /// Propagates [`crate::r#match::read`] errors.
-    pub fn parse_match_yaml(
-        self: &Arc<Self>,
-        bytes: &[u8],
-    ) -> Result<Option<crate::r#match::Match>, String> {
-        self.require_single_mode()?;
-        Self::scope(self, || crate::r#match::read(bytes))
-    }
-
-    /// Parses a `kind: match` YAML document once against this catalog,
-    /// returning both the typed [`Match`](crate::r#match::Match) and its raw
-    /// JSON header/action segments.
-    ///
-    /// # Errors
-    ///
-    /// Propagates [`crate::r#match::read_with_segments`] errors.
-    pub fn parse_match_with_segments(
-        self: &Arc<Self>,
-        bytes: &[u8],
-    ) -> Result<Option<(crate::r#match::Match, crate::r#match::MatchSegmentsJson)>, String> {
-        self.require_single_mode()?;
-        Self::scope(self, || crate::r#match::read_with_segments(bytes))
-    }
-
-    /// Serializes a [`crate::r#match::Match`] into canonical YAML under this catalog.
-    ///
-    /// # Errors
-    ///
-    /// Propagates [`crate::r#match::canonical_yaml`] errors.
-    pub fn canonical_match_yaml(
-        self: &Arc<Self>,
-        document: &crate::r#match::Match,
-    ) -> Result<String, String> {
-        self.require_single_mode()?;
-        Self::scope(self, || crate::r#match::canonical_yaml(document))
-    }
-
-    /// Reads a match document's stated opening and turns under this catalog.
-    ///
-    /// # Errors
-    ///
-    /// Propagates [`crate::opening::stated`] errors.
-    pub fn stated_match(
-        self: &Arc<Self>,
-        bytes: &[u8],
-    ) -> Result<Option<crate::opening::Stated>, String> {
-        self.require_single_mode()?;
-        Self::scope(self, || crate::opening::stated(bytes))
-    }
-
-    // ---- Map & territory helpers ----
+    // ---- Static physical map & territory helpers ----
 
     /// Resolves a physical map by optional slug and optional explicit `[blue_slot, red_slot]`
     /// pair into a 1v1 execution binding without consulting mode scenarios.
@@ -1005,41 +752,16 @@ impl CompiledCatalog {
         resolve_1v1_physical(&self.static_rules, Some(map_slug), slots)
     }
 
-    /// Resolves and binds a physical map to the standard 1v1 executor from an
-    /// optional legacy `map_id` (scenario ID in single-mode packs or physical
-    /// map ID in mode-less packs). Fails closed on multi-mode packs.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the pack has ambiguous modes, `map_id` is unknown, or
-    /// the target map cannot execute under standard 1v1 rules.
-    pub fn resolve_1v1_map(&self, map_id: Option<i32>) -> Result<Standard1v1Map, String> {
-        self.mode_maps.resolve_1v1(&self.static_rules, map_id)
-    }
-
-    /// Returns all mode scenario IDs that reference physical `map_slug`.
-    #[must_use]
-    pub fn scenario_ids_for_physical_map(&self, map_slug: &str) -> Vec<i32> {
-        self.mode_maps.scenario_ids_for_physical_map(map_slug)
-    }
-
-    /// Default map ID for match/state documents that omit `map_id`.
-    #[must_use]
-    pub const fn default_map_id(&self) -> i32 {
-        self.mode_maps.default_map_id
-    }
-
-    /// Resolves which deployment [`crate::Region`] holds `position` under this catalog's default 1v1 territory.
+    /// Resolves which deployment [`crate::Region`] holds `position` under this catalog's default physical 1v1 territory.
     #[must_use]
     pub fn region_of(&self, position: crate::Position) -> crate::Region {
-        self.mode_maps
-            .default_1v1
+        self.default_physical_1v1
             .as_ref()
             .map_or(crate::Region::Main, |m| m.region_of(false, position))
     }
 
     /// Returns a deployment [`crate::Region`]'s rectangle `((min_x, min_y), (max_x, max_y))`
-    /// in side-local metres under this catalog's default 1v1 territory.
+    /// in side-local metres under this catalog's default physical 1v1 territory.
     #[must_use]
     pub fn region_bounds(&self, region: crate::Region) -> ((i64, i64), (i64, i64)) {
         let territory = self.territory();
@@ -1051,117 +773,55 @@ impl CompiledCatalog {
         ((rect.min_x, rect.min_y), (rect.max_x, rect.max_y))
     }
 
-    /// Standard 1v1 territory geometry for the default map.
+    /// Standard 1v1 territory geometry for the default physical map.
     ///
     /// # Panics
     ///
-    /// Panics if the pack's default map is not a standard 1v1 map.
+    /// Panics if the pack's default physical map is not a standard 1v1 map.
     #[must_use]
     pub fn territory(&self) -> &Territory {
         &self
-            .mode_maps
-            .default_1v1
+            .default_physical_1v1
             .as_ref()
             .expect("default map is not a standard 1v1 map")
             .side_territories[0]
     }
 
-    /// Own-side fixed tower centres on the default 1v1 map in side-local metres.
+    /// Own-side fixed tower centres on the default physical 1v1 map in side-local metres.
     ///
     /// # Panics
     ///
-    /// Panics if the pack's default map is not a standard 1v1 map.
+    /// Panics if the pack's default physical map is not a standard 1v1 map.
     #[must_use]
     pub fn own_towers_local(&self) -> [(i64, i64); crate::layout::TOWER_COUNT] {
         let map = self
-            .mode_maps
-            .default_1v1
+            .default_physical_1v1
             .as_ref()
             .expect("default map is not a standard 1v1 map");
         crate::territory::fixed_two_tower_centers(&map.own_towers[0])
     }
 
-    /// Opposing-side fixed tower centres on the default 1v1 map in side-local metres.
+    /// Opposing-side fixed tower centres on the default physical 1v1 map in side-local metres.
     ///
     /// # Panics
     ///
-    /// Panics if the pack's default map is not a standard 1v1 map.
+    /// Panics if the pack's default physical map is not a standard 1v1 map.
     #[must_use]
     pub fn enemy_towers_local(&self) -> [(i64, i64); crate::layout::TOWER_COUNT] {
         let map = self
-            .mode_maps
-            .default_1v1
+            .default_physical_1v1
             .as_ref()
             .expect("default map is not a standard 1v1 map");
         crate::territory::fixed_two_positions(&map.enemy_towers[0])
     }
 
     /// Base enemy tower protection radius in metres for tower-excluded skills
-    /// on the default 1v1 map.
+    /// on the default physical 1v1 map.
     #[must_use]
     pub fn enemy_tower_protection_range(&self) -> i64 {
-        self.mode_maps
-            .default_1v1
+        self.default_physical_1v1
             .as_ref()
             .map_or(0, |m| m.enemy_tower_protection_range(false))
-    }
-
-    // ---- Mode-scoped queries ----
-
-    /// Per-round unit purchase allowance delta granted by an officer, or 0.
-    #[must_use]
-    pub fn officer_shop_buy_count(&self, officer_id: i32) -> i32 {
-        self.economy
-            .officer(officer_id)
-            .map_or(0, |officer| officer.shop_buy_count)
-    }
-
-    /// Returns whether unit reinforcement card `id` is marked retired.
-    #[must_use]
-    pub fn is_retired_unit_card(&self, id: i32) -> bool {
-        self.retired_unit_card_ids.contains(&id)
-    }
-
-    /// Semantic slug for starter (advance team) ID `id`.
-    #[must_use]
-    pub fn starter_key(&self, id: i32) -> Option<&str> {
-        self.mode_refs.as_deref()?.teams.name(id)
-    }
-
-    /// Semantic slug for unit reinforcement card ID `id`.
-    #[must_use]
-    pub fn unit_card_key(&self, id: i32) -> Option<&str> {
-        self.mode_refs
-            .as_deref()?
-            .unit_cards
-            .get(&id)
-            .map(String::as_str)
-    }
-
-    /// Supported 1v1 opening map IDs in ascending order.
-    #[must_use]
-    pub fn opening_maps(&self) -> Vec<i32> {
-        self.opening.map_ids()
-    }
-
-    /// Opening reactor core for `seat` (`0` blue, `1` red) on `map_id`.
-    ///
-    /// # Errors
-    ///
-    /// Refuses packs without a single mode, unsupported maps, or missing seat entries.
-    pub fn opening_reactor_core(&self, map_id: i32, seat: usize) -> Result<i32, String> {
-        self.require_single_mode()?;
-        self.opening.reactor_core_for(map_id, seat)
-    }
-
-    /// Round limit of `map_id`'s opening preset.
-    ///
-    /// # Errors
-    ///
-    /// Refuses packs without a single mode or unsupported maps.
-    pub fn opening_max_round(&self, map_id: i32) -> Result<i32, String> {
-        self.require_single_mode()?;
-        self.opening.max_round_for(map_id)
     }
 }
 
@@ -1278,12 +938,9 @@ sides:
         let layout = parse_layout_yaml_with(&modeless, layout_yaml.as_bytes()).unwrap();
         let plan = compile_layout_with(&modeless, layout).unwrap();
         assert_eq!(plan.map, default_map);
-        let modeless_cat = Arc::new(CompiledCatalog::from_compiled_rules(modeless).unwrap());
-        assert!(modeless_cat.require_single_mode().is_err());
-        assert!(modeless_cat.opening_max_round(1).is_err());
 
-        // 2. Two valid modes sharing the same physical map compile CompiledRules + explicit Layout,
-        //    but fail closed on ambiguous mode/match entry points instead of picking mode 1.
+        // 2. Two valid modes sharing the same physical map compile CompiledRules + explicit Layout
+        //    while `resolve_single_mode_ids()` fails closed on ambiguity.
         let mut multi_rules = base_rules;
         let standard = multi_rules.modes["standard_1v1"].clone();
         let mut blitz = standard;
@@ -1300,39 +957,6 @@ sides:
         let multi_layout = parse_layout_yaml_with(&multi, layout_yaml.as_bytes()).unwrap();
         let multi_plan = compile_layout_with(&multi, multi_layout).unwrap();
         assert_eq!(multi_plan.map, default_map);
-
-        let multi_cat = Arc::new(CompiledCatalog::from_compiled_rules(multi).unwrap());
-        assert!(multi_cat.mode_ids().is_none());
-        let err = multi_cat.require_single_mode().unwrap_err();
-        assert!(err.contains("multiple modes"), "{err}");
-        assert!(
-            multi_cat
-                .resolve_1v1_map(None)
-                .unwrap_err()
-                .contains("multiple modes")
-        );
-        assert!(
-            multi_cat
-                .opening_max_round(1)
-                .unwrap_err()
-                .contains("multiple modes")
-        );
-        assert!(
-            multi_cat
-                .opening_reactor_core(1, 0)
-                .unwrap_err()
-                .contains("multiple modes")
-        );
-        assert!(
-            CompiledCatalog::scope(&multi_cat, || crate::opening::initialize(42))
-                .unwrap_err()
-                .contains("multiple modes")
-        );
-        assert!(
-            CompiledCatalog::scope(&multi_cat, || crate::reinforcement::initial_members(42))
-                .unwrap_err()
-                .contains("multiple modes")
-        );
     }
 
     #[test]
@@ -1355,7 +979,7 @@ sides:
             scope_rules(&pack_b, || {
                 assert!(crate::catalog::is_known_unit_name("vanguard"));
                 assert!(!crate::catalog::is_known_unit_name("trooper"));
-                assert_eq!(crate::economy::this_build(), "2.0.0");
+                assert_eq!(this_build(), "2.0.0");
                 // Must NOT inherit outer CompiledCatalog across a static rules scope!
                 assert!(CompiledCatalog::active().is_err());
             });
@@ -1363,18 +987,18 @@ sides:
             // Outer scope restored immediately on exit.
             assert!(crate::catalog::is_known_unit_name("trooper"));
             assert!(!crate::catalog::is_known_unit_name("vanguard"));
-            assert_eq!(crate::economy::this_build(), "1.0.0");
+            assert_eq!(this_build(), "1.0.0");
             assert!(CompiledCatalog::active().is_ok());
 
             // Unwind restores the outer scope cleanly.
             let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 scope_rules(&pack_b, || {
-                    assert_eq!(crate::economy::this_build(), "2.0.0");
+                    assert_eq!(this_build(), "2.0.0");
                     panic!("deliberate unwind inside nested scope");
                 });
             }));
             assert!(caught.is_err());
-            assert_eq!(crate::economy::this_build(), "1.0.0");
+            assert_eq!(this_build(), "1.0.0");
             assert!(crate::catalog::is_known_unit_name("trooper"));
         });
         assert!(active_rules().is_err());
@@ -1392,7 +1016,7 @@ sides:
                 std::thread::spawn(move || {
                     for _ in 0..32 {
                         scope_rules(&target, || {
-                            assert_eq!(crate::economy::this_build(), expected_build);
+                            assert_eq!(this_build(), expected_build);
                             assert!(crate::catalog::is_known_unit_name(expected_unit));
                         });
                     }
@@ -1478,17 +1102,11 @@ sides:
             })
             .expect("sniper reactor score");
         assert!(score > 0);
-
-        let maps = catalog.opening_maps();
-        assert_ne!(maps, [] as [i32; 0]);
-        assert!(catalog.opening_reactor_core(maps[0], 0).is_ok());
-        assert!(catalog.opening_max_round(maps[0]).is_ok());
     }
 
     #[test]
     fn reference_pack_map_towers_contraptions_and_standing_bindings() {
         let catalog = CompiledCatalog::test_reference();
-        assert_eq!(catalog.default_map_id(), 1);
         assert_eq!(catalog.own_towers_local(), [(-140, -170), (140, -170)]);
         assert_eq!(catalog.enemy_towers_local(), [(-140, 170), (140, 170)]);
         assert_eq!(catalog.enemy_tower_protection_range(), 140);
@@ -1868,7 +1486,6 @@ mod tests {
         assert_eq!(catalog.research_limit(29), 6);
         assert_eq!(catalog.research_limit(2002), 6);
         assert_eq!(catalog.research_limit(2), 4);
-        assert_eq!(catalog.default_map_id(), 1021);
         assert_eq!(catalog.init_order().cloak_techs.len(), 1);
         assert_eq!(catalog.init_order().ground_to_air_techs.len(), 1);
         assert_eq!(catalog.init_order().terrain_clear_techs.len(), 1);

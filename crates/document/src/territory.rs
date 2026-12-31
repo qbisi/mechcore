@@ -13,7 +13,6 @@
 
 use std::collections::BTreeMap;
 
-use crate::CompiledCatalog;
 use crate::layout::{Position, Region, TOWER_COUNT};
 use mechcore_modpack::CompiledRules;
 pub use mechcore_modpack::maps::{
@@ -21,7 +20,7 @@ pub use mechcore_modpack::maps::{
     LocalTowerFootprint, PhysicalMapRegistry,
 };
 use mechcore_modpack::maps::{enemy_towers_in_local, order_side_structures, protection_range};
-use mechcore_modpack::pack_rules::{ModeResolvedIds, ModeRulesSpec, SlotFacing};
+use mechcore_modpack::pack_rules::SlotFacing;
 pub use mechcore_modpack::{Rect, Territory};
 
 /// Resolves a physical map by optional slug and optional explicit `[blue_slot, red_slot]`
@@ -428,176 +427,6 @@ impl Standard1v1Map {
     }
 }
 
-/// Registry of optional mode scenario bindings layered over a pack's
-/// [`PhysicalMapRegistry`].
-pub(crate) struct MapRegistry {
-    /// Legacy `map_id` default: scenario ID when a single mode is configured,
-    /// or physical map ID in mode-less packs.
-    pub(crate) default_map_id: i32,
-    /// Scenario ID -> `(physical_map_slug, optional_scenario_slots)` populated
-    /// strictly from mode opening scenarios.
-    pub(crate) scenario_bindings: BTreeMap<i32, (String, Option<[String; 2]>)>,
-    /// Cached 1v1 binding for the default map when it is 1v1-executable.
-    pub(crate) default_1v1: Option<Standard1v1Map>,
-    /// Ambiguity error when the pack declares multiple modes.
-    ambiguity_error: Option<String>,
-}
-
-impl MapRegistry {
-    pub(crate) fn from_compiled(
-        static_rules: &CompiledRules,
-        single_mode: Option<(&ModeRulesSpec, &ModeResolvedIds)>,
-        ambiguity_error: Option<String>,
-    ) -> Result<Self, String> {
-        let mut scenario_bindings = BTreeMap::new();
-        let default_map_id = if let Some((mode, mode_ids)) = single_mode {
-            for (sc_slug, sc) in &mode.opening.scenarios {
-                let &id = mode_ids
-                    .scenarios
-                    .get(sc_slug)
-                    .ok_or_else(|| format!("missing resolved id for scenario {sc_slug:?}"))?;
-                let slots = sc
-                    .slots
-                    .clone()
-                    .or_else(|| mode.opening.scenario_defaults.slots.clone());
-                scenario_bindings.insert(id, (sc.map.clone(), slots));
-            }
-            *mode_ids
-                .scenarios
-                .get(&mode.opening.default_scenario)
-                .ok_or_else(|| {
-                    format!(
-                        "default_scenario {:?} is not listed in scenarios",
-                        mode.opening.default_scenario
-                    )
-                })?
-        } else {
-            *static_rules
-                .ids
-                .maps
-                .get(static_rules.default_physical_map())
-                .ok_or_else(|| {
-                    format!(
-                        "missing resolved id for physical map {:?}",
-                        static_rules.default_physical_map()
-                    )
-                })?
-        };
-
-        let mut registry = Self {
-            default_map_id,
-            scenario_bindings,
-            default_1v1: None,
-            ambiguity_error,
-        };
-        // Eagerly cache the default 1v1 binding if the default map is
-        // 1v1-executable; non-1v1 or multi-mode packs still compile cleanly.
-        registry.default_1v1 = registry
-            .resolve_1v1(static_rules, None)
-            .or_else(|_| resolve_1v1_physical(static_rules, None, None))
-            .ok();
-        Ok(registry)
-    }
-
-    pub(crate) fn resolve_map_for_id<'a>(
-        &'a self,
-        static_rules: &'a CompiledRules,
-        map_id: Option<i32>,
-    ) -> Result<(&'a CompiledMap, Option<&'a [String; 2]>), String> {
-        if let Some(ref error) = self.ambiguity_error {
-            return Err(error.clone());
-        }
-        if let Some(id) = map_id {
-            if !self.scenario_bindings.is_empty() {
-                if let Some((slug, slots)) = self.scenario_bindings.get(&id) {
-                    let map = static_rules
-                        .map(slug)
-                        .ok_or_else(|| format!("scenario {id} references unknown map {slug:?}"))?;
-                    return Ok((map, slots.as_ref()));
-                }
-                return Err(format!(
-                    "map_id {id} is not a configured scenario; known ids are {}",
-                    self.scenario_bindings
-                        .keys()
-                        .map(ToString::to_string)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ));
-            }
-            if let Some(slug) = static_rules.maps.physical_map_ids.get(&id) {
-                let map = static_rules
-                    .map(slug)
-                    .ok_or_else(|| format!("map_id {id} references unknown map {slug:?}"))?;
-                return Ok((map, None));
-            }
-            return Err(format!(
-                "map_id {id} is not a configured physical map; known ids are {}",
-                static_rules
-                    .maps
-                    .physical_map_ids
-                    .keys()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
-        }
-
-        if self.scenario_bindings.is_empty() {
-            let map = static_rules
-                .map(static_rules.default_physical_map())
-                .ok_or_else(|| {
-                    format!(
-                        "default map {:?} missing",
-                        static_rules.default_physical_map()
-                    )
-                })?;
-            Ok((map, None))
-        } else {
-            let (slug, slots) = self
-                .scenario_bindings
-                .get(&self.default_map_id)
-                .ok_or_else(|| {
-                    format!(
-                        "default scenario map_id {} is not configured",
-                        self.default_map_id
-                    )
-                })?;
-            let map = static_rules
-                .map(slug)
-                .ok_or_else(|| format!("default scenario references unknown map {slug:?}"))?;
-            Ok((map, slots.as_ref()))
-        }
-    }
-
-    pub(crate) fn resolve_1v1(
-        &self,
-        static_rules: &CompiledRules,
-        map_id: Option<i32>,
-    ) -> Result<Standard1v1Map, String> {
-        let (map, slots) = self.resolve_map_for_id(static_rules, map_id)?;
-        bind_1v1(map, slots)
-    }
-
-    pub(crate) fn scenario_ids_for_physical_map(&self, map_slug: &str) -> Vec<i32> {
-        self.scenario_bindings
-            .iter()
-            .filter_map(|(&id, (slug, _))| (slug == map_slug).then_some(id))
-            .collect()
-    }
-
-    pub(crate) fn require_default_1v1(
-        &self,
-        static_rules: &CompiledRules,
-    ) -> Result<&Standard1v1Map, String> {
-        if let Some(ref map) = self.default_1v1 {
-            Ok(map)
-        } else {
-            // Re-run binding to return the exact reason the default map is not 1v1.
-            self.resolve_1v1(static_rules, None).map(|_| unreachable!())
-        }
-    }
-}
-
 /// The default 1v1 map's territory.
 ///
 /// # Panics
@@ -616,24 +445,15 @@ pub fn region_of(position: Position) -> Region {
     territory().region_of(position)
 }
 
-/// Resolves the active pack's default 1v1 map binding, if available.
+/// Resolves the active pack's default physical 1v1 map binding, if available.
 #[must_use]
 pub(crate) fn default_1v1_map() -> Option<Standard1v1Map> {
-    if let Ok(catalog) = CompiledCatalog::active() {
-        return catalog.mode_maps.default_1v1.clone();
-    }
     crate::compiled_catalog::active_rules()
         .ok()
         .and_then(|rules| resolve_1v1_physical(&rules, None, None).ok())
 }
 
 fn require_active_default_1v1() -> Result<Standard1v1Map, String> {
-    if let Ok(catalog) = CompiledCatalog::active() {
-        return catalog
-            .mode_maps
-            .require_default_1v1(&catalog.static_rules)
-            .cloned();
-    }
     crate::compiled_catalog::try_with_active_rules(|rules| resolve_1v1_physical(rules, None, None))
 }
 
@@ -695,6 +515,7 @@ pub(crate) fn fixed_two_positions(towers: &[(i64, i64)]) -> [(i64, i64); TOWER_C
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CompiledCatalog;
 
     /// The standard maps' board: a 600 by 300 metre main region and two 60 by
     /// 300 metre flanks beyond the middle, inside a 720 by 620 metre map.

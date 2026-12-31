@@ -16,40 +16,25 @@ mod board;
 pub mod catalog;
 pub mod compile;
 pub mod compiled_catalog;
-pub mod coverage;
 pub mod diff;
-pub mod economy;
 pub(crate) mod experience;
 pub mod fight;
-#[cfg(test)]
-mod grants_tests;
 pub(crate) mod kind;
-pub(crate) mod landing;
 pub mod layout;
 #[cfg(test)]
 mod layout_v2_tests;
-pub(crate) mod ledger;
 #[cfg(test)]
 mod maps_tests;
 pub mod r#match;
 pub mod migrate;
-pub(crate) mod mobility;
 pub mod names;
-pub mod normalize;
-pub mod opening;
-pub mod project;
 pub mod random;
 pub mod reactor_damage;
-pub mod reinforcement;
-pub mod rules;
 pub mod skill_effects;
 pub mod spelling;
 pub mod standalone;
-#[cfg(test)]
-mod structures_tests;
 pub mod targets;
 pub mod territory;
-pub mod transition;
 
 pub use catalog::{
     NativeFormation, battle_skill_type_from_id, chain_blueprint, chain_officer,
@@ -65,9 +50,9 @@ pub use compiled_catalog::{
     canonical_layout_yaml_with, catalog_json, catalog_json_with, compile_layout_value_with,
     compile_layout_with, compile_placement_layout_with, fight_to_json_value_with,
     parse_embedded_layout_yaml_with, parse_fight_yaml_with, parse_layout_json_with,
-    parse_layout_yaml_with, scope_document, scope_rules, validate_fight_with,
+    parse_layout_yaml_with, require_current_build, scope_document, scope_rules,
+    validate_fight_with, version,
 };
-pub use economy::version;
 pub use fight::{
     ConstructionOutcome, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome,
     InterceptorOutcomeStats, MissileOutcome, MissileOutcomeStats, MissileStatus, MissileTarget,
@@ -84,10 +69,6 @@ pub use layout::{
 pub use mechcore_modpack::CompiledRules;
 pub use mechcore_modpack::SideModifierOrigin;
 pub use names::{ModeReferenceTable, OfferCardRef};
-pub use rules::{
-    BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal, evaluate_match_result,
-    formation_upgrade_price, unit_shop_price, validate_battle_skill_area,
-};
 pub use skill_effects::rotate_oil_grid_rows;
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
@@ -614,8 +595,6 @@ sides:
     fn enforces_round_rules_for_ambush_units() {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let catalog = crate::CompiledCatalog::test_mechabellum();
-        let map = catalog.resolve_1v1_map(None).unwrap();
         // Standalone Layout accepts flank placements on any round and honors
         // `travelling` directly without consulting mode history.
         let layout = |round, travelling| {
@@ -633,61 +612,6 @@ sides:
         assert!(!compile(&layout(1, false)).unwrap().blue.units[0].travelling);
         assert!(compile(&layout(1, true)).unwrap().blue.units[0].travelling);
         assert!(compile(&layout(2, true)).unwrap().blue.units[0].travelling);
-
-        // Mode state enforces round-1 flank prohibition, round-2 travelling,
-        // and non-legacy flank travelling.
-        let state_with = |travelling: bool, source: UnitSource| crate::r#match::SideState {
-            units: vec![crate::r#match::StateUnit {
-                type_name: "marksman".into(),
-                index: 0,
-                value: None,
-                level: None,
-                exp: None,
-                position: Some(Position { x: -310, y: 20 }),
-                rotated: None,
-                record_position: None,
-                record_rotated: None,
-                equipments: Vec::new(),
-                travelling: Some(travelling),
-                source,
-                recovered: false,
-            }],
-            ..Default::default()
-        };
-        assert!(
-            state_with(false, UnitSource::Joined)
-                .check_flank_round(1, &map, false)
-                .unwrap_err()
-                .contains("in round 1")
-        );
-        assert!(
-            state_with(true, UnitSource::Joined)
-                .check_flank_round(1, &map, false)
-                .unwrap_err()
-                .contains("in round 1")
-        );
-        assert!(
-            state_with(false, UnitSource::Joined)
-                .check_flank_round(2, &map, false)
-                .unwrap_err()
-                .contains("first flank deployment")
-        );
-        assert!(
-            state_with(true, UnitSource::Joined)
-                .check_flank_round(2, &map, false)
-                .is_ok()
-        );
-        assert!(
-            state_with(false, UnitSource::Joined)
-                .check_flank_round(3, &map, false)
-                .unwrap_err()
-                .contains("stands on a flank without travelling")
-        );
-        assert!(
-            state_with(false, UnitSource::Legacy)
-                .check_flank_round(3, &map, false)
-                .is_ok()
-        );
     }
 
     #[test]
@@ -950,30 +874,6 @@ sides:
         });
         let plan = compile(&layout).unwrap();
         assert_eq!(plan.blue.units[0].equipment, vec![13_030_001, 13_030_002]);
-
-        let equip_exp_id = catalog.names.officers.id("equipment_expansion").unwrap();
-        let mut state = crate::r#match::SideState {
-            units: vec![crate::r#match::StateUnit {
-                type_name: "marksman".into(),
-                index: 0,
-                value: None,
-                level: None,
-                exp: None,
-                position: Some(Position { x: 0, y: -50 }),
-                rotated: None,
-                record_position: None,
-                record_rotated: None,
-                equipments: vec![13_030_001, 13_030_002],
-                travelling: None,
-                source: UnitSource::Legacy,
-                recovered: false,
-            }],
-            ..Default::default()
-        };
-        let error = state.check_board(false).unwrap_err();
-        assert!(error.contains("wears 2 equipment"), "{error}");
-        state.officers.push(equip_exp_id);
-        assert!(state.check_board(false).is_ok());
     }
 
     #[test]
@@ -1020,43 +920,6 @@ sides:
 
         assert!(
             error.contains("no equipment item of this build is named not_an_item"),
-            "{error}"
-        );
-    }
-
-    /// Mode (`SideState::check_board`) enforces non-repeatable officer card-pool
-    /// limits and single-opening-specialist uniqueness.
-    #[test]
-    fn refuses_officers_no_standard_side_holds() {
-        let catalog = crate::CompiledCatalog::test_mechabellum();
-        let _scope = crate::CompiledCatalog::enter_scope(catalog);
-        let quick_tp = catalog.names.officers.id("quick_teleport").unwrap();
-        let supply_spec = catalog.names.officers.id("supply_specialist").unwrap();
-        let cost_spec = catalog
-            .names
-            .officers
-            .id("cost_control_specialist")
-            .unwrap();
-
-        let state = crate::r#match::SideState {
-            officers: vec![quick_tp, quick_tp],
-            ..Default::default()
-        };
-        let error = state.check_board(false).unwrap_err();
-        assert!(
-            error.contains("quick_teleport (10009) more than once"),
-            "{error}"
-        );
-
-        let state = crate::r#match::SideState {
-            officers: vec![supply_spec, cost_spec],
-            ..Default::default()
-        };
-        let error = state.check_board(false).unwrap_err();
-        assert!(
-            error.contains(
-                "opening specialists supply_specialist (10002) and cost_control_specialist (20034)"
-            ),
             "{error}"
         );
     }
@@ -1993,18 +1856,18 @@ sides:
 
         // Native projection projects arbitrary aim points onto fixed length and
         // stays bit-exact on endpoints already inside the truncation cell.
-        let projected = crate::rules::project_line_endpoints(
+        let projected = crate::compile::project_line_endpoints(
             Position { x: 115, y: 85 },
             Position { x: -165, y: -70 },
             140,
         );
         assert_eq!(projected, Position { x: -7, y: 17 });
         assert_eq!(
-            crate::rules::project_line_endpoints(Position { x: 115, y: 85 }, projected, 140),
+            crate::compile::project_line_endpoints(Position { x: 115, y: 85 }, projected, 140),
             projected
         );
         assert_eq!(
-            crate::rules::project_line_endpoints(
+            crate::compile::project_line_endpoints(
                 Position { x: 0, y: 0 },
                 Position { x: 0, y: 0 },
                 140
@@ -2016,11 +1879,6 @@ sides:
             json!([{"x": 115, "y": 85}, {"x": projected.x, "y": projected.y}]),
         ))
         .unwrap();
-        // Rules area check accepts arbitrary bot aim points via auto-projection.
-        assert!(crate::rules::battle_skill_area_legal(
-            100_002,
-            &[Position { x: 115, y: 85 }, Position { x: -165, y: -70 }]
-        ));
     }
 
     #[test]

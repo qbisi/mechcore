@@ -107,7 +107,7 @@ fn deployment_regions_project_each_seat_from_active_asymmetric_map() {
     };
     rules.maps = BTreeMap::from([("asym_no_flanks".to_owned(), asym)]);
     let catalog = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
-    let bound = catalog.resolve_1v1_map(None).unwrap();
+    let bound = catalog.resolve_1v1_physical_map(None, None).unwrap();
     let regions = deployment_regions(&bound);
     assert_eq!(regions.len(), 2);
     assert_eq!(

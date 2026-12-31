@@ -4,7 +4,7 @@ use std::{num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 
 use mechcore_document::{
     r#match::{Action, Match},
-    standalone::{StandaloneState, problem_json},
+    standalone::StandaloneState,
 };
 use mechcore_engine::MechEngine;
 use serde::Serialize;
@@ -68,24 +68,26 @@ pub(crate) fn run(mut args: Args, engine: &Arc<MechEngine>, pack_path: Option<&P
                 ));
             }
             let standalone = engine
-                .catalog()
                 .parse_standalone_state_yaml(&bytes)
-                .map_err(Failure::refused)?;
+                .map_err(Failure::from)?;
             if standalone.is_terminal() {
                 return Err(Failure::refused(format!(
                     "round {} is already terminal (reactor core <= 0)",
                     standalone.round
                 )));
             }
-            if !engine.scope(|| standalone.is_round_opening()) {
+            if !engine
+                .standalone_is_round_opening(&standalone)
+                .map_err(Failure::from)?
+            {
                 return Err(Failure::refused(
                     "solve only accepts round-opening state documents, not deployment intermediate states",
                 ));
             }
             let ref_id = format!("solve:r{}", standalone.round);
             let problem = engine
-                .scope(|| standalone.problem_json(Some(&ref_id)))
-                .map_err(Failure::refused)?;
+                .standalone_problem_json(&standalone, Some(&ref_id))
+                .map_err(Failure::from)?;
             (standalone.round, standalone, problem, ref_id)
         }
         Kind::Match => prepare_match_problem(engine, &bytes, requested_round)?,
@@ -213,9 +215,8 @@ fn prepare_match_problem(
     requested_round: Option<i32>,
 ) -> Result<(i32, StandaloneState, Value, String), Failure> {
     let game: Match = engine
-        .catalog()
         .parse_match_yaml(bytes)
-        .map_err(Failure::refused)?
+        .map_err(Failure::from)?
         .ok_or_else(|| Failure::refused("input is not a valid match document"))?;
 
     let target_round = if let Some(r) = requested_round {
@@ -249,8 +250,8 @@ fn prepare_match_problem(
     };
 
     let state = engine
-        .scope(|| StandaloneState::from_match_round(&game, target_round))
-        .map_err(Failure::refused)?;
+        .standalone_from_match_round(&game, target_round)
+        .map_err(Failure::from)?;
     if state.is_terminal() {
         return Err(Failure::refused(format!(
             "round {target_round} opens with a finished match (reactor core <= 0)"
@@ -258,7 +259,7 @@ fn prepare_match_problem(
     }
     let ref_id = format!("solve:r{target_round}");
     let problem = engine
-        .scope(|| problem_json(&game, target_round, Some(&ref_id)))
-        .map_err(Failure::refused)?;
+        .match_problem_json(&game, target_round, Some(&ref_id))
+        .map_err(Failure::from)?;
     Ok((target_round, state, problem, ref_id))
 }

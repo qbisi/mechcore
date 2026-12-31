@@ -30,6 +30,7 @@ mechcore-modpack.workspace = true
 mechcore-simulation = { workspace = true, default-features = false }
 serde = { workspace = true }
 serde_json = { workspace = true }
+yaml_serde.workspace = true
 
 [dev-dependencies]
 mechcore-modpack = { workspace = true, features = ["test-support"] }

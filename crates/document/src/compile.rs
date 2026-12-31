@@ -140,7 +140,7 @@ pub fn compile(value: &Value) -> Result<Plan, String> {
         None => require_layout_kind(None)?,
     }
     let stated_build = value.get("game_build").and_then(Value::as_str);
-    crate::economy::require_current_build(stated_build)?;
+    crate::compiled_catalog::require_current_build(stated_build)?;
     let layout: Layout = serde_json::from_value(value.clone())
         .map_err(|error| format!("invalid layout: {error}"))?;
     compile_layout(layout)
@@ -166,7 +166,11 @@ pub fn compile_placement_layout(layout: Layout) -> Result<Plan, String> {
 
 /// Validates one side's projected deployment (allowing an empty side before
 /// purchases) without cloning or compiling the opposing side.
-pub(crate) fn compile_side_placement(
+///
+/// # Errors
+///
+/// Returns an error if any placement, footprint, record pose, or collision check fails.
+pub fn compile_side_placement(
     slot_name: &str,
     side: Side,
     map: &Standard1v1Map,
@@ -189,8 +193,25 @@ pub(crate) fn compile_side_placement(
     Ok(plan)
 }
 
+/// Validates one side's projected deployment against explicit static [`mechcore_modpack::CompiledRules`].
+///
+/// # Errors
+///
+/// Propagates [`compile_side_placement`] errors.
+pub fn compile_side_placement_in(
+    rules: &std::sync::Arc<mechcore_modpack::CompiledRules>,
+    slot_name: &str,
+    side: Side,
+    map: &Standard1v1Map,
+    structure_levels: &BTreeMap<String, i32>,
+) -> Result<SidePlan, String> {
+    crate::compiled_catalog::scope_rules(rules, || {
+        compile_side_placement(slot_name, side, map, structure_levels)
+    })
+}
+
 fn compile_layout_inner(layout: Layout, allow_empty: bool) -> Result<Plan, String> {
-    crate::economy::require_current_build(Some(&layout.game_build))?;
+    crate::compiled_catalog::require_current_build(Some(&layout.game_build))?;
     compile_layout_scoped(layout, allow_empty)
 }
 
@@ -357,7 +378,7 @@ fn validate_sources(side_name: &str, units: &[Placement]) -> Result<(), String> 
 }
 
 pub(crate) use mechcore_modpack::grid_center_remainder;
-pub(crate) use mechcore_modpack::tactics::project_battle_skill_positions;
+pub use mechcore_modpack::tactics::project_battle_skill_positions;
 pub use mechcore_modpack::tactics::project_line_endpoints;
 use mechcore_modpack::tactics::{
     battle_skill_margin, battle_skill_overlaps_map, is_within_line_truncation_cell,
@@ -794,23 +815,39 @@ pub fn validate_battle_skill_path(type_name: &str, positions: &[Position]) -> Re
     validate_battle_skill_path_for_shape(type_name, spec.shape, positions)
 }
 
-pub(crate) fn project_battle_skill_positions_by_id(
+/// Projects commander-skill positions using explicit static [`mechcore_modpack::CompiledRules`].
+#[must_use]
+pub fn project_battle_skill_positions_in(
+    rules: &mechcore_modpack::CompiledRules,
     skill_id: i32,
     positions: &[Position],
 ) -> Vec<Position> {
-    let shape = crate::compiled_catalog::with_active_rules(|rules| {
-        rules
-            .battle_skill_type_from_id(skill_id)
-            .and_then(|name| rules.battle_skill_spec(name))
-            .map(|spec| spec.shape)
-    });
+    let shape = rules
+        .battle_skill_type_from_id(skill_id)
+        .and_then(|name| rules.battle_skill_spec(name))
+        .map(|spec| spec.shape);
     match shape {
         Some(shape) => project_battle_skill_positions(positions, shape),
         None => positions.to_vec(),
     }
 }
 
-pub(crate) fn validate_battle_skill_position_count(
+#[must_use]
+pub fn project_battle_skill_positions_by_id(
+    skill_id: i32,
+    positions: &[Position],
+) -> Vec<Position> {
+    crate::compiled_catalog::with_active_rules(|rules| {
+        project_battle_skill_positions_in(rules, skill_id, positions)
+    })
+}
+
+/// Validates that `len` satisfies `spec`'s expected target position count.
+///
+/// # Errors
+///
+/// Returns an error if `len` is out of range for `spec`.
+pub fn validate_battle_skill_position_count(
     label: &str,
     len: usize,
     spec: BattleSkillSpec,
@@ -831,26 +868,42 @@ pub(crate) fn validate_battle_skill_position_count(
     Ok(())
 }
 
-pub(crate) fn validate_battle_skill_area_by_name(
+/// Validates battle skill target positions against explicit static `rules` and `map`.
+///
+/// # Errors
+///
+/// Returns an error if the skill is unknown, position count is wrong, or positions fail map bounds.
+pub fn validate_battle_skill_area_on(
+    rules: &mechcore_modpack::CompiledRules,
+    map: &Standard1v1Map,
     type_name: &str,
     positions: &[Position],
 ) -> Result<(), String> {
-    let spec = resolve_battle_skill_type(type_name)
+    let spec = rules
+        .battle_skill_spec(type_name)
         .ok_or_else(|| format!("unknown battle skill {type_name:?}"))?;
     validate_battle_skill_position_count(
         &format!("battle skill {type_name:?}"),
         positions.len(),
         spec,
     )?;
-    let map = if let Ok(catalog) = crate::CompiledCatalog::active() {
-        catalog.resolve_1v1_map(None)?
-    } else {
-        crate::compiled_catalog::try_with_active_rules(|rules| {
-            crate::territory::resolve_1v1_physical(rules, None, None)
-        })?
-    };
     let projected = project_battle_skill_positions(positions, spec.shape);
-    validate_battle_skill_positions("side", type_name, &projected, spec, &map, false)
+    validate_battle_skill_positions("side", type_name, &projected, spec, map, false)
+}
+
+/// Validates battle skill target positions on the active physical default 1v1 map.
+///
+/// # Errors
+///
+/// Returns an error if the skill is unknown, position count is wrong, or positions fail map bounds.
+pub fn validate_battle_skill_area_by_name(
+    type_name: &str,
+    positions: &[Position],
+) -> Result<(), String> {
+    crate::compiled_catalog::try_with_active_rules(|rules| {
+        let map = crate::territory::resolve_1v1_physical(rules, None, None)?;
+        validate_battle_skill_area_on(rules, &map, type_name, positions)
+    })
 }
 
 fn validate_battle_skill_positions(
@@ -862,7 +915,7 @@ fn validate_battle_skill_positions(
     red: bool,
 ) -> Result<(), String> {
     let battlefield = map.side_territory(red).bound;
-    validate_battle_skill_path(type_name, positions)
+    validate_battle_skill_path_for_shape(type_name, spec.shape, positions)
         .map_err(|reason| format!("side {side_name} {reason}"))?;
     if let BattleSkillShape::Line { length, .. } = spec.shape
         && length > 0
@@ -1226,6 +1279,23 @@ pub fn placement_footprint(placement: &Placement) -> Option<(i64, i64)> {
 pub fn unit_footprint(type_name: &str, position: Position, rotated: bool) -> Option<(i64, i64)> {
     let (width, height) = resolve_unit_type(type_name)?.footprint?;
     Some(if turned(rotated, position) {
+        (height, width)
+    } else {
+        (width, height)
+    })
+}
+
+/// Resolves the occupied extents against explicit static rules and a bound 1v1 map.
+#[must_use]
+pub fn unit_footprint_on(
+    rules: &mechcore_modpack::CompiledRules,
+    map: &Standard1v1Map,
+    type_name: &str,
+    position: Position,
+    rotated: bool,
+) -> Option<(i64, i64)> {
+    let (width, height) = crate::catalog::resolve_unit_type_in(rules, type_name)?.footprint?;
+    Some(if rotated ^ map.region_of(false, position).is_flank() {
         (height, width)
     } else {
         (width, height)

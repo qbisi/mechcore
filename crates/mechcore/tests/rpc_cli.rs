@@ -830,23 +830,17 @@ fn rpc_act_strengthen_tower_matches_when_tower_levels_omitted_or_expanded() {
 }
 
 fn build_restricted_legality_state(dir: &Path) -> (Value, String, Vec<String>, String) {
-    let catalog = mechabellum();
-    let _scope = CompiledCatalog::enter_scope(catalog);
+    let mode = mechcore_engine::StandardMode::test_mechabellum();
     let match_yaml = sample_match_yaml(dir);
-    let mut game = mechcore_document::r#match::read(match_yaml.as_bytes())
+    let mut game = mode
+        .parse_match_yaml(match_yaml.as_bytes())
         .unwrap()
         .unwrap();
-    let economy = &catalog.economy;
-    let available = economy.unit_technologies();
+    let available = mode.economy.unit_technologies();
     let arclight_id = available
         .keys()
         .copied()
-        .find(|id| {
-            mechcore_document::catalog::unit_type_from_id(*id)
-                .unwrap()
-                .0
-                == "arclight"
-        })
+        .find(|id| mode.rules.unit_type_from_id(*id).unwrap().0 == "arclight")
         .unwrap();
     let unit = game.turns[0]
         .state
@@ -854,24 +848,16 @@ fn build_restricted_legality_state(dir: &Path) -> (Value, String, Vec<String>, S
         .units
         .iter()
         .filter_map(|u| {
-            available.keys().copied().find(|id| {
-                mechcore_document::catalog::unit_type_from_id(*id)
-                    .unwrap()
-                    .0
-                    == u.type_name
-            })
+            available
+                .keys()
+                .copied()
+                .find(|id| mode.rules.unit_type_from_id(*id).unwrap().0 == u.type_name)
         })
-        .find(|id| {
-            *id != arclight_id
-                && available[id].len() > 4
-                && mechcore_document::r#match::research_limit(*id) == 4
-        })
+        .find(|id| *id != arclight_id && available[id].len() > 4 && mode.research_limit(*id) == 4)
         .unwrap();
-    let unit_name = mechcore_document::catalog::unit_type_from_id(unit)
-        .unwrap()
-        .0;
+    let unit_name = mode.rules.unit_type_from_id(unit).unwrap().0.to_owned();
     game.blue.tech_loadout = available.clone();
-    let full_prob = mechcore_document::standalone::problem_json(&game, 1, None).unwrap();
+    let full_prob = mode.match_problem_json(&game, 1, None).unwrap();
     let unit_techs = full_prob["state"]["blue"]["tech_loadout"][&unit_name]
         .as_array()
         .unwrap();
@@ -881,7 +867,7 @@ fn build_restricted_legality_state(dir: &Path) -> (Value, String, Vec<String>, S
         .to_owned();
 
     // Restricted arclight loadout in round-1 state rejects an unequipped technology.
-    let mut restricted_loadout = economy.unit_technologies();
+    let mut restricted_loadout = mode.economy.unit_technologies();
     restricted_loadout.insert(arclight_id, vec![available[&arclight_id][0]]);
     game.blue.tech_loadout = restricted_loadout;
     if !game.turns[0]
@@ -896,7 +882,7 @@ fn build_restricted_legality_state(dir: &Path) -> (Value, String, Vec<String>, S
     game.turns[0].state.blue.supply = 50_000;
     game.turns[0].state.reinforce_offers = None;
     game.turns[0].state.reinforce_pool = mechcore_document::r#match::PoolDelta::default();
-    let prob = mechcore_document::standalone::problem_json(&game, 1, None).unwrap();
+    let prob = mode.match_problem_json(&game, 1, None).unwrap();
     (
         prob["state"].clone(),
         unit_name,
