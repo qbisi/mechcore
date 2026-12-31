@@ -1,18 +1,65 @@
 # Crates
 
-The root Rust workspace. Each crate says what it does in its crate-level
-comment; `mechcore` is the simulator and offline toolkit binary that every
-other crate is reached through.
+The workspace currently has seven crates. The ownership below is the target
+for the boundary refactor. Today `document::CompiledCatalog` still combines
+static tables with standard-match setup, and several document codecs call
+deployment code. Move those responsibilities together with their callers.
 
-| Crate | What it is |
-| --- | --- |
-| [`document/`](document/) | document formats (layout, fight, state, action, match), content identification, compiled build catalog (`CompiledCatalog`), and non-combat deterministic rules (shop pricing, board geometry, deployment transitions, deals, and settlement projection) |
-| [`engine/`](engine/README.md) | stateless Rust facade for external hosts and the CLI: catalog, document helpers, non-combat rules re-exports, cancellable battle simulation and MCFR recording/comparison orchestration, cross-round match orchestration (`advance`, `MatchGame`), and optional HTML-free playback `Timeline` (`timeline` feature) |
-| [`frame/`](frame/README.md) | zero-internal-dependency leaf crate defining the canonical per-tick combat frame (`TickFrame`, `WorldSnapshot`, `TransitionEvents`, `Identities`, `Settlement`, `UnitNumbering`), evolvable single-tick `annotations::TickAnnotations`, settlement evidence, and `FrameSink` / `AnnotatedFrameSink` streaming contracts |
-| [`mcfr/`](mcfr/) | the MCFR world-recording codec: canonicalization, BLAKE3 content hashing, Parquet archive I/O (`archive` feature), `HashSink` / `MemorySink` / `McfrWriter`, and recording-to-`Fight` outcome extraction |
-| [`mechcore/`](mechcore/) | the simulator and offline CLI (routes combat execution through `mechcore-engine`) |
-| [`modpack/`](modpack/) | runtime `ModPack` v2 loader (directory, JSON, and `.mpack` archives), `PackProfile` resolution, RFC 7396 overlay merge, thin `assets/` container, rule/skill/behavior schemas, compile-time typed behavior template expansion, and Q32.32 fixed-point math |
-| [`simulation/`](simulation/) | pure single-round combat kernel: simulates a `&Layout` into a `mechcore-frame::FrameSink` / `AnnotatedFrameSink` or streaming observation with uniform cooperative cancellation and zero dependency on `mechcore-mcfr` |
+## Dependency direction
+
+Each row lists the allowed direct workspace dependencies for production code.
+An arrow from a consumer to a dependency must never require a callback into
+that consumer to load a standalone layout.
+
+| Crate | Direct dependencies | Responsibility |
+| --- | --- | --- |
+| [modpack](modpack/README.md) | none | Load, merge, validate and fingerprint packs. Own the canonical rule tree, static compilation, behavior compiler and shared game math. |
+| [document](document/README.md) | modpack | Define Layout, Fight, State, Action and Match. Own codecs, structural checks, static reference resolution, canonical spelling, structural diffs and Layout validation. |
+| [frame](frame/README.md) | none | Define per-tick frames, identities, annotations, settlement evidence and sink contracts. |
+| [simulation](simulation/README.md) | modpack, document, frame | Compile combat tables and execute a single Layout. Own live behavior instances, combat timing, cancellation and frame production. |
+| [mcfr](mcfr/README.md) | modpack, document, frame | Encode, hash, read and validate recordings. Extract fight outcomes from combat evidence. |
+| [engine](engine/README.md) | modpack, document, frame, simulation, mcfr | Bind rules and match policy, coordinate deployment, battle, settlement, verification, recording and timeline playback. Provide the public Rust facade. |
+| [mechcore](mechcore/README.md) | engine, modpack, document, mcfr | Handle CLI and RPC transport, file selection, pack management, SQL queries and arena processes. Route gameplay through the engine. |
+
+### Static rules and battle inputs
+
+- `ModPack` owns resources and provenance. `PackRules` is the canonical
+  serializable rule tree. `CompiledRules` owns reusable immutable indices,
+  physical maps, entity facts, skill tables and typed behavior programs.
+  Compile a rule set once and share it across consumers. Keep the rules RPC
+  and pack fingerprint independent of caches and interpreter objects.
+- A physical map defines geometry and slots. A Layout binds seats and teams.
+  Scenario selection, starting resources and maximum rounds belong to match
+  policy. Explicit Layout compilation must work without choosing a mode.
+- `document` checks what a Layout describes and builds its validated placement
+  plan. `simulation` installs that plan and runs the battle. A combat-only
+  consumer needs neither the match controller nor an interpreter.
+- Shared deterministic algorithms have one implementation. For example,
+  static tactical geometry and timing live with the rules, document adapters
+  expand recorded positions, and simulation schedules the live effects.
+
+### Match policy and orchestration
+
+For this refactor, keep the standard Rust policy in an isolated
+`engine::mode` module. The module may use `modpack`, `document` and its own
+helpers. It must be possible to extract it later without a dependency on
+engine sessions, simulation, recordings or transport. The future
+`mechcore-mode` crate will own mode script compilation and execution.
+No new workspace member or interpreter is required for this split.
+
+- The policy owns initial offers, dealing, legal actions, pricing, placement
+  decisions, transitions, State-to-Layout projection and applying an outcome
+  to the match. It accepts explicit inputs and returns values to the engine.
+- The engine selects a policy, supplies context for mode-dependent document
+  operations, runs combat when requested and passes the outcome back. CLI,
+  RPC, verification and playback share these entry points.
+- Document codecs can represent a pool delta. Expanding it from a seed,
+  deriving a missing shop allowance or validating a sequence of purchases
+  requires policy. Keep those operations outside deserialization. Preserve
+  the distinction between omitted values and explicit empty or zero values.
+- Native Linux builds, including static musl, are supported. The target
+  conversion surface covers native documents and MCFR. Keep in-memory pack
+  loading independent of filesystem bundling.
 
 Crate code, comments, diagnostics and tests describe the contracts they own.
 Keep references to consuming projects and their maintenance commands outside
@@ -45,7 +92,7 @@ end-to-end fixtures living in root [`tests/README.md`](../tests/README.md)):
   - Keep test functions concise; avoid bypassing `clippy::too_many_lines` on
     multi-scenario test functions.
 - **Focused feature gates**: Keep `#[cfg(feature = "...")]` strictly on tests
-  that require an optional crate capability (`archive`, `timeline`, `convert`,
+  that require an optional crate capability (`archive`, `timeline`, `parallel`,
   etc.) so default `cargo test` exercises all core logic.
 - **Fast, isolated setups**: Share read-only catalog/pack/recording fixtures
   through `OnceLock`, inject small thresholds under `#[cfg(test)]` to reach

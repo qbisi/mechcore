@@ -504,24 +504,31 @@ fn the_kind_is_read_from_the_content_and_an_unsupported_pair_names_it() {
     let directory = tempfile::tempdir().unwrap();
     let layout =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marksman-vs-arclight.yaml");
-    let replay = directory.path().join("replay.yaml");
+    let recording = directory.path().join("recording.yaml");
     let os = |text: &'static str| std::ffi::OsStr::new(text);
 
-    // A transcode to a binary kind writes a file, so it needs one.
-    let (code, _, error) = mechcore(&[os("convert"), layout.as_os_str(), os("--to"), os("grbr")]);
+    // Removed target kind is rejected before writing anything.
+    let (code, _, error) = mechcore(&[
+        os("convert"),
+        layout.as_os_str(),
+        os("--to"),
+        os("grbr"),
+        recording.as_os_str(),
+    ]);
     assert_eq!(code, Some(2), "{error}");
+    assert!(!recording.exists());
 
     let (code, written, error) = mechcore(&[
         os("convert"),
         layout.as_os_str(),
         os("--to"),
-        os("grbr"),
-        replay.as_os_str(),
+        os("mcfr"),
+        recording.as_os_str(),
         os("--seed"),
         os("7"),
     ]);
     assert_eq!(code, Some(0), "{error}");
-    assert_eq!(written["schema"], "mechcore.replay-convert-layout-result");
+    assert_eq!(written["schema"], "mechcore.simulation-result");
     assert_eq!(written["seed"], 7);
 
     // An existing destination is replaced only when asked to.
@@ -529,8 +536,8 @@ fn the_kind_is_read_from_the_content_and_an_unsupported_pair_names_it() {
         os("convert"),
         layout.as_os_str(),
         os("--to"),
-        os("grbr"),
-        replay.as_os_str(),
+        os("mcfr"),
+        recording.as_os_str(),
         os("--seed"),
         os("7"),
     ];
@@ -543,18 +550,23 @@ fn the_kind_is_read_from_the_content_and_an_unsupported_pair_names_it() {
     let (code, _, error) = mechcore(&[&again[..], &[os("--force")]].concat());
     assert_eq!(code, Some(0), "{error}");
 
-    let (code, _, error) = mechcore(&[os("convert"), replay.as_os_str(), os("--to"), os("state")]);
+    let (code, _, error) = mechcore(&[
+        os("convert"),
+        recording.as_os_str(),
+        os("--to"),
+        os("state"),
+    ]);
     assert_eq!(code, Some(3), "{error}");
     let reason = error["reason"].as_str().unwrap();
     assert!(
-        reason.contains("a grbr file does not convert to state; it converts to match"),
+        reason.contains("a mcfr file does not convert to state; it converts to fight, layout"),
         "{error}"
     );
 
-    let (code, _, error) = mechcore(&[os("diff"), layout.as_os_str(), replay.as_os_str()]);
+    let (code, _, error) = mechcore(&[os("diff"), layout.as_os_str(), recording.as_os_str()]);
     assert_eq!(code, Some(3), "{error}");
     assert!(
-        error["reason"].as_str().unwrap().contains("grbr"),
+        error["reason"].as_str().unwrap().contains("mcfr"),
         "{error}"
     );
 

@@ -74,49 +74,6 @@ fn project_state(
     })
 }
 
-/// Extracts non-combat provenance from a [`State`] (explicit scenario `map_id`,
-/// pure-economic officers such as delivering specialists / `equipment_expansion`,
-/// and recovered delivered squad indices) for lossless external layout
-/// replay export.
-///
-/// # Errors
-///
-/// Returns an error if no active catalog is scoped.
-#[cfg(feature = "convert")]
-pub fn replay_context(
-    state: &State,
-    map_id: Option<i32>,
-) -> Result<crate::layout_replay::LayoutReplayContext, String> {
-    let side_ctx =
-        |side: &SideState| -> Result<crate::layout_replay::LayoutReplaySideContext, String> {
-            let mut extra_officers = crate::CompiledCatalog::try_with_current(|catalog| {
-                Ok(side
-                    .officers
-                    .iter()
-                    .copied()
-                    .filter(|&id| catalog.side_modifier_for_specialist(id).is_none())
-                    .collect::<Vec<_>>())
-            })?;
-            extra_officers.sort_unstable();
-            let mut recovered: Vec<i32> = side
-                .units
-                .iter()
-                .filter(|u| u.recovered && u.source == UnitSource::Delivered)
-                .map(|u| u.index)
-                .collect();
-            recovered.sort_unstable();
-            Ok(crate::layout_replay::LayoutReplaySideContext {
-                extra_officers,
-                recovered,
-            })
-        };
-    Ok(crate::layout_replay::LayoutReplayContext {
-        map_id,
-        blue: side_ctx(&state.blue)?,
-        red: side_ctx(&state.red)?,
-    })
-}
-
 /// A deployment state, its projected layout, and any projection warnings.
 pub struct Deployment {
     pub state: State,

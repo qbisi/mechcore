@@ -16,9 +16,7 @@ This crate owns
   landing, economy and shop pricing, experience tables, reinforcement dealing,
   single-step deployment transitions, and settlement projection (`random`,
   `territory`, `economy`, `experience`, `reinforcement`, `rules`, `transition`,
-  `compile`, `project`, `reactor_damage`, `skill_effects`, `targets`), and
-- optional external replay import/export behind the non-default `convert`
-  Cargo feature (consumers of document types alone need no XML dependency).
+  `compile`, `project`, `reactor_damage`, `skill_effects`, `targets`).
 
 [layout.md](../../docs/spec/document/layout.md),
 [fight.md](../../docs/spec/document/fight.md),

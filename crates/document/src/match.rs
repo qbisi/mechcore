@@ -5,7 +5,6 @@
 //! or a later checkpoint. `docs/spec/document/state.md` and
 //! `docs/spec/document/action.md` define the deployment segment shapes.
 //! An optional final result closes the score without another round's state.
-//! With the `convert` feature, `crate::convert` reads a match from a replay.
 
 use crate::layout::{
     ContraptionPlacement, Experience, Position, Standing, StaticPlacement, UnitPlacement,

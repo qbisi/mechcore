@@ -65,7 +65,7 @@ impl Failure {
         Self::new(Kind::Failed, reason)
     }
 
-    #[cfg(any(feature = "rpc", test))]
+    #[cfg(feature = "rpc")]
     pub(crate) const fn kind(&self) -> Kind {
         self.kind
     }

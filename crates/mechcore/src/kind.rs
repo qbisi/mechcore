@@ -12,8 +12,6 @@ use crate::cli::Failure;
 pub(crate) enum Conversion {
     /// A subset of the input, without running a fight.
     Projection,
-    /// The input encoded in another format, or refused if it cannot fit.
-    Transcode,
     /// Facts the input does not hold, derived by running the fight.
     Computation,
 }
@@ -46,37 +44,26 @@ impl KindExt for Kind {
             Self::State => &["solve"],
             Self::Action => &[],
             Self::Mcfr => &["verify", "convert", "diff", "query"],
-            Self::Grbr => &["convert"],
         }
     }
 
     fn conversions(self) -> &'static [(Self, Conversion)] {
         match self {
             Self::Layout => &[
-                (Self::Grbr, Conversion::Transcode),
                 (Self::Mcfr, Conversion::Computation),
                 (Self::Fight, Conversion::Computation),
             ],
             Self::Match => &[
-                (Self::Grbr, Conversion::Transcode),
                 (Self::Layout, Conversion::Projection),
                 (Self::Fight, Conversion::Computation),
                 (Self::Mcfr, Conversion::Computation),
-            ],
-            Self::Grbr => &[
-                (Self::Match, Conversion::Transcode),
-                (Self::Layout, Conversion::Projection),
-                (Self::Mcfr, Conversion::Computation),
-                (Self::Fight, Conversion::Computation),
             ],
             Self::Mcfr => &[
                 (Self::Fight, Conversion::Projection),
                 (Self::Layout, Conversion::Projection),
-                (Self::Grbr, Conversion::Transcode),
             ],
             Self::Fight => &[
                 (Self::Layout, Conversion::Projection),
-                (Self::Grbr, Conversion::Transcode),
                 (Self::Mcfr, Conversion::Computation),
                 (Self::Fight, Conversion::Computation),
             ],
@@ -156,10 +143,6 @@ mod tests {
         );
         assert_eq!(
             Kind::Fight.conversion(Kind::Fight),
-            Some(Conversion::Computation)
-        );
-        assert_eq!(
-            Kind::Grbr.conversion(Kind::Mcfr),
             Some(Conversion::Computation)
         );
         assert!(Kind::Fight.require("verify").is_ok());

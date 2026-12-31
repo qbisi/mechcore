@@ -1,8 +1,7 @@
 //! Content-based document recognition shared across all `mechcore` crates.
 //!
 //! A document's kind is always inferred from its raw content, never from a file
-//! name or extension: MCFR archives begin with the ZIP local file header,
-//! external binary replays begin with their 17-byte serialization header, and
+//! name or extension: MCFR archives begin with the ZIP local file header, and
 //! YAML documents declare `kind: <kind>` in their first document segment.
 
 use std::{
@@ -17,13 +16,6 @@ use serde::{Deserialize, Serialize};
 /// A ZIP local file header, which opens every MCFR archive.
 pub const MCFR_HEADER: [u8; 4] = *b"PK\x03\x04";
 
-/// External binary replay serialization header: record type 0, root id 1,
-/// header id -1, format version 1.0.
-pub const GRBR_HEADER: [u8; 17] = [
-    0x00, 0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00,
-];
-
 /// Every document kind recognized by `mechcore`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -34,18 +26,16 @@ pub enum DocumentKind {
     State,
     Action,
     Mcfr,
-    Grbr,
 }
 
 impl DocumentKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 6] = [
         Self::Layout,
         Self::Fight,
         Self::Match,
         Self::State,
         Self::Action,
         Self::Mcfr,
-        Self::Grbr,
     ];
 
     #[must_use]
@@ -57,7 +47,6 @@ impl DocumentKind {
             Self::State => "state",
             Self::Action => "action",
             Self::Mcfr => "mcfr",
-            Self::Grbr => "grbr",
         }
     }
 
@@ -72,19 +61,16 @@ impl DocumentKind {
 ///
 /// # Errors
 ///
-/// Returns an error when `bytes` are neither an MCFR archive, an external
-/// binary replay, nor a YAML document naming a recognized `kind: <kind>`.
+/// Returns an error when `bytes` are neither an MCFR archive nor a YAML
+/// document naming a recognized `kind: <kind>`.
 pub fn identify(bytes: &[u8]) -> Result<DocumentKind, String> {
     if bytes.starts_with(&MCFR_HEADER) {
         return Ok(DocumentKind::Mcfr);
     }
-    if bytes.starts_with(&GRBR_HEADER) {
-        return Ok(DocumentKind::Grbr);
-    }
     let first = yaml_serde::Deserializer::from_slice(bytes)
         .next()
         .and_then(|document| <yaml_serde::Value as serde::Deserialize>::deserialize(document).ok())
-        .ok_or_else(|| "neither a recording, a replay nor a YAML document".to_owned())?;
+        .ok_or_else(|| "neither a recording nor a YAML document".to_owned())?;
     let named = first
         .get("kind")
         .and_then(yaml_serde::Value::as_str)
@@ -92,7 +78,7 @@ pub fn identify(bytes: &[u8]) -> Result<DocumentKind, String> {
             "the document does not name its kind: it starts with `kind: <kind>`".to_owned()
         })?;
     DocumentKind::parse(named)
-        .filter(|kind| !matches!(kind, DocumentKind::Mcfr | DocumentKind::Grbr))
+        .filter(|kind| !matches!(kind, DocumentKind::Mcfr))
         .ok_or_else(|| format!("no document is of kind {named:?}"))
 }
 
@@ -177,7 +163,7 @@ pub fn read_file(path: &Path) -> Result<(DocumentKind, Vec<u8>), ReadFileError> 
 
 #[cfg(test)]
 mod tests {
-    use super::{DocumentKind, GRBR_HEADER, identify};
+    use super::{DocumentKind, identify};
 
     #[test]
     fn identifies_all_document_kinds() {
@@ -202,9 +188,12 @@ mod tests {
             DocumentKind::Action
         );
         assert_eq!(identify(b"PK\x03\x04rest").unwrap(), DocumentKind::Mcfr);
-        let mut grbr = GRBR_HEADER.to_vec();
-        grbr.extend_from_slice(b"\x0c\x02");
-        assert_eq!(identify(&grbr).unwrap(), DocumentKind::Grbr);
+        // Legacy 17-byte binary serialization header is no longer recognized.
+        let legacy_binary_header = [
+            0x00, 0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x0c, 0x02,
+        ];
+        assert!(identify(&legacy_binary_header).is_err());
         assert!(identify(b"<!doctype html><html></html>").is_err());
         assert!(identify(b"kind: mcfr\n").is_err());
         assert!(identify(b"kind: grbr\n").is_err());

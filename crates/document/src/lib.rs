@@ -10,16 +10,12 @@
 //!
 //! [`layout`] and [`match`](mod@crate::match) define documents. [`catalog`]
 //! resolves their names against the active pack and [`compile()`] turns a
-//! layout into a plan a scene can install. With the `convert` feature, the
-//! `record`, `convert`, `layout_replay` and `match_replay` modules read and
-//! write external replay streams.
+//! layout into a plan a scene can install.
 
 mod board;
 pub mod catalog;
 pub mod compile;
 pub mod compiled_catalog;
-#[cfg(feature = "convert")]
-pub mod convert;
 pub mod coverage;
 pub mod diff;
 pub mod economy;
@@ -27,21 +23,15 @@ pub(crate) mod experience;
 pub mod fight;
 #[cfg(test)]
 mod grants_tests;
-#[cfg(feature = "convert")]
-mod grbr;
 pub(crate) mod kind;
 pub(crate) mod landing;
 pub mod layout;
-#[cfg(feature = "convert")]
-pub mod layout_replay;
 #[cfg(test)]
 mod layout_v2_tests;
 pub(crate) mod ledger;
 #[cfg(test)]
 mod maps_tests;
 pub mod r#match;
-#[cfg(feature = "convert")]
-pub mod match_replay;
 pub mod migrate;
 pub(crate) mod mobility;
 pub(crate) mod names;
@@ -50,8 +40,6 @@ pub mod opening;
 pub mod project;
 pub mod random;
 pub mod reactor_damage;
-#[cfg(feature = "convert")]
-pub mod record;
 pub mod reinforcement;
 pub mod rules;
 pub mod skill_effects;
@@ -81,7 +69,7 @@ pub use fight::{
     OilOutcome, OutcomeSide, ShieldOutcome, ShieldOutcomeStats, ShieldSource, Source,
     SummonOutcome, TowerName, TowerOutcome, Trajectory, UnitOutcome, UnitOutcomeStats,
 };
-pub use kind::{DocumentKind, GRBR_HEADER, MCFR_HEADER, ReadFileError, identify, read_file};
+pub use kind::{DocumentKind, MCFR_HEADER, ReadFileError, identify, read_file};
 pub use layout::{
     BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, Experience, Layout,
     MAX_TOWER_STRENGTHEN_LEVEL, OilArea, Position, Region, Side, Standing, StandingBattleSkill,

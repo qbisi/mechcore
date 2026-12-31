@@ -128,7 +128,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 | `verify` | 按当前规则包与模拟规则严格验证 | **拒绝（`refused`）**：提示文档版本与当前加载 `ModPack` 不一致 |
 | `format` | 完整语义校验与规范化输出 | **仅做纯语法规范格式化**（保留原 `build`、实体名与动作内容，格式化 `fight` 断言 SQL）；传入 `--expanded` 时 **拒绝**，提示改用 `migrate` |
 | `migrate` | 对 `layout` 幂等校验并规范化；对 `match` 截取目标回合；**拒绝 `fight`** | 对 `layout` 与 `match` 执行纯静态迁移并产出当前规则包版本文档；**拒绝 `fight`**（指引使用 `convert --to fight` 重演算或参考执行器重录 `source: game` 夹具） |
-| `convert` | 直接转换/投影/模拟 | 对 `layout`、`fight`（投影其起始布局，支持 `--to layout`/`mcfr`/`fight` 及可选外部回放导出）与 `match`（投影到 `layout`/`fight`/`mcfr`）复用本规范的静态迁移投影与开局补给补足；整局外部回放导出要求完整当前版本对局（旧版本拒绝） |
+| `convert` | 直接转换/投影/模拟 | 对 `layout`、`fight`（投影其起始布局，支持 `--to layout`/`mcfr`/`fight`）与 `match`（投影到 `layout`/`fight`/`mcfr`）复用本规范的静态迁移投影与开局补给补足 |
 | `mechcore-engine` | `prepare_session` 准备回放会话 | 对 `layout`、`fight`（只读起始布局投影）与 `match`（只读内存多回合适配）复用本规范的迁移与逐回合补给补足（旧 `match` 跳过跨回合发牌校验，不落盘改写原文件） |
 | `rpc` / `solve` / `arena` | 按当前加载 `ModPack` 执行 | **拒绝（`refused`）**：调用方应先经 `migrate` 迁移至当前规则包版本 |
 

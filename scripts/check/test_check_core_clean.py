@@ -256,12 +256,10 @@ class CheckCoreCleanTests(unittest.TestCase):
             findings = check_core_clean.scan_repo(root)
             self.assertEqual(check_core_clean.counts_of(findings)["docs_rules_refs"], 2)
 
-    def test_convert_wire_format_and_grbr_identifier_boundaries(self) -> None:
+    def test_grbr_and_wire_format_tokens_are_rejected_everywhere(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.make_clean_repo(root)
-            # Wire-format parser modules allow wire-format tokens in reverse_engineering_refs
-            # while still enforcing 0 hardcoded_commercial_ids and 0 docs_rules_refs.
             write(
                 root,
                 "crates/document/src/grbr.rs",
@@ -272,7 +270,6 @@ class CheckCoreCleanTests(unittest.TestCase):
                 }
                 """,
             )
-            # Narrow Grbr enum variant and mod grbr are allowed in core code...
             write(
                 root,
                 "crates/document/src/kind.rs",
@@ -295,41 +292,16 @@ class CheckCoreCleanTests(unittest.TestCase):
                 root,
                 "crates/document/src/lib.rs",
                 """
-                #[cfg(feature = "convert")]
                 mod grbr;
                 pub fn ok() {}
                 """,
             )
             findings = check_core_clean.scan_repo(root)
-            code, errors = check_core_clean.evaluate(findings, strict=True)
-            self.assertEqual(code, 0, msg=f"unexpected errors={errors}, findings={findings}")
-
-            # ...but comments mentioning GRBR outside convert modules, or commercial IDs /
-            # docs/rules/ inside convert modules, MUST still fail!
-            write(
-                root,
-                "crates/document/src/grbr.rs",
-                """
-                // See docs/rules/replay.md
-                pub fn bad_wire() -> &'static str {
-                    "marksman"
-                }
-                """,
-            )
-            write(
-                root,
-                "crates/document/src/kind.rs",
-                """
-                pub fn leak(k: DocumentKind) -> bool {
-                    matches!(k, DocumentKind::Grbr) // GRBR comment leak
-                }
-                """,
-            )
-            findings2 = check_core_clean.scan_repo(root)
-            counts2 = check_core_clean.counts_of(findings2)
-            self.assertEqual(counts2["hardcoded_commercial_ids"], 1)
-            self.assertEqual(counts2["docs_rules_refs"], 1)
-            self.assertEqual(counts2["reverse_engineering_refs"], 1)
+            counts = check_core_clean.counts_of(findings)
+            # Every GRBR / BinaryFormatter / GRCore occurrence in production code is rejected.
+            self.assertGreaterEqual(counts["reverse_engineering_refs"], 5)
+            code, _errors = check_core_clean.evaluate(findings, strict=True)
+            self.assertNotEqual(code, 0)
 
     def test_cli_json_and_baseline_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

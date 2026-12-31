@@ -6,7 +6,6 @@
 /// Returns the formatted version string including enabled build features.
 pub(crate) fn version_line() -> String {
     let features: Vec<&str> = [
-        (cfg!(feature = "convert"), "convert"),
         (cfg!(feature = "pack-manager"), "pack-manager"),
         (cfg!(feature = "query"), "query"),
         (cfg!(feature = "sql-format"), "sql-format"),
@@ -54,7 +53,7 @@ PACK MANAGEMENT (no --profile required):
 
 DOCUMENTS & SIMULATION (--profile required):
   verify     Validate layout, fight, match, or mcfr documents against rules/sim
-  convert    Project, transcode, or simulate a document into another kind
+  convert    Project or simulate a document into another kind
   format     Rewrite a layout, fight, or match document into canonical YAML
   migrate    Statically migrate a historical layout or match to the active pack
 
@@ -234,32 +233,29 @@ EXAMPLES:
         ),
         ["convert"] => format!(
             "\
-{program} convert — Derive another document kind by projection, transcode, or simulation
+{program} convert — Derive another document kind by projection or simulation
 
 USAGE:
   {program} convert <input> --to <kind> [<out>] [OPTIONS]
 
 SUPPORTED CONVERSIONS:
-  layout           -> mcfr (sim), fight (sim), external replay (transcode*)
-  fight            -> layout (proj), mcfr (sim), fight (sim), external replay (transcode*)
-  match            -> layout (proj), fight (sim), mcfr (sim), external replay (transcode*)
-  mcfr             -> layout (proj), fight (proj), external replay (transcode*)
-  external replay* -> match (transcode), layout (proj), fight (sim), mcfr (sim)
-  (* requires `convert` build feature)
+  layout -> mcfr (sim), fight (sim)
+  fight  -> layout (proj), mcfr (sim), fight (sim)
+  match  -> layout (proj), fight (sim), mcfr (sim)
+  mcfr   -> layout (proj), fight (proj)
 
 OPTIONS:
-  --to <kind>        Target kind: layout, fight, match, mcfr, or external replay (required)
-  --round <n>        Select round (match or external replay -> layout|fight|mcfr only)
+  --to <kind>        Target kind: layout, fight, or mcfr (required)
+  --round <n>        Select round (match -> layout|fight|mcfr only)
   --seed <i32>       Override layout seed (layout inputs only)
   --parallel <n>     Simulator worker thread cap for one fight (default: 1)
-  --expanded         Write expanded YAML (layout, fight, match only)
+  --expanded         Write expanded YAML (layout, fight only)
   --force            Overwrite an existing <out> file
   --format <fmt>     Report format: json (default), yaml, text
 
 STDOUT BEHAVIOR:
   - Omitting <out> for layout/fight writes canonical YAML directly to stdout.
   - Omitting <out> for mcfr simulates and prints the report without writing disk.
-  - Converting to match or external replay requires <out>.
 
 EXAMPLES:
   {program} convert layout.yaml --to mcfr out.mcfr --seed 42
@@ -473,7 +469,6 @@ mod tests {
         let version = version_line();
         assert!(version.starts_with("mechcore "));
         for (enabled, name) in [
-            (cfg!(feature = "convert"), "convert"),
             (cfg!(feature = "pack-manager"), "pack-manager"),
             (cfg!(feature = "query"), "query"),
             (cfg!(feature = "sql-format"), "sql-format"),

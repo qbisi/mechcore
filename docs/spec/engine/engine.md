@@ -40,7 +40,7 @@
 | `state` | `StateContext`、`ActActions`、`RawActActions`、`ActResult`、`PreparedFight`、`PreparedCombat`、`AdvanceOptions`、`StatelessAdvance`、`MatchGame`、`MatchOptions`、`AdvanceResult` | 单回合无状态部署上下文（单边校验委托 `SideDeployer`，支持类型化与原始 JSON 动作步进/战前准备）、无状态跨回合战斗结算推进（`StateContext::advance` / `MechEngine::advance`）与整场对局开局发牌/推进 |
 | `simulate` | `ObservationOutput`、`ObservationPlan`、`SimulationOptions`、`SimulationResult`、`SimulationComparison`、`Parallelism`、`Record` | 全路径支持协作式取消（`&AtomicBool`）的战斗模拟选项与输出类型；模拟、录制比对与观测计划执行统一经由 `MechEngine` 门面调用 |
 | `outcome` | `Reading` | 委托 `mechcore-mcfr::outcome` 从 MCFR 录制或结算证据提取紧凑/展开态 `Fight` 战果并映射统一 `Error`（入口经由 `MechEngine` 门面调用） |
-| `timeline` | `Timeline`、`TimelineView`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`compute_round`、`compute_round_cancellable` | （受 `timeline` Cargo feature 控制，外部二进制回放支持受 `convert` feature 控制）将布局或可回放文档的每回合战斗经由 `AnnotatedFrameSink` 直投为纯 `S(0)` `Timeline` v3 并支持视图裁剪（门面入口位于 `MechEngine`） |
+| `timeline` | `Timeline`、`TimelineView`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`compute_round`、`compute_round_cancellable` | （受 `timeline` Cargo feature 控制）将布局或可回放文档（`layout`、`fight`、`match`）的每回合战斗经由 `AnnotatedFrameSink` 直投为纯 `S(0)` `Timeline` v3 并支持视图裁剪（门面入口位于 `MechEngine`） |
 | `error` | `Error`、`ErrorKind`、`Result<T>` | 统一可判定错误分类、模拟器拒绝位置（`sites`）与结构化详情（`details`） |
 
 ---
@@ -66,7 +66,7 @@
   - 状态与对局：`state_context`、`state_context_from_json`、`state_context_from_yaml`、`advance`、`new_match`、`load_match_file`、`reopen_match`；
   - 时间轴（`timeline` feature）：`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_layout`（`timeline::compute_round` 与 `timeline::compute_round_cancellable` 亦因 `RoundSpec` 内嵌 `Arc<SimulationCatalog>` 可直接按回合规格调用）。
 
-所有可选 Cargo feature（`archive`、`parallel`、`timeline`、`convert`）默认关闭（`default = []`），由上层宿主按需显式启用；所有需要 `ModPack` 上下文的操作统一经由 `MechEngine` 实例访问，不保留依赖线程局部状态的顶层过渡自由函数。
+所有可选 Cargo feature（`archive`、`parallel`、`timeline`）默认关闭（`default = []`），由上层宿主按需显式启用；所有需要 `ModPack` 上下文的操作统一经由 `MechEngine` 实例访问，不保留依赖线程局部状态的顶层过渡自由函数。
 
 ---
 
@@ -74,7 +74,7 @@
 
 ### `DocumentKind`
 
-引擎依据内容本身识别核心文档形态（启用可选 `convert` 特性时另支持识别外部二进制回放），从不依赖文件名或扩展名：
+引擎依据内容本身识别核心文档形态，从不依赖文件名或扩展名：
 
 | 枚举变体 | `name()` | 内容判定规则 |
 | :--- | :--- | :--- |
@@ -84,9 +84,8 @@
 | `State` | `"state"` | YAML 首段声明 `kind: state` |
 | `Action` | `"action"` | YAML 首段声明 `kind: action` |
 | `Mcfr` | `"mcfr"` | 以 ZIP 本地文件头 `PK\x03\x04` 开头 |
-| 外部回放（可选 `convert` 特性） | 外部回放类型名 | 符合可选 `convert` 模块支持的外部二进制回放魔数头 |
 
-- `identify(bytes: &[u8]) -> Result<DocumentKind>`：对内存字节切片识别文档类型。无法识别、缺失 `kind` 字段、或 YAML 伪造二进制录制/回放 `kind` 均按 `Refused` 拒绝；HTML 文档不属引擎识别范围，按 `Refused` 拒绝。
+- `identify(bytes: &[u8]) -> Result<DocumentKind>`：对内存字节切片识别文档类型。无法识别、缺失 `kind` 字段、或 YAML 伪造二进制录制 `kind` 均按 `Refused` 拒绝；HTML 文档不属引擎识别范围，按 `Refused` 拒绝。
 - `read_file(path: &Path) -> Result<(DocumentKind, Vec<u8>)>`：读取文件并识别类型。
   - 若 `path` 为目录，按 `Usage` 拒绝；
   - 若为 `DocumentKind::Mcfr`，仅校验前 4 字节魔数并返回空 `Vec<u8>`，避免把大体积录制档案读入内存（调用方直接用 `McfrReader::open(path)` 打开）；
@@ -163,10 +162,10 @@
   - `TimelineView::Playback`（默认）：保留全部实体轨道（包括 `Unit.buffs` 的 `BuffSpan` 区间），同时就地省略 `events` 中的高频逐跳 `buff_applied` / `buff_removed` 事件；
   - `TimelineView::Full`：无损保留完整 15 类 MCFR 事件。
 - `MechEngine::prepare_session(kind, input_path, bytes, seed, round_filter) -> Result<PreparedSession>`：
-  - 接受 `Layout`、`Fight`、`Match` 以及可选 `convert` 特性启用的外部二进制回放等可模拟输入；传入 `Mcfr`、`State` 或 `Action` 按 `Refused` 拒绝（下游回放统一由布局/状态文档即时模拟演算，不直接播放离线 `.mcfr` 录制档案）；
+  - 接受 `Layout`、`Fight`、`Match` 等可模拟输入；传入 `Mcfr`、`State` 或 `Action` 按 `Refused` 拒绝（下游回放统一由布局/状态文档即时模拟演算，不直接播放离线 `.mcfr` 录制档案）；
   - 非 `Layout` 输入传入 `seed` 按 `Usage` 拒绝；
   - 对历史版本的 `Layout`、`Fight`、`Match` 自动执行透明升级投影；
-  - 对 `Match` 与外部整局回放自动排除无完整决策的尾部开局回合与认输回合，并为每个可玩回合生成稳定的 `blake3` 内容缓存键（`RoundSpec.key`）；无任何可玩回合时按 `Refused` 拒绝。
+  - 对 `Match` 自动排除无完整决策的尾部开局回合与认输回合，并为每个可玩回合生成稳定的 `blake3` 内容缓存键（`RoundSpec.key`）；无任何可玩回合时按 `Refused` 拒绝。
 - `MechEngine::compute_round(spec: &RoundSpec) -> Result<ComputedRound>` / `MechEngine::compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Result<ComputedRound>`（亦提供模块自由函数 `timeline::compute_round` / `timeline::compute_round_cancellable`）：按需运行单回合可取消模拟（经由 [`AnnotatedFrameSink`](../mcfr/stream.md) 流式驱动 `TimelineBuilder`）并组装纯 `S(0)` `Timeline` v3 与非致命降级告警（`warnings`，如幸存者归因失败回退团队总分）。
 - `MechEngine::timeline_from_layout(layout: &Layout, seed: Option<i32>, parallelism: Parallelism, cancel: &AtomicBool) -> Result<ComputedRound>`：直接从独立 `Layout`（或经 `StateContext::prepare_combat_raw` 投影得到的战斗 `Layout`）运行单回合可取消注解模拟并构建 `ComputedRound`（与 `compute_round_cancellable` 共享同一 `S(0)` 布局模拟与时间轴投影管线，不含跨回合部署差分与离线 `.mcfr` 回放入口）。
 - **无视觉资产与展示文案内嵌约定**：

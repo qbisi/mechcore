@@ -438,7 +438,7 @@ fn migrate_old_match_preserves_source_tops_up_supply_and_writes_report() {
 }
 
 #[test]
-fn convert_old_match_projects_and_simulates_while_refusing_grbr() {
+fn convert_old_match_projects_and_simulates_while_rejecting_removed_target() {
     let dir = tempfile::tempdir().unwrap();
     let match_path = dir.path().join("old_match.yaml");
     fs::write(&match_path, sample_old_match_yaml()).unwrap();
@@ -474,16 +474,17 @@ fn convert_old_match_projects_and_simulates_while_refusing_grbr() {
     );
     assert!(fight_path.exists());
 
-    // `convert --to grbr` refuses old-build match.
-    let grbr_path = dir.path().join("out.grbr");
-    let grbr_out = mechcore()
+    // Removed target kind is rejected at CLI validation without writing output.
+    let removed_path = dir.path().join("out.bin");
+    let removed_out = mechcore()
         .args(["convert"])
         .arg(&match_path)
         .args(["--to", "grbr"])
-        .arg(&grbr_path)
+        .arg(&removed_path)
         .output()
         .unwrap();
-    assert_eq!(grbr_out.status.code(), Some(3));
+    assert_eq!(removed_out.status.code(), Some(2));
+    assert!(!removed_path.exists());
 }
 
 #[test]
