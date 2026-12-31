@@ -682,6 +682,7 @@ dependencies = [
  "mechcore-document",
  "mechcore-frame",
  "mechcore-mcfr",
+ "mechcore-mode",
  "mechcore-modpack",
  "mechcore-simulation",
  "serde",
@@ -716,6 +717,17 @@ dependencies = [
  "serde_json",
  "tempfile",
  "zip",
+]
+
+[[package]]
+name = "mechcore-mode"
+version = "0.1.0"
+dependencies = [
+ "mechcore-document",
+ "mechcore-modpack",
+ "serde",
+ "serde_json",
+ "yaml_serde",
 ]
 
 [[package]]

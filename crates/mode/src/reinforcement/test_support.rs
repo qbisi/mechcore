@@ -1,0 +1,544 @@
+#![cfg(test)]
+//! Shared zero-pack in-memory builders for `standard_1v1` ordinary reinforcement
+//! baseline tests. Zero disk I/O; every card, group, unit, and pool ID is
+//! pinned explicitly through `NativeIds`.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use mechcore_document::layout::{Position, UnitSource};
+use mechcore_document::r#match::{
+    Action, Allowances, Match, MatchSide, NextIndex, Offers, Opening, PoolDelta, ReinforceChoice,
+    SideState, Source, State, StateUnit, Stated, StatedSide, Turn, TurnActions,
+};
+use mechcore_modpack::CompiledRules;
+use mechcore_modpack::pack_rules::{
+    CardEconomy, EquipmentSpec, GrantSpec, NativeIds, PackRules, ReinforcementCardSpec,
+    SpecialistSpec, StarterSpec, SupplyShareSpec, UnitCardSpec, UnitCostSpec, UnitPoolSpec,
+};
+
+use super::super::StandardMode;
+use super::super::opening;
+use super::super::transition;
+
+pub(crate) const MAP_ID: i32 = 1001;
+pub(crate) const POOL_ID: i32 = 1;
+
+pub(crate) const UNIT_TANK: i32 = 5;
+pub(crate) const UNIT_GUARDIAN: i32 = 7;
+
+pub(crate) const OPEN_SPEC_IDS: [i32; 8] = [8001, 8002, 8003, 8004, 8005, 8006, 8007, 8008];
+
+pub(crate) struct BaselinePack {
+    pub(crate) rules: PackRules,
+    pub(crate) native: NativeIds,
+}
+
+impl BaselinePack {
+    pub(crate) fn new() -> Self {
+        let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
+        let rules = Arc::make_mut(&mut pack.rules).clone();
+        let mut builder = Self {
+            rules,
+            native: NativeIds::default(),
+        };
+        builder.init_units_and_openings();
+        builder.init_unit_reinforcements();
+        builder
+    }
+
+    fn init_units_and_openings(&mut self) {
+        let scout = self.rules.units["trooper"].clone();
+        self.rules.units.insert("scout".to_owned(), scout.clone());
+        self.rules.units.insert("ranger".to_owned(), scout);
+        let striker = self.rules.units["brawler"].clone();
+        self.rules.units.insert("striker".to_owned(), striker);
+        for (slug, id) in [
+            ("trooper", 1u32),
+            ("sniper", 2),
+            ("scout", 3),
+            ("brawler", 4),
+            ("tank", 5),
+            ("gunship", 6),
+            ("guardian", 7),
+            ("ranger", 8),
+            ("striker", 9),
+        ] {
+            self.native.units.insert(slug.to_owned(), id);
+        }
+        self.native.maps.insert("arena_default".to_owned(), MAP_ID);
+
+        for (idx, id) in OPEN_SPEC_IDS.into_iter().enumerate() {
+            let slug = format!("open_spec_{}", idx + 1);
+            self.rules.specialists.insert(
+                slug.clone(),
+                SpecialistSpec {
+                    opening_core_hp: Some(0),
+                    card: None,
+                    economy: None,
+                    grants: Vec::new(),
+                    filter: None,
+                    deferred: false,
+                    effects: Vec::new(),
+                },
+            );
+            self.native.specialists.insert(slug, id);
+        }
+
+        let mode = self.rules.modes.get_mut("standard_1v1").unwrap();
+        mode.opening.starters.clear();
+        let mut idx = 0i32;
+        for u1 in ["trooper", "sniper", "scout", "ranger"] {
+            for u2 in ["brawler", "tank", "gunship", "striker"] {
+                let slug = format!("starter_{idx}");
+                mode.opening.starters.insert(
+                    slug.clone(),
+                    StarterSpec {
+                        units: vec![u1.to_owned(), u2.to_owned()],
+                        core_hp_delta: 0,
+                    },
+                );
+                self.native.starters.insert(slug, 9001 + idx);
+                idx += 1;
+            }
+        }
+        mode.opening.specialist_groups.clear();
+        mode.reinforcements.cards.clear();
+        mode.reinforcements.prevented.clear();
+        mode.reinforcements.unit_cost_overrides.clear();
+    }
+
+    fn init_unit_reinforcements(&mut self) {
+        let mode = self.rules.modes.get_mut("standard_1v1").unwrap();
+        mode.reinforcements.unit_count = 4;
+        mode.reinforcements.ordinary_count = 4;
+        mode.reinforcements.unit_cards.clear();
+        for (round, base) in [(2, 10200), (5, 10500)] {
+            for (unit, offset, supply) in [
+                ("trooper", 1, 50),
+                ("sniper", 2, 50),
+                ("brawler", 4, 100),
+                ("tank", 5, 100),
+                ("gunship", 6, 100),
+            ] {
+                let slug = format!("{unit}_1x_lv1@{round}");
+                mode.reinforcements.unit_cards.push(UnitCardSpec {
+                    slug: slug.clone(),
+                    unit: unit.to_owned(),
+                    squads: 1,
+                    level: 1,
+                    from_round: round,
+                    supply,
+                    retired: false,
+                });
+                self.native.unit_cards.insert(slug, base + offset);
+            }
+        }
+        mode.reinforcements.pools.clear();
+        mode.reinforcements.pools.insert(
+            "pool_1".to_owned(),
+            UnitPoolSpec {
+                rounds: vec![2, 5, 8, 11],
+                decline_supply: Vec::new(),
+            },
+        );
+        self.native
+            .unit_round_pools
+            .insert("pool_1".to_owned(), POOL_ID);
+        mode.reinforcements.unit_decline_supply =
+            BTreeMap::from([(2, 50), (5, 150), (8, 400), (11, 700)]);
+        mode.reinforcements.weights = BTreeMap::from([
+            (2, [70, 30, 0, 0]),
+            (3, [30, 40, 30, 0]),
+            (4, [25, 25, 25, 25]),
+        ]);
+    }
+
+    pub(crate) fn ordinary_count(mut self, count: usize) -> Self {
+        self.rules
+            .modes
+            .get_mut("standard_1v1")
+            .unwrap()
+            .reinforcements
+            .ordinary_count = count;
+        self
+    }
+
+    pub(crate) fn weights(mut self, weights: BTreeMap<i32, [i32; 4]>) -> Self {
+        self.rules
+            .modes
+            .get_mut("standard_1v1")
+            .unwrap()
+            .reinforcements
+            .weights = weights;
+        self
+    }
+
+    pub(crate) fn unit_rounds(mut self, rounds: Vec<i32>, decline: BTreeMap<i32, i32>) -> Self {
+        let reinf = &mut self
+            .rules
+            .modes
+            .get_mut("standard_1v1")
+            .unwrap()
+            .reinforcements;
+        reinf.pools.get_mut("pool_1").unwrap().rounds = rounds;
+        reinf.unit_decline_supply = decline;
+        self
+    }
+
+    pub(crate) fn add_specialist_card(
+        mut self,
+        slug: &str,
+        id: i32,
+        supply: i32,
+        card: ReinforcementCardSpec,
+    ) -> Self {
+        self.rules.specialists.insert(
+            slug.to_owned(),
+            SpecialistSpec {
+                opening_core_hp: None,
+                card: Some(CardEconomy { supply }),
+                economy: None,
+                grants: Vec::new(),
+                filter: None,
+                deferred: false,
+                effects: Vec::new(),
+            },
+        );
+        self.native.specialists.insert(slug.to_owned(), id);
+        self.rules
+            .modes
+            .get_mut("standard_1v1")
+            .unwrap()
+            .reinforcements
+            .cards
+            .insert(slug.to_owned(), card);
+        self
+    }
+
+    pub(crate) fn add_equipment_card(
+        mut self,
+        slug: &str,
+        id: i32,
+        supply: i32,
+        card: ReinforcementCardSpec,
+    ) -> Self {
+        self.rules.equipments.insert(
+            slug.to_owned(),
+            EquipmentSpec {
+                card: Some(CardEconomy { supply }),
+                economy: None,
+                filter: None,
+                deferred: false,
+                effects: Vec::new(),
+            },
+        );
+        self.native.equipments.insert(slug.to_owned(), id);
+        self.rules
+            .modes
+            .get_mut("standard_1v1")
+            .unwrap()
+            .reinforcements
+            .cards
+            .insert(slug.to_owned(), card);
+        self
+    }
+
+    pub(crate) fn add_tactic_card(
+        mut self,
+        slug: &str,
+        id: i32,
+        supply: i32,
+        card: ReinforcementCardSpec,
+    ) -> Self {
+        let mut tactic = self.rules.tactics["orbital_strike"].clone();
+        tactic.card = Some(CardEconomy { supply });
+        self.rules.tactics.insert(slug.to_owned(), tactic);
+        self.native.tactics.insert(slug.to_owned(), id);
+        self.rules
+            .modes
+            .get_mut("standard_1v1")
+            .unwrap()
+            .reinforcements
+            .cards
+            .insert(slug.to_owned(), card);
+        self
+    }
+
+    pub(crate) fn add_grant_officer(mut self, slug: &str, id: i32, grants: Vec<GrantSpec>) -> Self {
+        self.rules.specialists.insert(
+            slug.to_owned(),
+            SpecialistSpec {
+                opening_core_hp: None,
+                card: None,
+                economy: None,
+                grants,
+                filter: None,
+                deferred: false,
+                effects: Vec::new(),
+            },
+        );
+        self.native.specialists.insert(slug.to_owned(), id);
+        self
+    }
+
+    pub(crate) fn add_group(mut self, slug: &str, group_id: i32, members: &[&str]) -> Self {
+        self.rules
+            .modes
+            .get_mut("standard_1v1")
+            .unwrap()
+            .opening
+            .specialist_groups
+            .insert(
+                slug.to_owned(),
+                members.iter().map(|s| (*s).to_owned()).collect(),
+            );
+        self.native
+            .opening_groups
+            .specialist_groups
+            .insert(slug.to_owned(), group_id);
+        self
+    }
+
+    pub(crate) fn unit_cost_override(mut self, unit: &str, cost: UnitCostSpec) -> Self {
+        self.rules
+            .modes
+            .get_mut("standard_1v1")
+            .unwrap()
+            .reinforcements
+            .unit_cost_overrides
+            .insert(unit.to_owned(), cost);
+        self
+    }
+
+    pub(crate) fn build(self) -> Arc<StandardMode> {
+        self.rules.validate().expect("baseline pack validates");
+        let compiled = CompiledRules::from_rules(Arc::new(self.rules), Some(&self.native))
+            .expect("baseline pack compiles");
+        Arc::new(StandardMode::from_compiled_rules(compiled).expect("baseline mode compiles"))
+    }
+}
+
+pub(crate) fn card_spec(level: i32, repeated: bool) -> ReinforcementCardSpec {
+    ReinforcementCardSpec {
+        level,
+        earliest: 0,
+        latest: 0,
+        repeated,
+        absent_units: Vec::new(),
+        supply_share: None,
+    }
+}
+
+pub(crate) fn card_window(
+    level: i32,
+    earliest: i32,
+    latest: i32,
+    repeated: bool,
+) -> ReinforcementCardSpec {
+    ReinforcementCardSpec {
+        level,
+        earliest,
+        latest,
+        repeated,
+        absent_units: Vec::new(),
+        supply_share: None,
+    }
+}
+
+pub(crate) fn card_absent(level: i32, units: &[&str]) -> ReinforcementCardSpec {
+    ReinforcementCardSpec {
+        level,
+        earliest: 0,
+        latest: 0,
+        repeated: false,
+        absent_units: units.iter().map(|u| (*u).to_owned()).collect(),
+        supply_share: None,
+    }
+}
+
+pub(crate) fn card_share(level: i32, low: i32, high: i32, units: &[&str]) -> ReinforcementCardSpec {
+    ReinforcementCardSpec {
+        level,
+        earliest: 0,
+        latest: 0,
+        repeated: false,
+        absent_units: Vec::new(),
+        supply_share: Some(SupplyShareSpec {
+            low,
+            high,
+            units: units.iter().map(|u| (*u).to_owned()).collect(),
+        }),
+    }
+}
+
+pub(crate) fn formation(index: i32, type_name: &str, level: i32) -> StateUnit {
+    StateUnit {
+        type_name: type_name.to_owned(),
+        index,
+        value: Some(100),
+        level: Some(level),
+        exp: None,
+        position: Some(Position {
+            x: -200 + index * 60,
+            y: -120,
+        }),
+        rotated: None,
+        record_position: None,
+        record_rotated: None,
+        equipments: Vec::new(),
+        travelling: None,
+        source: UnitSource::Legacy,
+        recovered: false,
+    }
+}
+
+pub(crate) fn side_with(units: Vec<StateUnit>) -> SideState {
+    let next_unit = units.iter().map(|u| u.index + 1).max().unwrap_or(0);
+    SideState {
+        random_state: [1, 2, 3, 4],
+        reactor_core: 4000,
+        supply: 400,
+        shop: Allowances {
+            buys_remaining: 2,
+            unlocks_remaining: 1,
+            contraptions_remaining: 8,
+        },
+        next_index: NextIndex {
+            unit: next_unit,
+            contraption: 0,
+        },
+        tower_strengthen_levels: vec![0, 0],
+        units,
+        ..SideState::default()
+    }
+}
+
+pub(crate) fn refund_action(dealt_len: usize, refund: i32) -> Action {
+    Action::ChooseReinforceItem {
+        index: i32::try_from(dealt_len).unwrap(),
+        id: ReinforceChoice::Refund(refund),
+    }
+}
+
+pub(crate) fn card_action(index: i32, card_id: i32) -> Action {
+    Action::ChooseReinforceItem {
+        index,
+        id: ReinforceChoice::Card(card_id),
+    }
+}
+
+pub(crate) fn make_turn(
+    round: i32,
+    random_state: [u64; 4],
+    reinforce_pool: PoolDelta,
+    reinforce_offers: Option<Offers>,
+    blue: SideState,
+    red: SideState,
+    actions: TurnActions,
+) -> Turn {
+    let mut state = State {
+        random_state,
+        reinforce_pool,
+        reinforce_offers,
+        blue,
+        red,
+    };
+    state.open_reinforcement();
+    Turn {
+        round,
+        state,
+        actions,
+    }
+}
+
+pub(crate) fn make_stated(
+    mode: &StandardMode,
+    seed: i32,
+    reinforce: bool,
+    has_opening: bool,
+    turns: Vec<Turn>,
+) -> Stated {
+    let pred = opening::predict(mode, seed, MAP_ID).expect("opening predicts");
+    let loadout = mode.economy.unit_technologies();
+    let stated_side = |offers, constructions| StatedSide {
+        name: Some("side".to_owned()),
+        elo_score: None,
+        seed: None,
+        opening: None,
+        offers,
+        constructions,
+        tech_loadout: loadout.clone(),
+        reactor_core: Some(4000),
+    };
+    Stated {
+        has_opening,
+        build: mode.rules.build.clone(),
+        source: Source::Simulator,
+        reinforce,
+        max_round: 40,
+        map_id: MAP_ID,
+        seed,
+        blue: stated_side(pred.deal.blue, pred.constructions.blue),
+        red: stated_side(pred.deal.red, pred.constructions.red),
+        turns,
+        opening: TurnActions::default(),
+        ends_on_actions: false,
+        result: None,
+    }
+}
+
+pub(crate) fn make_match(
+    mode: &StandardMode,
+    seed: i32,
+    reinforce: bool,
+    has_opening: bool,
+    turns: Vec<Turn>,
+) -> Match {
+    let pred = opening::predict(mode, seed, MAP_ID).expect("opening predicts");
+    let loadout = mode.economy.unit_technologies();
+    let make_side = |name: &str, offers, constructions| MatchSide {
+        name: name.to_owned(),
+        elo_score: None,
+        opening: Opening {
+            choose: None,
+            offers,
+        },
+        constructions,
+        tech_loadout: loadout.clone(),
+        reactor_core: Some(4000),
+        seed: None,
+    };
+    let mut normalized_turns = turns;
+    for turn in &mut normalized_turns {
+        transition::open_allowances(mode, &mut turn.state.blue);
+        transition::open_allowances(mode, &mut turn.state.red);
+    }
+    Match {
+        has_opening,
+        game_build: mode.rules.build.clone(),
+        source: Source::Simulator,
+        reinforce,
+        max_round: 40,
+        map_id: MAP_ID,
+        seed,
+        blue: make_side("blue", pred.deal.blue, pred.constructions.blue),
+        red: make_side("red", pred.deal.red, pred.constructions.red),
+        turns: normalized_turns,
+        result: None,
+    }
+}
+
+/// Applies ordered `(0 = remove, 1 = add)` pool log entries to `initial` to
+/// derive the resulting sorted pool membership for trace verification.
+pub(crate) fn replay_log(initial: &[i32], log: &[(i32, i32)]) -> Vec<i32> {
+    let mut active: std::collections::BTreeSet<i32> = initial.iter().copied().collect();
+    for &(op, id) in log {
+        match op {
+            0 => assert!(active.remove(&id), "log removes absent card {id}"),
+            1 => assert!(active.insert(id), "log inserts duplicate card {id}"),
+            other => panic!("unexpected pool log op {other}"),
+        }
+    }
+    active.into_iter().collect()
+}

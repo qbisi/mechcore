@@ -1,10 +1,9 @@
 # Crates
 
-The workspace has seven crates with strict one-way boundaries. Static rules
+The workspace has eight crates with strict one-way boundaries. Static rules
 compile once into shared `Arc<mechcore_modpack::CompiledRules>`; `document`
 owns structural schemas, codecs, and static `Layout`/`Fight` compilation;
-standard match policy lives in the isolated `engine::mode` module (ready for
-future extraction into `mechcore-mode`).
+[mode](mode/README.md) owns standard 1v1 match policy.
 
 ## Dependency direction
 
@@ -19,7 +18,8 @@ that consumer to load a standalone layout.
 | [frame](frame/README.md) | none | Define per-tick frames, identities, annotations, settlement evidence and sink contracts. |
 | [simulation](simulation/README.md) | modpack, document, frame | Compile combat tables and execute a single Layout. Own live behavior instances, combat timing, cancellation and frame production. |
 | [mcfr](mcfr/README.md) | modpack, document, frame | Encode, hash, read and validate recordings. Extract fight outcomes from combat evidence. |
-| [engine](engine/README.md) | modpack, document, frame, simulation, mcfr | Bind rules and match policy, coordinate deployment, battle, settlement, verification, recording and timeline playback. Provide the public Rust facade. |
+| [mode](mode/README.md) | modpack, document | Own standard 1v1 policy, deployment, dealing, transitions, projection and mode-dependent codecs. |
+| [engine](engine/README.md) | modpack, document, mode, frame, simulation, mcfr | Bind rules and match policy, coordinate deployment, battle, settlement, verification, recording and timeline playback. Provide the public Rust facade. |
 | [mechcore](mechcore/README.md) | engine, modpack, document, mcfr | Handle CLI and RPC transport, file selection, pack management, SQL queries and arena processes. Route gameplay through the engine. |
 
 ### Static rules and battle inputs
@@ -41,12 +41,9 @@ that consumer to load a standalone layout.
 
 ### Match policy and orchestration
 
-For this refactor, keep the standard Rust policy in an isolated
-`engine::mode` module. The module may use `modpack`, `document` and its own
-helpers. It must be possible to extract it later without a dependency on
-engine sessions, simulation, recordings or transport. The future
-`mechcore-mode` crate will own mode script compilation and execution.
-No new workspace member or interpreter is required for this split.
+Keep match policy in `mechcore-mode`. It receives explicit mode context and
+has no dependency on engine sessions, simulation, recordings or transport.
+The engine exposes the policy through its `mode` re-export.
 
 - The policy owns initial offers, dealing, legal actions, pricing, placement
   decisions, transitions, State-to-Layout projection and applying an outcome

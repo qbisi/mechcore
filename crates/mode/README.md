@@ -1,0 +1,27 @@
+# mechcore-mode
+
+Standard 1v1 match policy. A `StandardMode` binds a declared mode to the
+shared `Arc<CompiledRules>` and owns mode-specific IDs, name references,
+economy, scenarios, opening setup and reinforcement tables.
+
+- `codec`, `normalize` and `migrate` apply mode-dependent document semantics.
+  Preserve omitted values, compact and expanded representations, and the
+  distinction between round openings and deployment snapshots.
+- `opening`, `reinforcement`, `economy` and `ledger` own deterministic dealing,
+  investment, prices and income. Preserve draw order when resuming a checkpoint.
+- `maps`, `rules`, `landing`, `mobility`, `transition` and `project` validate
+  deployment, project the battle layout and apply the supplied outcome.
+
+## Boundaries
+
+The only workspace dependencies are [modpack](../modpack/README.md) and
+[document](../document/README.md). Pass mode context explicitly. The engine
+owns sessions, combat, cancellation, recording and transport integration.
+The policy can run without a simulator or recording backend.
+
+## Testing
+
+Follow the [workspace testing rules](../README.md#testing). Use small in-memory
+packs for `cargo test -p mechcore-mode --lib`. Existing external pack regressions
+run with `--features mechabellum-tests`. Exercise the engine facade in engine
+integration tests. Never read root combat fixtures in unit tests.

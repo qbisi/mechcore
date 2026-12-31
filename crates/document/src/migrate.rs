@@ -10,7 +10,7 @@
 //!   `outcome`/`asserts`/trajectory) for `convert` and playback hosts.
 //!
 //! Match-stream migration (`migrate_match_turn*`, `adapt_match_all_rounds`)
-//! belongs to standard-mode policy and lives in `mechcore-engine::mode::migrate`.
+//! belongs to standard-mode policy and lives in `mechcore_mode::migrate`.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

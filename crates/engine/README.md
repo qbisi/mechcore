@@ -6,8 +6,8 @@ settlement, coverage, and timeline projection layers.
 The `mechcore` CLI and external Rust hosts use this crate via `MechEngine`
 (explicitly constructed from a `ModPack` directory, `.mpack` archives, overlays,
 or JSON strings). `MechEngine::from_pack` compiles static rules once into a
-shared `Arc<CompiledRules>`, validates all declared pack modes, builds
-`SimulationCatalog` from that shared `Arc`, and binds `StandardMode` on demand
+shared `Arc<CompiledRules>`, validates each declared mode once, builds
+`SimulationCatalog` from that shared `Arc`, and retains the unique `StandardMode` when available
 so standalone `Layout`/`Fight` simulation works even on modeless or multi-mode
 packs.
 
@@ -21,13 +21,8 @@ This crate owns
   `export_assets_json`, `read_asset_bytes`, `with_loaded_assets`),
 - content-based document recognition and file reading (`document`), plus
   static `Layout`/`Fight` parsing and match projection (`engine`),
-- isolated standard-1v1 match policy (`mode`: `StandardMode`, `economy`,
-  `ledger`, `opening`, `reinforcement`, `landing`, `mobility`, `transition`,
-  `rules`, `project`, `normalize`, `migrate`, `codec`, `maps`) depending only
-  on `mechcore-modpack`, `mechcore-document`, and its own helpers—zero mode
-  TLS and zero references to engine sessions, simulation, `mcfr`, `frame`,
-  `timeline`, or `coverage`—marking the clean extraction boundary for a future
-  `mechcore-mode` crate,
+- mode selection and the `mode`, `StandardMode` and `rules` re-exports from
+  [mechcore-mode](../mode/README.md),
 - match-replay coverage diagnostics (`coverage`),
 - stateless deployment validation (`StateContext`), cross-round combat
   advancement (`advance`), and round-by-round 1v1 match progression (`MatchGame`)

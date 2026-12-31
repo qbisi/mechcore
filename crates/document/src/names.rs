@@ -48,7 +48,7 @@ pub enum OfferCardRef {
 }
 
 /// Passive resolved mode-scoped reference table supplied by the caller
-/// (`engine::mode`) for structural `Match` / `State` / `Action` wire codecs.
+/// (`mechcore-mode`) for structural `Match` / `State` / `Action` wire codecs.
 ///
 /// Carries only static ID/name mappings and precomputed card/opening deltas —
 /// zero policy execution, zero PRNG, and zero serde hooks.

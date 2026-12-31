@@ -19,7 +19,6 @@ pub mod coverage;
 pub mod document;
 pub mod engine;
 pub mod error;
-pub mod mode;
 pub mod outcome;
 pub mod side;
 pub mod simulate;
@@ -37,6 +36,7 @@ pub use mechcore_document::{
     r#match::{Action, Match, MatchFormat, TurnActions},
     standalone::StandaloneState,
 };
+pub use mechcore_mode as mode;
 pub use mechcore_modpack::{CompiledRules, ModPack, PackKind, PackManifest, assets, pack_profile};
 pub use mechcore_simulation::SimulationCatalog;
 pub use mode::{StandardMode, rules};

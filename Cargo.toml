@@ -5,6 +5,7 @@ members = [
     "crates/frame",
     "crates/mcfr",
     "crates/mechcore",
+    "crates/mode",
     "crates/modpack",
     "crates/simulation",
 ]
@@ -26,6 +27,7 @@ mechcore-document = { path = "crates/document" }
 mechcore-engine = { path = "crates/engine" }
 mechcore-frame = { path = "crates/frame" }
 mechcore-mcfr = { path = "crates/mcfr" }
+mechcore-mode = { path = "crates/mode" }
 mechcore-modpack = { path = "crates/modpack" }
 mechcore-simulation = { path = "crates/simulation" }
 parquet = { version = "59.2.0", default-features = false }

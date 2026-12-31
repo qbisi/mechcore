@@ -1586,3 +1586,14 @@ mod pure_tests {
         assert!(!floored.admits(&Investment::default()));
     }
 }
+
+#[cfg(test)]
+mod choices_and_resume_tests;
+#[cfg(test)]
+mod conditions_tests;
+#[cfg(test)]
+mod refresh_and_schedule_tests;
+#[cfg(test)]
+mod test_support;
+#[cfg(test)]
+mod windows_and_draw_tests;
