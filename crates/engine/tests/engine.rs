@@ -1,6 +1,7 @@
 //! Integration tests exercising `mechcore-engine`'s public facade API against
 //! the Mechabellum `ModPack`.
 
+mod support;
 use std::sync::atomic::AtomicBool;
 use std::{path::Path, sync::Arc};
 
@@ -16,7 +17,7 @@ fn engine() -> MechEngine {
 }
 
 #[test]
-fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
+fn match_game_advances_opening_and_combat_and_builds_timeline() {
     let engine = engine();
     let cancel = AtomicBool::new(false);
     let mut game = engine
@@ -58,13 +59,12 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
         .unwrap();
     assert!(!acted.either_conceded);
 
-    let r0 = game.advance_round(opening_actions, false, &cancel).unwrap();
+    let r0 = game.advance_round(opening_actions, &cancel).unwrap();
     assert_eq!(r0.round, 0);
     assert!(r0.fight.is_none());
-    assert!(r0.recording.is_none());
     assert_eq!(game.round(), 1);
 
-    // Round 1: project combat layout, advance with recording capture, and build timeline.
+    // Round 1: project combat layout, advance, and build timeline.
     let r1_state = game.standalone_opening().unwrap();
     let r1_ctx = engine.state_context(r1_state).unwrap();
     let empty_actions = TurnActions::default();
@@ -73,10 +73,9 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
         .unwrap()
         .expect("round 1 produces a combat layout");
 
-    let r1 = game.advance_round(empty_actions, true, &cancel).unwrap();
+    let r1 = game.advance_round(empty_actions, &cancel).unwrap();
     assert_eq!(r1.round, 1);
     assert!(r1.fight.is_some());
-    assert!(r1.recording.is_some());
     let computed = engine
         .timeline_from_layout(&layout, None, mechcore_engine::Parallelism::Serial, &cancel)
         .unwrap();
@@ -203,30 +202,26 @@ fn stateless_advance_matches_match_game_across_opening_combat_and_reinforcements
     let s0 = engine
         .advance(&r0_state, &r0_actions, AdvanceOptions::default(), &cancel)
         .unwrap();
-    game.advance_round(r0_actions, false, &cancel).unwrap();
+    game.advance_round(r0_actions, &cancel).unwrap();
     let r1_from_game = game.standalone_opening().unwrap();
     let r1_from_stateless = s0.next_state.expect("round 0 opens round 1");
     assert_eq!(r1_from_stateless, r1_from_game);
 
-    // Round 1 -> Round 2 (with recording capture + reinforcement dealing)
+    // Round 1 -> Round 2 (with reinforcement dealing)
     let r1_actions = TurnActions::default();
     let s1 = engine
         .advance(
             &r1_from_stateless,
             &r1_actions,
-            AdvanceOptions {
-                seed: None,
-                capture_recording: true,
-            },
+            AdvanceOptions { seed: None },
             &cancel,
         )
         .unwrap();
-    game.advance_round(r1_actions, false, &cancel).unwrap();
+    game.advance_round(r1_actions, &cancel).unwrap();
     let r2_from_game = game.standalone_opening().unwrap();
     let r2_from_stateless = s1.next_state.expect("round 1 opens round 2");
     assert_eq!(r2_from_stateless, r2_from_game);
     assert!(s1.fight.is_some());
-    assert!(s1.recording.is_some());
 
     // Concession ends the match immediately without combat or next_state.
     let concede = TurnActions {
@@ -389,7 +384,7 @@ fn assert_sandworm_and_larva_cycles(tl: &mechcore_engine::timeline::Timeline) {
     let larva = tl.units.iter().find(|u| u.kind == "larva").unwrap();
     assert!(matches!(
         larva.origin,
-        mechcore_mcfr::UnitOrigin::Produced { .. }
+        mechcore_frame::UnitOrigin::Produced { .. }
     ));
     assert_eq!(larva.level, 1);
     assert_eq!(larva.skills[0].skill_key, "main");
@@ -603,8 +598,8 @@ sides:
     assert!(
         tl.events.iter().any(|e| {
             e.subject
-                == Some(mechcore_mcfr::ObjectRef::new(
-                    mechcore_mcfr::ObjectKind::Unit,
+                == Some(mechcore_frame::ObjectRef::new(
+                    mechcore_frame::ObjectKind::Unit,
                     hacked.id,
                 ))
                 && matches!(
@@ -685,8 +680,6 @@ sides:
 
 #[test]
 fn formations_experience_and_statistics_tracks_match_recording_and_settlement() {
-    use mechcore_mcfr::Recording;
-
     let layout_yaml = br"
 kind: layout
 seed: 7
@@ -707,13 +700,14 @@ sides:
 ";
     let engine = engine();
     let layout = engine.parse_layout(layout_yaml).unwrap();
-    let (_, recording) = engine
-        .simulate_recording(
+    let (_, frames, _, settlement) = engine
+        .simulate_into(
             &layout,
-            None,
-            mechcore_engine::Parallelism::Serial,
-            &AtomicBool::new(false),
+            &mechcore_engine::SimulationOptions::default(),
+            support::Capture::default(),
         )
+        .unwrap()
+        .output
         .unwrap();
     let computed = engine
         .timeline_from_layout(
@@ -733,8 +727,7 @@ sides:
             .windows(2)
             .all(|w| w[0].formation_id < w[1].formation_id)
     );
-    let settled: std::collections::BTreeMap<u64, i64> = recording
-        .settlement()
+    let settled: std::collections::BTreeMap<u64, i64> = settlement
         .formations
         .iter()
         .map(|f| (f.formation_id, (f.experience >> 32).max(0)))
@@ -770,8 +763,9 @@ sides:
             assert!(vals.windows(2).all(|w| w[0] <= w[1]));
         }
     }
-    for tick in 0..=recording.terminal_tick() {
-        for st in &recording.state(tick).unwrap().statistics {
+    for frame in &frames {
+        let tick = frame.tick;
+        for st in &frame.state.statistics {
             let track = stat_index[&(st.team_id, st.recorder, st.recorder_id)];
             let at = usize::try_from(tick - track.from).unwrap();
             assert_eq!(track.damage.values()[at], i64::from(st.damage));
@@ -783,7 +777,7 @@ sides:
     assert!(
         tl.statistics
             .iter()
-            .any(|s| s.recorder == mechcore_mcfr::RecorderKind::Construction),
+            .any(|s| s.recorder == mechcore_frame::RecorderKind::Construction),
         "expected construction recorder entry for anti_armor_turret"
     );
 }
@@ -1109,14 +1103,12 @@ sides:
 fn simulate_expanded_outcome_json(layout_yaml: &str) -> serde_json::Value {
     let engine = engine();
     let layout = engine.parse_layout(layout_yaml.as_bytes()).unwrap();
-    let cancel = AtomicBool::new(false);
-    let (_, rec) = engine
-        .simulate_recording(&layout, None, mechcore_engine::Parallelism::Serial, &cancel)
-        .unwrap();
     let fight = engine
-        .read_outcome_expanded(&rec)
-        .unwrap()
-        .fight_expanded()
+        .simulate_fight(
+            &layout,
+            &mechcore_engine::SimulationOptions::default(),
+            true,
+        )
         .unwrap();
     serde_json::to_value(&fight.outcome).unwrap()
 }
@@ -1680,19 +1672,18 @@ fn assert_variant_combat_parity(engine: &MechEngine, projected: &mechcore_docume
         )
         .unwrap();
     let baseline = engine.parse_layout(build_layout("").as_bytes()).unwrap();
-    let cancel = AtomicBool::new(false);
     let simulate = |layout| {
         engine
-            .simulate_recording(layout, None, mechcore_engine::Parallelism::Serial, &cancel)
+            .simulate_fight(
+                layout,
+                &mechcore_engine::SimulationOptions::default(),
+                false,
+            )
             .unwrap()
-            .1
     };
-    let rec_proj = simulate(projected);
-    let rec_off = simulate(&offline);
-    let rec_base = simulate(&baseline);
-    let fight_proj = engine.read_outcome(&rec_proj).unwrap().fight().unwrap();
-    let fight_off = engine.read_outcome(&rec_off).unwrap().fight().unwrap();
-    let fight_base = engine.read_outcome(&rec_base).unwrap().fight().unwrap();
+    let fight_proj = simulate(projected);
+    let fight_off = simulate(&offline);
+    let fight_base = simulate(&baseline);
     assert_eq!(fight_proj.trajectory, fight_off.trajectory);
     assert_eq!(fight_proj.outcome, fight_off.outcome);
     assert_ne!(fight_off.trajectory, fight_base.trajectory);

@@ -36,12 +36,14 @@
 | `pack_fingerprint` | `string` | 否 | 当前加载 `ModPack` 规则数据的 64 位小写十六进制 `blake3` 指纹（纯资产叠层不影响该值） |
 | `context` | `DurableContext` | 是 | 逻辑步长、战斗回合号与非零 `match_seed` 等持久化上下文，须通过 [`mcfr.md`](mcfr.md) 合法性校验 |
 
-`Layout` 不再内嵌于 `FrameHeader`（从而使 `mechcore-frame` 保持零内部 workspace 依赖）；需要持久化或投影 `Layout` 的具体 Sink（如 `McfrWriter::for_archive`、`MemorySink::new`、`TimelineBuilder::new`）在构造时显式注入。
+`Layout` 不再内嵌于 `FrameHeader`（从而使 `mechcore-frame` 保持零内部 workspace 依赖）；需要持久化或投影 `Layout` 的具体 Sink（如 `McfrWriter::for_archive`、`TimelineBuilder::new`）在构造时显式注入。
 
 ### `TickFrame` 与 `TickAnnotations`
 
 - **`TickFrame = { tick: u32, state: WorldSnapshot, events: TransitionEvents }`**：单逻辑帧的权威规范世界状态与离散迁移事件，参与 MCFR 持久化与内容哈希。
 - **`TickAnnotations`（`mechcore_frame::annotations`）**：模拟器在当帧已经确定的补充执行语义（绝不维护跨帧区间状态，不参与世界状态 Hash，也不随 MCFR 核心录制持久化）：
+  - `terminal: bool` 标记自然结束或达到时间上限的最后一帧，提前停止不产生终帧；
+  - `missile_launches: Vec<MissileIdentity>` 标记当帧发射的装置导弹，包括发射当帧已移除的弹体；
   - `unit_skills: Vec<UnitSkillBinding>`（`S(0)`、动态召唤或侧翼落地时的权威运行时技能槽位绑定）；
   - `locomotion: Vec<LocomotionAnnotation>`（`Started` / `DurationUpdated` / `Ended`，即时记录运动过渡开始、倍率缩放与结束/中断）；
   - `behavior_states: Vec<BehaviorStateAnnotation>`（多态声明式行为状态机 `states.len() > 1` 的即时入态与可选 `timer_ticks`）；
@@ -49,7 +51,7 @@
   - `death_detonations: Vec<DeathDetonationAnnotation>`（延迟自爆/亡语爆炸执行时的权威爆炸半径）；
   - `preemptions: Vec<PreemptionAnnotation>`（永久抢占生效时的权威槽位与标称过渡帧数）。
 - **`AnnotatedTick<'a> = { frame: &'a TickFrame, annotations: &'a TickAnnotations }`**：零拷贝借用组合，由 `AnnotatedFrameSink::on_tick` 消费。
-- **动态重编号一致性**：`UnitNumbering::apply_annotations(&mut annotations)` 与 `UnitNumbering::apply(&mut state, &mut events)` 同步执行，保证全部 6 类注解中的 `unit_id` 与当帧规范化后的 `WorldSnapshot` 完全一致。
+- **动态重编号一致性**：`UnitNumbering::apply_annotations(&mut annotations)` 与 `UnitNumbering::apply(&mut state, &mut events)` 同步执行，保证注解中的 `unit_id` 与当帧规范化后的 `WorldSnapshot` 完全一致。
 - **透明性不变式**：启用与关闭注解采集对 RNG 消耗、实体编号、`TickFrame` 序列与 `Settlement` 必须 100% 透明（`simulate(Frames).core_hash == simulate(AnnotatedFrames).core_hash`），且纯 `FrameSink` 热路径（`simulate_into` / `simulate_into_pipelined`）不分配 `TickAnnotations`。
 
 ### `IdentityDelta`
@@ -141,7 +143,8 @@
 | 消费者 | 职责与产出 |
 | --- | --- |
 | **`McfrWriter`** | 计算逐帧及终局 `Hashes`，按需将规范帧流原子写入 `.mcfr` Parquet 归档；收到 `EarlyStop` 或任意中止时删除临时文件。 |
-| **`HashSink`** | 仅执行规范编码与 BLAKE3 哈希累计，零历史帧堆内存占用，产出 `Hashes`。 |
+| **`HashSink`** | 由 `mechcore-frame` 提供，与归档写入器共用 `hash::TrajectoryHasher`。按 `HASH_PROFILE` 规范编码并累计 BLAKE3 逐帧摘要，不保留历史快照，结算时产出 `Hashes`。 |
+| **`FightSink`** | 引擎内部消费注解帧流，使用 `HashSink` 计算轨迹哈希，仅复制首尾快照，按需累计实体统计并产出 `SettlementEvidence`。 |
 | **`TimelineBuilder`** | 实现 `AnnotatedFrameSink`，单遍增量消费来自实时模拟器的 `AnnotatedTick<'_>` 并投影为 [`Timeline`](../engine/timeline.md) v3（不再实现纯 `FrameSink`，编译期禁止从离线 `.mcfr` 录制逆推时间轴）；`on_tick` 直接消费 6 类 `TickAnnotations` 与 `TickFrame`，`on_finish` 一次性绑定 `Identities` 与 `Settlement`。 |
 | **`Observer`** | 评估声明式提前终止条件与流式统计指标，条件达成时返回 `ControlFlow::Break(())`。 |
 | **`TeeSink<A, B>` / `AnnotatedTeeSink<A, B>`** | 单次模拟扇出驱动两个 Sink（例如 `AnnotatedTeeSink<IgnoreAnnotations<McfrWriter>, TimelineBuilder>` 同时落盘 MCFR 与投影时间轴，或 `TeeSink<HashSink, CompareSink>`）。在 `on_finish` 之前：任一子 Sink 返回错误即毒化扇出器，并在后续 `on_abort` 中清理两个子 Sink；任一子 Sink 在 `on_tick` 返回 `ControlFlow::Break(())` 时立即向上游传播并在 `on_abort(AbortReason::EarlyStop)` 中同步中止两个子 Sink。在 `on_finish(self, ...)` 阶段：先完成 `A::on_finish` 再完成 `B::on_finish`；若 `A` 失败则先中止 `B` 再返回错误。 |
@@ -157,7 +160,7 @@
 
 ## 错误分类
 
-`FrameSink` 与 `AnnotatedFrameSink` 操作失败统一映射到 `mechcore_frame::Error`（`mechcore-mcfr` 以 `Error::Frame` 包装），调用方据此区分责任归属：
+`FrameSink` 与 `AnnotatedFrameSink` 操作失败统一映射到 `mechcore_frame::Error`，调用方据此区分责任归属：
 
 | 类别 | 触发条件 |
 | --- | --- |

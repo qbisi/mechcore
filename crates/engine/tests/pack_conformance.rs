@@ -299,20 +299,24 @@ fn smoke_fight_is_deterministic_and_consistent_across_apis() {
         .parse_layout(layout_yaml.as_bytes())
         .expect("parse pack-agnostic smoke layout");
 
-    let (first, first_rec) = engine
-        .simulate_recording(&layout, None, Parallelism::Serial, &cancel)
-        .expect("first smoke simulation");
-    let (second, _) = engine
-        .simulate_recording(&layout, None, Parallelism::Serial, &cancel)
-        .expect("second smoke simulation");
-
+    let simulate = || {
+        engine
+            .simulate_into(
+                &layout,
+                &mechcore_engine::SimulationOptions::default().with_cancel(&cancel),
+                mechcore_frame::HashSink::new(),
+            )
+            .unwrap()
+    };
+    let first = simulate();
+    let second = simulate();
     assert!(first.steps > 0, "smoke fight must advance at least 1 tick");
     assert_eq!(first.steps, second.steps);
     assert_eq!(first.winner, second.winner);
     assert_eq!(first.draw, second.draw);
     assert_eq!(
-        serde_json::to_value(&first.hashes).unwrap(),
-        serde_json::to_value(&second.hashes).unwrap(),
+        serde_json::to_value(&first.output).unwrap(),
+        serde_json::to_value(&second.output).unwrap(),
         "repeated serial simulations must produce identical hashes"
     );
     assert_eq!(
@@ -320,15 +324,17 @@ fn smoke_fight_is_deterministic_and_consistent_across_apis() {
         serde_json::to_value(&second.teams).unwrap()
     );
 
-    let from_recording = engine
-        .read_outcome(&first_rec)
-        .expect("read outcome from recording")
-        .fight()
-        .expect("extract settled fight");
+    let streamed = engine
+        .simulate_fight(
+            &layout,
+            &mechcore_engine::SimulationOptions::default(),
+            false,
+        )
+        .unwrap();
     let direct = engine
         .fight_outcome(layout.clone(), &cancel)
         .expect("fight_outcome on smoke layout");
-    assert_eq!(direct.outcome, from_recording.outcome);
+    assert_eq!(direct.outcome, streamed.outcome);
 
     {
         let computed = engine

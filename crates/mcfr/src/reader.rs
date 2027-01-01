@@ -1,11 +1,11 @@
 use std::{collections::BTreeMap, fs, path::Path, sync::Arc};
 
 use mechcore_document::CompiledRules;
+use mechcore_frame::hash;
 
 use crate::{
     DurableContext, Error, FrameSink, Hashes, Identities, Meta, Producer, Result, TickSlice,
-    TransitionEvents, WorldSnapshot, canonical, parquet_storage::StorageReader,
-    replay_recording_into,
+    TransitionEvents, WorldSnapshot, parquet_storage::StorageReader, replay_recording_into,
 };
 
 pub struct McfrReader {
@@ -192,7 +192,7 @@ impl McfrReader {
     ///
     /// Returns an error when `tick` is out of range.
     pub fn tick_hash(&self, tick: u32) -> Result<String> {
-        Ok(canonical::hex(&self.storage.tick_hash(tick)?))
+        Ok(hash::hex(&self.storage.tick_hash(tick)?))
     }
 
     /// Reads one authoritative snapshot.
@@ -226,11 +226,7 @@ impl McfrReader {
         let state = self.state(tick)?;
         let events = self.events(tick)?;
         let stored = self.storage.tick_hash(tick)?;
-        let computed = canonical::tick_hash(
-            tick,
-            &canonical::encode(&state)?,
-            &canonical::encode(&events)?,
-        );
+        let computed = hash::tick_hash(tick, &state, &events)?;
         if stored != computed {
             return Err(Error::invalid(format!(
                 "tick {tick} stored tick_hash does not match its state and events"
@@ -240,7 +236,7 @@ impl McfrReader {
             tick,
             state,
             events,
-            tick_hash: canonical::hex(&stored),
+            tick_hash: hash::hex(&stored),
         })
     }
 

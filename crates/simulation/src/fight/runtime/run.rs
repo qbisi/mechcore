@@ -652,12 +652,13 @@ fn execute_into_inline<C: StreamConsumer>(
     let sim_result = advance_fight(
         &mut simulation,
         cancel,
-        |simulation, tick, mut events, step_started| {
+        |simulation, tick, mut events, step_started, terminal| {
             let stepped = step_started.elapsed();
             let snapshot_started = Clock::now();
             let state = simulation.recorded(&mut numbering, &mut events.events);
             let ann = if C::COLLECT_ANNOTATIONS {
                 let mut ann = simulation.take_tick_annotations();
+                ann.terminal = terminal;
                 numbering.apply_annotations(&mut ann);
                 Some(ann)
             } else {
@@ -841,12 +842,13 @@ fn execute_into_pipelined<C: StreamConsumer + Send>(
         let sim_result = advance_fight(
             &mut simulation,
             cancel,
-            |simulation, tick, mut events, step_started| {
+            |simulation, tick, mut events, step_started, terminal| {
                 let stepped = step_started.elapsed();
                 let snapshot_started = Clock::now();
                 let state = simulation.recorded(&mut numbering, &mut events.events);
                 let ann = if C::COLLECT_ANNOTATIONS {
                     let mut ann = simulation.take_tick_annotations();
+                    ann.terminal = terminal;
                     numbering.apply_annotations(&mut ann);
                     Some(ann)
                 } else {
@@ -936,7 +938,7 @@ pub(in crate::fight) fn fight_ticks() -> u64 {
 pub(in crate::fight) fn advance_fight(
     simulation: &mut Simulation,
     cancel: Option<&std::sync::atomic::AtomicBool>,
-    mut observe: impl FnMut(&mut Simulation, u32, TransitionEvents, Clock) -> Result<bool>,
+    mut observe: impl FnMut(&mut Simulation, u32, TransitionEvents, Clock, bool) -> Result<bool>,
 ) -> Result<(u32, &'static str)> {
     let max_steps = fight_ticks();
     let mut tick = 0_u32;
@@ -950,10 +952,17 @@ pub(in crate::fight) fn advance_fight(
             .checked_add(1)
             .ok_or_else(|| Error::new("tick index exceeds u32"))?;
         simulation.close_tick()?;
-        if observe(simulation, tick, events, started)? {
+        let drained = simulation.ready_to_finish();
+        if observe(
+            simulation,
+            tick,
+            events,
+            started,
+            drained || u64::from(tick) == max_steps,
+        )? {
             return Ok((tick, "observer"));
         }
-        if simulation.ready_to_finish() {
+        if drained {
             return Ok((tick, "natural_module_drain"));
         }
     }

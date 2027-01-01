@@ -5,11 +5,11 @@ use crate::{
     BuildingKind, Error, EventPayload, Identities, Meta, ObjectKind, ObjectRef, OilOrigin,
     RecorderKind, Result, ShieldOrigin, ShieldSourceKind, TerrainOrigin, TerrainType,
     TransitionEvents, UnitOrigin, WorldSnapshot,
-    scene::{self, ContraptionRole},
 };
 use mechcore_document::{
     BattleSkillEntry, CompiledRules, ContraptionPlacement, Layout, Side, Standing,
 };
+use mechcore_modpack::ContraptionKind;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn row<'a, T>(rows: &'a [T], id: u64, name: &str) -> Result<&'a T> {
@@ -43,7 +43,7 @@ fn check_device<'a>(
     layout: &'a Layout,
     team: u32,
     index: i32,
-    role: ContraptionRole,
+    role: ContraptionKind,
 ) -> Result<&'a ContraptionPlacement> {
     let contraption = side(layout, team)?
         .contraptions
@@ -52,7 +52,7 @@ fn check_device<'a>(
         .ok_or_else(|| {
             Error::invalid(format!("unknown team {team} {role:?} contraption {index}"))
         })?;
-    if catalog.is_some_and(|c| scene::contraption_role(c, &contraption.type_name) != Some(role)) {
+    if catalog.is_some_and(|c| c.contraption_kind(&contraption.type_name) != Some(role)) {
         return Err(Error::invalid(format!(
             "unknown team {team} {role:?} contraption {index}"
         )));
@@ -247,7 +247,7 @@ impl IdentitiesValidator<'_> {
                     || skill.trigger_tick.is_some_and(|t| {
                         t == 0
                             || t > meta.tick_count
-                            || catalog.is_some_and(|c| scene::is_waypoint_skill(c, &skill.name))
+                            || catalog.is_some_and(|c| c.is_waypoint_skill_name(&skill.name))
                     })
                 {
                     return Err(Error::invalid(format!(
@@ -310,7 +310,7 @@ impl IdentitiesValidator<'_> {
                         layout,
                         b.team_id,
                         contraption_index,
-                        ContraptionRole::Interceptor,
+                        ContraptionKind::Interceptor,
                     )?;
                     b.members.len() == 1
                         && b.name == contraption.type_name
@@ -346,7 +346,7 @@ impl IdentitiesValidator<'_> {
                 layout,
                 missile.team_id,
                 missile.contraption_index,
-                ContraptionRole::Missile,
+                ContraptionKind::Missile,
             )?;
             // A fired missile is spent. The converse does not hold: a mine
             // can also be cleared without firing.
@@ -371,7 +371,7 @@ impl IdentitiesValidator<'_> {
                         layout,
                         s.team_id,
                         contraption_index,
-                        ContraptionRole::Shield,
+                        ContraptionKind::Shield,
                     )?;
                     devices.insert((s.team_id, contraption_index))
                 }
@@ -381,7 +381,7 @@ impl IdentitiesValidator<'_> {
                 } => {
                     let skill = row(&self.skills, id, "shield skill")?;
                     skill.team_id == s.team_id
-                        && catalog.is_none_or(|c| scene::is_standing_shield_skill(c, &skill.name))
+                        && catalog.is_none_or(|c| c.is_standing_shield_skill_name(&skill.name))
                 }
                 ShieldOrigin::CommanderSkill {
                     skill_id: None,
@@ -390,7 +390,7 @@ impl IdentitiesValidator<'_> {
                     BattleSkillEntry::Standing(entry)
                         if matches!(entry.standing, Standing::Shield { .. }) =>
                     {
-                        catalog.is_none_or(|c| scene::is_standing_shield_skill(c, &entry.type_name))
+                        catalog.is_none_or(|c| c.is_standing_shield_skill_name(&entry.type_name))
                     }
                     _ => false,
                 },
@@ -950,18 +950,6 @@ impl Observed<'_> {
         }
         Ok(())
     }
-}
-
-pub(crate) fn timeline(
-    ids: &Identities,
-    meta: &Meta,
-    ticks: &[(WorldSnapshot, TransitionEvents)],
-) -> Result<()> {
-    let mut observed = Observed::new(ids);
-    for (tick, (state, events)) in (0u32..).zip(ticks) {
-        observed.tick(tick, state, events)?;
-    }
-    observed.finish(meta, ticks.last().map(|(state, _)| state))
 }
 
 impl<'a> Observed<'a> {

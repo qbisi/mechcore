@@ -308,19 +308,17 @@ fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
     );
     assert_eq!(&streaming.settlement, recording.settlement());
     let mut expanded = ExpandedEvidence::default();
-    let mut shields = std::collections::BTreeMap::new();
     for tick in 0..=recording.terminal_tick() {
         let state = recording.state(tick).unwrap();
         let events = recording.events(tick).unwrap();
-        expanded.record_tick(tick, &state, &events.events, recording.identities());
-        for shield in &state.shields {
-            shields
-                .entry(shield.shield_id)
-                .or_insert_with(|| shield.clone());
-        }
+        expanded.record_tick(
+            tick,
+            &state,
+            &events.events,
+            &recording.identities().missiles,
+        );
     }
-    assert_eq!(streaming.shields, shields);
-    assert_eq!(streaming.expanded, expanded);
+    assert_eq!(streaming.expanded.as_ref(), Some(&expanded));
     observation
 }
 
@@ -515,8 +513,15 @@ sides:
         (missiles[0].contraption_index, missiles[1].contraption_index),
         (9, 2)
     );
-    assert_eq!(evidence.expanded.missiles.len(), 2);
-    for (projectile, identity) in evidence.expanded.missiles.iter().zip(missiles) {
+    assert_eq!(evidence.expanded.as_ref().unwrap().missiles.len(), 2);
+    for (projectile, identity) in evidence
+        .expanded
+        .as_ref()
+        .unwrap()
+        .missiles
+        .iter()
+        .zip(missiles)
+    {
         assert_eq!(projectile.projectile_id, identity.projectile_id);
         assert_eq!(projectile.triggered_tick, 1);
         assert!(projectile.resolved_tick.is_some());
@@ -552,6 +557,8 @@ sides:
     assert_eq!(
         evidence
             .expanded
+            .as_ref()
+            .unwrap()
             .unit_team_changes
             .values()
             .map(Vec::len)

@@ -2,6 +2,20 @@ use serde::Serialize;
 
 use crate::{Error, Result};
 
+/// The hash domain, numbered independently of the physical format. A global
+/// encoding or domain change moves every pin. An optional field omitted while
+/// absent can be admitted under the same domain, moving only fights where it
+/// is present, as the admission rules specify. Domain strings spell profile
+/// `n` as `0.n.0`, the form used while this was the format's number.
+macro_rules! hash_profile {
+    () => {
+        "30"
+    };
+}
+
+/// The profile a fight document writes before its hash (`<profile>:<hex>`).
+pub const HASH_PROFILE: &str = hash_profile!();
+
 pub(crate) const HASH_BYTES: usize = 32;
 
 /// The canonical bytes of `value`: its compact JSON, every object's keys in
@@ -18,25 +32,26 @@ pub(crate) fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>> {
 /// keeps one buffer.
 pub(crate) fn encode_into<T: Serialize>(out: &mut Vec<u8>, value: &T) -> Result<()> {
     out.clear();
-    serde_json::to_writer(out, value)?;
+    serde_json::to_writer(out, value)
+        .map_err(|err| Error::internal(format!("JSON error: {err}")))?;
     Ok(())
 }
 
-pub(crate) struct CanonicalHasher(blake3::Hasher);
+struct CanonicalHasher(blake3::Hasher);
 
 impl CanonicalHasher {
-    pub(crate) fn new(domain: &str) -> Self {
+    fn new(domain: &str) -> Self {
         let mut hasher = blake3::Hasher::new();
         hasher.update(b"mechcore.mcfr.canonical\0");
         feed(&mut hasher, domain.as_bytes());
         Self(hasher)
     }
 
-    pub(crate) fn update(&mut self, bytes: &[u8]) {
+    fn update(&mut self, bytes: &[u8]) {
         feed(&mut self.0, bytes);
     }
 
-    pub(crate) fn finalize(self) -> [u8; HASH_BYTES] {
+    fn finalize(self) -> [u8; HASH_BYTES] {
         *self.0.finalize().as_bytes()
     }
 }
@@ -49,11 +64,7 @@ fn feed(hasher: &mut blake3::Hasher, bytes: &[u8]) {
 /// One tick's hash: its number, then the canonical bytes of its state and of
 /// its events. The domain string names the definition by its profile.
 pub(crate) fn tick_hash(tick: u32, state: &[u8], events: &[u8]) -> [u8; HASH_BYTES] {
-    let mut hasher = CanonicalHasher::new(concat!(
-        "content-tick-0.",
-        crate::model::hash_profile!(),
-        ".0"
-    ));
+    let mut hasher = CanonicalHasher::new(concat!("content-tick-0.", hash_profile!(), ".0"));
     hasher.update(&tick.to_le_bytes());
     hasher.update(state);
     hasher.update(events);
@@ -61,22 +72,24 @@ pub(crate) fn tick_hash(tick: u32, state: &[u8], events: &[u8]) -> [u8; HASH_BYT
 }
 
 /// The whole fight's hash: entry count (`T(0)..=T(n)`), ordered tick hashes and native settlement.
-pub(crate) fn result_hash(tick_hashes: &[[u8; HASH_BYTES]], settlement: &[u8]) -> [u8; HASH_BYTES] {
-    let mut hasher = CanonicalHasher::new(concat!(
-        "content-result-0.",
-        crate::model::hash_profile!(),
-        ".0"
-    ));
-    let entry_count = u32::try_from(tick_hashes.len()).expect("tick hash count exceeds u32");
+pub(crate) fn result_hash(
+    tick_hashes: &[[u8; HASH_BYTES]],
+    settlement: &[u8],
+) -> Result<[u8; HASH_BYTES]> {
+    let mut hasher = CanonicalHasher::new(concat!("content-result-0.", hash_profile!(), ".0"));
+    let entry_count =
+        u32::try_from(tick_hashes.len()).map_err(|_| Error::invalid("tick count overflow"))?;
     hasher.update(&entry_count.to_le_bytes());
     for tick_hash in tick_hashes {
         hasher.update(tick_hash);
     }
     hasher.update(settlement);
-    hasher.finalize()
+    Ok(hasher.finalize())
 }
 
-pub(crate) fn hex(bytes: &[u8; HASH_BYTES]) -> String {
+/// Returns the canonical lowercase spelling of a digest.
+#[must_use]
+pub fn hex(bytes: &[u8; HASH_BYTES]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut output = String::with_capacity(HASH_BYTES * 2);
     for byte in bytes {
@@ -131,7 +144,7 @@ mod tests {
         assert_eq!(super::tick_hash(1, state, events), first);
         assert_eq!(super::tick_hash(2, state, events), second);
         assert_eq!(
-            super::result_hash(&[initial, first, second], settlement),
+            super::result_hash(&[initial, first, second], settlement).unwrap(),
             digest(&[
                 b"content-result-0.30.0",
                 &[3, 0, 0, 0],

@@ -4,32 +4,19 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
-[features]
-default = []
-archive = [
-    "dep:arrow-array",
-    "dep:arrow-buffer",
-    "dep:arrow-schema",
-    "dep:bytes",
-    "dep:parquet",
-    "dep:tempfile",
-    "dep:zip",
-]
-
 [dependencies]
-arrow-array = { workspace = true, optional = true }
-arrow-buffer = { workspace = true, optional = true }
-arrow-schema = { workspace = true, optional = true }
-blake3.workspace = true
-bytes = { version = "1", optional = true }
+arrow-array = { workspace = true }
+arrow-buffer = { workspace = true }
+arrow-schema = { workspace = true }
+bytes = { version = "1" }
 mechcore-document.workspace = true
 mechcore-frame.workspace = true
 mechcore-modpack.workspace = true
-parquet = { workspace = true, features = ["arrow", "zstd"], optional = true }
+parquet = { workspace = true, features = ["arrow", "zstd"] }
 serde.workspace = true
 serde_json.workspace = true
-tempfile = { workspace = true, optional = true }
-zip = { workspace = true, optional = true }
+tempfile = { workspace = true }
+zip = { workspace = true }
 
 [dev-dependencies]
 mechcore-frame = { workspace = true, features = ["schema"] }

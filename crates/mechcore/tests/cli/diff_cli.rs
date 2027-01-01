@@ -323,7 +323,11 @@ fn compare(left: &Path, right: &Path) -> std::process::Output {
 }
 
 fn compare_with(left: &Path, right: &Path, options: &[&str]) -> std::process::Output {
+    // These archives must be comparable without a profile, regardless of the host's active pack.
+    let store = tempfile::tempdir().unwrap();
     Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env_remove("MECHCORE_PROFILE")
+        .env("MECHCORE_PACK_HOME", store.path())
         .arg("diff")
         .arg(left)
         .arg(right)
@@ -560,12 +564,7 @@ fn settlement_only_diff_has_no_divergent_tick_and_selects_as_its_own_group() {
     assert_eq!(report["fields_equal"], true);
     assert_eq!(report["settlement"][0]["path"], "/teams/0/score");
     for (fields, code) in [("settlement.teams.score", 1), ("units", 0)] {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_mechcore"))
-            .args(["diff", "--fields", fields])
-            .arg(&left)
-            .arg(&right)
-            .output()
-            .unwrap();
+        let output = compare_with(&left, &right, &["--fields", fields]);
         assert_eq!(output.status.code(), Some(code));
     }
 }

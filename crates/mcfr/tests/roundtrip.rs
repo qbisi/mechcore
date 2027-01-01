@@ -1,5 +1,3 @@
-#![cfg(feature = "archive")]
-
 use std::{
     io::{Read, Write},
     path::Path,
@@ -513,40 +511,38 @@ fn hash_only_timeline_matches_published_mcfr_hashes() {
     let directory = tempfile::tempdir().unwrap();
     let final_state = state(75);
     let events = damage_events();
-    let mut hash_only = McfrWriter::hash_only(&context()).unwrap();
-    hash_only
-        .append_tick(initial_state_for(&final_state), &empty_events())
-        .unwrap();
-    hash_only.append_tick(final_state.clone(), &events).unwrap();
-    let hashes = hash_only
-        .finish(&test_settlement(), &Identities::default())
-        .unwrap();
-
+    let hashes = hash_tick(final_state.clone(), &events);
     let path = directory.path().join("fight.mcfr");
     let published = write_fight(&path, final_state, &events);
     assert_eq!(hashes, published);
 }
 
 #[test]
-fn producer_and_storage_do_not_change_the_result_hash() {
+fn producer_does_not_change_the_result_hash() {
     let directory = tempfile::tempdir().unwrap();
     let published = write_fight(
         &directory.path().join("fight.mcfr"),
         state(75),
         &damage_events(),
     );
-    let mut writer =
-        McfrWriter::in_memory_with(Producer::Simulator, ref_catalog(), &context(), &layout())
-            .unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let mut writer = McfrWriter::create_with(
+        temp.path().join("fight.mcfr"),
+        Producer::Simulator,
+        ref_catalog(),
+        &context(),
+        &layout(),
+    )
+    .unwrap();
     let tick1 = state(75);
     writer
         .append_tick(initial_state_for(&tick1), &empty_events())
         .unwrap();
     writer.append_tick(tick1, &damage_events()).unwrap();
-    let memory = writer
-        .finish_in_memory(test_settlement(), identities(&state(75)))
+    let simulated = writer
+        .finish(&test_settlement(), &identities(&state(75)))
         .unwrap();
-    assert_eq!(mechcore_mcfr::Recording::hashes(&memory), &published);
+    assert_eq!(simulated, published);
 }
 
 #[test]
@@ -582,7 +578,7 @@ fn inactive_carried_shield_controller_roundtrips_and_changes_the_hash() {
         let mut changed = snapshot.clone();
         mutate(changed.shields[0].controller.as_mut().unwrap());
         assert_ne!(
-            hash_tick(&context(), changed, &events).result_hash,
+            hash_tick(changed, &events).result_hash,
             baseline.result_hash
         );
     }
@@ -602,12 +598,7 @@ fn the_result_hash_is_golden() {
             unit.unit_type_id = 5;
         }
     }
-    let mut writer = McfrWriter::hash_only(&context()).unwrap();
-    writer.append_tick(initial, &empty_events()).unwrap();
-    writer.append_tick(snapshot, &damage_events()).unwrap();
-    let hashes = writer
-        .finish(&test_settlement(), &Identities::default())
-        .unwrap();
+    let hashes = hash_pair(initial, snapshot, &damage_events());
     assert_eq!(
         hashes.result_hash,
         "b62223353755e47dc776161aa1f88909b47e1d0802e305f4800e5982a917f80c"
@@ -622,7 +613,15 @@ fn tick_0_invariants_and_divergence_are_enforced() {
     let initial = initial_state_for(&base);
 
     // Non-empty E(0) fails closed.
-    let mut writer = McfrWriter::hash_only(&context()).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let mut writer = McfrWriter::create_with(
+        temp.path().join("validation.mcfr"),
+        Producer::Game,
+        ref_catalog(),
+        &context(),
+        &layout(),
+    )
+    .unwrap();
     assert!(
         writer
             .append_tick(initial.clone(), &damage_events())
@@ -632,35 +631,49 @@ fn tick_0_invariants_and_divergence_are_enforced() {
     // Non-empty rebirths at tick 0 fails closed.
     let mut with_rebirth = initial.clone();
     with_rebirth.rebirths.push(base.rebirths[0]);
-    let mut writer = McfrWriter::hash_only(&context()).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let mut writer = McfrWriter::create_with(
+        temp.path().join("validation.mcfr"),
+        Producer::Game,
+        ref_catalog(),
+        &context(),
+        &layout(),
+    )
+    .unwrap();
     assert!(writer.append_tick(with_rebirth, &empty_events()).is_err());
 
     // Missing deployed unit at tick 0 fails validation at finish.
     let mut missing_unit = initial.clone();
     missing_unit.live_units.pop();
-    let mut writer =
-        McfrWriter::in_memory_with(Producer::Game, ref_catalog(), &context(), &layout()).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let mut writer = McfrWriter::create_with(
+        temp.path().join("fight.mcfr"),
+        Producer::Game,
+        ref_catalog(),
+        &context(),
+        &layout(),
+    )
+    .unwrap();
     writer.append_tick(missing_unit, &empty_events()).unwrap();
     writer.append_tick(base.clone(), &damage_events()).unwrap();
-    assert!(
-        writer
-            .finish_in_memory(test_settlement(), ids.clone())
-            .is_err()
-    );
+    assert!(writer.finish(&test_settlement(), &ids).is_err());
 
     // Unordered deployed units at tick 0 fail validation at finish.
     let mut unsorted_pos = initial.clone();
     unsorted_pos.live_units[1].position.x = 500;
     unsorted_pos.live_units[2].position.x = 100;
-    let mut writer =
-        McfrWriter::in_memory_with(Producer::Game, ref_catalog(), &context(), &layout()).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let mut writer = McfrWriter::create_with(
+        temp.path().join("fight.mcfr"),
+        Producer::Game,
+        ref_catalog(),
+        &context(),
+        &layout(),
+    )
+    .unwrap();
     writer.append_tick(unsorted_pos, &empty_events()).unwrap();
     writer.append_tick(base.clone(), &damage_events()).unwrap();
-    assert!(
-        writer
-            .finish_in_memory(test_settlement(), ids.clone())
-            .is_err()
-    );
+    assert!(writer.finish(&test_settlement(), &ids).is_err());
 
     // first_divergence reports Some(0) when S(0) differs even if S(1) matches.
     let left_path = directory.path().join("left.mcfr");
@@ -741,7 +754,7 @@ fn invalid_rebirth_clocks_and_targets_are_rejected() {
 #[test]
 fn a_summon_without_a_live_row_needs_its_native_maximum() {
     use mechcore_document::{BattleSkillEntry, BattleSkillRelease, Position};
-    use mechcore_mcfr::{Recording, SkillIdentity, UnitDeathReason};
+    use mechcore_mcfr::{SkillIdentity, UnitDeathReason};
     let mut layout = layout();
     let name = "orbital_strike";
     layout
@@ -813,18 +826,25 @@ fn a_summon_without_a_live_row_needs_its_native_maximum() {
         ],
     };
     let finish = |manifest| {
-        let mut writer =
-            McfrWriter::in_memory_with(Producer::Game, ref_catalog(), &context(), &layout).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let mut writer = McfrWriter::create_with(
+            temp.path().join("fight.mcfr"),
+            Producer::Game,
+            ref_catalog(),
+            &context(),
+            &layout,
+        )
+        .unwrap();
         writer
             .append_tick(initial_state_for(&snapshot), &empty_events())
             .unwrap();
         writer.append_tick(snapshot.clone(), &events).unwrap();
-        writer.finish_in_memory(test_settlement(), manifest)
+        writer.finish(&test_settlement(), &manifest)
     };
     let valid = finish(ids.clone()).unwrap();
     let mut changed = ids.clone();
     changed.units.last_mut().unwrap().initial_max_life = Some(999);
-    assert_eq!(finish(changed).unwrap().hashes(), valid.hashes());
+    assert_eq!(finish(changed).unwrap(), valid);
     for invalid in [None, Some(0), Some(-1)] {
         let mut bad = ids.clone();
         bad.units.last_mut().unwrap().initial_max_life = invalid;
@@ -912,12 +932,12 @@ fn battle_skill_and_death_reasons_round_trip_in_their_own_namespaces() {
     assert_eq!(reader.identities(), &manifest);
     let mut changed = events.clone();
     changed.events[1].source = Some(ObjectRef::new(ObjectKind::Unit, 1));
-    let combat = hash_tick(&context(), snapshot.clone(), &changed);
+    let combat = hash_tick(snapshot.clone(), &changed);
     changed.events[1].payload = EventPayload::UnitDied {
         position,
         reason: UnitDeathReason::DominionCore,
     };
-    assert_ne!(combat, hash_tick(&context(), snapshot.clone(), &changed));
+    assert_ne!(combat, hash_tick(snapshot.clone(), &changed));
     for mutate in [
         |event: &mut EventPayload| {
             if let EventPayload::BattleSkillResolved { interrupted_by, .. } = event {
@@ -937,14 +957,7 @@ fn battle_skill_and_death_reasons_round_trip_in_their_own_namespaces() {
     ] {
         let mut changed = events.clone();
         mutate(&mut changed.events[0].payload);
-        let mut check = McfrWriter::hash_only(&context()).unwrap();
-        check
-            .append_tick(initial_state_for(&state(75)), &empty_events())
-            .unwrap();
-        check.append_tick(snapshot.clone(), &changed).unwrap();
-        let changed_hashes = check
-            .finish(&test_settlement(), &Identities::default())
-            .unwrap();
+        let changed_hashes = hash_pair(initial_state_for(&state(75)), snapshot.clone(), &changed);
         assert_ne!(hashes, changed_hashes);
     }
 }
@@ -953,7 +966,7 @@ fn battle_skill_and_death_reasons_round_trip_in_their_own_namespaces() {
 fn hash_reads_every_field_of_the_state_and_events() {
     let baseline_state = state(75);
     let baseline_events = damage_events();
-    let baseline = hash_tick(&context(), baseline_state.clone(), &baseline_events);
+    let baseline = hash_tick(baseline_state.clone(), &baseline_events);
 
     for mutate in [
         |state: &mut WorldSnapshot| state.live_units[0].position.x += 1,
@@ -987,7 +1000,7 @@ fn hash_reads_every_field_of_the_state_and_events() {
         mutate(&mut changed);
         assert_ne!(
             baseline.result_hash,
-            hash_tick(&context(), changed, &baseline_events).result_hash
+            hash_tick(changed, &baseline_events).result_hash
         );
     }
 
@@ -998,20 +1011,41 @@ fn hash_reads_every_field_of_the_state_and_events() {
     };
     assert_ne!(
         baseline.result_hash,
-        hash_tick(&context(), baseline_state.clone(), &changed_events).result_hash
+        hash_tick(baseline_state.clone(), &changed_events).result_hash
     );
 }
 
 /// The durable context is metadata beside the timeline, not a hash input.
 #[test]
 fn hash_does_not_read_the_durable_context() {
-    let baseline = hash_tick(&context(), state(75), &damage_events());
+    let write = |timing: &DurableContext| {
+        let temp = tempfile::tempdir().unwrap();
+        let mut writer = McfrWriter::create_with(
+            temp.path().join("timing.mcfr"),
+            Producer::Game,
+            ref_catalog(),
+            timing,
+            &layout(),
+        )
+        .unwrap();
+        let snapshot = state(75);
+        writer
+            .append_tick(initial_state_for(&snapshot), &empty_events())
+            .unwrap();
+        writer
+            .append_tick(snapshot.clone(), &damage_events())
+            .unwrap();
+        writer
+            .finish(&test_settlement(), &identities(&snapshot))
+            .unwrap()
+    };
+    let baseline = write(&context());
     let mut changed_context = context();
     changed_context.logic_step = Rational {
         numerator: 1,
         denominator: 20,
     };
-    let changed = hash_tick(&changed_context, state(75), &damage_events());
+    let changed = write(&changed_context);
     assert_eq!(baseline.result_hash, changed.result_hash);
 }
 
@@ -1025,9 +1059,9 @@ fn hash_preserves_native_event_order() {
         target: Some(ObjectRef::new(ObjectKind::Unit, 1)),
         payload: EventPayload::Healing { amount: 10 },
     });
-    let baseline = hash_tick(&context(), state(75), &ordered);
+    let baseline = hash_tick(state(75), &ordered);
     ordered.events.reverse();
-    let reversed = hash_tick(&context(), state(75), &ordered);
+    let reversed = hash_tick(state(75), &ordered);
     assert_ne!(baseline.result_hash, reversed.result_hash);
 }
 
@@ -1061,7 +1095,17 @@ fn embedded_layout_rejects_invalid_placements() {
     let mut bad = layout();
     bad.blue_mut().unwrap().units[0].position.x = -999;
     bad.blue_mut().unwrap().units[0].position.y = 20;
-    assert!(McfrWriter::in_memory_with(Producer::Game, ref_catalog(), &context(), &bad).is_err());
+    let temp = tempfile::tempdir().unwrap();
+    assert!(
+        McfrWriter::create_with(
+            temp.path().join("bad.mcfr"),
+            Producer::Game,
+            ref_catalog(),
+            &context(),
+            &bad
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -1109,7 +1153,7 @@ fn rebirths_are_ordered_before_hashing_and_storage() {
         writer
             .finish(&test_settlement(), &identities(&ordered))
             .unwrap(),
-        hash_tick(&context(), ordered.clone(), &damage_events())
+        hash_tick(ordered.clone(), &damage_events())
     );
     assert_eq!(
         McfrReader::open_with(path, ref_catalog())
@@ -1120,7 +1164,15 @@ fn rebirths_are_ordered_before_hashing_and_storage() {
     );
 
     for borrowed in [false, true] {
-        let mut writer = McfrWriter::hash_only(&context()).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let mut writer = McfrWriter::create_with(
+            temp.path().join("validation.mcfr"),
+            Producer::Game,
+            ref_catalog(),
+            &context(),
+            &layout(),
+        )
+        .unwrap();
         writer
             .append_canonical_tick_ref(&initial, &empty_events())
             .unwrap();
@@ -1144,7 +1196,15 @@ fn rebirths_are_ordered_before_hashing_and_storage() {
 #[test]
 fn rebirths_share_the_positive_unique_ids_of_live_units() {
     for unit_id in [0, 1, 3] {
-        let mut writer = McfrWriter::hash_only(&context()).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let mut writer = McfrWriter::create_with(
+            temp.path().join("validation.mcfr"),
+            Producer::Game,
+            ref_catalog(),
+            &context(),
+            &layout(),
+        )
+        .unwrap();
         writer
             .append_tick(initial_state_for(&state(100)), &empty_events())
             .unwrap();
@@ -1165,47 +1225,34 @@ fn rebirths_share_the_positive_unique_ids_of_live_units() {
 }
 
 #[test]
-fn invalid_events_permanently_stop_every_writer() {
+fn invalid_events_permanently_stop_the_writer() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("invalid-events.mcfr");
     let mut invalid = damage_events();
     invalid.events[0].target = None;
-    let mut memory =
-        McfrWriter::in_memory_with(Producer::Game, ref_catalog(), &context(), &layout()).unwrap();
     let mut file =
         McfrWriter::create_with(&path, Producer::Game, ref_catalog(), &context(), &layout())
             .unwrap();
-    let mut hash = McfrWriter::hash_only(&context()).unwrap();
-    for writer in [&mut memory, &mut file, &mut hash] {
+    let writer = &mut file;
+    writer
+        .append_tick(initial_state_for(&state(100)), &empty_events())
+        .unwrap();
+    writer.append_tick(state(100), &damage_events()).unwrap();
+    let error = writer
+        .append_canonical_tick_ref(&state(75), &invalid)
+        .unwrap_err();
+    assert!(error.to_string().contains("damage event requires target"));
+    assert!(
         writer
-            .append_tick(initial_state_for(&state(100)), &empty_events())
-            .unwrap();
-        writer.append_tick(state(100), &damage_events()).unwrap();
-        let error = writer
-            .append_canonical_tick_ref(&state(75), &invalid)
-            .unwrap_err();
-        assert!(error.to_string().contains("damage event requires target"));
-        assert!(
-            writer
-                .append_canonical_tick_ref(&state(75), &damage_events())
-                .is_err()
-        );
-        assert!(
-            writer
-                .append_canonical_tick(state(75), &damage_events())
-                .is_err()
-        );
-        assert!(writer.append_tick(state(75), &damage_events()).is_err());
-    }
-    assert!(
-        memory
-            .finish_in_memory(test_settlement(), identities(&state(75)))
+            .append_canonical_tick_ref(&state(75), &damage_events())
             .is_err()
     );
     assert!(
-        hash.finish(&test_settlement(), &identities(&state(75)))
+        writer
+            .append_canonical_tick(state(75), &damage_events())
             .is_err()
     );
+    assert!(writer.append_tick(state(75), &damage_events()).is_err());
     assert!(
         file.finish(&test_settlement(), &identities(&state(75)))
             .is_err()
@@ -1284,13 +1331,20 @@ fn sentry(projectile_id: u64) -> (Layout, WorldSnapshot, Identities, TransitionE
 fn missile_identity_requires_an_ownerless_release_and_a_spent_device() {
     let (layout, snapshot, ids, events) = sentry(1);
     let finish = |state, batch: &TransitionEvents, settlement, manifest| {
-        let mut writer =
-            McfrWriter::in_memory_with(Producer::Game, ref_catalog(), &context(), &layout).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let mut writer = McfrWriter::create_with(
+            temp.path().join("fight.mcfr"),
+            Producer::Game,
+            ref_catalog(),
+            &context(),
+            &layout,
+        )
+        .unwrap();
         writer
             .append_tick(initial_state_for(&state), &empty_events())
             .unwrap();
         writer.append_tick(state, batch).unwrap();
-        writer.finish_in_memory(settlement, manifest)
+        writer.finish(&settlement, &manifest)
     };
     finish(snapshot.clone(), &events, test_settlement(), ids.clone()).unwrap();
     let mut retained = test_settlement();
@@ -1720,15 +1774,18 @@ fn fleeting_parent_fire_igniting_surviving_fire_round_trips_and_lifecycle_errors
     bad_snapshot
         .terrains
         .insert(0, fire_state(1, QVec3 { x: 8, y: 0, z: 12 }, None));
-    let mut bad_writer =
-        McfrWriter::in_memory_with(Producer::Game, ref_catalog(), &context(), &layout()).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let mut bad_writer = McfrWriter::create_with(
+        temp.path().join("fight.mcfr"),
+        Producer::Game,
+        ref_catalog(),
+        &context(),
+        &layout(),
+    )
+    .unwrap();
     bad_writer.append_tick(initial, &empty_events()).unwrap();
     bad_writer.append_tick(bad_snapshot, &events).unwrap();
-    assert!(
-        bad_writer
-            .finish_in_memory(test_settlement(), manifest)
-            .is_err()
-    );
+    assert!(bad_writer.finish(&test_settlement(), &manifest).is_err());
 }
 
 #[test]
@@ -1852,14 +1909,21 @@ fn write_fight(
     writer.finish(&test_settlement(), &identities).unwrap()
 }
 
-fn hash_tick(context: &DurableContext, state: WorldSnapshot, events: &TransitionEvents) -> Hashes {
-    let mut writer = McfrWriter::hash_only(context).unwrap();
-    let initial = initial_state_for(&state);
-    writer.append_tick(initial, &empty_events()).unwrap();
-    writer.append_tick(state, events).unwrap();
-    writer
-        .finish(&test_settlement(), &Identities::default())
-        .unwrap()
+fn hash_tick(state: WorldSnapshot, events: &TransitionEvents) -> Hashes {
+    hash_pair(initial_state_for(&state), state, events)
+}
+
+fn hash_pair(
+    mut initial: WorldSnapshot,
+    mut state: WorldSnapshot,
+    events: &TransitionEvents,
+) -> Hashes {
+    initial.canonicalize();
+    state.canonicalize();
+    let mut hasher = mechcore_frame::hash::TrajectoryHasher::default();
+    hasher.append(0, &initial, &empty_events()).unwrap();
+    hasher.append(1, &state, events).unwrap();
+    hasher.finish(&test_settlement()).unwrap()
 }
 
 fn context() -> DurableContext {
@@ -2202,19 +2266,11 @@ fn production_clock_roundtrip_and_hash_witness() {
             .unwrap(),
         snapshot
     );
-    let original = hash_tick(
-        &context(),
-        snapshot.clone(),
-        &TransitionEvents { events: Vec::new() },
-    );
+    let original = hash_tick(snapshot.clone(), &TransitionEvents { events: Vec::new() });
     snapshot.live_units[0].production_lines[0].interval_time_counter += 1;
     assert_ne!(
         original,
-        hash_tick(
-            &context(),
-            snapshot.clone(),
-            &TransitionEvents { events: Vec::new() }
-        )
+        hash_tick(snapshot.clone(), &TransitionEvents { events: Vec::new() })
     );
     let duplicate = snapshot.live_units[0].production_lines[0].clone();
     snapshot.live_units[0].production_lines.push(duplicate);

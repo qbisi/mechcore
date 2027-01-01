@@ -11,6 +11,8 @@ This binary crate owns
   diffing, verification, and static cross-version migration (`format`, `diff`,
   `verify`, `migrate`),
 - document conversion and combat simulation (`convert`),
+- archive writing, comparison and reading through `mechcore-mcfr` with
+  `MechEngine::project_fight` for settlement (`recording`),
 - SQL querying over MCFR Parquet recordings via an embedded SQLite virtual
   table layer (`query`), and
 - headless bot evaluation, playback timelines, and 1v1 self-play orchestration
@@ -30,7 +32,7 @@ contracts.
 
 - **Facade-driven execution**: combat simulation, match policy, match
   migration, coverage, and pack validation/bundling route through
-  `mechcore-engine`, while pure format/diff helpers and MCFR querying use
+  `mechcore-engine`, while pure format/diff helpers and archive operations use
   `mechcore-document` and `mechcore-mcfr` directly without duplicating kernel
   logic in CLI handlers.
 - **Explicit runtime `ModPack` loading**: rule data is loaded at runtime from a

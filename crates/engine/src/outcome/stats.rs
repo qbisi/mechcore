@@ -1,40 +1,36 @@
-//! Shared Level 0 entity-level expanded `outcome` extraction for both
-//! on-disk/in-memory [`crate::Recording`] and streaming
-//! [`crate::SettlementEvidence`].
+//! Expanded entity statistics projected from settlement evidence.
 
 use std::collections::BTreeMap;
 
-use crate::ExpandedEvidence;
-use crate::{
-    BuildingKind, DamageStatistics, Identities, LiveUnitState, ObjectKind, ObjectRef, RecorderKind,
-    Settlement, ShieldOrigin, ShieldState, UnitOrigin, WorldSnapshot,
-};
 use mechcore_document::{
     BattleSkillEntry, CompiledRules, ConstructionOutcome, FightOutcome, InterceptorOutcome,
     InterceptorOutcomeStats, Layout, MissileOutcome, MissileOutcomeStats, MissileStatus,
     MissileTarget, OilOutcome, OutcomeSide, ShieldOutcome, ShieldOutcomeStats, ShieldSource,
     SummonOutcome, TowerName, TowerOutcome, UnitOutcome, UnitOutcomeStats, reactor_damage,
 };
-
-use crate::{
-    Error,
-    scene::{self, ContraptionRole, Side},
+use mechcore_frame::{
+    BuildingKind, DamageStatistics, ExpandedEvidence, Identities, LiveUnitState, ObjectKind,
+    ObjectRef, RecorderKind, Settlement, ShieldOrigin, ShieldState, UnitOrigin, WorldSnapshot,
 };
 
-pub(crate) type OilOutcomeMap = BTreeMap<usize, (bool, BTreeMap<u32, Vec<u32>>)>;
+use super::scene;
+use crate::{Error, Side};
+use mechcore_modpack::ContraptionKind;
+
+pub(super) type OilOutcomeMap = BTreeMap<usize, (bool, BTreeMap<u32, Vec<u32>>)>;
 
 #[derive(Clone, Copy)]
-pub(crate) struct ExpandedContext<'a> {
-    pub(crate) catalog: &'a CompiledRules,
-    pub(crate) identities: &'a Identities,
-    pub(crate) layout: &'a Layout,
-    pub(crate) formations: &'a BTreeMap<u64, (Side, i32)>,
-    pub(crate) opened: &'a WorldSnapshot,
-    pub(crate) ended: &'a WorldSnapshot,
-    pub(crate) shields: &'a BTreeMap<u64, ShieldState>,
-    pub(crate) settlement: &'a Settlement,
-    pub(crate) expanded: &'a ExpandedEvidence,
-    pub(crate) last: u32,
+pub(super) struct ExpandedContext<'a> {
+    pub(super) catalog: &'a CompiledRules,
+    pub(super) identities: &'a Identities,
+    pub(super) layout: &'a Layout,
+    pub(super) formations: &'a BTreeMap<u64, (Side, i32)>,
+    pub(super) opened: &'a WorldSnapshot,
+    pub(super) ended: &'a WorldSnapshot,
+    pub(super) shields: &'a BTreeMap<u64, ShieldState>,
+    pub(super) settlement: &'a Settlement,
+    pub(super) expanded: &'a ExpandedEvidence,
+    pub(super) last: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -83,11 +79,11 @@ const fn side_from_team(team: u32) -> Option<Side> {
 
 fn to_i32(value: i64, label: &str) -> Result<i32, Error> {
     i32::try_from(value)
-        .map_err(|_| Error::internal(format!("{label} value {value} exceeds i32 range")))
+        .map_err(|_| Error::failed(format!("{label} value {value} exceeds i32 range")))
 }
 
 /// Extracts dense, invariant-checked expanded `FightOutcome` from unified evidence.
-pub(crate) fn build_expanded_outcome(
+pub(super) fn build_expanded_outcome(
     ctx: &ExpandedContext<'_>,
     base_core_damage: [i32; 2],
     base_exp: [&[i32]; 2],
@@ -157,13 +153,13 @@ fn classify_units(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, UnitOwner>,
     let mut owners = BTreeMap::new();
     for u in &ctx.identities.units {
         let side = side_from_team(u.original_team_id)
-            .ok_or_else(|| Error::invalid("invalid original team"))?;
+            .ok_or_else(|| Error::refused("invalid original team"))?;
         let owner = match u.origin {
             UnitOrigin::Deployed { formation_id } => {
                 let &(s, index) = ctx
                     .formations
                     .get(&formation_id)
-                    .ok_or_else(|| Error::invalid(format!("unknown formation {formation_id}")))?;
+                    .ok_or_else(|| Error::refused(format!("unknown formation {formation_id}")))?;
                 UnitOwner::Initial(s, index)
             }
             UnitOrigin::Summon { skill_id } => {
@@ -172,7 +168,7 @@ fn classify_units(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, UnitOwner>,
                     .skills
                     .iter()
                     .find(|s| s.skill_id == skill_id)
-                    .ok_or_else(|| Error::invalid(format!("unknown skill {skill_id}")))?;
+                    .ok_or_else(|| Error::refused(format!("unknown skill {skill_id}")))?;
                 UnitOwner::Summon(side, skill.layout_ordinal as usize)
             }
             UnitOrigin::Produced { .. } => UnitOwner::Dynamic(side, u.unit_type_id),
@@ -189,7 +185,7 @@ fn classify_buildings(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, Buildin
         ctx.layout.map.as_deref(),
         slots.as_ref(),
     )
-    .map_err(Error::invalid)?;
+    .map_err(Error::refused)?;
     let opened_pos: BTreeMap<u64, (i64, i64)> = ctx
         .opened
         .buildings
@@ -199,20 +195,20 @@ fn classify_buildings(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, Buildin
     let mut owners = BTreeMap::new();
     for b in &ctx.identities.buildings {
         let side =
-            side_from_team(b.team_id).ok_or_else(|| Error::invalid("invalid building team"))?;
+            side_from_team(b.team_id).ok_or_else(|| Error::refused("invalid building team"))?;
         let owner = match b.kind {
             BuildingKind::Tower => {
                 let bid = b
                     .members
                     .first()
                     .copied()
-                    .ok_or_else(|| Error::invalid("empty tower building members"))?;
+                    .ok_or_else(|| Error::refused("empty tower building members"))?;
                 let (wx, wy) = opened_pos.get(&bid).copied().ok_or_else(|| {
-                    Error::invalid(format!("tower building {bid} missing from tick 0 snapshot"))
+                    Error::refused(format!("tower building {bid} missing from tick 0 snapshot"))
                 })?;
                 let tower_name = scene::tower_name_on_map(&map, side == Side::Red, wx, wy)
                     .ok_or_else(|| {
-                        Error::invalid(format!(
+                        Error::refused(format!(
                             "unknown tower {} at ({wx}, {wy}) on map {:?}",
                             b.name, map.map_slug
                         ))
@@ -317,7 +313,7 @@ fn summarize_members(
                     .find(|u| u.unit_id == uid)?
                     .initial_max_life
             })
-            .ok_or_else(|| Error::invalid(format!("missing max_hp for unit {uid}")))?;
+            .ok_or_else(|| Error::refused(format!("missing max_hp for unit {uid}")))?;
         stats.max_hp += i64::from(member_max);
 
         let reborn_on_orig = ctx.expanded.units_seen_reborn_on_orig.contains(&uid);
@@ -328,7 +324,7 @@ fn summarize_members(
                 .get(&uid)
                 .and_then(|ticks| ticks.first().copied())
                 .ok_or_else(|| {
-                    Error::internal(format!("reborn unit {uid} missing first death tick"))
+                    Error::failed(format!("reborn unit {uid} missing first death tick"))
                 })?;
             stats.rebirth_death_ticks.push(first_death);
         }
@@ -349,13 +345,13 @@ fn summarize_members(
                         reborn: u.rebirth_count > 0,
                         team_changed: false,
                     })
-                    .map_err(Error::internal)?;
+                    .map_err(Error::failed)?;
                 stats.score += s;
             }
             Some(u) => {
                 stats.alive_turned += 1;
                 let exit = last_exit_tick(ctx, uid, orig_team).ok_or_else(|| {
-                    Error::internal(format!("turned unit {uid} missing team-change tick"))
+                    Error::failed(format!("turned unit {uid} missing team-change tick"))
                 })?;
                 if reborn_on_orig {
                     stats.reborn_death_ticks.push(exit);
@@ -371,12 +367,12 @@ fn summarize_members(
                         reborn: u.rebirth_count > 0,
                         team_changed: true,
                     })
-                    .map_err(Error::internal)?;
+                    .map_err(Error::failed)?;
                 stats.turned_score += ts;
             }
             None => {
                 let exit = last_exit_tick(ctx, uid, orig_team).ok_or_else(|| {
-                    Error::internal(format!("dead unit {uid} missing exit/death tick"))
+                    Error::failed(format!("dead unit {uid} missing exit/death tick"))
                 })?;
                 if reborn_on_orig {
                     stats.reborn_death_ticks.push(exit);
@@ -419,7 +415,7 @@ fn build_draft_side(
         .iter()
         .map(|u| (u.unit_id, u))
         .collect();
-    let ended_buildings: BTreeMap<u64, &crate::BuildingState> = ctx
+    let ended_buildings: BTreeMap<u64, &mechcore_frame::BuildingState> = ctx
         .ended
         .buildings
         .iter()
@@ -501,7 +497,7 @@ fn build_units(
             .iter()
             .find_map(|(&fid, &(s, idx))| (s == side && idx == placement.index).then_some(fid))
             .ok_or_else(|| {
-                Error::internal(format!(
+                Error::failed(format!(
                     "{} unit {} missing formation mapping",
                     side.name(),
                     placement.index
@@ -558,7 +554,7 @@ fn build_summons(
         if ctx
             .catalog
             .summon_skill_info(skill_id)
-            .map_err(Error::internal)?
+            .map_err(Error::failed)?
             .is_none()
         {
             continue;
@@ -619,7 +615,7 @@ fn build_towers(
     ctx: &ExpandedContext<'_>,
     side: Side,
     building_owners: &BTreeMap<u64, BuildingOwner>,
-    ended_buildings: &BTreeMap<u64, &crate::BuildingState>,
+    ended_buildings: &BTreeMap<u64, &mechcore_frame::BuildingState>,
 ) -> Result<Vec<TowerOutcome>, Error> {
     let mut towers = Vec::with_capacity(2);
     for wanted_name in [TowerName::EnergyTower, TowerName::ResearchCenter] {
@@ -630,7 +626,7 @@ fn build_towers(
                     .then_some(bid)
             })
             .ok_or_else(|| {
-                Error::internal(format!("{} tower {:?} unmapped", side.name(), wanted_name))
+                Error::failed(format!("{} tower {:?} unmapped", side.name(), wanted_name))
             })?;
         let end_b = ended_buildings.get(&bid).copied();
         let alive = end_b.is_some();
@@ -638,7 +634,7 @@ fn build_towers(
         let max_hp = end_b
             .map(|b| b.life.maximum)
             .or_else(|| ctx.expanded.building_max_life.get(&bid).copied())
-            .ok_or_else(|| Error::internal(format!("missing max_hp for tower {bid}")))?;
+            .ok_or_else(|| Error::failed(format!("missing max_hp for tower {bid}")))?;
         let destroyed_tick = (!alive).then(|| {
             ctx.expanded
                 .building_destroyed_tick
@@ -662,7 +658,7 @@ fn build_constructions(
     side: Side,
     side_layout: &mechcore_document::Side,
     building_owners: &BTreeMap<u64, BuildingOwner>,
-    ended_buildings: &BTreeMap<u64, &crate::BuildingState>,
+    ended_buildings: &BTreeMap<u64, &mechcore_frame::BuildingState>,
 ) -> Result<Vec<ConstructionOutcome>, Error> {
     let team = team_of(side);
     let mut out = Vec::with_capacity(side_layout.constructions.len());
@@ -677,7 +673,7 @@ fn build_constructions(
             .collect();
         segment_ids.sort_unstable();
         let min_bid = *segment_ids.first().ok_or_else(|| {
-            Error::internal(format!(
+            Error::failed(format!(
                 "{} construction {} has no buildings",
                 side.name(),
                 con.index
@@ -699,7 +695,7 @@ fn build_constructions(
                     .get(&bid)
                     .copied()
                     .ok_or_else(|| {
-                        Error::internal(format!("missing max_hp for construction segment {bid}"))
+                        Error::failed(format!("missing max_hp for construction segment {bid}"))
                     })?;
                 max_hp += i64::from(seg_max);
                 destroyed_ticks.push(
@@ -731,11 +727,11 @@ fn build_constructions(
 
 fn summarize_shield_state(
     ctx: &ExpandedContext<'_>,
-    identity: &crate::ShieldIdentity,
+    identity: &mechcore_frame::ShieldIdentity,
 ) -> Result<(bool, i32, i32, Option<u32>), Error> {
     let id = identity.shield_id;
     if let Some(s) = ctx.ended.shields.iter().find(|s| s.shield_id == id) {
-        let retained = s.round_policy != crate::ShieldRoundPolicy::DestroyAtRoundEnd;
+        let retained = s.round_policy != mechcore_frame::ShieldRoundPolicy::DestroyAtRoundEnd;
         return Ok((retained, s.energy.current, s.energy.maximum, None));
     }
     let maximum = ctx
@@ -743,13 +739,13 @@ fn summarize_shield_state(
         .get(&id)
         .map(|s| s.energy.maximum)
         .or(identity.initial_max_energy)
-        .ok_or_else(|| Error::invalid(format!("missing energy maximum for shield {id}")))?;
+        .ok_or_else(|| Error::refused(format!("missing energy maximum for shield {id}")))?;
     let destroyed = ctx
         .expanded
         .shield_destroyed_tick
         .get(&id)
         .copied()
-        .ok_or_else(|| Error::invalid(format!("missing destruction of shield {id}")))?;
+        .ok_or_else(|| Error::refused(format!("missing destruction of shield {id}")))?;
     Ok((false, 0, maximum, Some(destroyed)))
 }
 
@@ -770,9 +766,11 @@ fn collect_contraption_shields(
 ) -> Result<Vec<ShieldOutcome>, Error> {
     let team = team_of(side);
     let mut out = Vec::new();
-    for contraption in side_layout.contraptions.iter().filter(|c| {
-        scene::contraption_role(ctx.catalog, &c.type_name) == Some(ContraptionRole::Shield)
-    }) {
+    for contraption in side_layout
+        .contraptions
+        .iter()
+        .filter(|c| ctx.catalog.contraption_kind(&c.type_name) == Some(ContraptionKind::Shield))
+    {
         let identity = ctx
             .identities
             .shields
@@ -785,7 +783,7 @@ fn collect_contraption_shields(
                         }
             })
             .ok_or_else(|| {
-                Error::invalid(format!("missing team {team} shield {}", contraption.index))
+                Error::refused(format!("missing team {team} shield {}", contraption.index))
             })?;
         let (retained, energy, max_energy, destroyed_tick) = summarize_shield_state(ctx, identity)?;
         out.push(ShieldOutcome {
@@ -815,7 +813,7 @@ fn collect_battle_skill_shields(
             continue;
         }
         let (retained, energy, max_energy, destroyed_tick) =
-            crate::outcome::skill_shield(ctx.identities, team, ordinal)
+            super::skill_shield(ctx.identities, team, ordinal)
                 .map(|s| summarize_shield_state(ctx, s))
                 .transpose()?
                 .unwrap_or((false, 0, 0, None));
@@ -840,12 +838,12 @@ fn build_interceptors(
     side: Side,
     side_layout: &mechcore_document::Side,
     building_owners: &BTreeMap<u64, BuildingOwner>,
-    ended_buildings: &BTreeMap<u64, &crate::BuildingState>,
+    ended_buildings: &BTreeMap<u64, &mechcore_frame::BuildingState>,
 ) -> Result<Vec<InterceptorOutcome>, Error> {
     let retained_list = &ctx.settlement.teams[side.seat()].retained_contraptions;
     let mut out = Vec::new();
     for c in side_layout.contraptions.iter().filter(|c| {
-        scene::contraption_role(ctx.catalog, &c.type_name) == Some(ContraptionRole::Interceptor)
+        ctx.catalog.contraption_kind(&c.type_name) == Some(ContraptionKind::Interceptor)
     }) {
         let bid = building_owners
             .iter()
@@ -854,7 +852,7 @@ fn build_interceptors(
                     .then_some(bid)
             })
             .ok_or_else(|| {
-                Error::internal(format!("{} interceptor {} unmapped", side.name(), c.index))
+                Error::failed(format!("{} interceptor {} unmapped", side.name(), c.index))
             })?;
         let end_b = ended_buildings.get(&bid).copied();
         let retained = retained_list.binary_search(&c.index).is_ok();
@@ -862,7 +860,7 @@ fn build_interceptors(
         let max_hp = end_b
             .map(|b| b.life.maximum)
             .or_else(|| ctx.expanded.building_max_life.get(&bid).copied())
-            .ok_or_else(|| Error::internal(format!("missing max_hp for interceptor {bid}")))?;
+            .ok_or_else(|| Error::failed(format!("missing max_hp for interceptor {bid}")))?;
         let destroyed_tick = (!retained).then(|| {
             ctx.expanded
                 .building_destroyed_tick
@@ -891,7 +889,7 @@ fn resolve_missile_target(
     building_owners: &BTreeMap<u64, BuildingOwner>,
     ended_units: &BTreeMap<u64, &LiveUnitState>,
 ) -> Result<MissileTarget, Error> {
-    let target = target.ok_or_else(|| Error::internal("triggered missile missing target"))?;
+    let target = target.ok_or_else(|| Error::failed("triggered missile missing target"))?;
     match target.kind {
         ObjectKind::Unit => match unit_owners.get(&target.id).copied() {
             Some(UnitOwner::Initial(s, idx)) if s == opp => Ok(MissileTarget::Unit(idx)),
@@ -901,7 +899,7 @@ fn resolve_missile_target(
                     .catalog
                     .any_unit_name_from_id(utype)
                     .ok_or_else(|| {
-                        Error::internal(format!("unknown unit_type_id {utype} for missile target"))
+                        Error::failed(format!("unknown unit_type_id {utype} for missile target"))
                     })?
                     .to_owned();
                 Ok(MissileTarget::Dynamic(name))
@@ -926,7 +924,7 @@ fn resolve_missile_target(
                             .map(|c| c.unit_type_id)
                     })
                     .ok_or_else(|| {
-                        Error::internal(format!(
+                        Error::failed(format!(
                             "missile target unit {} could not be resolved",
                             target.id
                         ))
@@ -935,7 +933,7 @@ fn resolve_missile_target(
                     .catalog
                     .any_unit_name_from_id(utype)
                     .ok_or_else(|| {
-                        Error::internal(format!("unknown unit_type_id {utype} for missile target"))
+                        Error::failed(format!("unknown unit_type_id {utype} for missile target"))
                     })?
                     .to_owned();
                 Ok(MissileTarget::Dynamic(name))
@@ -948,12 +946,12 @@ fn resolve_missile_target(
             Some(BuildingOwner::Interceptor(s, idx)) if s == opp => {
                 Ok(MissileTarget::Interceptor(idx))
             }
-            other => Err(Error::internal(format!(
+            other => Err(Error::failed(format!(
                 "missile target building {} resolved unexpectedly to {other:?}",
                 target.id
             ))),
         },
-        other => Err(Error::internal(format!(
+        other => Err(Error::failed(format!(
             "missile target has unsupported object kind {other:?}"
         ))),
     }
@@ -976,9 +974,11 @@ fn build_missiles(
 
     let mut out = Vec::new();
 
-    for c in side_layout.contraptions.iter().filter(|c| {
-        scene::contraption_role(ctx.catalog, &c.type_name) == Some(ContraptionRole::Missile)
-    }) {
+    for c in side_layout
+        .contraptions
+        .iter()
+        .filter(|c| ctx.catalog.contraption_kind(&c.type_name) == Some(ContraptionKind::Missile))
+    {
         let retained = retained_list.binary_search(&c.index).is_ok();
         if retained {
             out.push(MissileOutcome {
@@ -1007,7 +1007,7 @@ fn build_missiles(
                     .find(|e| e.projectile_id == m.projectile_id)
             })
             .ok_or_else(|| {
-                Error::invalid(format!(
+                Error::refused(format!(
                     "{} spent missile {} has no release event",
                     side.name(),
                     c.index
@@ -1106,7 +1106,7 @@ fn resolve_side_scores(
                     reborn: u.rebirth_count > 0,
                     team_changed: true,
                 })
-                .map_err(Error::internal)?;
+                .map_err(Error::failed)?;
         }
         (residual - turned_sum, turned_sum)
     };

@@ -19,7 +19,8 @@ use serde_json::Value;
 
 use crate::cli::{Args, Failure, Format, Outcome, ProfileSpec, Verdict};
 use crate::kind::{Conversion, Kind, KindExt};
-use mechcore_engine::{MechEngine, Parallelism, Record, SimulationOptions, SimulationResult};
+use crate::recording::SimulationResult;
+use mechcore_engine::{MechEngine, Parallelism, SimulationOptions};
 
 /// One conversion and the options explicitly supplied by its caller.
 pub(crate) struct Request {
@@ -189,11 +190,7 @@ fn convert(
         ),
         (Kind::Mcfr, Kind::Fight) => written(
             engine,
-            if request.expanded {
-                engine.recording_fight_expanded(&request.input)?
-            } else {
-                engine.recording_fight(&request.input)?
-            },
+            crate::recording::fight(engine, &request.input, request.expanded)?,
             output,
             request.expanded,
         ),
@@ -221,14 +218,16 @@ fn compute(
         if allow_generated_seed {
             options = options.allow_generated_seed();
         }
-        let simulate = |record: Record<'_>| engine.simulate_fight(layout, record, &options);
         let output = request.output.as_deref();
         if request.to == Kind::Mcfr {
-            recording(simulate, output)
+            recording(
+                |at| crate::recording::simulate_with(engine, layout, at, &options),
+                output,
+            )
         } else {
             written(
                 engine,
-                fought(engine, simulate, request.expanded)?,
+                engine.simulate_fight(layout, &options, request.expanded)?,
                 output,
                 request.expanded,
             )
@@ -274,7 +273,9 @@ fn projected(
             }
             Ok(projected.layout)
         }
-        Kind::Mcfr => Ok(engine.open_recording(&request.input)?.layout().clone()),
+        Kind::Mcfr => Ok(crate::recording::open(engine, &request.input)?
+            .layout()
+            .clone()),
         _ => unreachable!("only battle inputs have a layout projection"),
     }
 }
@@ -344,11 +345,10 @@ fn written_layout(
 /// one is written beside it and moved over it once the fight has run: a fight
 /// that is refused leaves the old file as it was.
 fn recording(
-    run: impl FnOnce(Record<'_>) -> mechcore_engine::Result<SimulationResult>,
+    run: impl FnOnce(Option<&Path>) -> mechcore_engine::Result<SimulationResult>,
     output: Option<&Path>,
 ) -> Result<Answer, Failure> {
-    let simulate =
-        |at: Option<&Path>| run(at.map_or(Record::Hash, Record::File)).map_err(Failure::from);
+    let simulate = |at: Option<&Path>| run(at).map_err(Failure::from);
     let Some(output) = output.filter(|output| output.exists()) else {
         return report(&simulate(output)?, None);
     };
@@ -369,33 +369,6 @@ fn recording(
     std::fs::rename(&staged, output).map_err(unwritable)?;
     result.output = Some(output.display().to_string());
     report(&result, None)
-}
-
-/// The fight document the simulator fights a layout into: `simulate` keeps
-/// the recording in memory, as it is told to, and the recording is read as
-/// `mcfr` to `fight` reads one on disk.
-///
-/// `verify` checks a fight document through this same path, so what it
-/// compares against is exactly what `convert --to fight` would write.
-///
-/// # Errors
-///
-/// Returns a refusal naming what the simulator does not fight, or what the
-/// recording does not answer.
-pub(crate) fn fought(
-    engine: &Arc<MechEngine>,
-    simulate: impl FnOnce(Record<'static>) -> mechcore_engine::Result<SimulationResult>,
-    expanded: bool,
-) -> Result<mechcore_document::Fight, Failure> {
-    let simulated = simulate(Record::Memory)?;
-    let recording = simulated
-        .recording
-        .ok_or_else(|| Failure::failed("the simulator kept no recording of the fight"))?;
-    if expanded {
-        Ok(engine.read_outcome_expanded(&recording)?.fight_expanded()?)
-    } else {
-        Ok(engine.read_outcome(&recording)?.fight()?)
-    }
 }
 
 /// A fight document on standard output, or written to `output` and reported.

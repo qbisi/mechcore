@@ -1,60 +1,11 @@
-//! Internal scene and catalog-role helpers shared by [`crate::outcome`],
-//! [`crate::outcome_stats`], and [`crate::validation`].
+//! Match frame identities and placement roles to the starting layout.
 
+use crate::{Error, Result, Side};
+use mechcore_document::{BattleSkillEntry, CompiledRules, Layout, Standing, TowerName};
+use mechcore_frame::Identities;
 use std::collections::BTreeMap;
 
-use mechcore_document::{
-    BattleSkillEntry, CompiledRules, Layout, Standing, TowerName, UnitPlacement,
-};
-use mechcore_modpack::ContraptionKind;
-
-use crate::{Error, Identities, Recording, Result, WorldSnapshot};
-
-/// The first tick a recording holds (`S(0)`), which is the combat-entry scene.
-pub(crate) const FIRST_TICK: u32 = 0;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum Side {
-    Blue,
-    Red,
-}
-
-impl Side {
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Blue => "blue",
-            Self::Red => "red",
-        }
-    }
-
-    pub(crate) const fn seat(self) -> usize {
-        match self {
-            Self::Blue => 0,
-            Self::Red => 1,
-        }
-    }
-}
-
-/// Typed contraption role resolved from the active pack's [`ContraptionKind`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ContraptionRole {
-    Shield,
-    Interceptor,
-    Missile,
-}
-
-pub(crate) fn contraption_role(
-    catalog: &CompiledRules,
-    type_name: &str,
-) -> Option<ContraptionRole> {
-    match catalog.contraption_kind(type_name)? {
-        ContraptionKind::Shield => Some(ContraptionRole::Shield),
-        ContraptionKind::Interceptor => Some(ContraptionRole::Interceptor),
-        ContraptionKind::Missile => Some(ContraptionRole::Missile),
-    }
-}
-
-pub(crate) fn tower_name_on_map(
+pub(super) fn tower_name_on_map(
     map: &mechcore_document::territory::Standard1v1Map,
     red: bool,
     world_x: i64,
@@ -67,62 +18,40 @@ pub(crate) fn tower_name_on_map(
     }
 }
 
-pub(crate) fn is_standing_shield_skill(catalog: &CompiledRules, type_name: &str) -> bool {
-    catalog.is_standing_shield_skill_name(type_name)
-}
-
-pub(crate) fn is_standing_oil_skill(catalog: &CompiledRules, type_name: &str) -> bool {
-    catalog.is_standing_oil_skill_name(type_name)
-}
-
-pub(crate) fn is_waypoint_skill(catalog: &CompiledRules, type_name: &str) -> bool {
-    catalog.is_waypoint_skill_name(type_name)
-}
-
-pub(crate) fn is_shield_battle_skill_entry(
+pub(super) fn is_shield_battle_skill_entry(
     catalog: &CompiledRules,
     entry: &BattleSkillEntry,
 ) -> bool {
     match entry {
         BattleSkillEntry::Standing(s) => matches!(s.standing, Standing::Shield { .. }),
-        BattleSkillEntry::Release(release) => is_standing_shield_skill(catalog, &release.type_name),
+        BattleSkillEntry::Release(release) => {
+            catalog.is_standing_shield_skill_name(&release.type_name)
+        }
     }
 }
 
-pub(crate) fn is_oil_release_entry(catalog: &CompiledRules, entry: &BattleSkillEntry) -> bool {
+pub(super) fn is_oil_release_entry(catalog: &CompiledRules, entry: &BattleSkillEntry) -> bool {
     matches!(
         entry,
-        BattleSkillEntry::Release(release) if is_standing_oil_skill(catalog, &release.type_name)
+        BattleSkillEntry::Release(release) if catalog.is_standing_oil_skill_name(&release.type_name)
     )
 }
 
-pub(crate) fn battle_skill_label(entry: &BattleSkillEntry) -> &str {
+pub(super) fn battle_skill_label(entry: &BattleSkillEntry) -> &str {
     match entry {
         BattleSkillEntry::Release(release) => &release.type_name,
         BattleSkillEntry::Standing(standing) => &standing.type_name,
     }
 }
 
-pub(crate) fn snapshot(reader: &dyn Recording, tick: u32) -> Result<WorldSnapshot> {
-    reader
-        .state(tick)
-        .map(std::borrow::Cow::into_owned)
-        .map_err(|error| Error::invalid(format!("recording has no tick {tick}: {error}")))
-}
-
-pub(crate) fn side_of(layout: &Layout, side: Side) -> Result<&mechcore_document::Side> {
+pub(super) fn side_of(layout: &Layout, side: Side) -> Result<&mechcore_document::Side> {
     match side {
-        Side::Blue => layout.blue().map_err(Error::invalid),
-        Side::Red => layout.red().map_err(Error::invalid),
+        Side::Blue => layout.blue().map_err(Error::refused),
+        Side::Red => layout.red().map_err(Error::refused),
     }
 }
 
-#[allow(dead_code)]
-pub(crate) fn units_of(layout: &Layout, side: Side) -> Result<&[UnitPlacement]> {
-    Ok(&side_of(layout, side)?.units)
-}
-
-pub(crate) fn formations(ids: &Identities) -> BTreeMap<u64, (Side, i32)> {
+pub(super) fn formations(ids: &Identities) -> BTreeMap<u64, (Side, i32)> {
     ids.formations
         .iter()
         .map(|f| {
@@ -147,6 +76,7 @@ mod tests {
 
     use super::*;
     use mechcore_document::BattleSkillRelease;
+    use mechcore_modpack::ContraptionKind;
 
     fn reference_catalog() -> Arc<CompiledRules> {
         mechcore_modpack::testing::sandbox_pack()
@@ -158,16 +88,16 @@ mod tests {
     fn roles_resolve_from_reference_pack_and_renamed_catalogs() {
         let catalog = reference_catalog();
         assert_eq!(
-            contraption_role(&catalog, "shield"),
-            Some(ContraptionRole::Shield)
+            catalog.contraption_kind("shield"),
+            Some(ContraptionKind::Shield)
         );
         assert_eq!(
-            contraption_role(&catalog, "interceptor"),
-            Some(ContraptionRole::Interceptor)
+            catalog.contraption_kind("interceptor"),
+            Some(ContraptionKind::Interceptor)
         );
         assert_eq!(
-            contraption_role(&catalog, "missile"),
-            Some(ContraptionRole::Missile)
+            catalog.contraption_kind("missile"),
+            Some(ContraptionKind::Missile)
         );
         let map = mechcore_document::territory::resolve_1v1_physical(&catalog, None, None).unwrap();
         assert_eq!(
@@ -188,9 +118,9 @@ mod tests {
         );
         assert!(catalog.is_tower_structure("energy_tower"));
         assert!(catalog.is_tower_structure("research_center"));
-        assert!(is_standing_shield_skill(&catalog, "shield_drop"));
-        assert!(is_standing_oil_skill(&catalog, "oil_drop"));
-        assert!(!is_waypoint_skill(&catalog, "oil_drop"));
+        assert!(catalog.is_standing_shield_skill_name("shield_drop"));
+        assert!(catalog.is_standing_oil_skill_name("oil_drop"));
+        assert!(!catalog.is_waypoint_skill_name("oil_drop"));
 
         // Clone and rename every slug to verify zero hardcoded string matching.
         let mut rules = (*catalog.rules).clone();
@@ -217,10 +147,10 @@ mod tests {
         let renamed = CompiledRules::from_rules(Arc::new(rules), None)
             .expect("renamed catalog should compile");
         assert_eq!(
-            contraption_role(&renamed, "aegis_dome"),
-            Some(ContraptionRole::Shield)
+            renamed.contraption_kind("aegis_dome"),
+            Some(ContraptionKind::Shield)
         );
-        assert_eq!(contraption_role(&renamed, "shield"), None);
+        assert_eq!(renamed.contraption_kind("shield"), None);
         assert!(renamed.is_tower_structure("left_spire"));
         assert!(renamed.is_tower_structure("right_spire"));
         assert!(!renamed.is_tower_structure("energy_tower"));
@@ -234,8 +164,8 @@ mod tests {
             tower_name_on_map(&renamed_map, false, 140, -170),
             Some(TowerName::ResearchCenter)
         );
-        assert!(is_standing_shield_skill(&renamed, "orbital_barrier"));
-        assert!(is_standing_oil_skill(&renamed, "tar_field"));
+        assert!(renamed.is_standing_shield_skill_name("orbital_barrier"));
+        assert!(renamed.is_standing_oil_skill_name("tar_field"));
         let oil_release = BattleSkillEntry::Release(BattleSkillRelease {
             type_name: "tar_field".into(),
             positions: Vec::new(),

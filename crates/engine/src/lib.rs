@@ -10,16 +10,16 @@
 //! - [`state`]: stateless deployment validation (`StateContext`), stateless
 //!   round progression (`StateContext::advance`), and round-by-round 1v1 match
 //!   progression (`MatchGame`);
-//! - [`simulate`] and [`outcome`]: cancellable battle simulation and fight
+//! - [`simulate`] and settlement projection: cancellable battle simulation and fight
 //!   settlement extraction;
 //! - [`timeline`]: HTML-free playback [`timeline::Timeline`] assembly from
-//!   recordings, layouts, fights, matches, and optional external replays.
+//!   layouts, fights and matches.
 
 pub mod coverage;
 pub mod document;
 pub mod engine;
 pub mod error;
-pub mod outcome;
+mod outcome;
 pub mod side;
 pub mod simulate;
 pub mod state;
@@ -41,8 +41,7 @@ pub use mechcore_simulation::SimulationCatalog;
 pub use mode::{StandardMode, rules};
 pub use side::Side;
 pub use simulate::{
-    ObservationOutput, ObservationPlan, Parallelism, Record, SimulationComparison,
-    SimulationOptions, SimulationResult,
+    ObservationOutput, ObservationPlan, Parallelism, SimulationOptions, StreamSimulationResult,
 };
 pub use state::{
     ActActions, ActResult, AdvanceOptions, AdvanceResult, MatchGame, MatchOptions, PreparedCombat,

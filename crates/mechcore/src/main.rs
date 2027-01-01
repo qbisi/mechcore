@@ -10,12 +10,11 @@ mod migrate;
 mod pack_cmd;
 mod pack_store;
 mod query;
+mod recording;
 mod rpc;
 mod side;
 mod solve;
 mod verify;
-
-pub(crate) use mechcore_engine::outcome;
 
 #[cfg(target_env = "musl")]
 #[global_allocator]

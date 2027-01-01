@@ -35,6 +35,8 @@ pub struct MissileEvidence {
 /// so offline `.mcfr` reading and streaming observation produce identical expanded outcomes.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ExpandedEvidence {
+    /// First observed state of each shield.
+    pub shields: BTreeMap<u64, ShieldState>,
     pub units_seen_live: BTreeSet<u64>,
     pub units_seen_reborn_on_orig: BTreeSet<u64>,
     pub unit_max_life: BTreeMap<u64, i32>,
@@ -55,9 +57,14 @@ impl ExpandedEvidence {
         tick: u32,
         state: &WorldSnapshot,
         events: &[Event],
-        identities: &Identities,
+        missiles: &[crate::MissileIdentity],
     ) {
-        self.record_events(tick, events, identities, std::convert::identity);
+        self.record_events(tick, events, missiles, std::convert::identity);
+        for shield in &state.shields {
+            self.shields
+                .entry(shield.shield_id)
+                .or_insert_with(|| shield.clone());
+        }
         for unit in &state.live_units {
             self.units_seen_live.insert(unit.unit_id);
             if unit.rebirth_count > 0 && unit.team_id == unit.original_team_id {
@@ -77,7 +84,7 @@ impl ExpandedEvidence {
         &mut self,
         tick: u32,
         events: &[Event],
-        identities: &Identities,
+        missiles: &[crate::MissileIdentity],
         recorded: impl Fn(ObjectRef) -> ObjectRef,
     ) {
         for event in events {
@@ -134,8 +141,7 @@ impl ExpandedEvidence {
                     // Same-tick removal leaves no position or projectile row.
                     // The manifest identifies the exact triggered contraption.
                     if let Some(projectile) = subject
-                        && identities
-                            .missiles
+                        && missiles
                             .binary_search_by_key(&projectile.id, |missile| missile.projectile_id)
                             .is_ok()
                     {
@@ -185,7 +191,7 @@ pub struct SettlementEvidence {
     pub identities: Identities,
     pub first: WorldSnapshot,
     pub last: WorldSnapshot,
-    pub shields: BTreeMap<u64, ShieldState>,
     pub settlement: Settlement,
-    pub expanded: ExpandedEvidence,
+    /// Absent when only compact settlement was requested.
+    pub expanded: Option<ExpandedEvidence>,
 }

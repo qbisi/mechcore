@@ -39,8 +39,8 @@
 | `mode` / `rules` / `coverage` | `StandardMode`、`mode::*`、`rules::*`、`coverage` | 通过 `mode` 重导出 `mechcore-mode` 的标准 1v1 对局策略。该 crate 仅依赖 `mechcore-modpack` 与 `mechcore-document` 两个工作区成员，负责经济、开局、增援、落点、单步/统一部署转移（`ShopPrice`、`BoardGeometry`、`SideDeployer`、终局判定）、状态投影与历史对局迁移；`coverage` 提供对局回放覆盖率诊断 |
 | `side` | `Side` | 1v1 双方阵营枚举（`Blue` / `Red`），统一席位索引与镜像部署标记 |
 | `state` | `StateContext`、`ActActions`、`RawActActions`、`ActResult`、`PreparedFight`、`PreparedCombat`、`AdvanceOptions`、`StatelessAdvance`、`MatchGame`、`MatchOptions`、`AdvanceResult` | 单回合无状态部署上下文（单边校验委托 `SideDeployer`，支持类型化与原始 JSON 动作步进/战前准备）、无状态跨回合战斗结算推进（`StateContext::advance` / `MechEngine::advance`）与整场对局开局发牌/推进 |
-| `simulate` | `ObservationOutput`、`ObservationPlan`、`SimulationOptions`、`SimulationResult`、`SimulationComparison`、`Parallelism`、`Record` | 全路径支持协作式取消（`&AtomicBool`）的战斗模拟选项与输出类型；模拟、录制比对与观测计划执行统一经由 `MechEngine` 门面调用 |
-| `outcome` | `Reading` | 委托 `mechcore-mcfr::outcome` 从 MCFR 录制或结算证据提取紧凑/展开态 `Fight` 战果并映射统一 `Error`（入口经由 `MechEngine` 门面调用） |
+| `simulate` | `ObservationOutput`、`ObservationPlan`、`SimulationOptions`、`StreamSimulationResult`、`Parallelism` | 可取消战斗模拟、帧流输出和观测计划 |
+| 战果投影 | `MechEngine::project_fight` | 将实时模拟或归档提供的 `SettlementEvidence` 投影为紧凑或展开态 `Fight` |
 | `timeline` | `Timeline`、`TimelineView`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`compute_round`、`compute_round_cancellable` | 将布局或可回放文档（`layout`、`fight`、`match`）的每回合战斗经由 `AnnotatedFrameSink` 直投为纯 `S(0)` `Timeline` v3 并支持视图裁剪（门面入口位于 `MechEngine`） |
 | `error` | `Error`、`ErrorKind`、`Result<T>` | 统一可判定错误分类、模拟器拒绝位置（`sites`）与结构化详情（`details`） |
 
@@ -63,11 +63,11 @@
   - `scope(f)`：在当前线程为 `mechcore-document` 的 serde 与辅助调用绑定该数据包的 RAII 作用域（Rayon 并行模拟工作线程一律显式传递 `&SimulationCatalog`，不依赖线程局部状态）。
 - **门面方法**：
   - 文档与投影：`parse_layout`、`parse_fight`、`fight_to_json`、`project_match`、`require_build`；
-  - 模拟与战果：`simulate_fight`、`fight_outcome`、`simulate_recording`、`compare_recording`（`archive`）、`simulate_observed`、`open_recording`（`archive`）、`recording_fight`（`archive`）、`recording_fight_expanded`（`archive`）、`read_outcome`、`read_outcome_expanded`、`observed_outcome`、`observed_outcome_expanded`；
+  - 模拟与战果包括 `simulate_settlement`、`simulate_into`、`simulate_annotated_into`、`simulate_fight`、`fight_outcome`、`project_fight`、`simulate_observed`、`observed_outcome` 和 `observed_outcome_expanded`。
   - 状态与对局：`state_context`、`state_context_from_json`、`state_context_from_yaml`、`advance`、`new_match`、`load_match_file`、`reopen_match`；
   - 时间轴：`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_layout`（`timeline::compute_round` 与 `timeline::compute_round_cancellable` 亦因 `RoundSpec` 内嵌 `Arc<SimulationCatalog>` 可直接按回合规格调用）。
 
-唯一的可选 Cargo feature `archive` 默认关闭。时间轴始终可用，单场模拟默认串行，宿主可在运行时选择 `Parallelism::Adaptive`。所有需要 `ModPack` 上下文的操作统一经由 `MechEngine` 实例访问，不保留依赖线程局部状态的顶层过渡自由函数。
+可选 Cargo feature `archive` 默认关闭，仅启用 ModPack 归档支持。两种配置均不依赖 `mechcore-mcfr`。时间轴始终可用，单场模拟默认串行，宿主可在运行时选择 `Parallelism::Adaptive`。所有需要 `ModPack` 上下文的操作统一经由 `MechEngine` 实例访问，不保留依赖线程局部状态的顶层过渡自由函数。
 
 ---
 
@@ -119,7 +119,7 @@
     - 要求输入 `state` 为未终局的回合开局态（`is_round_opening()`），传入已终局态或部署中间态按 `Refused` 拒绝；`options.seed == Some(0)` 按 `Usage` 拒绝；
     - 任一方认输时跳过战斗，立即返回 `next_state: None` 与终局 `result: Some(MatchResult)`；
     - 第 0 回合对双边执行开局预测转移并初始化第 1 回合增援检查点，返回第 1 回合 `StandaloneState`；
-    - 第 `round >= 1` 回合投影布局、执行战斗模拟（`options.capture_recording == true` 时在单次内存模拟中同时产出结算 `fight` 与回放用 `recording: Some(MemoryRecording)`）、执行回合结算并按 `state.effective_reinforce()` 发下回合增援牌面（开启增援时要求 `state.map_id` 存在且第 `round >= 1` 回合具备有效 `random_state`，否则按 `Refused` 拒绝）；
+    - 第 `round >= 1` 回合投影布局、执行战斗模拟、执行回合结算并按 `state.effective_reinforce()` 发下回合增援牌面（开启增援时要求 `state.map_id` 存在且第 `round >= 1` 回合具备有效 `random_state`，否则按 `Refused` 拒绝）；
     - 当回合触及 `max_round` 且双方核心均仍为正时，返回终局 `result` 与 `next_state: None`；发生核心归零击杀时，返回终局 `result` 并附带反映归零核血的 `round + 1` 终局 `next_state`。
 
 ### 2. 整场 1v1 对局推进（`MatchGame`）
@@ -129,12 +129,12 @@
 - `MechEngine::new_match(seed, map, options: MatchOptions) -> Result<MatchGame>`（底层 `MatchGame::new_match_with`）：按指定或随机正整数种子初始化地图、双边玩家独立随机种子、标准或全科技配置及第 0 回合先遣队发牌；`seed <= 0`、`max_round < 1`、`base_core <= 0` 或不支持的地图按 `Refused` 拒绝。
 - `MechEngine::load_match_file(path, round, max_round, base_core)` / `MechEngine::reopen_match(document, round, max_round, base_core)`（底层 `MatchGame::load_match_file_with` / `MatchGame::reopen_match_with`）：从既有对局文档的第 `round` 回合开局检查点续跑，清除该回合及之后的未结算动作与终局段；目标回合不存在、版本与当前加载 `ModPack` 不一致、参数越界、在非第 0 回合传入 `base_core` 或检查点已终局均按 `Refused` 拒绝。
 - `round()`、`over()`、`set_player_names([blue, red])`、`match_document()`、`canonical_yaml()`、`standalone_opening()`、`problem_json(ref_id)`：只读查询当前回合、终局判定与导出当回合不可变开局态或 `solve` 问题载荷。
-- `advance_round(answers: TurnActions, capture_recording: bool, cancel: &AtomicBool) -> Result<AdvanceResult>`：
+- `advance_round(answers: TurnActions, cancel: &AtomicBool) -> Result<AdvanceResult>`：
   - 将双方已校验决策写入当前回合；
-  - 若存在认输，写入终局 `MatchResult` 并返回 `fight: None, recording: None`；
+  - 若存在认输，写入终局 `MatchResult` 并返回 `fight: None`；
   - 第 0 回合执行开局预测转移并推进至第 1 回合开局态（含增援发牌与检查点更新）；
   - 第 `round >= 1` 回合执行战斗模拟、战果提取与回合结算（核心扣血、单位经验升级、留存装置/地形更新、下回合增援发牌或终局 `MatchResult`）；
-  - 当 `capture_recording == true` 时，战斗仅执行一次内存录制模拟，同时返回官方结算 `fight` 与可供回放投影的 `recording: Some(MemoryRecording)`；
+  - 战斗回合返回结算 `fight`，不保留逐帧历史。
   - 模拟被取消返回 `Cancelled`，模拟遇未建模机制或结算失败返回 `Failed`（保留底层 `sites`）。
 
 ---
@@ -143,15 +143,19 @@
 
 ### `simulate`（经由 `MechEngine` 门面调用）
 
-- `MechEngine::simulate_fight(layout: &Layout, record: Record<'_>, options: &SimulationOptions<'_>) -> Result<SimulationResult>`：按 `SimulationOptions`（`seed`、`parallelism`、`cancel`、`allow_generated_seed`）运行单回合模拟。
+- `simulate_settlement(layout, options, expanded)` 单次模拟同时返回时长、单位存活状态等运行摘要以及 `output` 中的 `(Hashes, SettlementEvidence)`。需要展开实体统计时传入 `true`。
+- `MechEngine::simulate_fight(layout: &Layout, options: &SimulationOptions<'_>, expanded: bool) -> Result<Fight>` 单遍消费注解帧流，保留首尾快照并计算轨迹哈希，按需累计展开统计。
 - `MechEngine::fight_outcome(layout: Layout, cancel: &AtomicBool) -> Result<Fight>`：运行完整战斗模拟并提取紧凑战果；保留模拟器拒绝 `sites` 与 `Cancelled` 状态。
-- `MechEngine::simulate_recording(layout: &Layout, seed: Option<i32>, parallelism: Parallelism, cancel: &AtomicBool) -> Result<(SimulationResult, MemoryRecording)>`：在内存中运行可取消的完整模拟并保留全部逐帧快照与事件录制。
-- `MechEngine::compare_recording(recording: &McfrReader, cancel: &AtomicBool) -> Result<SimulationComparison>`（`archive` feature）：复现录制内嵌布局并逐帧比对规范哈希与身份清单。
+- `simulate_into(layout, options, sink)` 和 `simulate_annotated_into(layout, options, sink)` 分别接收 `FrameSink` 与 `AnnotatedFrameSink`，返回 `StreamSimulationResult<S::Output>`。宿主可选择哈希、写档或自定义消费逻辑。
 - `MechEngine::simulate_observed(layout, is_tick_zero, plan, cancel, parallelism) -> Result<ObservationOutput>`：按 `ObservationPlan` 执行有界（含 `until: {"tick": 0}` 零帧 `S(0)` 边界）或完整模拟并填充请求的展开 `"outcome"` 投影；未建模拒绝附加 `details: {"status": "unresolved"}` 及 `sites`。
 
 ### `outcome`（经由 `MechEngine` 门面调用）
 
-委托 `mechcore-mcfr::outcome` 从磁盘 MCFR（`open_recording`、`recording_fight`、`recording_fight_expanded`，均受 `archive` feature 控制）、任意内存/磁盘 `Recording`（`read_outcome`、`read_outcome_expanded`，返回 `outcome::Reading`）或模拟器流式证据（`observed_outcome`、`observed_outcome_expanded`）提取规范紧凑或展开态 `Fight` 战果。录制缺少必需结算事实或版本与当前加载 `ModPack` 不一致时按 `Refused` 拒绝。
+引擎通过同一套投影逻辑将 `mechcore_frame::SettlementEvidence` 转为 `Fight`，按布局匹配实体身份，并使用结算中的最终编队经验和双方得分。
+
+- 实时模拟通过 `observed_outcome` 或 `observed_outcome_expanded` 提交布局、结算证据与终止帧号。结果来源为 `simulator`，不附带轨迹哈希。
+- `project_fight(layout, facts, trajectory, source, expanded)` 保留来源、终止帧号和轨迹哈希。紧凑战果仅需首尾快照、身份表和结算。展开战果还需要实体统计与护盾首次出现时的状态，缺少展开证据时按 `Refused` 拒绝。
+- CLI 使用 `McfrReader` 和 `settlement_evidence` 读取归档，再调用 `project_fight`。归档写入和逐帧比对由 CLI 组合帧消费者完成。
 
 ---
 

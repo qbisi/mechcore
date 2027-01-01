@@ -1,48 +1,43 @@
 use std::borrow::Cow;
 use std::ops::ControlFlow;
 use std::sync::Arc;
-#[cfg(feature = "archive")]
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 
 use mechcore_document::{CompiledRules, Layout};
-#[cfg(feature = "archive")]
 use tempfile::TempPath;
 
-#[cfg(feature = "archive")]
 use crate::parquet_storage::{self, StorageWriter};
 use crate::{
-    AbortReason, DurableContext, Error, FrameHeader, FrameSink, Hashes, Identities, IdentityDelta,
-    IdentityDeltaTracker, MemoryRecording, Meta, Producer, Result, Settlement, TickFrame,
-    TickHashes, TransitionEvents, WorldSnapshot, canonical, stream::finalize_hashes,
-    validate_tick_parts,
+    DurableContext, Error, FrameHeader, FrameSink, Hashes, Identities, IdentityDelta,
+    IdentityDeltaTracker, Meta, Producer, Result, Settlement, TickFrame, TickHashes,
+    TransitionEvents, WorldSnapshot,
 };
-use mechcore_frame::SinkState;
+use mechcore_frame::{
+    SinkState,
+    hash::{self, TrajectoryHasher},
+};
 
 /// A failed append invalidates the recording. No further tick or final result
 /// can be accepted after that failure.
 pub struct McfrWriter {
-    #[cfg(feature = "archive")]
-    target: Option<PathBuf>,
-    #[cfg(feature = "archive")]
-    temporary: Option<TempPath>,
-    #[cfg(feature = "archive")]
-    storage: Option<StorageWriter>,
-    producer: Option<Producer>,
-    catalog: Option<Arc<CompiledRules>>,
-    layout: Option<Layout>,
-    context: Option<DurableContext>,
-    /// Every tick appended, for a writer that keeps the timeline in memory.
-    memory: Option<Vec<(WorldSnapshot, TransitionEvents)>>,
-    tick_hashes: Vec<[u8; canonical::HASH_BYTES]>,
-    /// The canonical bytes of the tick last hashed, kept to reuse.
-    state_bytes: Vec<u8>,
-    event_bytes: Vec<u8>,
+    target: PathBuf,
+    catalog: Arc<CompiledRules>,
+    layout: Layout,
+    archive: Option<Archive>,
+    hasher: TrajectoryHasher,
     state: SinkState,
-    last_formations: Vec<crate::FormationState>,
     deltas: IdentityDeltaTracker,
+}
+
+/// Created together on start and dropped together on abort.
+struct Archive {
+    storage: StorageWriter,
+    temporary: TempPath,
+    producer: Producer,
+    context: DurableContext,
 }
 
 impl McfrWriter {
@@ -51,7 +46,6 @@ impl McfrWriter {
     /// No temporary files are created until [`FrameSink::on_start`] succeeds;
     /// aborting or dropping before [`FrameSink::on_finish`] never publishes
     /// `path`.
-    #[cfg(feature = "archive")]
     #[must_use]
     pub fn for_archive(
         path: impl AsRef<Path>,
@@ -59,19 +53,12 @@ impl McfrWriter {
         layout: Layout,
     ) -> Self {
         Self {
-            target: Some(path.as_ref().to_path_buf()),
-            temporary: None,
-            storage: None,
-            producer: None,
-            catalog: Some(catalog),
-            layout: Some(layout),
-            context: None,
-            memory: None,
-            tick_hashes: Vec::new(),
-            state_bytes: Vec::new(),
-            event_bytes: Vec::new(),
+            target: path.as_ref().to_path_buf(),
+            catalog,
+            layout,
+            archive: None,
+            hasher: TrajectoryHasher::default(),
             state: SinkState::Ready,
-            last_formations: Vec::new(),
             deltas: IdentityDeltaTracker::default(),
         }
     }
@@ -82,7 +69,6 @@ impl McfrWriter {
     ///
     /// Returns an error for invalid context, an existing target, or a Parquet initialization
     /// failure.
-    #[cfg(feature = "archive")]
     pub fn create_with(
         path: impl AsRef<Path>,
         producer: Producer,
@@ -108,7 +94,6 @@ impl McfrWriter {
     ///
     /// Returns an error for invalid context, an existing target, or a Parquet initialization
     /// failure.
-    #[cfg(feature = "archive")]
     pub fn create(
         path: impl AsRef<Path>,
         producer: Producer,
@@ -126,92 +111,6 @@ impl McfrWriter {
             ));
         }
         Self::create_with(path, producer, &catalog, context, layout)
-    }
-
-    /// Starts a canonical hash-only timeline without creating MCFR storage.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the durable context is invalid or cannot be encoded.
-    pub fn hash_only(context: &DurableContext) -> Result<Self> {
-        context.validate()?;
-        Ok(Self {
-            #[cfg(feature = "archive")]
-            target: None,
-            #[cfg(feature = "archive")]
-            temporary: None,
-            #[cfg(feature = "archive")]
-            storage: None,
-            producer: None,
-            catalog: None,
-            layout: None,
-            context: Some(context.clone()),
-            memory: None,
-            tick_hashes: Vec::new(),
-            state_bytes: Vec::new(),
-            event_bytes: Vec::new(),
-            state: SinkState::Streaming,
-            last_formations: Vec::new(),
-            deltas: IdentityDeltaTracker::default(),
-        })
-    }
-
-    /// Starts an in-memory timeline validated against an explicit [`CompiledRules`].
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for invalid context or layout.
-    pub fn in_memory_with(
-        producer: Producer,
-        catalog: &Arc<CompiledRules>,
-        context: &DurableContext,
-        layout: &Layout,
-    ) -> Result<Self> {
-        let layout = embedded_layout(catalog, context, layout)?;
-        Ok(Self {
-            #[cfg(feature = "archive")]
-            target: None,
-            #[cfg(feature = "archive")]
-            temporary: None,
-            #[cfg(feature = "archive")]
-            storage: None,
-            producer: Some(producer),
-            catalog: Some(Arc::clone(catalog)),
-            layout: Some(layout),
-            context: Some(context.clone()),
-            memory: Some(Vec::new()),
-            tick_hashes: Vec::new(),
-            state_bytes: Vec::new(),
-            event_bytes: Vec::new(),
-            state: SinkState::Streaming,
-            last_formations: Vec::new(),
-            deltas: IdentityDeltaTracker::default(),
-        })
-    }
-
-    /// Starts a timeline kept in memory: what `create` would write,
-    /// checked the same way, handed back by [`Self::finish_in_memory`] for a
-    /// reader that has no use for the file.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for invalid context or layout.
-    pub fn in_memory(
-        producer: Producer,
-        game_build: &str,
-        context: &DurableContext,
-        layout: &Layout,
-    ) -> Result<Self> {
-        let catalog = mechcore_document::active_rules().map_err(Error::invalid)?;
-        if game_build.trim().is_empty() {
-            return Err(Error::invalid("game_build must not be empty"));
-        }
-        if layout.game_build != game_build {
-            return Err(Error::invalid(
-                "layout game_build differs from the writer's build",
-            ));
-        }
-        Self::in_memory_with(producer, &catalog, context, layout)
     }
 
     fn ensure_writable(&self) -> Result<()> {
@@ -266,7 +165,7 @@ impl McfrWriter {
         state: WorldSnapshot,
         events: &TransitionEvents,
     ) -> Result<TickHashes> {
-        let next = self.next_tick()?;
+        let next = self.hasher.next_tick()?;
         self.record_canonical_tick(next, Cow::Owned(state), events)
     }
 
@@ -281,12 +180,8 @@ impl McfrWriter {
         state: &WorldSnapshot,
         events: &TransitionEvents,
     ) -> Result<TickHashes> {
-        let next = self.next_tick()?;
+        let next = self.hasher.next_tick()?;
         self.record_canonical_tick(next, Cow::Borrowed(state), events)
-    }
-
-    fn next_tick(&self) -> Result<u32> {
-        u32::try_from(self.tick_hashes.len()).map_err(|_| Error::invalid("tick count overflow"))
     }
 
     fn record_canonical_tick(
@@ -296,99 +191,16 @@ impl McfrWriter {
         events: &TransitionEvents,
     ) -> Result<TickHashes> {
         self.begin_append()?;
-        let expected = self.next_tick()?;
-        validate_tick_parts(tick, expected, state.as_ref(), events)?;
-        canonical::encode_into(&mut self.state_bytes, state.as_ref())?;
-        canonical::encode_into(&mut self.event_bytes, events)?;
-        let tick_hash = canonical::tick_hash(tick, &self.state_bytes, &self.event_bytes);
-        self.last_formations.clone_from(&state.formations);
-        #[cfg(feature = "archive")]
-        if let Some(storage) = &mut self.storage {
-            storage.append_tick(tick, state.into_owned(), events, tick_hash)?;
-        } else if let Some(memory) = &mut self.memory {
-            memory.push((state.into_owned(), events.clone()));
-        }
-        #[cfg(not(feature = "archive"))]
-        if let Some(memory) = &mut self.memory {
-            memory.push((state.into_owned(), events.clone()));
-        }
-        self.tick_hashes.push(tick_hash);
+        let tick_hash = self.hasher.append(tick, state.as_ref(), events)?;
+        self.archive
+            .as_mut()
+            .ok_or_else(|| Error::invalid("archive has not started"))?
+            .storage
+            .append_tick(tick, state.into_owned(), events, tick_hash)?;
         self.state = SinkState::Streaming;
         Ok(TickHashes {
-            tick_hash: canonical::hex(&tick_hash),
+            tick_hash: hash::hex(&tick_hash),
         })
-    }
-
-    fn final_hashes(&self, settlement: &Settlement) -> Result<Hashes> {
-        self.ensure_writable()?;
-        finalize_hashes(&self.tick_hashes, &self.last_formations, settlement)
-    }
-
-    /// Finalizes the timeline hash and hands back the timeline a writer made
-    /// by [`Self::in_memory`] kept.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for a writer that keeps no timeline, when no tick was
-    /// written, and after any append failure.
-    pub fn finish_in_memory(
-        mut self,
-        settlement: Settlement,
-        identities: Identities,
-    ) -> Result<MemoryRecording> {
-        let hashes = self.final_hashes(&settlement)?;
-        self.deltas.verify_subset_of(&identities)?;
-        let meta = self.meta(settlement, &hashes)?;
-        let layout = self
-            .layout
-            .take()
-            .ok_or_else(|| Error::invalid("writer layout is unavailable"))?;
-        let ticks = self
-            .memory
-            .take()
-            .ok_or_else(|| Error::invalid("this writer does not keep its timeline in memory"))?;
-        let catalog = self
-            .catalog
-            .take()
-            .ok_or_else(|| Error::invalid("writer catalog is unavailable"))?;
-        crate::validation::validate_identities(&identities, Some(&catalog), &layout, &meta)?;
-        let recording = MemoryRecording {
-            meta,
-            layout,
-            identities,
-            hashes,
-            ticks,
-        };
-        crate::validation::timeline(&recording.identities, &recording.meta, &recording.ticks)?;
-        Ok(recording)
-    }
-
-    fn meta(&self, settlement: Settlement, hashes: &Hashes) -> Result<Meta> {
-        let producer = self
-            .producer
-            .ok_or_else(|| Error::invalid("writer producer is unavailable"))?;
-        let layout = self
-            .layout
-            .as_ref()
-            .ok_or_else(|| Error::invalid("writer layout is unavailable"))?;
-        let context = self
-            .context
-            .as_ref()
-            .ok_or_else(|| Error::invalid("writer context is unavailable"))?;
-        let tick_count = self
-            .tick_hashes
-            .len()
-            .checked_sub(1)
-            .and_then(|count| u32::try_from(count).ok())
-            .ok_or_else(|| Error::invalid("an MCFR must contain T(0) and at least T(1)"))?;
-        Meta::new(
-            producer,
-            layout.game_build.clone(),
-            context,
-            settlement,
-            hashes,
-            tick_count,
-        )
     }
 
     /// Finalizes the timeline hash and atomically publishes the container.
@@ -397,55 +209,36 @@ impl McfrWriter {
     ///
     /// Returns an error when no tick was written, after any append failure, or if metadata
     /// finalization and atomic publication fail.
-    #[allow(unused_mut)]
-    pub fn finish(mut self, settlement: &Settlement, identities: &Identities) -> Result<Hashes> {
-        let hashes = self.final_hashes(settlement)?;
+    pub fn finish(self, settlement: &Settlement, identities: &Identities) -> Result<Hashes> {
+        self.ensure_writable()?;
+        let hashes = self.hasher.finish(settlement)?;
         self.deltas.verify_subset_of(identities)?;
-        if self.memory.is_some() {
+        let archive = self
+            .archive
+            .ok_or_else(|| Error::invalid("archive has not started"))?;
+        let meta = Meta::new(
+            archive.producer,
+            self.layout.game_build.clone(),
+            &archive.context,
+            settlement.clone(),
+            &hashes,
+            self.hasher.tick_count(),
+        )?;
+        let directory = archive
+            .storage
+            .finish(&self.catalog, &meta, &self.layout, identities)?;
+        parquet_storage::package_members(directory.path(), &archive.temporary)?;
+        if parquet_storage::StorageReader::verify_with(&archive.temporary, &self.catalog)? != hashes
+        {
             return Err(Error::invalid(
-                "an in-memory recording requires finish_in_memory",
+                "published MCFR hashes differ after structural verification",
             ));
         }
-        #[cfg(not(feature = "archive"))]
-        {
-            Ok(hashes)
-        }
-        #[cfg(feature = "archive")]
-        {
-            let Some(storage) = self.storage.take() else {
-                return Ok(hashes);
-            };
-            let meta = self.meta(settlement.clone(), &hashes)?;
-            let layout = self
-                .layout
-                .as_ref()
-                .ok_or_else(|| Error::invalid("writer layout is unavailable"))?;
-            let temporary = self
-                .temporary
-                .as_ref()
-                .ok_or_else(|| Error::invalid("writer temporary output is unavailable"))?;
-            let catalog = self
-                .catalog
-                .as_ref()
-                .ok_or_else(|| Error::invalid("writer catalog is unavailable"))?;
-            let directory = storage.finish(catalog, &meta, layout, identities)?;
-            parquet_storage::package_members(directory.path(), temporary)?;
-            if parquet_storage::StorageReader::verify_with(temporary, catalog)? != hashes {
-                return Err(Error::invalid(
-                    "published MCFR hashes differ after structural verification",
-                ));
-            }
-            self.temporary
-                .take()
-                .ok_or_else(|| Error::invalid("writer temporary output is unavailable"))?
-                .persist_noclobber(
-                    self.target
-                        .as_ref()
-                        .ok_or_else(|| Error::invalid("writer target is unavailable"))?,
-                )
-                .map_err(|error| Error::Io(error.error))?;
-            Ok(hashes)
-        }
+        archive
+            .temporary
+            .persist_noclobber(self.target)
+            .map_err(|error| Error::Io(error.error))?;
+        Ok(hashes)
     }
 }
 
@@ -461,42 +254,30 @@ impl FrameSink for McfrWriter {
         }
         self.state = SinkState::Poisoned;
         header.validate()?;
-        #[cfg(feature = "archive")]
-        if let Some(target) = self.target.as_ref() {
-            if target.exists() {
-                return Err(mechcore_frame::Error::invalid(format!(
-                    "refusing to overwrite existing MCFR {}",
-                    target.display()
-                )));
-            }
-            let catalog = self.catalog.as_ref().ok_or_else(|| {
-                mechcore_frame::Error::invalid("archive writer catalog is unavailable")
-            })?;
-            let raw_layout = self.layout.as_ref().ok_or_else(|| {
-                mechcore_frame::Error::invalid("archive writer layout is unavailable")
-            })?;
-            let layout = embedded_layout_for_header(catalog, header, raw_layout)
-                .map_err(Error::into_frame_error)?;
-            let parent = target.parent().unwrap_or_else(|| Path::new("."));
-            fs::create_dir_all(parent)
-                .map_err(|e| mechcore_frame::Error::internal(e.to_string()))?;
-            let temporary = tempfile::Builder::new()
-                .prefix(".mcfr-")
-                .suffix(".zip.part")
-                .tempfile_in(parent)
-                .map_err(|e| mechcore_frame::Error::internal(e.to_string()))?
-                .into_temp_path();
-            let storage = StorageWriter::create(parent).map_err(Error::into_frame_error)?;
-            self.temporary = Some(temporary);
-            self.storage = Some(storage);
-            self.producer = Some(header.producer);
-            self.layout = Some(layout);
-            self.context = Some(header.context.clone());
-            self.state = SinkState::Streaming;
-            return Ok(());
+        let target = &self.target;
+        if target.exists() {
+            return Err(mechcore_frame::Error::invalid(format!(
+                "refusing to overwrite existing MCFR {}",
+                target.display()
+            )));
         }
-        self.producer = Some(header.producer);
-        self.context = Some(header.context.clone());
+        self.layout = embedded_layout_for_header(&self.catalog, header, &self.layout)
+            .map_err(Error::into_frame_error)?;
+        let parent = target.parent().unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent).map_err(|e| mechcore_frame::Error::internal(e.to_string()))?;
+        let temporary = tempfile::Builder::new()
+            .prefix(".mcfr-")
+            .suffix(".zip.part")
+            .tempfile_in(parent)
+            .map_err(|e| mechcore_frame::Error::internal(e.to_string()))?
+            .into_temp_path();
+        let storage = StorageWriter::create(parent).map_err(Error::into_frame_error)?;
+        self.archive = Some(Archive {
+            temporary,
+            storage,
+            producer: header.producer,
+            context: header.context.clone(),
+        });
         self.state = SinkState::Streaming;
         Ok(())
     }
@@ -507,8 +288,7 @@ impl FrameSink for McfrWriter {
         delta: &IdentityDelta,
     ) -> mechcore_frame::Result<()> {
         self.begin_append().map_err(Error::into_frame_error)?;
-        let current = u32::try_from(self.tick_hashes.len().saturating_sub(1))
-            .map_err(|_| mechcore_frame::Error::invalid("tick count overflow"))?;
+        let current = self.hasher.tick_count();
         self.deltas.record(tick, current, delta)?;
         self.state = SinkState::Streaming;
         Ok(())
@@ -527,18 +307,6 @@ impl FrameSink for McfrWriter {
     ) -> mechcore_frame::Result<Hashes> {
         self.finish(settlement, identities)
             .map_err(Error::into_frame_error)
-    }
-
-    fn on_abort(mut self, _reason: AbortReason) {
-        self.state = SinkState::Poisoned;
-        #[cfg(feature = "archive")]
-        {
-            drop(self.storage.take());
-            drop(self.temporary.take());
-        }
-        self.memory = None;
-        self.tick_hashes.clear();
-        self.last_formations.clear();
     }
 }
 
