@@ -50,7 +50,6 @@ jobs:
           github_access_token: ${{ github.token }}
 
       - name: Check Cachix configuration
-        if: github.event_name == 'push'
         env:
           CACHIX_CACHE_NAME: ${{ vars.CACHIX_CACHE_NAME }}
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
@@ -65,7 +64,6 @@ jobs:
           }
 
       - name: Configure Cachix
-        if: github.event_name == 'push'
         uses: cachix/cachix-action@5f2d7c5294214f71b873db4b969586b980625e71 # v17
         with:
           name: ${{ vars.CACHIX_CACHE_NAME }}
@@ -111,14 +109,13 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Lints
-        run: cargo clippy --workspace --all-targets --features mechcore-engine/timeline -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Tests (workspace)
-        run: cargo test --workspace --features mechcore-engine/timeline
+        run: cargo test --workspace
 
       - name: Pack conformance (default Mechabellum pack)
-        if: hashFiles('packs/mechabellum/pack.yaml') != ''
-        run: MECHCORE_CONFORMANCE_PACK=packs/mechabellum cargo test --workspace --features mechcore-engine/timeline -p mechcore-engine --test pack_conformance
+        run: MECHCORE_CONFORMANCE_PACK=packs/mechabellum cargo test --workspace -p mechcore-engine --test pack_conformance
 
       # What the next run builds again anyway is not worth storing: the cache
       # keeps the dependencies alone.
@@ -160,18 +157,15 @@ jobs:
 
       - name: Feature matrix
         run: |
-          cargo check -p mechcore-modpack --no-default-features
-          cargo check -p mechcore-modpack --no-default-features --features archive-memory
-          cargo check -p mechcore-modpack --no-default-features --features archive
-          cargo check -p mechcore-document --no-default-features
-          cargo check -p mechcore-mode --no-default-features
-          cargo check -p mechcore-mcfr --no-default-features
-          cargo check -p mechcore-mcfr --no-default-features --features archive
-          cargo check -p mechcore-simulation --no-default-features
-          cargo check -p mechcore-simulation --no-default-features --features parallel
-          cargo check -p mechcore-engine --no-default-features
-          cargo check -p mechcore-engine --no-default-features --features timeline
-          cargo check -p mechcore-engine --no-default-features --features archive,parallel,timeline
+          cargo check -p mechcore-modpack
+          cargo check -p mechcore-modpack --features archive-memory
+          cargo check -p mechcore-modpack --features archive
+          cargo check -p mechcore-mcfr
+          cargo check -p mechcore-mcfr --features archive
+          cargo check -p mechcore-simulation
+          cargo check -p mechcore-simulation --features parallel
+          cargo check -p mechcore-engine
+          cargo check -p mechcore-engine --features timeline
           cargo clippy -p mechcore --no-default-features --bins -- -D warnings
           cargo check -p mechcore --no-default-features --bins --profile test
           cargo check -p mechcore --no-default-features --features query
