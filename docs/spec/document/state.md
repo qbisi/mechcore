@@ -17,7 +17,7 @@
 - [`pack.md`](../modpack/pack.md)：定义运行时加载的规则包（`ModPack`）、规则目录树（`rules/`）与兼容构建匹配；
 
 - [`match.md`](match.md)：定义整场对局 YAML 流、`kind: match` 头文件、回合间结算与端到端覆盖率校验；
-- [`action.md`](action.md)：定义 14 种决策、单步状态转移边界与净决策折叠规则；
+- [`action.md`](action.md)：定义 14 种决策、单步状态转移边界与连续同区移动消冗规则；
 - [`layout.md`](layout.md)：定义战斗引擎可见的棋盘投影 `layout` 及其规范形式。
 
 ---

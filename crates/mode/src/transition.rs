@@ -1058,8 +1058,7 @@ pub fn deployed(
     Ok(position)
 }
 
-/// Checks native prerequisites when accepting a new operation. Historical
-/// actions can still be evaluated by `step_placing` before normalization.
+/// Checks the prerequisites for a deployment operation.
 ///
 /// # Errors
 /// Refuses research without its formation type and repeated research.

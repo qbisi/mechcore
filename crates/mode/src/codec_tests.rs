@@ -687,7 +687,7 @@ fn standalone_states_problem_json_and_battle_skill_sub_effects_roundtrip() {
 }
 
 #[test]
-fn match_problem_json_normalizes_history_and_round_zero() {
+fn match_problem_json_preserves_positioned_purchase_and_round_zero() {
     let mode = mode();
     let pred = opening::predict(mode, 7, 1001).unwrap();
     let opened_side = SideState {
@@ -744,7 +744,7 @@ fn match_problem_json_normalizes_history_and_round_zero() {
                 actions: TurnActions {
                     blue: vec![Action::BuyUnit {
                         unit: 6,
-                        position: Some(Position { x: 0, y: -120 }),
+                        position: Some(Position { x: 5, y: -120 }),
                         rotated: false,
                     }],
                     red: vec![],
@@ -773,10 +773,9 @@ fn match_problem_json_normalizes_history_and_round_zero() {
 
     let p2 = match_problem_json(mode, &r#match, 2, None).unwrap();
     let h1_blue = p2["history"][1]["actions"]["blue"].as_array().unwrap();
-    assert_eq!(h1_blue.len(), 2);
+    assert_eq!(h1_blue.len(), 1);
     assert_eq!(h1_blue[0]["type"], "buy_unit");
-    assert!(h1_blue[0].get("position").is_none());
-    assert_eq!(h1_blue[1]["type"], "move_unit");
+    assert_eq!(h1_blue[0]["position"], json!({"x": 5, "y": -120}));
 }
 
 #[test]

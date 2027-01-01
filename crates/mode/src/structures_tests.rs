@@ -430,11 +430,11 @@ fn normalize_uses_map_seat_tower_pricing_economy_recruit_actions_and_multi_grant
     red_open.unlocked_units = vec![sniper];
     let red_actions = vec![Action::StrengthenTower { tower: 0 }];
     let normalized_red =
-        normalize::normalize_turn_side(&mode, &map, 1, &red_open, &red_actions, None, true)
+        normalize::normalize_turn_side(&mode, None, 1, &red_open, &red_actions, None, true)
             .unwrap();
     assert_eq!(normalized_red, red_actions);
 
-    // 2. Non-hardcoded recruitment actions + 2nd granted tactic release reconstruct cleanly.
+    // 2. Non-hardcoded recruitment actions + 2nd granted tactic release retain their order.
     let mut blue_open = fresh_side(600);
     blue_open.unlocked_units = vec![sniper];
     blue_open.units.push(StateUnit {
@@ -480,7 +480,8 @@ fn normalize_uses_map_seat_tower_pricing_economy_recruit_actions_and_multi_grant
         },
     ];
     let normalized_blue =
-        normalize::normalize_turn_side(&mode, &map, 1, &blue_open, &history, None, false).unwrap();
+        normalize::normalize_turn_side(&mode, None, 1, &blue_open, &history, None, false).unwrap();
+    assert_eq!(normalized_blue, history);
     let expected =
         transition::deployed_on_map(&mode, &map, &blue_open, &history, false, None).unwrap();
     let actual =

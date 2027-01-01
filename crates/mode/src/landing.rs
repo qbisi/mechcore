@@ -254,46 +254,23 @@ pub(crate) fn contraption_fits_on_map(
             .any(|other| other.region == region && other.rect.overlaps(rect))
 }
 
-/// Where a unit of `type_name` at `position` and `rotated` stands, in the
-/// side's own frame on `map` for `red`, for a caller to keep clear.
+/// Where a formation of `type_name` lands on `map` for `red` holding `state`.
 #[must_use]
-pub(crate) fn unit_rect_on_map(
-    rules: &CompiledRules,
-    map: &Standard1v1Map,
-    red: bool,
-    type_name: &str,
-    position: Position,
-    rotated: bool,
-) -> Option<Rect> {
-    let size = unit_size(rules, type_name, rotated, map.region_of(red, position))?;
-    Some(Rect::around(local(position), size))
-}
-
-/// The free grid position in `region` nearest its centre on `map`, for a unit
-/// of `type_name` facing as `rotated` says, overlapping nothing standing there
-/// but unit `ignore`, nor any of `avoid`; or nothing when the region has no
-/// room.
-#[must_use]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn free_spot_on_map(
+pub fn landing_on_map(
     rules: &CompiledRules,
     map: &Standard1v1Map,
     state: &SideState,
     type_name: &str,
-    rotated: bool,
-    region: Region,
     red: bool,
-    ignore: Option<i32>,
-    avoid: &[Rect],
 ) -> Option<Position> {
-    let size = unit_size(rules, type_name, rotated, region)?;
+    let region = Region::Main;
+    let size = unit_size(rules, type_name, false, region)?;
     let world = |rect: Rect| if red { rect.turned() } else { rect };
     let bound = world(bounds_in(map.side_territory(red), region));
     let taken: Vec<Rect> = occupants_on_map(rules, map, red, state)
         .into_iter()
-        .filter(|other| other.region == region && (ignore.is_none() || other.unit != ignore))
+        .filter(|other| other.region == region)
         .map(|other| other.rect)
-        .chain(avoid.iter().copied())
         .map(world)
         .collect();
 
@@ -338,28 +315,6 @@ pub(crate) fn free_spot_on_map(
         x: i32::try_from(local.0).ok()?,
         y: i32::try_from(local.1).ok()?,
     })
-}
-
-/// Where a formation of `type_name` lands on `map` for `red` holding `state`.
-#[must_use]
-pub fn landing_on_map(
-    rules: &CompiledRules,
-    map: &Standard1v1Map,
-    state: &SideState,
-    type_name: &str,
-    red: bool,
-) -> Option<Position> {
-    free_spot_on_map(
-        rules,
-        map,
-        state,
-        type_name,
-        false,
-        Region::Main,
-        red,
-        None,
-        &[],
-    )
 }
 
 /// The board's rule on `map` as the placement [`super::transition::step_placing`]
