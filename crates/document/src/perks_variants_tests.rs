@@ -27,7 +27,6 @@ fn sandbox_with_variants() -> (Arc<CompiledRules>, Arc<ModeReferenceTable>) {
             supply: 150,
             emp_immune: false,
             deferred: false,
-            init_order: None,
             effects: vec![Effect::StatModifiers(StatModifiersEffect {
                 attack_interval_rate: Some(ScalarOrByLevel::Scalar(-0.2)),
                 ..StatModifiersEffect::default()

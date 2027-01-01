@@ -638,7 +638,6 @@ fn join_group_rejects_deferred_and_locked_and_resolves_per_skill_members() {
             supply: 200,
             emp_immune: false,
             deferred: false,
-            init_order: None,
             effects: Vec::new(),
         },
     );

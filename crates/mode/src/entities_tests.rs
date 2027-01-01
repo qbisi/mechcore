@@ -41,7 +41,6 @@ fn sandbox_mode_with_variants() -> StandardMode {
             supply: 100,
             emp_immune: false,
             deferred: false,
-            init_order: None,
             effects: vec![Effect::DeploymentTrait {
                 trait_kind: DeploymentTraitKind::FreeRedeploy,
             }],

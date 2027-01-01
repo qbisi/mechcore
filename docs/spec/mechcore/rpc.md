@@ -255,7 +255,7 @@ mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... rpc [
   - `collect`（可选，默认 `{"outcome": "outcome"}`）：命名采集投影映射（见[有限战斗模拟](#有限战斗模拟until-与-collect)）。
 - **执行与投影语义**：
   - 若上下文为 `round: 0`，或双边合法动作中任一方包含 `concede`：不启动战斗模拟，直接返回 `{"tick": 0, "stop": "no_fight", "settled": false, "collect": {}}`；
-  - 若上下文可推进战斗：先应用双边 `actions` 并通过 `project(state)` 投影为规范战斗布局，再由模拟器执行至 `until` 条件满足或战斗结算；若投影触及 [layout.md](../document/layout.md#表达边界与未覆盖范围) 定义的 4 类顺序敏感初始化边界，结果额外包含 `warnings` 字符串数组；
+  - 若上下文可推进战斗：先应用双边 `actions` 并通过 `project(state)` 投影为规范战斗布局，再由模拟器执行至 `until` 条件满足或战斗结算；
   - 当 `until` 为 `{"tick": 0}` 时，在战前初始化完成边界（`S(0)`）停止并输出常规采集器（如 `"opening_deaths"`、`{"at_stop": ...}`、事件/聚合投影）；不进入第 `1` 帧战斗步进。
 - **Result**：
   ```json
@@ -273,7 +273,6 @@ mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... rpc [
   - `stop`：触发停止的条件描述（正常或超时结算时为 `"fight_end"`；`until` 提前命中时返回命中的子谓词，对 `any` 返回请求顺序下首个命中的分支；未开战时为 `"no_fight"`）；
   - `settled`：布尔值，表示战斗是否已到达终局结算；
   - `collect`：按请求键名返回对应采集值；提前停止时仅结算可用的字段（如 `"outcome"`、`"core_damage"`）不会出现在 `collect` 中；
-  - `warnings`（可选字符串数组）：存在顺序敏感投影告警时写出，无告警时省略。
 - **拒绝与错误**：
   - `until` / `collect` 结构非法（含传入未知或已移除预设如 `"preview"`）、`nth: 0`、对 `at_stop` 使用 `group_by: "object"` 或 `seed: 0`：返回 `-32602`（`usage`）；
   - `actions` 校验失败、投影布局编译校验失败或缺少可用 `seed`：返回 `-32001`（`refused`）；
@@ -357,7 +356,7 @@ mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... rpc [
   - `round`：本回合号；
   - `view`：实际应用的事件视图（`"playback"` 或 `"full"`）；
   - `seed` / `seed_source`（可选）：实际采用的随机种子及其来源（`"state"`、`"layout"`、`"external"`、`"generated"` 等）；
-  - `warnings`（可选字符串数组）：顺序敏感投影或时间轴构建告警，空时省略；
+  - `warnings`（可选字符串数组）：时间轴构建告警，空时省略；
   - `timeline`：完整 `mechcore.timeline` v3 对象（服务端经流式序列化直出，不构建中间 DOM）。
 - **拒绝与错误**：
   - 缺少 `params`、非法 `view`、`seed: 0`、多态 `context` 歧义、或 `context.layout` 携带 `actions`：返回 `-32602`（`usage`）；

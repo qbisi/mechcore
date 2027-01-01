@@ -498,15 +498,6 @@ fn verify_match(
                 .map_err(|failure| failure.reason().to_owned())
         })
     });
-    if let Some(fights) = &fights {
-        for round in &fights.rounds {
-            if let mechcore_engine::coverage::Fought::Warning { warnings, .. } = round {
-                for warning in warnings {
-                    eprintln!("warning: {warning}");
-                }
-            }
-        }
-    }
     let error = match &checked {
         Err(error) => Some(error.clone()),
         Ok(_) if matches!(projected, Some(Err(_))) => projected.clone().and_then(Result::err),
@@ -517,7 +508,7 @@ fn verify_match(
         Ok(_) => fights.as_ref().and_then(|fights| {
             use mechcore_engine::coverage::Fought;
             fights.first_stop().map(|stopped| match stopped {
-                Fought::Equal { .. } | Fought::Warning { .. } => {
+                Fought::Equal { .. } => {
                     unreachable!("a passing round does not stop a match")
                 }
                 Fought::NotProjected { round, reason } => {
@@ -682,8 +673,7 @@ fn execute(engine: &Arc<MechEngine>, job: Job) -> Result<Value, PairError> {
             }
             let layout = engine
                 .layout_from_document(kind, &bytes, None)
-                .map_err(|err| err.reason().to_owned())?
-                .layout;
+                .map_err(|err| err.reason().to_owned())?;
             crate::recording::simulate_with(
                 engine,
                 &layout,

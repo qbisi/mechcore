@@ -27,7 +27,7 @@ use super::landing::{
     GRID, Occupant, Rect, bounds_in, local, occupants_on_map, placement_on_map, unit_size,
 };
 use super::ledger::Purse;
-use super::project::{InitializationHistory, project_side_with_opening, record_legacy_pose};
+use super::project::{project_side_with_opening, record_legacy_pose};
 use super::transition;
 
 pub use super::transition::technology_price;
@@ -406,7 +406,6 @@ pub struct SideDeployer<'a> {
     opening_chosen: bool,
     conceded: bool,
     actions_taken: usize,
-    history: InitializationHistory,
 }
 
 impl<'a> SideDeployer<'a> {
@@ -426,7 +425,6 @@ impl<'a> SideDeployer<'a> {
             opening_chosen: false,
             conceded: false,
             actions_taken: 0,
-            history: InitializationHistory::default(),
         }
     }
 
@@ -525,19 +523,6 @@ impl<'a> SideDeployer<'a> {
         unit_shop_price(self.mode, &self.state, unit_id)
     }
 
-    /// Order-sensitivity warnings accumulated across the actions applied so far.
-    #[must_use]
-    pub fn warnings(&self) -> Vec<String> {
-        if self.round <= 0 {
-            return Vec::new();
-        }
-        self.history
-            .warnings_with(self.mode.rules.init_order(), &self.opened, &self.state)
-            .into_iter()
-            .map(|warning| format!("round {} {}: {warning}", self.round, self.side_name()))
-            .collect()
-    }
-
     /// Validates and applies one [`Action`] in place.
     ///
     /// On error, `self` is left completely unchanged.
@@ -578,10 +563,6 @@ impl<'a> SideDeployer<'a> {
             action,
         )
         .map_err(|err| err.to_string())?;
-        if self.round > 0 {
-            self.history
-                .record_with(self.mode.rules.init_order(), &self.state, &after, action);
-        }
         if matches!(action, Action::ChooseAdvanceTeam { .. }) {
             self.opening_chosen = true;
         }

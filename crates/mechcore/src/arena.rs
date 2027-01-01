@@ -161,7 +161,7 @@ async fn play_round(
             }
             SolveOutcome::Answered { raw_actions, .. } => {
                 match ctx.validate_raw_side_actions(side, &raw_actions) {
-                    Ok((actions, _, _)) => actions,
+                    Ok((actions, _)) => actions,
                     Err(err) => {
                         let failure = Failure::from(err);
                         if round == 0 {

@@ -27,7 +27,6 @@ pub struct PreparedSession {
     pub producer: &'static str,
     pub single_round: bool,
     pub specs: Vec<RoundSpec>,
-    pub warnings: Vec<String>,
 }
 
 /// One playable round inside a [`PreparedSession`].
@@ -161,7 +160,6 @@ fn prepare_layout_session(
             seed_source_override: None,
             allow_generated_seed: true,
         }],
-        warnings: Vec::new(),
     })
 }
 
@@ -194,7 +192,6 @@ fn prepare_fight_session(
             seed_source_override: None,
             allow_generated_seed: false,
         }],
-        warnings: Vec::new(),
     })
 }
 
@@ -217,7 +214,6 @@ fn prepare_match_session(
     }
 
     let mut specs = Vec::new();
-    let mut warnings = Vec::new();
     let mut matched_unplayable_round = false;
 
     for (turn_index, turn) in stated.turns.iter().enumerate() {
@@ -244,7 +240,6 @@ fn prepare_match_session(
             stated.seed,
         )
         .map_err(Error::refused)?;
-        warnings.extend(deployment.warnings.iter().cloned());
 
         if round_filter.is_some_and(|target| target != turn.round) {
             continue;
@@ -281,7 +276,6 @@ fn prepare_match_session(
         producer: "simulator",
         single_round: round_filter.is_some(),
         specs,
-        warnings,
     })
 }
 

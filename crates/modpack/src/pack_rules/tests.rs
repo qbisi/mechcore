@@ -881,7 +881,6 @@ fn production_source_ids_avoid_cross_source_collisions_and_reject_pinned_conflic
             supply: 200,
             emp_immune: false,
             deferred: false,
-            init_order: None,
             effects: vec![prod_effect.clone()],
         },
     );
@@ -985,7 +984,6 @@ fn production_rebirth_schema_cleanup_and_unit_max_level_bounds() {
                 supply: 100,
                 emp_immune: false,
                 deferred: false,
-                init_order: None,
                 effects: vec![
                     crate::testing::decode_rule(&format!(
                         r#"{{"type":"production","trigger":"periodic","spec":{{"unit":"trooper","level":{level_json},"max_batch":1,"max_alive":1,"per_time":1,"appear":"immediate","interval":1}}}}"#
@@ -1012,7 +1010,6 @@ fn production_rebirth_schema_cleanup_and_unit_max_level_bounds() {
             supply: 100,
             emp_immune: false,
             deferred: false,
-            init_order: None,
             effects: vec![
                 crate::testing::decode_rule(
                     r#"{"type":"production","trigger":"on_death","unit":"trooper","count":2,"level":3}"#,

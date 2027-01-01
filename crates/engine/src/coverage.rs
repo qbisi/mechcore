@@ -558,17 +558,29 @@ mod pure_tests {
     use super::*;
 
     #[test]
-    fn a_warning_passes_but_does_not_hide_a_later_failure() {
+    fn only_equal_rounds_pass_verification() {
         let mut fights = Fights {
-            rounds: vec![Fought::Warning {
-                round: 5,
-                warnings: vec!["comparison skipped".into()],
-            }],
+            rounds: vec![Fought::Equal { round: 5 }],
         };
         assert!(fights.complete());
         assert!(fights.first_stop().is_none());
+        fights.rounds.push(fight_comparison(
+            6,
+            vec![Difference {
+                round: 6,
+                side: "blue",
+                path: "reactor_core".into(),
+                predicted: Some("3000".into()),
+                recorded: Some("2900".into()),
+            }],
+        ));
+        assert!(!fights.complete());
+        assert!(matches!(
+            fights.first_stop(),
+            Some(Fought::Differs { round: 6, .. })
+        ));
         fights.rounds.push(Fought::Unsupported {
-            round: 6,
+            round: 7,
             reason: "unimplemented".into(),
         });
         assert!(!fights.complete());
@@ -703,8 +715,6 @@ pub struct Fights {
 pub enum Fought {
     /// The fight decided what the match says.
     Equal { round: i32 },
-    /// History cannot be represented by a layout; only fight comparison is skipped.
-    Warning { round: i32, warnings: Vec<String> },
     /// The round's deployment does not project onto a layout.
     NotProjected { round: i32, reason: String },
     /// The simulator refuses the round's layout.
@@ -723,7 +733,6 @@ impl Fought {
     pub const fn round(&self) -> i32 {
         match self {
             Self::Equal { round }
-            | Self::Warning { round, .. }
             | Self::NotProjected { round, .. }
             | Self::Unsupported { round, .. }
             | Self::Differs { round, .. } => *round,
@@ -732,18 +741,18 @@ impl Fought {
 
     #[must_use]
     pub const fn passes(&self) -> bool {
-        matches!(self, Self::Equal { .. } | Self::Warning { .. })
+        matches!(self, Self::Equal { .. })
     }
 }
 
 impl Fights {
-    /// Whether every round agrees or explicitly warns that comparison was skipped.
+    /// Whether every round agrees.
     #[must_use]
     pub fn complete(&self) -> bool {
         self.rounds.iter().all(Fought::passes)
     }
 
-    /// The first failed round, ignoring explicit comparison warnings.
+    /// The first failed round.
     #[must_use]
     pub fn first_stop(&self) -> Option<&Fought> {
         self.rounds.iter().find(|round| !round.passes())
@@ -801,15 +810,6 @@ pub fn fights(
                 continue;
             }
         };
-        if !deployment.warnings.is_empty() {
-            found.rounds.push(Fought::Warning {
-                round: turn.round,
-                warnings: deployment.warnings.into_iter()
-                    .map(|warning| format!("{warning} Fight outcome comparison skipped for this round; other verification checks continue."))
-                    .collect(),
-            });
-            continue;
-        }
         let position = deployment.state;
         let layout = deployment.layout;
         let fought = match fight(&layout) {

@@ -18,9 +18,8 @@ use mechcore_modpack::CompiledRules;
 use crate::names::ModeReferenceTable;
 
 pub use mechcore_modpack::compiled::{
-    CompiledSideModifier, ConstructionCatalogEntry, ContraptionCatalogEntry, InitOrderMetadata,
-    InitOrderTech, LandedExtraWeaponPair, TowerCardCatalog, TowerCardChoiceEntry, UnitCatalogEntry,
-    UnitTimelineProfile,
+    CompiledSideModifier, ConstructionCatalogEntry, ContraptionCatalogEntry, TowerCardCatalog,
+    TowerCardChoiceEntry, UnitCatalogEntry, UnitTimelineProfile,
 };
 pub use mechcore_modpack::tactics::{OilTacticSpec, SkillPresentation, SkillPresentationGeometry};
 
@@ -1069,11 +1068,6 @@ mod tests {
         assert_eq!(rules.research_limit(29), 6);
         assert_eq!(rules.research_limit(2002), 6);
         assert_eq!(rules.research_limit(2), 4);
-        assert_eq!(rules.init_order().cloak_techs.len(), 1);
-        assert_eq!(rules.init_order().ground_to_air_techs.len(), 1);
-        assert_eq!(rules.init_order().terrain_clear_techs.len(), 1);
-        assert_eq!(rules.init_order().landed_extra_weapon_pairs.len(), 1);
-        assert_eq!(rules.init_order().air_officers.len(), 1);
         assert!(!rules.emp_buff_ids().is_empty());
         assert!(rules.missile_contraption_slug().is_some());
         let mut expected = Vec::new();

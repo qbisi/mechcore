@@ -17,12 +17,11 @@ use crate::pack::{ModPack, compute_fingerprint};
 use crate::pack_rules::{
     AliasesCatalog, BattleSkillMapRuleSpec, BattleSkillShapeSpec, ContraptionKind, ModeResolvedIds,
     ModeSlugInventory, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds,
-    SemanticBindings, SideModifierOrigin, StructureSpec, TacticEffectSpec, TechInitOrder,
-    TerrainKind, UnitDomain, decimal_to_q32_trunc, derive_semantic_bindings, format_variant_ref,
-    int_to_q32,
+    SemanticBindings, SideModifierOrigin, StructureSpec, TacticEffectSpec, TerrainKind, UnitDomain,
+    decimal_to_q32_trunc, derive_semantic_bindings, format_variant_ref, int_to_q32,
 };
 use crate::reactor_damage::{ReactorDamageTable, Survivor};
-use crate::skills::{ResolvedSkillSlot, SkillSlotRole, SlotUnlock, resolve_unit_skill_slots};
+use crate::skills::{ResolvedSkillSlot, resolve_unit_skill_slots};
 use crate::tactics::{
     BattleSkillMapRule, BattleSkillShape, BattleSkillSpec, EquipmentTargetRow, OilTacticSpec,
     SkillEffectsTable, SkillPresentation, SkillPresentationGeometry, SummonSkillInfo,
@@ -69,48 +68,6 @@ pub struct ContraptionCatalogEntry {
     pub kind: ContraptionKind,
     pub footprint: Option<(i64, i64)>,
     pub shield_radius: Option<i64>,
-}
-
-/// One technology and owning unit whose activation order relative to flank
-/// deployment affects runtime initialization.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InitOrderTech {
-    pub tech_id: i32,
-    pub tech_name: String,
-    pub unit_slug: String,
-    pub unit_label: String,
-}
-
-/// An air-to-ground domain-switching technology paired with an extra-weapon
-/// technology on the same air unit.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LandedExtraWeaponPair {
-    pub land_tech_id: i32,
-    pub land_tech_name: String,
-    pub extra_weapon_tech_id: i32,
-    pub extra_weapon_tech_name: String,
-    pub unit_slug: String,
-    pub unit_label: String,
-}
-
-/// Generic initialization-order sensitivity metadata derived from catalog
-/// unit, technology, and officer effect fields.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct InitOrderMetadata {
-    /// Cloak technologies whose activation order relative to flank deployment
-    /// affects travelling formations.
-    pub cloak_techs: Vec<InitOrderTech>,
-    /// Ground-to-air domain-switching technologies whose travelling life
-    /// corrections depend on research order when paired with air officers.
-    pub ground_to_air_techs: Vec<InitOrderTech>,
-    /// Terrain-clearing technologies whose activation order relative to flank
-    /// deployment affects travelling formations.
-    pub terrain_clear_techs: Vec<InitOrderTech>,
-    /// Air-to-ground + extra-weapon technology pairs on the same air unit
-    /// whose research order interacts with air-unit officers.
-    pub landed_extra_weapon_pairs: Vec<LandedExtraWeaponPair>,
-    /// Officers whose combat effect targets air units (`mech_type == 1`).
-    pub air_officers: Vec<(i32, String)>,
 }
 
 /// One choice in the top HUD Energy Tower or Research Center card list.
@@ -300,7 +257,6 @@ pub struct CompiledRules {
     pub skill_effects: SkillEffectsTable,
     pub equipment_targets: Vec<EquipmentTargetRow>,
     pub unit_categories: BTreeMap<String, UnitRow>,
-    pub init_order: InitOrderMetadata,
     blueprint_successors: Vec<(i32, i32)>,
     emp_buff_ids: BTreeSet<u32>,
     unit_timeline_profiles: BTreeMap<String, UnitTimelineProfile>,
@@ -627,7 +583,6 @@ impl CompiledRules {
             .into_iter()
             .map(|row| (row.type_name.clone(), row))
             .collect();
-        let init_order = build_init_order_metadata(&rules, &ids);
 
         let mut blueprint_successors = Vec::new();
         for (slug, (_, upg)) in rules.facility_upgrades() {
@@ -779,7 +734,6 @@ impl CompiledRules {
             skill_effects,
             equipment_targets,
             unit_categories,
-            init_order,
             blueprint_successors,
             emp_buff_ids,
             unit_timeline_profiles,
@@ -909,12 +863,6 @@ impl CompiledRules {
                 self.pack_id
             )),
         }
-    }
-
-    /// Generic initialization-order sensitivity rules derived from catalog effects.
-    #[must_use]
-    pub const fn init_order(&self) -> &InitOrderMetadata {
-        &self.init_order
     }
 
     /// Every technology this pack defines per deployable unit ID, sorted by ID.
@@ -1475,137 +1423,6 @@ impl CompiledRules {
     pub fn summon_skill_info(&self, skill_id: i32) -> Result<Option<SummonSkillInfo>, String> {
         self.skill_effects.summon_skill_info(skill_id)
     }
-}
-
-fn slug_to_display_label(slug: &str) -> String {
-    slug.split('_')
-        .filter(|part| !part.is_empty())
-        .map(|part| {
-            let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-#[must_use]
-pub fn build_init_order_metadata(rules: &PackRules, ids: &ResolvedIds) -> InitOrderMetadata {
-    let mut meta = InitOrderMetadata::default();
-    for (unit_slug, unit) in &rules.units {
-        let unit_label = slug_to_display_label(unit_slug);
-        let mut air_to_ground: Vec<(i32, String)> = Vec::new();
-        let mut extra_weapons: Vec<(i32, String)> = Vec::new();
-
-        for (tech_slug, tech) in &unit.technologies {
-            let Some(tech_id) = ids.technology_id(unit_slug, tech_slug) else {
-                continue;
-            };
-            let tech_label = slug_to_display_label(tech_slug);
-            match tech.init_order {
-                Some(TechInitOrder::Cloak) => {
-                    meta.cloak_techs.push(InitOrderTech {
-                        tech_id,
-                        tech_name: tech_label,
-                        unit_slug: unit_slug.clone(),
-                        unit_label: unit_label.clone(),
-                    });
-                }
-                Some(TechInitOrder::DomainTransition) => match unit.domain {
-                    UnitDomain::Ground => {
-                        meta.ground_to_air_techs.push(InitOrderTech {
-                            tech_id,
-                            tech_name: tech_label,
-                            unit_slug: unit_slug.clone(),
-                            unit_label: unit_label.clone(),
-                        });
-                    }
-                    UnitDomain::Air => {
-                        air_to_ground.push((tech_id, tech_label));
-                    }
-                },
-                Some(TechInitOrder::TerrainClear) => {
-                    meta.terrain_clear_techs.push(InitOrderTech {
-                        tech_id,
-                        tech_name: tech_label,
-                        unit_slug: unit_slug.clone(),
-                        unit_label: unit_label.clone(),
-                    });
-                }
-                Some(TechInitOrder::ExtraWeapon) if unit.domain == UnitDomain::Air => {
-                    extra_weapons.push((tech_id, tech_label));
-                }
-                Some(TechInitOrder::ExtraWeapon) | None => {}
-            }
-        }
-
-        if unit.domain == UnitDomain::Air {
-            for slot in unit.skill_slots.values() {
-                if slot.role() == SkillSlotRole::Extra
-                    && let SlotUnlock::Tech { tech } = &slot.unlock
-                    && let Some(tech_id) = ids.technology_id(unit_slug, tech)
-                    && !extra_weapons.iter().any(|(id, _)| *id == tech_id)
-                {
-                    extra_weapons.push((tech_id, slug_to_display_label(tech)));
-                }
-            }
-        }
-
-        for (land_tech_id, land_tech_name) in &air_to_ground {
-            for (extra_weapon_tech_id, extra_weapon_tech_name) in &extra_weapons {
-                meta.landed_extra_weapon_pairs.push(LandedExtraWeaponPair {
-                    land_tech_id: *land_tech_id,
-                    land_tech_name: land_tech_name.clone(),
-                    extra_weapon_tech_id: *extra_weapon_tech_id,
-                    extra_weapon_tech_name: extra_weapon_tech_name.clone(),
-                    unit_slug: unit_slug.clone(),
-                    unit_label: unit_label.clone(),
-                });
-            }
-        }
-    }
-    meta.cloak_techs.sort_by_key(|entry| entry.tech_id);
-    meta.ground_to_air_techs.sort_by_key(|entry| entry.tech_id);
-    meta.terrain_clear_techs.sort_by_key(|entry| entry.tech_id);
-    meta.landed_extra_weapon_pairs
-        .sort_by_key(|entry| (entry.land_tech_id, entry.extra_weapon_tech_id));
-    meta.air_officers = collect_air_officers(rules, ids);
-    meta
-}
-
-fn collect_air_officers(rules: &PackRules, ids: &ResolvedIds) -> Vec<(i32, String)> {
-    let mut air_officers = Vec::new();
-    for (slug, perk) in &rules.perks {
-        if perk
-            .filter
-            .as_ref()
-            .is_some_and(|filter| filter.domain == Some(UnitDomain::Air))
-            && let Some(&id) = ids.perks.get(slug)
-        {
-            air_officers.push((id, slug_to_display_label(slug)));
-        }
-    }
-    for (unit_slug, variant_slug, variant) in rules.all_variants() {
-        if variant
-            .filter
-            .as_ref()
-            .is_some_and(|filter| filter.domain == Some(UnitDomain::Air))
-            && let Some(id) = ids.variant_id(unit_slug, variant_slug)
-        {
-            air_officers.push((
-                id,
-                format!(
-                    "{} {}",
-                    slug_to_display_label(variant_slug),
-                    slug_to_display_label(unit_slug)
-                ),
-            ));
-        }
-    }
-    air_officers.sort_by_key(|(id, _)| *id);
-    air_officers
 }
 
 type UnitStaticNameMaps = (

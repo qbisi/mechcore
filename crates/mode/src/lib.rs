@@ -557,7 +557,7 @@ impl StandardMode {
         &self,
         bytes: &[u8],
         round: Option<i32>,
-    ) -> Result<project::ProjectedLayout, String> {
+    ) -> Result<Layout, String> {
         project::match_layout_bytes(self, bytes, round)
     }
 
@@ -571,7 +571,7 @@ impl StandardMode {
         kind: DocumentKind,
         bytes: &[u8],
         round: Option<i32>,
-    ) -> Result<project::ProjectedLayout, String> {
+    ) -> Result<Layout, String> {
         project::layout_from_document(self, kind, bytes, round)
     }
 
