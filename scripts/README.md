@@ -40,13 +40,13 @@ From the repository root, pass two release binaries in base, head order.
 
 ```sh
 python3 scripts/benchmark/suite.py ./before ./after /tmp/mechcore-perf.json
-python3 scripts/benchmark/suite.py --profile packs/mechabellum --suite corpus ./before ./after /tmp/mechcore-perf.json
+python3 scripts/benchmark/suite.py --pack ./packs/mechabellum --suite corpus ./before ./after /tmp/mechcore-perf.json
 python3 scripts/benchmark/compare.py ./before ./after convert tests/corpus/1572-r11.yaml --write
 python3 scripts/benchmark/compare.py ./before ./after simulate tests/corpus/1572-r11.yaml --fight
 ```
 
-The first two commands run the PR suite. By default it uses `MECHCORE_PROFILE`
-or `packs/mechabellum`. The second command selects the corpus fixtures
+The first two commands run the PR suite. By default it uses `MECHCORE_PACK`
+or `./packs/mechabellum`. The second command selects the corpus fixtures
 explicitly. The last two commands select individual cases.
 
 Each fight supplies four rows in the report. `convert` hashes

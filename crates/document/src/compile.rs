@@ -211,7 +211,7 @@ pub fn compile_side_placement_in(
 }
 
 fn compile_layout_inner(layout: Layout, allow_empty: bool) -> Result<Plan, String> {
-    crate::compiled_catalog::require_current_build(Some(&layout.game_build))?;
+    crate::compiled_catalog::check_current_document_build(&layout.game_build)?;
     compile_layout_scoped(layout, allow_empty)
 }
 

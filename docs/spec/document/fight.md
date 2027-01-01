@@ -208,7 +208,7 @@ asserts:
 
 战斗文档处于规范形式，当且仅当其投影 `project(fight)` 处于布局规范形式，`outcome` 按对应模式（紧凑或展开）的归一化与排序规则整理完成（当任意一方 `tactics` 因规范化发生重排时，同步重映射本方 `shields`/`summons`/`oils` 的 `ordinal` 以及对侧 `missiles[].target.summon` 的 `ordinal`），且满足以下顺序与省略规则：
 
-- **根级字段顺序**：`kind` → `source` → `game_build`（与当前加载 `ModPack` 的 `compat_build` / `pack_version` 不同时写入，见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）→ `map` → `seed` → `round` → `sides` → `structure_levels` → `outcome` → `asserts` → `ticks` → `hash`；
+- **根级字段顺序**：`kind` → `source` → `game_build`（与当前加载 `ModPack` 的 `compat_build` 不同时写入，见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）→ `map` → `seed` → `round` → `sides` → `structure_levels` → `outcome` → `asserts` → `ticks` → `hash`；
 - **`outcome` 阵营内字段顺序**：`core_damage`（恒显式写出，含 `0`）→（仅展开形态：`score` → `dynamic_score` → `turned_score`）→ `units` →（仅展开形态：`summons` → `towers` → `constructions`）→ `shields` → `interceptors` → `missiles` → `oils`；空列表省略；
 - **紧凑形态下的稀疏省略**：`units` 省略经验未增长的编队；`shields` / `interceptors` / `missiles` 省略 `retained: true` 的条目；`oils` 省略 7 点完整无裁切留存的条目（展开形态则上述实体全部稠密写出）；
 - **格式化折叠与保留**：无参数 `mechcore format` 将展开的 `sub_effects` 与展开 `outcome` 一并收缩为紧凑规范形式；`mechcore format --expanded` 保留既有展开 `outcome` 并同步重算确定性展开字段；`mechcore verify` 对紧凑文档校验紧凑结局，对展开文档校验全部展开战果字段。

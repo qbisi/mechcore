@@ -1,5 +1,6 @@
-//! Runtime `ModPack` v2 loader, typed rule & behavior schemas, overlay merge,
-//! thin `assets/` container, and deterministic Q32.32 fixed-point math.
+//! Runtime `ModPack` v3 loader, dependency graph resolution, typed rule &
+//! behavior schemas, thin `assets/` container, and deterministic Q32.32
+//! fixed-point math.
 //!
 //! `docs/spec/modpack/pack.md`, `docs/spec/modpack/unit.md`,
 //! `docs/spec/modpack/skills.md`, and `docs/spec/modpack/fsm.md` define the
@@ -10,12 +11,12 @@ pub mod behaviors;
 pub mod compiled;
 pub mod experience;
 pub mod fixed;
+pub mod graph;
 pub mod maps;
 #[cfg(test)]
 mod maps_templates_tests;
 pub(crate) mod pack;
 pub(crate) mod pack_archive;
-pub mod pack_profile;
 pub mod pack_rules;
 pub mod random;
 pub mod reactor_damage;
@@ -33,8 +34,8 @@ pub mod yaml;
 mod yaml_tests;
 
 pub use assets::{
-    ASSETS_SCHEMA_VERSION, AssetLayerInput, AssetRef, AssetsManifest, LoadedAssets,
-    MAX_ASSET_FILE_BYTES,
+    ASSETS_MANIFEST_REL_PATH, ASSETS_SCHEMA_VERSION, AssetLayerInput, AssetRef, AssetsManifest,
+    LoadedAssets, MAX_ASSET_FILE_BYTES,
 };
 pub use behaviors::{
     BehaviorActionSpec, BehaviorCollapseReason, BehaviorDamageBasis, BehaviorDistanceMetric,
@@ -51,25 +52,29 @@ pub use behaviors::{
     CompiledMovementMachine, CompiledMovementOverlays, CompiledMovementState,
     CompiledMovementTimer, CompiledMovementTransition, CompiledTransitionFrom, CompiledTrigger,
     MAX_MOVEMENT_EXPORTED_STATES, MAX_MOVEMENT_STATES, MachineActionParamSlot, MachineEventRef,
-    MachineStateRef, MovementActionSpec, MovementArrivalSpec, MovementBehaviorTemplateSpec,
-    MovementCombatSpec, MovementExposedActionSpec, MovementExposedOp, MovementMachineSpec,
-    MovementOverlaySpec, MovementStatePhase, MovementStateSpec, MovementTransitionMode,
-    MovementTransitionSpec, MovementTrigger, ParamRef, ParamSlot,
+    MachineStateRef, MovementActionSpec, MovementArrivalSpec, MovementCombatSpec,
+    MovementExposedActionSpec, MovementExposedOp, MovementMachineSpec, MovementOverlaySpec,
+    MovementStatePhase, MovementStateSpec, MovementTransitionMode, MovementTransitionSpec,
+    MovementTrigger, ParamRef, ParamSlot,
 };
 pub use compiled::{
     CompiledRules, CompiledSideModifier, ConstructionCatalogEntry, ContraptionCatalogEntry,
     InitOrderMetadata, InitOrderTech, LandedExtraWeaponPair, Named, StaticNames, TowerCardCatalog,
     TowerCardChoiceEntry, UnitCatalogEntry, UnitTimelineProfile,
 };
-pub use pack::{ModPack, PackKind, PackManifest, compute_fingerprint};
+pub use graph::{
+    GitHubPackageRef, GitHubSource, LoadedManifestInfo, MAX_GRAPH_DEPTH, MAX_GRAPH_PACKAGES,
+    ManifestLoader, PackageGraph, PackageNode, PackageRef, is_valid_package_id,
+    validate_package_id, validate_subdir,
+};
+pub use pack::{
+    ModPack, PACK_SCHEMA_VERSION, PackManifest, compute_fingerprint, read_manifest_info,
+    read_manifest_info_zip,
+};
 pub use pack_archive::{MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_UNCOMPRESSED_BYTES, MAX_JSON_ENTRY_BYTES};
 pub use pack_archive::{
     PackInspection, ZipSource, extract_archive_to_dir, inspect_pack, inspect_pack_with,
     split_zip_path,
-};
-pub use pack_profile::{
-    PROFILE_SCHEMA_VERSION, PackProfile, ProfileError, ProfileErrorKind, ProfileOrigin,
-    RemovedProfile, ResolvedProfile, StoredProfile,
 };
 pub use pack_rules::{
     AliasesCatalog, BuffDuration, ContraptionKind, ModeResolvedIds, ModeRulesSpec,

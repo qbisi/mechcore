@@ -4,15 +4,18 @@ A deterministic Mechabellum simulator and recording toolkit.
 
 ## Pack selection
 
-The CLI defaults to `github:qbisi/mechcore#packs/mechabellum`. First use
-downloads a snapshot and pins it in the Pack Store's `packs.lock`.
-Use `mechcore pack update` to follow the branch or pass a local directory
-with `--profile` for a fully offline first run.
+The CLI manages a single user environment under `<pack_home>` (`$MECHCORE_PACK_HOME`,
+`$XDG_DATA_HOME/mechcore`, or `~/.local/share/mechcore`). On first execution requiring
+a pack, a fresh environment installs the default root
+`github:qbisi/mechcore#packs/mechabellum` and pins its source commit in
+`<pack_home>/packs.lock`. Use `mechcore pack update` to refresh remote sources, or
+pass `--pack <path>` for a fully offline ephemeral run without touching `<pack_home>`.
 
 ```sh
-mechcore pack profile show
+mechcore pack list --tree
 mechcore pack update
 mechcore pack inspect 'github:qbisi/mechcore#packs/mechabellum'
+mechcore --pack ./packs/mechabellum verify tests/units/marksman/vs-arclight.yaml
 ```
 
 ## Downloads

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Check what a machine can check about the documents and ModPack v2 packs.
+"""Check what a machine can check about the documents and ModPack v3 packs.
 
 Relative links resolve, section anchors exist, readmes are spelled README.md,
 no document repeats a paragraph unintentionally, no redundant version pins appear,
-ModPack v2 manifest and zero-ID rules/ contract, and no tracked file carries
+ModPack v3 manifest and zero-ID rules/ contract, and no tracked file carries
 stray 5-part version pins. When the optional commercial alignment directory
 (`packs/mechabellum/`) is present, this script also validates Mechabellum pack
-v2 structure; when absent (such as in a clean
+v3 structure; when absent (such as in a clean
 reference-pack-only core export), the commercial check auto-skips cleanly.
 
 Run from the repository root: python3 scripts/check/check-docs.py
@@ -757,17 +757,13 @@ def _check_rules_purity(data, label: str, fail) -> None:
     walk(data, "")
 
 
-def _check_assets(pack_dir: Path, pack_rel: str, manifest: dict, fail) -> None:
-    assets_manifest_rel = manifest.get("assets_manifest")
-    if assets_manifest_rel is None:
+def _check_assets(pack_dir: Path, pack_rel: str, fail) -> None:
+    assets_manifest_path = pack_dir / "assets" / "manifest.yaml"
+    if (pack_dir / "assets" / "manifest.json").exists():
+        fail(f"{pack_rel}/assets/manifest.json: obsolete manifest; use assets/manifest.yaml")
+    if not assets_manifest_path.is_file():
         return
-    if not isinstance(assets_manifest_rel, str) or not assets_manifest_rel.strip():
-        fail(f"{pack_rel}/pack.yaml: assets_manifest must be a non-empty relative path string")
-        return
-    if not assets_manifest_rel.endswith(".yaml"):
-        fail(f"{pack_rel}/pack.yaml: assets_manifest must use lowercase .yaml suffix")
-        return
-    assets_manifest_path = pack_dir / assets_manifest_rel
+    assets_manifest_rel = "assets/manifest.yaml"
     assets_manifest = _load_yaml_object(
         assets_manifest_path, f"{pack_rel}/{assets_manifest_rel}", fail
     )
@@ -799,7 +795,10 @@ def _check_assets(pack_dir: Path, pack_rel: str, manifest: dict, fail) -> None:
                 )
 
 
-def _check_modpack_v2(
+ALLOWED_MANIFEST_KEYS = frozenset({"schema_version", "id", "compat_build", "dependencies"})
+
+
+def _check_modpack_v3(
     pack_dir: Path,
     pack_rel: str,
     expected_id: str,
@@ -808,34 +807,37 @@ def _check_modpack_v2(
     require_compat: bool,
     forbid_compat: bool,
 ):
-    """Validate a ModPack v2 base pack directory (`pack.yaml`, `rules/`, `compat/`, `assets/`)."""
+    """Validate a ModPack v3 pack directory (`pack.yaml`, `rules/`, `modes/`, `compat/`, `assets/`)."""
     if (pack_dir / "pack.json").exists():
         fail(f"{pack_rel}/pack.json: obsolete manifest; migrate to pack.yaml")
     manifest = _load_yaml_object(pack_dir / "pack.yaml", f"{pack_rel}/pack.yaml", fail)
     if manifest is None:
         return None
 
-    if manifest.get("schema_version") != 2:
-        fail(f"{pack_rel}/pack.yaml: schema_version is {manifest.get('schema_version')!r}, expected 2")
-    if manifest.get("kind", "pack") != "pack":
-        fail(f"{pack_rel}/pack.yaml: kind is {manifest.get('kind')!r}, expected 'pack'")
+    unknown = sorted(set(manifest.keys()) - ALLOWED_MANIFEST_KEYS)
+    if unknown:
+        fail(f"{pack_rel}/pack.yaml: unknown manifest fields {unknown!r}; only {sorted(ALLOWED_MANIFEST_KEYS)!r} are allowed")
+    if manifest.get("schema_version") != 3:
+        fail(f"{pack_rel}/pack.yaml: schema_version is {manifest.get('schema_version')!r}, expected 3")
     if manifest.get("id") != expected_id:
         fail(f"{pack_rel}/pack.yaml: id is {manifest.get('id')!r}, expected {expected_id!r}")
-    version = manifest.get("version")
-    if not isinstance(version, str) or not version.strip():
-        fail(f"{pack_rel}/pack.yaml: missing or empty version")
+    compat_build = manifest.get("compat_build")
+    if compat_build is not None and (not isinstance(compat_build, str) or not compat_build.strip()):
+        fail(f"{pack_rel}/pack.yaml: compat_build must be a non-empty string when present")
+    deps = manifest.get("dependencies")
+    if deps is not None:
+        if not isinstance(deps, dict):
+            fail(f"{pack_rel}/pack.yaml: dependencies must be a YAML mapping")
+        else:
+            for dep_id, dep_ref in deps.items():
+                if not isinstance(dep_ref, str) or not dep_ref.startswith("github:"):
+                    fail(f"{pack_rel}/pack.yaml: dependency {dep_id!r} must use a github: reference")
 
     for legacy in ("data", "behaviors"):
         if (pack_dir / legacy).exists():
-            fail(f"{pack_rel}/{legacy}: obsolete ModPack v1 directory must not exist in v2 pack")
+            fail(f"{pack_rel}/{legacy}: obsolete ModPack v1 directory must not exist in v3 pack")
 
-    caps = manifest.get("capabilities", ["builtin_v2"])
-    if not isinstance(caps, list) or "builtin_v2" not in caps:
-        fail(f"{pack_rel}/pack.yaml: capabilities must include 'builtin_v2'")
-    elif any(cap != "builtin_v2" for cap in caps):
-        fail(f"{pack_rel}/pack.yaml: unsupported capabilities {caps!r}; only 'builtin_v2' is allowed")
-
-    rules_rel = manifest.get("rules_dir", "rules")
+    rules_rel = "rules"
     rules_dir = pack_dir / rules_rel
     if not rules_dir.is_dir():
         fail(f"{pack_rel}/{rules_rel}: missing required rules directory")
@@ -1087,9 +1089,9 @@ def _check_modpack_v2(
                 fail(f"{label}: expected a flat <slug>.fsm source")
 
     # 9. compat/
-    compat_dir = pack_dir / manifest.get("compat_dir", "compat")
-    if forbid_compat and (compat_dir.exists() or "compat_dir" in manifest):
-        fail(f"{pack_rel}: synthetic zero-ID pack must not declare compat/ directory")
+    compat_dir = pack_dir / "compat"
+    if forbid_compat and compat_dir.exists():
+        fail(f"{pack_rel}: synthetic zero-ID pack must not contain compat/ directory")
     if require_compat:
         if not compat_dir.is_dir():
             fail(f"{pack_rel}/compat/: missing required compat directory")
@@ -1101,19 +1103,19 @@ def _check_modpack_v2(
                 _load_yaml_object(compat_dir / cname, f"{pack_rel}/compat/{cname}", fail)
 
     # 10. assets/
-    _check_assets(pack_dir, pack_rel, manifest, fail)
+    _check_assets(pack_dir, pack_rel, fail)
     return manifest
 
 
 def check_mechabellum_pack(fail, root=REPO, skipped=None):
-    """Verify packs/mechabellum/ ModPack v2 structure."""
+    """Verify packs/mechabellum/ ModPack v3 structure."""
     mech_dir = root / "packs" / "mechabellum"
     if not mech_dir.is_dir():
         if skipped is not None:
             skipped.append("mechabellum-pack")
         return
 
-    manifest = _check_modpack_v2(
+    manifest = _check_modpack_v3(
         mech_dir,
         "packs/mechabellum",
         "mechabellum",
@@ -1124,12 +1126,11 @@ def check_mechabellum_pack(fail, root=REPO, skipped=None):
     if manifest is None:
         return
 
-    version = manifest.get("version")
-    if isinstance(version, str) and manifest.get("compat_build", version) != version:
-        fail(
-            f"packs/mechabellum/pack.yaml: compat_build {manifest.get('compat_build')!r} "
-            f"does not match version {version!r}"
-        )
+    compat_build = manifest.get("compat_build")
+    if not isinstance(compat_build, str) or not compat_build.strip():
+        fail("packs/mechabellum/pack.yaml: missing required compat_build")
+    if not (mech_dir / "modes" / "standard" / "mode.star").is_file():
+        fail("packs/mechabellum/modes/standard/mode.star: missing default standard mode entry")
 
 
 def main(argv=None):

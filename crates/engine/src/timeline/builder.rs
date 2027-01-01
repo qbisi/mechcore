@@ -1107,7 +1107,7 @@ impl AnnotatedFrameSink for TimelineBuilder<'_> {
         self.state = SinkState::Poisoned;
         header.validate()?;
         self.catalog
-            .require_build(Some(&header.game_build))
+            .check_document_build(&header.game_build)
             .map_err(mechcore_frame::Error::invalid)?;
         if let Some(ref fingerprint) = header.pack_fingerprint
             && fingerprint != &self.catalog.fingerprint

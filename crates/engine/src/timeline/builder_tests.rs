@@ -25,7 +25,7 @@ fn simple_layout(catalog: &std::sync::Arc<CompiledRules>) -> Layout {
 fn header_for(catalog: &CompiledRules) -> FrameHeader {
     FrameHeader {
         producer: Producer::Simulator,
-        game_build: catalog.build.clone(),
+        game_build: catalog.build_or_empty().to_owned(),
         pack_fingerprint: Some(catalog.fingerprint.clone()),
         context: DurableContext {
             logic_step: Rational {

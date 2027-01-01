@@ -9,7 +9,7 @@ fn mechabellum() -> &'static std::sync::Arc<CompiledRules> {
 }
 
 fn mechabellum_build() -> &'static str {
-    mechabellum().build.as_str()
+    mechabellum().build_or_empty()
 }
 
 use std::fs;
@@ -108,13 +108,9 @@ fn assert_rpc_initialize_response(init_output: &Value) {
     let pack_obj = init_output["pack"].as_object().unwrap();
     let mut pack_keys: Vec<&str> = pack_obj.keys().map(String::as_str).collect();
     pack_keys.sort_unstable();
-    assert_eq!(
-        pack_keys,
-        ["fingerprint", "id", "schema_version", "version"]
-    );
+    assert_eq!(pack_keys, ["fingerprint", "id", "rules_schema_version"]);
     assert_eq!(pack_obj["id"], "mechabellum");
-    assert_eq!(pack_obj["version"], mechabellum_build());
-    assert_eq!(pack_obj["schema_version"], 2);
+    assert_eq!(pack_obj["rules_schema_version"], 2);
     assert!(
         pack_obj["fingerprint"]
             .as_str()
@@ -1295,7 +1291,7 @@ fn rpc_rules_export_and_param_validation() {
         json!({"width": 20, "depth": 20})
     );
     assert_exported_rules_entities(cat1);
-    let mode = &cat1["modes"]["standard_1v1"];
+    let mode = &cat1["modes"]["standard"];
     let scripts = mode["scripts"].as_object().unwrap();
     for expected in [
         "mode.star",
@@ -1684,7 +1680,8 @@ fn rpc_layout_context_and_timeline_roundtrip() {
 fn rpc_assets_manifest_and_file_read() {
     let reference_pack = support::reference_pack();
     let mut child = Command::new(env!("CARGO_BIN_EXE_mechcore"))
-        .env("MECHCORE_PROFILE", &reference_pack)
+        .env("MECHCORE_PACK", &reference_pack)
+        .env_remove("MECHCORE_EXEC_CLOSURE")
         .args(["rpc", "--parallel", "1"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

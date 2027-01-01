@@ -934,7 +934,7 @@ const MAX_EMBEDDED_BYTES: usize = 1 << 20;
 ///
 /// Rejects an illegal layout, an unresolved seed or an oversized member.
 pub fn canonical_json(layout: &Layout) -> Result<String, String> {
-    crate::compiled_catalog::require_current_build(Some(&layout.game_build))?;
+    crate::compiled_catalog::check_current_document_build(&layout.game_build)?;
     if layout.kind != DocumentKind::Layout || layout.seed.is_none_or(|seed| seed == 0) {
         return Err("layout.json requires kind layout and a resolved nonzero seed".into());
     }
@@ -1195,7 +1195,7 @@ pub fn canonical_yaml(layout: Layout) -> Result<String, String> {
 }
 
 fn normalize_for_output(layout: Layout) -> Result<Layout, String> {
-    crate::compiled_catalog::require_current_build(Some(&layout.game_build))?;
+    crate::compiled_catalog::check_current_document_build(&layout.game_build)?;
     compile_layout(layout.clone())?;
     validate_embedded_categories(&layout)?;
     Ok(layout.normalized())
@@ -1215,7 +1215,7 @@ pub fn canonical_yaml_with(
     layout: Layout,
     format: crate::r#match::MatchFormat,
 ) -> Result<String, String> {
-    crate::compiled_catalog::require_current_build(Some(&layout.game_build))?;
+    crate::compiled_catalog::check_current_document_build(&layout.game_build)?;
     compile_layout(layout.clone())?;
     if format == crate::r#match::MatchFormat::Compact {
         return canonical_embedded_yaml(layout);
@@ -1287,7 +1287,7 @@ pub fn to_json_value(
 ///
 /// Returns an error when the layout cannot be serialized.
 pub fn canonical_embedded_yaml(layout: Layout) -> Result<String, String> {
-    crate::compiled_catalog::require_current_build(Some(&layout.game_build))?;
+    crate::compiled_catalog::check_current_document_build(&layout.game_build)?;
     validate_embedded_categories(&layout)?;
     let layout = layout.normalized();
     let value = yaml_serde::to_value(&layout)

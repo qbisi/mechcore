@@ -198,7 +198,7 @@ jobs:
       - name: Every pinned fight verifies
         env:
           MECHCORE: target/release-fast/mechcore
-          MECHCORE_PROFILE: packs/mechabellum
+          MECHCORE_PACK: ./packs/mechabellum
           FIXTURE_REPORT_DIR: reports/fixtures
         run: scripts/check/check-scripts.sh
 

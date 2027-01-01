@@ -78,9 +78,13 @@ impl McfrWriter {
     ) -> Result<Self> {
         let embedded = embedded_layout(catalog, context, layout)?;
         let mut writer = Self::for_archive(path, Arc::clone(catalog), embedded);
+        let build = catalog
+            .require_compat_build()
+            .map_err(Error::invalid)?
+            .to_owned();
         let header = FrameHeader {
             producer,
-            game_build: catalog.build.clone(),
+            game_build: build,
             pack_fingerprint: Some(catalog.fingerprint.clone()),
             context: context.clone(),
         };
@@ -337,11 +341,9 @@ pub(crate) fn embedded_layout(
     context: &DurableContext,
     layout: &Layout,
 ) -> Result<Layout> {
-    if catalog.build.trim().is_empty() {
-        return Err(Error::invalid("game_build must not be empty"));
-    }
+    let expected = catalog.require_compat_build().map_err(Error::invalid)?;
     context.validate()?;
-    if layout.game_build != catalog.build {
+    if layout.game_build != expected {
         return Err(Error::invalid(
             "layout game_build differs from the writer's build",
         ));

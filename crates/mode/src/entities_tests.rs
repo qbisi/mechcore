@@ -342,7 +342,7 @@ fn zero_pack_opening_single_side_choice_resumes_without_double_apply() {
     let base_core = opening::reactor_core(&mode, map_id, 0).unwrap();
 
     let mut r0 = StandaloneState {
-        build: Some(mode.rules.build.clone()),
+        build: mode.rules.compat_build.clone(),
         reinforce: Some(true),
         max_round: Some(10),
         map_id: Some(map_id),
@@ -479,7 +479,7 @@ fn build_truncated_round2_match(mode: &StandardMode, seed: i32, map_id: i32) -> 
     };
     let truncated = Match {
         has_opening: false,
-        game_build: mode.rules.build.clone(),
+        game_build: mode.rules.build_or_empty().to_owned(),
         source: Source::Simulator,
         reinforce: true,
         max_round: 10,

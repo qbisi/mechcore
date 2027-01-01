@@ -274,8 +274,7 @@ pub struct CompiledRules {
     pub native_ids: Option<Arc<NativeIds>>,
     pub ids: Arc<ResolvedIds>,
     pub pack_id: String,
-    pub pack_version: String,
-    pub build: String,
+    pub compat_build: Option<String>,
     pub fingerprint: String,
     pub aliases: AliasesCatalog,
     pub behaviors: Arc<CompiledBehaviorSet>,
@@ -316,8 +315,7 @@ impl fmt::Debug for CompiledRules {
         formatter
             .debug_struct("CompiledRules")
             .field("pack_id", &self.pack_id)
-            .field("pack_version", &self.pack_version)
-            .field("build", &self.build)
+            .field("compat_build", &self.compat_build)
             .finish_non_exhaustive()
     }
 }
@@ -344,13 +342,12 @@ impl CompiledRules {
         let behavior_set = BehaviorSet::from_rules(&rules)?;
         let behaviors = Arc::new(behavior_set.compile_for_rules(&rules)?);
         let fingerprint = compute_fingerprint(&rules, native_ids, &behavior_set)?;
-        let build = rules.build.clone().unwrap_or_else(|| "inline".to_owned());
+        let compat_build = rules.build.clone();
         Self::from_validated_parts(
             rules,
             native_ids.cloned().map(Arc::new),
             "inline".to_owned(),
-            build.clone(),
-            build,
+            compat_build,
             fingerprint,
             AliasesCatalog::default(),
             behaviors,
@@ -363,8 +360,7 @@ impl CompiledRules {
         rules: Arc<PackRules>,
         native_ids: Option<Arc<NativeIds>>,
         pack_id: String,
-        pack_version: String,
-        build: String,
+        compat_build: Option<String>,
         fingerprint: String,
         aliases: AliasesCatalog,
         behaviors: Arc<CompiledBehaviorSet>,
@@ -757,8 +753,7 @@ impl CompiledRules {
             native_ids,
             ids,
             pack_id,
-            pack_version,
-            build,
+            compat_build,
             fingerprint,
             aliases,
             behaviors,
@@ -807,7 +802,7 @@ impl CompiledRules {
         }
         let mut exported = (*self.rules).clone();
         exported.schema_version = PACK_RULES_SCHEMA_VERSION;
-        exported.build = Some(self.build.clone());
+        exported.build.clone_from(&self.compat_build);
         let value = serde_json::to_value(&exported)
             .map_err(|error| format!("cannot serialize pack rules catalog: {error}"))?;
         let _ = self.rules_json_cache.set(value.clone());
@@ -825,28 +820,93 @@ impl CompiledRules {
         ModeResolvedIds::resolve(&self.ids, slugs, self.native_ids.as_deref())
     }
 
-    /// Returns whether an optional stated build matches this pack's build.
+    /// Effective native compatibility build, if declared by the closure.
     #[must_use]
-    pub fn is_current_build(&self, stated: Option<&str>) -> bool {
-        stated.is_none_or(|build| build == self.build)
+    pub fn compat_build(&self) -> Option<&str> {
+        self.compat_build.as_deref()
     }
 
-    /// Checks that an optional stated build matches this pack's build.
+    /// Effective native compatibility build, or `""` when no package in the
+    /// closure declares `compat_build`.
+    #[must_use]
+    pub fn build_or_empty(&self) -> &str {
+        self.compat_build.as_deref().unwrap_or("")
+    }
+
+    /// Requires that this pack closure declares a `compat_build`.
     ///
     /// # Errors
     ///
-    /// Returns an error if `stated` is empty or does not match `self.build`.
-    pub fn require_build(&self, stated: Option<&str>) -> Result<String, String> {
-        match stated {
-            None => Ok(self.build.clone()),
-            Some(build) if build == self.build => Ok(build.to_owned()),
-            Some(build) if build.trim().is_empty() => Err(format!(
-                "game build must not be empty (supported build: {})",
-                self.build
+    /// Returns an error if no package in the closure declares `compat_build`.
+    pub fn require_compat_build(&self) -> Result<&str, String> {
+        self.compat_build.as_deref().ok_or_else(|| {
+            format!(
+                "loaded pack {} declares no compat_build; native compatibility operations require compat_build",
+                self.pack_id
+            )
+        })
+    }
+
+    /// Validates an already-parsed document build string (`""` represents an
+    /// omitted build on a buildless pack).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the build is empty when this pack requires a
+    /// `compat_build`, or if it differs from this pack's `compat_build`.
+    pub fn check_document_build(&self, doc_build: &str) -> Result<(), String> {
+        let stated = (!doc_build.is_empty()).then_some(doc_build);
+        match (&self.compat_build, stated) {
+            (Some(expected), Some(build)) if build == expected => Ok(()),
+            (Some(expected), None) => Err(format!(
+                "game build must not be empty (supported build: {expected})"
             )),
-            Some(other) => Err(format!(
-                "unsupported game build {other}: loaded pack {} targets {}; run `mechcore migrate` to migrate older documents",
-                self.pack_id, self.build
+            (Some(expected), Some(other)) => Err(format!(
+                "unsupported game build {other}: loaded pack {} targets {expected}; run `mechcore migrate` to migrate older documents",
+                self.pack_id
+            )),
+            (None, None) => Ok(()),
+            (None, Some(other)) => Err(format!(
+                "unsupported game build {other}: loaded pack {} declares no compat_build",
+                self.pack_id
+            )),
+        }
+    }
+
+    /// Returns whether an optional stated build matches this pack's `compat_build`.
+    #[must_use]
+    pub fn is_current_build(&self, stated: Option<&str>) -> bool {
+        match (&self.compat_build, stated) {
+            (Some(_expected), None) => true,
+            (Some(expected), Some(build)) => build == expected,
+            (None, None) => true,
+            (None, Some(_)) => false,
+        }
+    }
+
+    /// Checks that an optional stated build matches this pack's `compat_build`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `stated` is empty or does not match `self.compat_build`.
+    pub fn require_build(&self, stated: Option<&str>) -> Result<Option<String>, String> {
+        match (&self.compat_build, stated) {
+            (Some(expected), None) => Ok(Some(expected.clone())),
+            (Some(expected), Some(build)) if build == expected => Ok(Some(expected.clone())),
+            (Some(expected), Some(build)) if build.trim().is_empty() => Err(format!(
+                "game build must not be empty (supported build: {expected})"
+            )),
+            (Some(expected), Some(other)) => Err(format!(
+                "unsupported game build {other}: loaded pack {} targets {expected}; run `mechcore migrate` to migrate older documents",
+                self.pack_id
+            )),
+            (None, None) => Ok(None),
+            (None, Some(build)) if build.trim().is_empty() => {
+                Err("game build must not be empty".to_owned())
+            }
+            (None, Some(other)) => Err(format!(
+                "unsupported game build {other}: loaded pack {} declares no compat_build",
+                self.pack_id
             )),
         }
     }

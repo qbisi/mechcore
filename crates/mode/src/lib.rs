@@ -49,6 +49,10 @@ use self::maps::ScenarioMapRegistry;
 use self::opening::Setup as OpeningSetup;
 use self::reinforcement::{Config as ReinforcementConfig, OrdinaryCatalog, OrdinaryCatalogBuilder};
 
+/// Default mode slug selected when an operation requires a mode and none is
+/// explicitly requested.
+pub const DEFAULT_MODE_SLUG: &str = "standard";
+
 /// Explicit standard-mode context owning all mode-derived tables on top of
 /// shared immutable [`CompiledRules`].
 ///
@@ -70,24 +74,26 @@ pub struct StandardMode {
 }
 
 impl StandardMode {
-    /// Compiles the single unambiguous mode declared in `rules`.
+    /// Compiles the default [`DEFAULT_MODE_SLUG`] (`"standard"`) mode declared
+    /// in `rules`.
     ///
     /// # Errors
     ///
-    /// Fails closed if `rules` declares zero modes, declares multiple modes
-    /// (ambiguous), or fails cross-table mode validation.
+    /// Fails closed if `rules` does not declare `"standard"` (even when a
+    /// single differently-named mode exists) or fails cross-table mode
+    /// validation.
     pub fn from_compiled_rules(rules: Arc<CompiledRules>) -> Result<Self, String> {
         Self::from_compiled_rules_with_catalog(rules, |_| Ok(()))
     }
 
-    /// Compiles the single unambiguous mode declared in `rules`, allowing the
-    /// caller to inspect, exclude, or override ordinary cards in
-    /// [`OrdinaryCatalogBuilder`] before freezing.
+    /// Compiles the default [`DEFAULT_MODE_SLUG`] (`"standard"`) mode declared
+    /// in `rules`, allowing the caller to inspect, exclude, or override
+    /// ordinary cards in [`OrdinaryCatalogBuilder`] before freezing.
     ///
     /// # Errors
     ///
-    /// Fails closed if `rules` declares zero or multiple modes, catalog
-    /// customization fails, or cross-table mode validation fails.
+    /// Fails closed if `"standard"` is not declared, catalog customization
+    /// fails, or cross-table mode validation fails.
     pub fn from_compiled_rules_with_catalog<F>(
         rules: Arc<CompiledRules>,
         configure_catalog: F,
@@ -95,14 +101,21 @@ impl StandardMode {
     where
         F: FnOnce(&mut OrdinaryCatalogBuilder) -> Result<(), String>,
     {
-        let Some((slug, _)) = rules.rules.single_mode()? else {
+        if !rules.rules.modes.contains_key(DEFAULT_MODE_SLUG) {
+            if rules.rules.modes.is_empty() {
+                return Err(format!(
+                    "pack {:?} declares no game modes: mode-dependent match operations require an active mode",
+                    rules.pack_id
+                ));
+            }
+            let available: Vec<&str> = rules.rules.modes.keys().map(String::as_str).collect();
             return Err(format!(
-                "pack {:?} declares no game modes: mode-dependent match operations require an active mode",
-                rules.pack_id
+                "default mode {DEFAULT_MODE_SLUG:?} is not declared in pack {:?}; available modes: {} (select explicitly with --mode <slug>)",
+                rules.pack_id,
+                available.join(", ")
             ));
-        };
-        let slug = slug.to_owned();
-        Self::from_mode_with_catalog(rules, &slug, configure_catalog)
+        }
+        Self::from_mode_with_catalog(rules, DEFAULT_MODE_SLUG, configure_catalog)
     }
 
     /// Compiles an explicitly named mode `mode_slug` declared in `rules`.
@@ -131,11 +144,21 @@ impl StandardMode {
     where
         F: FnOnce(&mut OrdinaryCatalogBuilder) -> Result<(), String>,
     {
-        let mode = rules
-            .rules
-            .modes
-            .get(mode_slug)
-            .ok_or_else(|| format!("unknown mode {mode_slug:?} in pack {:?}", rules.pack_id))?;
+        let mode = rules.rules.modes.get(mode_slug).ok_or_else(|| {
+            if rules.rules.modes.is_empty() {
+                format!(
+                    "unknown mode {mode_slug:?} in pack {:?} (no modes declared)",
+                    rules.pack_id
+                )
+            } else {
+                let available: Vec<&str> = rules.rules.modes.keys().map(String::as_str).collect();
+                format!(
+                    "unknown mode {mode_slug:?} in pack {:?}; available modes: {}",
+                    rules.pack_id,
+                    available.join(", ")
+                )
+            }
+        })?;
 
         let mut catalog_builder = OrdinaryCatalogBuilder::from_rules(&rules)?;
         configure_catalog(&mut catalog_builder)?;

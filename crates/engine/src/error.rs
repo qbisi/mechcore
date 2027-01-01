@@ -127,16 +127,6 @@ impl Error {
     }
 }
 
-impl From<mechcore_modpack::ProfileError> for Error {
-    fn from(error: mechcore_modpack::ProfileError) -> Self {
-        match error.kind {
-            mechcore_modpack::ProfileErrorKind::Usage => Self::usage(error.message),
-            mechcore_modpack::ProfileErrorKind::Refused => Self::refused(error.message),
-            mechcore_modpack::ProfileErrorKind::Failed => Self::failed(error.message),
-        }
-    }
-}
-
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.reason)

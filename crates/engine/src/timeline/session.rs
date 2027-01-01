@@ -208,7 +208,7 @@ fn prepare_match_session(
     verify_deal: bool,
 ) -> Result<PreparedSession> {
     mode.rules
-        .require_build(Some(&stated.build))
+        .check_document_build(&stated.build)
         .map_err(Error::refused)?;
     if verify_deal {
         opening::verify(mode, stated)
@@ -373,7 +373,7 @@ pub(crate) fn timeline_from_layout_with(
 ) -> Result<ComputedRound> {
     simulation
         .rules
-        .require_build(Some(&layout.game_build))
+        .check_document_build(&layout.game_build)
         .map_err(Error::refused)?;
     let options = SimulationOptions::default()
         .with_seed(seed)

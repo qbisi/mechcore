@@ -4,20 +4,21 @@ Stateless Rust facade over `mechcore`'s rules, match policy, simulation,
 settlement, coverage, and timeline projection layers.
 
 The `mechcore` CLI and external Rust hosts use this crate via `MechEngine`
-(explicitly constructed from a `ModPack` directory, `.zip` archives, overlays,
-or JSON strings). `MechEngine::from_pack` compiles static rules once into a
-shared `Arc<CompiledRules>`, validates each declared mode once, builds
-`SimulationCatalog` from that shared `Arc`, and retains the unique `StandardMode` when available
-so standalone `Layout`/`Fight` simulation works even on modeless or multi-mode
-packs.
+(explicitly constructed from a `ModPack` directory, `.zip` archive, resolved
+dependency closure, or JSON strings). `MechEngine::from_pack` /
+`load_closure_with_mode` compiles static rules once into a shared
+`Arc<CompiledRules>`, builds `SimulationCatalog` from that shared `Arc`, and
+binds the requested mode (or default `standard` when present) so standalone
+`Layout`/`Fight` simulation works even when no mode is bound.
 
 This crate owns
 
-- active pack metadata (`pack_info`), pack inspection (`inspect_pack`), declarative `ModPack` profile resolution
-  (`pack_profile`, `load_resolved_profile`), static `ModPack` v2 rules export
-  (`export_catalog_json`), and opt-in `ModPack` asset loading, JSON export, and
-  uniform directory/`.zip` file byte reading (`has_assets`, `load_assets`,
-  `export_assets_json`, `read_asset_bytes`, `with_loaded_assets`),
+- active pack metadata (`pack_info`), pack inspection (`inspect_pack`),
+  dependency-closure loading (`load_closure`, `load_closure_with_mode`),
+  static `PackRules` v2 rules export (`export_catalog_json`), and opt-in
+  `ModPack` asset loading, JSON export, and uniform directory/`.zip` file byte
+  reading (`has_assets`, `load_assets`, `export_assets_json`,
+  `read_asset_bytes`, `with_loaded_assets`),
 - content-based document recognition and file reading (`document`), plus
   static `Layout`/`Fight` parsing and match projection (`engine`),
 - mode selection and the `mode`, `StandardMode` and `rules` re-exports from
@@ -57,7 +58,6 @@ live-game IPC, and no embedded web assets.
 - **Integration & pack conformance**: keep cross-crate pipeline checks
   (`document -> simulation -> settlement` and `document -> simulation -> timeline`)
   and runtime-parameterized conformance tests (`tests/pack_conformance.rs`,
-  configurable via `MECHCORE_CONFORMANCE_PACK` and optional
-  `MECHCORE_CONFORMANCE_OVERLAYS`, defaulting to the in-memory
+  configurable via `MECHCORE_CONFORMANCE_PACK`, defaulting to the in-memory
   `mechcore_modpack::testing` sandbox pack) in `tests/*.rs` using public
   `MechEngine` entry points.

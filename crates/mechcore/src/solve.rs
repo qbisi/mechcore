@@ -1,6 +1,6 @@
 //! `mechcore solve`: single-problem Bot solving over bidirectional JSON-RPC 2.0.
 
-use std::{num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
+use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use mechcore_document::{
     r#match::{Action, Match},
@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
-    cli::{Args, Failure, Format, Outcome, ProfileSpec, Verdict, emit},
+    cli::{Args, Failure, Format, Outcome, PackSpec, Verdict, emit},
     kind::{Kind, KindExt},
     rpc::{
         engine::{ComputeRuntime, StateContext},
@@ -32,7 +32,7 @@ struct SolveResult {
 }
 
 /// Runs `mechcore solve <match.yaml|state.yaml> --side blue|red --bot <command> ...`.
-pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
+pub(crate) fn run(mut args: Args, pack_spec: &PackSpec) -> Outcome {
     let format = args.format()?;
     let side_raw = args
         .value("--side")?
@@ -57,7 +57,7 @@ pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
     let path = args.path("a match or state document")?;
     args.finish()?;
 
-    let resolved = profile.resolve_required()?;
+    let loaded = pack_spec.load_required()?;
     let (kind, bytes) = Kind::read(&path)?;
     kind.require("solve")?;
     if kind == Kind::State && requested_round.is_some() {
@@ -66,8 +66,8 @@ pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
         ));
     }
 
-    let env_profile = resolved.env_value();
-    let engine = ProfileSpec::load_engine(&resolved)?;
+    let child_env = loaded.child_env_value()?;
+    let engine = &loaded.engine;
 
     let (target_round, state, problem, ref_id) = match kind {
         Kind::State => {
@@ -94,7 +94,7 @@ pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
                 .map_err(Failure::from)?;
             (standalone.round, standalone, problem, ref_id)
         }
-        Kind::Match => prepare_match_problem(&engine, &bytes, requested_round)?,
+        Kind::Match => prepare_match_problem(engine, &bytes, requested_round)?,
         _ => unreachable!("kind table restricts solve inputs to match or state"),
     };
 
@@ -107,8 +107,8 @@ pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
         .map_err(|e| Failure::failed(e.to_string()))?;
 
     let result = runtime.block_on(run_bot_solve(
-        &engine,
-        Some(env_profile.as_path()),
+        engine,
+        Some(child_env.as_str()),
         &bot_cmd,
         side,
         target_round,
@@ -144,7 +144,7 @@ pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
 #[allow(clippy::too_many_arguments)]
 async fn run_bot_solve(
     engine: &Arc<MechEngine>,
-    pack_path: Option<&Path>,
+    child_closure_env: Option<&str>,
     bot_cmd: &str,
     side: Side,
     target_round: i32,
@@ -155,7 +155,7 @@ async fn run_bot_solve(
     parallel: usize,
     log: Option<&WireLog>,
 ) -> Result<SolveResult, Failure> {
-    let mut bot = BotProcess::start(bot_cmd, side, log, pack_path)?;
+    let mut bot = BotProcess::start(bot_cmd, side, log, child_closure_env)?;
     let bot_name = match bot.initialize(engine, parallel, timeout).await {
         Ok(name) => name,
         Err(err) => {

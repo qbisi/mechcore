@@ -565,7 +565,7 @@ impl ObservationPlan {
         }
         catalog
             .rules
-            .require_build(Some(&layout.game_build))
+            .check_document_build(&layout.game_build)
             .map_err(Error::new)?;
         let zero = matches!(self.until, Until::Tick(0));
         let (_, compiled) =

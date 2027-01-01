@@ -1599,7 +1599,7 @@ fn dealt_game(
         max_round,
         result: None,
         has_opening: true,
-        game_build: mode.rules.build.clone(),
+        game_build: mode.rules.build_or_empty().to_owned(),
         map_id,
         seed,
         blue: side(
@@ -1638,7 +1638,7 @@ fn reopen_document(
         document.turns[index].actions = TurnActions::default();
     }
     mode.rules
-        .require_build(Some(&document.game_build))
+        .check_document_build(&document.game_build)
         .map_err(Error::refused)?;
     let game = MatchGame {
         simulation,

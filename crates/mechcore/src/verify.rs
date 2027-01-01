@@ -18,7 +18,7 @@ use mechcore_engine::MechEngine;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::cli::{Args, Failure, Outcome, ProfileSpec};
+use crate::cli::{Args, Failure, Outcome, PackSpec};
 use crate::kind::{Kind, KindExt};
 
 /// Checks each named file.
@@ -40,11 +40,11 @@ use crate::kind::{Kind, KindExt};
 ///
 /// Returns an error when no input is named at all or when the list of paths
 /// cannot be read.
-pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
+pub(crate) fn run(mut arguments: Args, pack_spec: &PackSpec) -> Outcome {
     if arguments.flag("--worker")? {
         arguments.finish()?;
-        let engine = profile.load_required()?;
-        return worker(&engine);
+        let loaded = pack_spec.load_required()?;
+        return worker(&loaded.engine);
     }
     if arguments.flag("--candidate")? {
         let recordings = match (
@@ -61,18 +61,18 @@ pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
         };
         let path = arguments.path("one fight document")?;
         arguments.finish()?;
-        let engine = profile.load_required()?;
-        let report = candidate(&engine, &path, recordings)
+        let loaded = pack_spec.load_required()?;
+        let report = candidate(&loaded.engine, &path, recordings)
             .unwrap_or_else(|error| Report::refused(&path, error.message));
         write_report(&report)?;
         return Ok(report.valid.into());
     }
     let paths = inputs(&mut arguments)?;
     arguments.finish()?;
-    let engine = profile.load_required()?;
+    let loaded = pack_spec.load_required()?;
     let mut valid = true;
     for path in paths {
-        let report = check(&engine, &path);
+        let report = check(&loaded.engine, &path);
         valid &= report.valid;
         write_report(&report)?;
     }

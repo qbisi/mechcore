@@ -35,9 +35,9 @@ pub use mechcore_document::{
     standalone::StandaloneState,
 };
 pub use mechcore_mode as mode;
-pub use mechcore_modpack::{CompiledRules, ModPack, PackKind, PackManifest, assets, pack_profile};
+pub use mechcore_modpack::{CompiledRules, ModPack, PackManifest, assets, graph};
 pub use mechcore_simulation::SimulationCatalog;
-pub use mode::{StandardMode, rules};
+pub use mode::{DEFAULT_MODE_SLUG, StandardMode, rules};
 pub use side::Side;
 pub use simulate::{
     ObservationOutput, ObservationPlan, Parallelism, SimulationOptions, StreamSimulationResult,

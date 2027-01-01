@@ -4,12 +4,11 @@ mod convert;
 mod diff;
 mod difference;
 mod format;
-mod github;
 mod help;
 mod kind;
 mod migrate;
 mod pack_cmd;
-mod pack_store;
+mod pack_env;
 mod query;
 mod recording;
 mod rpc;
@@ -23,7 +22,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use std::process::ExitCode;
 
-use cli::{Args, Outcome, ProfileSpec};
+use cli::{Args, Outcome, PackSpec};
 
 fn print_usage_stderr(program: &str, message: Option<&str>) -> ExitCode {
     if let Some(msg) = message {
@@ -53,11 +52,11 @@ fn handle_help_command(program: &str, rest: &mut Args) -> ExitCode {
 }
 
 fn handle_help_flag(program: &str, mut rest: Args) -> ExitCode {
-    let _ = rest.value("--profile");
+    let _ = rest.value("--pack");
+    let _ = rest.value("--mode");
+    let _ = rest.value_pairs("--override-input");
     let tokens = rest.peek_commands(2);
     let refs: Vec<&str> = tokens.iter().map(String::as_str).collect();
-    // Try exact two-level topic (e.g. `pack profile`, `arena new`), then
-    // one-level topic (e.g. `convert`), then top-level help.
     for len in (0..=refs.len()).rev() {
         if let Some(text) = help::render(program, &refs[..len]) {
             println!("{text}");
@@ -81,8 +80,8 @@ fn main() -> ExitCode {
         return handle_help_flag(&program, rest);
     }
 
-    let profile = match ProfileSpec::from_args(&mut rest) {
-        Ok(profile) => profile,
+    let pack_spec = match PackSpec::from_args(&mut rest) {
+        Ok(spec) => spec,
         Err(failure) => return cli::exit("mechcore", Err(failure)),
     };
 
@@ -94,25 +93,25 @@ fn main() -> ExitCode {
         return handle_help_command(&program, &mut rest);
     }
 
-    if let Some(outcome) = dispatch(&command, rest, &profile) {
+    if let Some(outcome) = dispatch(&command, rest, &pack_spec) {
         return cli::exit(&command, outcome);
     }
 
     print_usage_stderr(&program, Some(&format!("unknown command {command:?}")))
 }
 
-fn dispatch(command: &str, arguments: Args, profile: &ProfileSpec) -> Option<Outcome> {
+fn dispatch(command: &str, arguments: Args, pack_spec: &PackSpec) -> Option<Outcome> {
     Some(match command {
-        "pack" => pack_cmd::run(arguments, profile),
-        "verify" => verify::run(arguments, profile),
-        "convert" => convert::run(arguments, profile),
-        "diff" => diff::run(arguments, profile),
-        "query" => query::run(arguments, profile),
-        "format" => format::run(arguments, profile),
-        "migrate" => migrate::run(arguments, profile),
-        "arena" => arena::run(arguments, profile),
-        "rpc" => rpc::run(arguments, profile),
-        "solve" => solve::run(arguments, profile),
+        "pack" => pack_cmd::run(arguments, pack_spec),
+        "verify" => verify::run(arguments, pack_spec),
+        "convert" => convert::run(arguments, pack_spec),
+        "diff" => diff::run(arguments, pack_spec),
+        "query" => query::run(arguments, pack_spec),
+        "format" => format::run(arguments, pack_spec),
+        "migrate" => migrate::run(arguments, pack_spec),
+        "arena" => arena::run(arguments, pack_spec),
+        "rpc" => rpc::run(arguments, pack_spec),
+        "solve" => solve::run(arguments, pack_spec),
         _ => return None,
     })
 }

@@ -48,7 +48,10 @@ use super::{reinforcement, transition};
 /// Returns a malformed state or a side whose effects cannot be projected.
 pub fn read_state(mode: &StandardMode, bytes: &[u8]) -> Result<Layout, String> {
     let standalone = parse_standalone_yaml_bytes(mode, bytes)?;
-    let build = mode.rules.require_build(standalone.build.as_deref())?;
+    let build = mode
+        .rules
+        .require_build(standalone.build.as_deref())?
+        .unwrap_or_default();
     let StandaloneBody::Round(round_body) = standalone.body else {
         return Err("state needs round >= 1".into());
     };
@@ -461,7 +464,7 @@ pub fn project(
         opening,
         state,
         round,
-        &mode.rules.build,
+        mode.rules.build_or_empty(),
         Some(map_id),
         Some(seed),
     )
@@ -1207,16 +1210,16 @@ mod tests {
         let base_side = "random_state: [1, 2, 3, 4]\n  reactor_core: 4500\n  supply: 200\n  unlocked_units: [fang]\n  next_index: {unit: 1, contraption: 0}\n  units: []\n";
         let yaml = format!(
             "kind: state\nbuild: {}\nreinforce: false\nmax_round: 13\nmap_id: 1012\nseed: 42\nround: 3\nrandom_state: [5, 6, 7, 8]\nblue:\n  tech_loadout: full\n  shop: {{buys_remaining: 2, unlocks_remaining: 1, contraptions_remaining: 8}}\n  {base_side}red:\n  tech_loadout: {{}}\n  {base_side}",
-            mode.rules.build.as_str()
+            mode.rules.build_or_empty()
         );
-        let foreign = yaml.replacen(mode.rules.build.as_str(), "another-version", 1);
+        let foreign = yaml.replacen(mode.rules.build_or_empty(), "another-version", 1);
         let error = super::read_state(mode, foreign.as_bytes()).unwrap_err();
         assert!(
             error.contains("unsupported game build another-version"),
             "{error}"
         );
         let layout = super::read_state(mode, yaml.as_bytes()).unwrap();
-        assert_eq!(layout.game_build, mode.rules.build.as_str());
+        assert_eq!(layout.game_build, mode.rules.build_or_empty());
         assert_eq!(layout.map.as_deref(), Some("forest_eye"));
         assert_eq!(layout.seed, Some(42));
         assert_eq!(layout.round, 3);

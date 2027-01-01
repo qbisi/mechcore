@@ -16,7 +16,7 @@
 - [`action.md`](action.md)：定义 14 种部署期决策与跨区域进入侧翼（`travelling`）的转移规则；
 - [`fight.md`](fight.md)：在 `layout` 之上叠加战斗结果与内容哈希钉住（pin）契约。
 
-读取与校验遵循严格拒绝（fail-closed）原则：未知字段、缺失或非 `layout` 的 `kind`、未录入当前加载 `ModPack`（`rules/`）的实体名称、以及与当前规则包 `compat_build`（缺省为 `pack_version`）不匹配的 `game_build` 在严格校验路径一律报错拒绝（历史构建迁移见 [`migrate.md`](../mechcore/migrate.md)）。
+读取与校验遵循严格拒绝（fail-closed）原则：未知字段、缺失或非 `layout` 的 `kind`、未录入当前加载 `ModPack`（`rules/`）的实体名称、以及与当前规则包 `compat_build` 不匹配的 `game_build` 在严格校验路径一律报错拒绝（历史构建迁移见 [`migrate.md`](../mechcore/migrate.md)）。
 
 ### 表达边界与未覆盖范围
 
@@ -38,7 +38,7 @@
 | 字段 | 要求 | 说明 |
 | --- | --- | --- |
 | `kind` | 必填常量 | 固定写作 `layout`。仅作为文档根节点判别符（子树不得重复）；读取器最先解析该字段，缺失或指向其他类型时直接拒绝。 |
-| `game_build` | 可选字符串 | 文档所依据的规则包兼容构建版本。缺省时默认取当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`，见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）；写入规范形式时若与当前包一致则省略；严格读取仅接受与当前加载包一致的构建标识，不匹配或空字符串严格拒绝（历史版本通过 [`mechcore migrate`](../mechcore/migrate.md) 迁移）。 |
+| `game_build` | 可选字符串 | 文档所依据的规则包兼容构建版本。缺省时默认取当前加载 `ModPack` 的 `compat_build`（见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）；写入规范形式时若与当前包一致则省略；严格读取仅接受与当前加载包一致的构建标识，不匹配或空字符串严格拒绝（历史版本通过 [`mechcore migrate`](../mechcore/migrate.md) 迁移）。 |
 | `map` | 可选字符串 | 规则包 `rules/maps/<slug>.yaml` 定义的物理地图 slug，禁止为空字符串；缺省时由 `MapRegistry` 按物理地图规则解析默认物理地图（标准规则包为 `training_base`），不依赖是否加载模式。 |
 | `seed` | 可选 `i32` | 战斗默认随机种子，禁止为 `0`。 |
 | `round` | 必填整数 | 回合号，须 `>= 1`，用于参与战斗随机流派生与回合上下文记录。 |
@@ -325,7 +325,7 @@ tactics:
 | `techs` | 外层按单位 ID 升序，单位内部按科技 ID 升序 |
 | `structure_levels` | 按建筑实例 ID 字典序；值为 `0` 的条目省略，全零时**省略整个字段** |
 | `tactics` | **所有滞留条目排在最前**，先按 `name` 升序（`shield_airdrop` 先于 `sticky_oil_bomb`），同类内部护盾按 `(x, y)` 升序、油田按 `control_points` 升序；**其后接本回合释放条目且严格保持原有释放顺序（绝不重排）** |
-| 默认值省略 | `game_build` 等于当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`）、空列表/空映射、单位 `level: 1`、`exp` 的 `current == 0`、`rotated: false`、`travelling: false`、`source: legacy`、`recordPosition == position`、`recordRotated == rotated`，以及全 7 点完整无裁切的油田 `grid_rows` 均省略 |
+| 默认值省略 | `game_build` 等于当前加载 `ModPack` 的 `compat_build`、空列表/空映射、单位 `level: 1`、`exp` 的 `current == 0`、`rotated: false`、`travelling: false`、`source: legacy`、`recordPosition == position`、`recordRotated == rotated`，以及全 7 点完整无裁切的油田 `grid_rows` 均省略 |
 
 在文本排版层面，规范布局文档严格共用 [`match.md#规范形式`](match.md#规范形式) 所规定的**三条统一 YAML 拼写规则**（序列元素单行 flow 化、全标量键值单行 flow 化、其余保留块式），从而使每一支编队、建筑、装置、坐标对与技能条目占据单行。反序列化读取器同时兼容等价的块式写法。[MCFR 规范](../mcfr/mcfr.md) 中的 `layout.json` 使用相同的紧凑语义与集合顺序，显式写出解析后的物理 `map`、`game_build` 和非零 `seed`，按规范 JSON 编码。对同一份已规范布局再次执行规范化不会产生任何字节变动。
 

@@ -25,7 +25,7 @@ use crate::behaviors::{
     MovementMachineSpec, MovementOverlaySpec, MovementStatePhase, MovementStateSpec,
     MovementTransitionMode, MovementTransitionSpec, MovementTrigger, ParamSlot, TransitionFrom,
 };
-use crate::pack::{BUILTIN_CAPABILITY, ModPack, PACK_SCHEMA_VERSION, PackKind, PackManifest};
+use crate::pack::{ModPack, PACK_SCHEMA_VERSION, PackManifest};
 use crate::pack_rules::{
     AttackTargets, AttackTiming, CoreScoreRatesSpec, EquipmentSpec, ExperienceSpec, Footprint,
     FormationConfig, FormationFootprint, GroundFireSpec, MapRegionSpec, MapRegionType, MapSlotSpec,
@@ -126,11 +126,11 @@ pub fn parse_fsm(source: &str) -> BehaviorTemplate {
     serde_json::from_value(value).expect("test FSM template")
 }
 
-/// Fluent in-memory builder for minimal valid `ModPack` v2 instances.
+/// Fluent in-memory builder for minimal valid `ModPack` v3 instances.
 ///
 /// Ships with three neutral default units (`melee`, `ranged`, `air`), standard
 /// two-player territories/towers (`energy_tower`, `research_center`,
-/// `defensive_wall`), map `arena_default`, and mode `standard_1v1`.
+/// `defensive_wall`), map `arena_default`, and mode `standard`.
 #[derive(Debug, Clone)]
 pub struct TestPackBuilder {
     pub(super) manifest: PackManifest,
@@ -156,7 +156,7 @@ impl TestPackBuilder {
         maps.insert("arena_default".to_owned(), default_standard_1v1_map());
 
         let mut modes = BTreeMap::new();
-        modes.insert("standard_1v1".to_owned(), default_mode());
+        modes.insert("standard".to_owned(), default_mode());
 
         let mut perks = BTreeMap::new();
         perks.insert(
@@ -174,18 +174,9 @@ impl TestPackBuilder {
 
         let manifest = PackManifest {
             schema_version: PACK_SCHEMA_VERSION,
-            kind: PackKind::Pack,
             id: "test_minimal".to_owned(),
-            version: "1.0.0".to_owned(),
-            name: BTreeMap::new(),
-            description: None,
             compat_build: Some("1.0.0".to_owned()),
-            extends: None,
-            rules_dir: None,
-            rules_file: None,
-            compat_dir: None,
-            assets_manifest: None,
-            capabilities: vec![BUILTIN_CAPABILITY.to_owned()],
+            dependencies: BTreeMap::new(),
         };
 
         let rules = PackRules {

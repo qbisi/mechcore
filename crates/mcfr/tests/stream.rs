@@ -58,7 +58,7 @@ sides:
 fn header() -> FrameHeader {
     FrameHeader {
         producer: Producer::Simulator,
-        game_build: ref_catalog().build.clone(),
+        game_build: ref_catalog().build_or_empty().to_owned(),
         pack_fingerprint: Some(ref_catalog().fingerprint.clone()),
         context: context(),
     }

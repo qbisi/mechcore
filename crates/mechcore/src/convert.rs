@@ -17,7 +17,7 @@ use std::{
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::cli::{Args, Failure, Format, Outcome, ProfileSpec, Verdict};
+use crate::cli::{Args, Failure, Format, Outcome, PackSpec, Verdict};
 use crate::kind::{Conversion, Kind, KindExt};
 use crate::recording::SimulationResult;
 use mechcore_engine::{MechEngine, Parallelism, SimulationOptions};
@@ -52,7 +52,7 @@ pub(crate) enum Answer {
 ///
 /// Returns a usage failure for a command the contract does not define, and
 /// whatever the conversion refuses.
-pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
+pub(crate) fn run(mut arguments: Args, pack_spec: &PackSpec) -> Outcome {
     let format = arguments.format()?;
     let force = arguments.flag("--force")?;
     let expanded = arguments.flag("--expanded")?;
@@ -71,7 +71,7 @@ pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
         Some(arguments.path("the file to write")?)
     };
     arguments.finish()?;
-    let resolved = profile.resolve_required()?;
+    let loaded = pack_spec.load_required()?;
     let request = Request {
         input,
         to,
@@ -84,8 +84,7 @@ pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
     };
     let (from, bytes) = Kind::read(&request.input)?;
     validate(&request, from)?;
-    let engine = ProfileSpec::load_engine(&resolved)?;
-    let answer = convert(&engine, &request, from, &bytes)?;
+    let answer = convert(&loaded.engine, &request, from, &bytes)?;
     match answer {
         Answer::Document(text) => print!("{text}"),
         Answer::Report {

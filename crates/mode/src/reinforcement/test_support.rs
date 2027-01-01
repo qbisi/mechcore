@@ -1,5 +1,5 @@
 #![cfg(test)]
-//! Shared zero-pack in-memory builders for `standard_1v1` ordinary reinforcement
+//! Shared zero-pack in-memory builders for `standard` ordinary reinforcement
 //! baseline tests. Zero disk I/O; every card, group, unit, and pool ID is
 //! pinned explicitly through `NativeIds`.
 
@@ -384,7 +384,7 @@ impl BaselinePack {
     }
 
     pub(crate) fn compile_rules(mut self) -> Arc<CompiledRules> {
-        let scripts = &mut self.rules.modes.get_mut("standard_1v1").unwrap().scripts;
+        let scripts = &mut self.rules.modes.get_mut("standard").unwrap().scripts;
         scripts.clear();
         scripts.insert("config.star".into(), render_config_star(&self.config));
         scripts.insert("pool.star".into(), self.pool_script);
@@ -404,6 +404,7 @@ impl BaselinePack {
             )
             .into(),
         );
+        self.rules.build.get_or_insert_with(|| "1.0.0".to_owned());
         self.rules.validate().expect("baseline pack validates");
         CompiledRules::from_rules(Arc::new(self.rules), Some(&self.native))
             .expect("baseline pack compiles")
@@ -758,7 +759,7 @@ pub(crate) fn make_stated(
     };
     Stated {
         has_opening,
-        build: mode.rules.build.clone(),
+        build: mode.rules.build_or_empty().to_owned(),
         source: Source::Simulator,
         reinforce,
         max_round: 40,
@@ -801,7 +802,7 @@ pub(crate) fn make_match(
     }
     Match {
         has_opening,
-        game_build: mode.rules.build.clone(),
+        game_build: mode.rules.build_or_empty().to_owned(),
         source: Source::Simulator,
         reinforce,
         max_round: 40,

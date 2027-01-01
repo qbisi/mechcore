@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A pack-driven heuristic reference opponent for `mechcore arena` and `mechcore solve`.
 
-    mechcore --profile packs/my-pack arena new \
+    mechcore --pack ./packs/my-pack arena new \
         --blue 'python3 scripts/arena/game-ai-player.py --seed 1' \
         --red 'python3 scripts/arena/random-player.py --seed 2' > m.yaml
 
@@ -11,8 +11,8 @@ standard library.
 Its random seed comes from `--seed`, independently of the match's player
 seed; when omitted, Python initializes it from system randomness. Static unit,
 blueprint, and commander-skill metadata is fetched directly from the host's
-merged `rules` JSON-RPC endpoint so named profiles, `.zip` archives, and
-overlays always stay aligned with the engine.
+`rules` JSON-RPC endpoint so installed packages, `.zip` archives, and
+ephemeral dependency closures always stay aligned with the engine.
 
 This bot is a lightweight rule-driven reference opponent over the JSON-RPC
 request stream: commander-skill deployments are skipped and legality is

@@ -326,7 +326,9 @@ fn compare_with(left: &Path, right: &Path, options: &[&str]) -> std::process::Ou
     // These archives must be comparable without a profile, regardless of the host's active pack.
     let store = tempfile::tempdir().unwrap();
     Command::new(env!("CARGO_BIN_EXE_mechcore"))
-        .env_remove("MECHCORE_PROFILE")
+        .env_remove("MECHCORE_PACK")
+        .env_remove("MECHCORE_MODE")
+        .env_remove("MECHCORE_EXEC_CLOSURE")
         .env("MECHCORE_PACK_HOME", store.path())
         .arg("diff")
         .arg(left)

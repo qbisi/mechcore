@@ -141,7 +141,7 @@ structure_levels:
     let json = canonical_layout_json_with(&catalog, &layout).unwrap();
     let parsed_self = crate::layout::parse_json_self_contained(json.as_bytes()).unwrap();
     assert_eq!(parsed_self.map.as_deref(), Some(default_map.as_str()));
-    assert_eq!(parsed_self.game_build, catalog.build);
+    assert_eq!(parsed_self.game_build, catalog.build_or_empty());
 
     // Fight document also compiles cleanly without any mode configured.
     let fight_yaml = format!(

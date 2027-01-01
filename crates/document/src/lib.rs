@@ -211,7 +211,7 @@ sides:
 ";
         assert_eq!(
             parse_embedded_yaml(silent).unwrap().game_build,
-            crate::test_mechabellum_rules().build.as_str()
+            crate::test_mechabellum_rules().build_or_empty()
         );
     }
 

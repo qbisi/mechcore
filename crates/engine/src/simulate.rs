@@ -41,7 +41,7 @@ pub(crate) fn fight_outcome_with(
 ) -> Result<Fight> {
     catalog
         .rules
-        .require_build(Some(&layout.game_build))
+        .check_document_build(&layout.game_build)
         .map_err(Error::refused)?;
     let plan = ObservationPlan::parse(None, None).map_err(Error::failed)?;
     let observation = plan
@@ -71,7 +71,7 @@ pub(crate) fn simulate_observed_with(
 ) -> Result<ObservationOutput> {
     catalog
         .rules
-        .require_build(Some(&layout.game_build))
+        .check_document_build(&layout.game_build)
         .map_err(Error::refused)?;
 
     if is_tick_zero {

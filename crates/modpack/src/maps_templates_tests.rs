@@ -303,7 +303,7 @@ fn map_validation_rejects_bad_structures_order_and_crystals() {
 }
 
 #[test]
-fn templates_expand_after_overlay_merge_exclude_ids_and_roundtrip_export() {
+fn templates_expand_across_closure_exclude_ids_and_roundtrip_export() {
     let tmp = tempfile::tempdir().unwrap();
     let base_dir = minimal_dir_with_templates(tmp.path());
     let base = ModPack::load(&base_dir).unwrap();
@@ -324,7 +324,7 @@ fn templates_expand_after_overlay_merge_exclude_ids_and_roundtrip_export() {
     assert!(!ids.maps.contains_key("standard_1v1"));
     assert!(!ids.towers.contains_key("standard_tower"));
 
-    // Exported merged JSON contains no `templates`/`template` keys and reloads identically.
+    // Exported assembled JSON contains no `templates`/`template` keys and reloads identically.
     let exported = serde_json::to_string(base.rules.as_ref()).unwrap();
     assert!(!exported.contains("\"templates\""));
     assert!(!exported.contains("\"template\""));
@@ -332,47 +332,43 @@ fn templates_expand_after_overlay_merge_exclude_ids_and_roundtrip_export() {
     assert_eq!(reloaded.rules, base.rules);
     assert_eq!(reloaded.fingerprint, base.fingerprint);
 
-    // An overlay patching the template propagates to all inheriting maps & updates fingerprint,
-    // while array overrides replace wholesale.
-    let ov_dir = tmp.path().join("ov_tpl");
+    // An extension pack can add a new map inheriting a dependency's template.
+    let ext_dir = tmp.path().join("ext_maps");
     write_files(
-        &ov_dir,
+        &ext_dir,
         &[
             (
                 "pack.yaml",
-                "schema_version: 2\nkind: overlay\nid: ov-tpl\nversion: \"1.0.0\"\nextends: test_minimal\n",
+                "schema_version: 3\nid: ext-maps\ndependencies:\n  test_minimal: github:example/base\n",
             ),
             (
-                "rules/maps/templates/standard_1v1.yaml",
-                "structures:\n  north_energy:\n    y: 180\ncrystals:\n  - {x: 1, y: 2, radius: 3, collider_priority: 1, life: 1, strength: 1}\n",
-            ),
-            (
-                "rules/entities/structures/templates/standard_tower.yaml",
-                "exp: 250\n",
+                "rules/maps/arena_bonus.yaml",
+                "template: standard_1v1\ncrystals: []\n",
             ),
         ],
     );
-    let overlaid = ModPack::load_with_overlays(&base_dir, &[&ov_dir]).unwrap();
-    assert_ne!(overlaid.fingerprint, base.fingerprint);
+    let assembled = ModPack::load_closure(&[&base_dir, &ext_dir]).unwrap();
+    assert_ne!(assembled.fingerprint, base.fingerprint);
+    assert!(assembled.rules.maps.contains_key("arena_bonus"));
     assert_eq!(
-        overlaid.rules.maps["arena_default"].structures["north_energy"].y,
-        180
+        assembled.rules.maps["arena_bonus"].structures["south_energy"].y,
+        -170
     );
-    assert_eq!(
-        overlaid.rules.maps["arena_shifted"].structures["north_energy"].y,
-        180
+
+    // Redefining a dependency's template is rejected as an ownership conflict.
+    let dup_dir = tmp.path().join("dup_tpl");
+    write_files(
+        &dup_dir,
+        &[
+            ("pack.yaml", "schema_version: 3\nid: dup-tpl\n"),
+            ("rules/maps/templates/standard_1v1.yaml", "crystals: []\n"),
+        ],
     );
-    // `arena_default` overrides `crystals` wholesale (replaces template crystal array).
-    assert_eq!(overlaid.rules.maps["arena_default"].crystals[0].x, 10);
-    // `arena_shifted` explicitly set `"crystals": []`, replacing template array wholesale.
-    assert_eq!(overlaid.rules.maps["arena_shifted"].crystals.len(), 0);
-    let crate::pack_rules::StructureSpec::Tower { exp, max_life, .. } =
-        overlaid.rules.structures["energy_tower"]
-    else {
-        panic!("expected tower");
-    };
-    assert_eq!(exp, 250);
-    assert_eq!(max_life, 3400);
+    let err = ModPack::load_closure(&[&base_dir, &dup_dir]).unwrap_err();
+    assert!(
+        err.contains("duplicate map template") && err.contains("standard_1v1"),
+        "{err}"
+    );
 }
 
 #[test]

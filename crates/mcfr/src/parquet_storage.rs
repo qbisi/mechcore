@@ -3242,7 +3242,7 @@ mod tests {
         let catalog = ref_catalog();
         let yaml = format!(
             "kind: layout\ngame_build: {}\nseed: 42\nround: 1\nsides:\n  south:\n    team: blue\n    units:\n    - {{name: sniper, index: 0, position: {{x: 0, y: -50}}}}\n  north:\n    team: red\n    units:\n    - {{name: trooper, index: 0, position: {{x: 5, y: -50}}}}\n",
-            catalog.build
+            catalog.build_or_empty()
         );
         mechcore_document::parse_layout_yaml_with(catalog, yaml.as_bytes()).unwrap()
     }

@@ -63,7 +63,7 @@ pub(crate) fn project(
     expanded: bool,
 ) -> Result<Fight, Error> {
     catalog
-        .require_build(Some(&layout.game_build))
+        .check_document_build(&layout.game_build)
         .map_err(Error::refused)?;
     let settlement = &facts.settlement;
     facts.last.formations.clone_from(&settlement.formations);

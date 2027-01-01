@@ -33,7 +33,7 @@ fn ref_catalog() -> &'static Arc<CompiledRules> {
 }
 
 fn game_build() -> &'static str {
-    &ref_catalog().build
+    ref_catalog().build_or_empty()
 }
 
 fn layout() -> Layout {

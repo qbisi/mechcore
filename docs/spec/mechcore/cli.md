@@ -8,15 +8,15 @@
 
 本二进制执行的对局均指文档定义的标准 1v1 对局，遵循运行时显式加载的 [ModPack 数据包](../modpack/pack.md) 与模拟器规则。
 
-对局文档头文件始终以 `build` 记录规则包兼容构建版本；布局与战斗文档仅在其版本不同于活跃数据包声明的 `compat_build`（缺省为 `pack.version`）时写出 `game_build`。每个数据包在 `rules/`（或单文件 `rules_file`）下提供目标构建的静态规则树，并在根级 `modes/<mode>/*.star` 中声明模式配置（含 `retired = True` 的退役单位增援卡），另可在 `compat/` 下附带历史实体别名表（`compat/aliases.yaml`）与原生数字 ID 兼容映射表（`compat/native_ids.yaml`）。严格模式命令（`verify`、`rpc`、`solve`、`arena`）仅接受当前数据包的兼容构建版本（或省略构建号）；`format` 对旧构建文档仅做纯语法规范化而不改写其 `build` 或实体名称；`migrate` 对旧构建的 `layout` 与 `match` 文档执行纯静态版本迁移而不运行战斗模拟（[migrate.md](migrate.md)）；`convert` 在接收到旧构建输入时透明应用同一套静态迁移投影（包括为重放决策补齐回合开局补给差额，以及对旧版 `fight` 文档投影起始布局）。
+对局文档头文件始终以 `build` 记录规则包兼容构建版本；布局与战斗文档仅在其版本不同于活跃数据包声明的 `compat_build` 时写出 `game_build`。每个数据包按固定路径发现 `rules/`、`modes/<mode>/*.star`（默认模式为 `standard`，含 `retired = True` 的退役单位增援卡）、`compat/`（`compat/aliases.yaml` 与 `compat/native_ids.yaml`）与 `assets/manifest.yaml`。严格模式命令（`verify`、`rpc`、`solve`、`arena`）仅接受当前数据包的兼容构建版本（或省略构建号）；`format` 对旧构建文档仅做纯语法规范化而不改写其 `build` 或实体名称；`migrate` 对旧构建的 `layout` 与 `match` 文档执行纯静态版本迁移而不运行战斗模拟（[migrate.md](migrate.md)）；`convert` 在接收到旧构建输入时透明应用同一套静态迁移投影（包括为重放决策补齐回合开局补给差额，以及对旧版 `fight` 文档投影起始布局）。
 
 本二进制不包含匹配系统、账号体系或持久化对局协调状态：双人对局在 [`arena`](#arena) 中于内存内运行，或由外部工具经由 [`rpc`](#rpc) 驱动。
 
 ## 命令形态
 
 ```sh
-mechcore [--profile <target>] <verb> <file>... [--options]
-mechcore [--profile <target>] <namespace> <verb> [operands] [--options]
+mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... <verb> <file>... [--options]
+mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... <namespace> <verb> [operands] [--options]
 mechcore help [command [subcommand]]
 mechcore --version
 ```
@@ -26,23 +26,22 @@ mechcore --version
 - `-h` / `--help` 在任意命令层级均可使用（无需加载数据包），`mechcore help [command [subcommand]]` 提供同等的分层帮助，均写往标准输出并以退出码 `0` 结束；`-V` / `--version` 输出 `mechcore <版本号>`并退出 `0`。
 - 长选项同时支持 `--opt value` 与 `--opt=value` 两种写法，并支持 `--` 终结选项解析（其后所有参数均视为位置操作数）。
 
-**声明式数据包配置选项（`--profile`、`MECHCORE_PROFILE` 与激活配置）。** 全局选项 `--profile <target>` 指定要加载的 [ModPack](../modpack/pack.md#声明式-profile-与逻辑引用解析规则) 配置栈，可出现在命令行选项区的任意位置（动词之前或之后）。生效优先级依次为：
+**数据包、模式与临时依赖替换选项（`--pack`、`--mode`、`--override-input`）。** 可出现在执行类命令的任意选项位置（持久 `pack` 管理命令拒绝混入临时执行选项）：
 
-1. 命令行 `--profile <target>`；
-2. 环境变量 `MECHCORE_PROFILE`；
-3. 本地 Pack Store 中通过 `mechcore pack profile use <name>` 设定的默认激活配置（`<pack_home>/active-profile`）。
-4. 需要数据包时使用 [CLI 默认 GitHub 引用](../../../crates/mechcore/default-profile)。
-
-`<target>` 统一接受：声明式 Profile JSON 文件（含 `base` 与有序 `overlays`）、Pack Store 中已保存的命名 Profile、本地数据包目录、`github:owner/repo[/branch][#subdir]`、ZIP 归档（可用 `repo.zip#packs/example` 选择子目录），或已安装的逻辑基础包引用 `<id>[@<version>]`。
-
-- **依赖目录的命令严格要求有效配置**：`verify`、`convert`、`format`、`migrate`、`arena`、`rpc`、`solve`，以及比较 YAML（`layout` / `fight`）时的 `diff`，必须能按上述优先级解析出有效配置；仅 GitHub 引用（含默认值）首次解析或缺少缓存时需要联网。显式指定无效的配置时直接报错，不回退到默认值。
-- **包管理与自包含 MCFR 命令可免配置运行**：`pack` 命名空间与仅操作 `.mcfr` 录制档案的 `diff`、`query` 在未配置 Profile 时照常运行；若已配置 Profile，`diff` / `query` 也会绑定该配置加载录制。
-- **子进程透传**：`arena` 与 `solve` 会自动向启动的 Bot 子进程环境注入解析后的 `MECHCORE_PROFILE` 路径（保留完整基础包与叠层组合）。
-- **其他环境变量**：`MECHCORE_PACK_HOME` 覆写本地 Pack Store 根目录，`MECHCORE_PACK_SOURCES` 注入临时只读源（`name=url,...`），`MECHCORE_QUERY_CACHE` 指定 `query` 的 SQLite 缓存目录。
+- `--pack <ref>`（或环境变量 `MECHCORE_PACK`，CLI 优先）：临时选择本次执行的根包，仅构建该根包的传递依赖闭包，不合并其他已安装根包，也不写入 `packs/` 或 `packs.lock`。`<ref>` 接受：
+  - 裸包 ID（如 `base-pack`）：仅在已安装环境中解析，绝不探测当前工作目录同名路径；
+  - 显式本地路径（`.`、`./`、`../`、绝对路径、`path:` 或 `.zip[#subdir]`）：相对发起调用时的工作目录解析，直接读取当前文件（含未 `git add` 文件）；
+  - 临时 `github:owner/repo[/branch][#subdir]` 引用：复用已锁源的 `rev`，新源仅在本次运行临时解析 HEAD 并在退出后清理。
+- `--mode <slug>`（或环境变量 `MECHCORE_MODE`，CLI 优先）：选择要绑定的对局模式；需要模式且未显式指定时固定选择 `standard`（不因安装其他模式或唯一候选而静默切换）。在已安装环境中按声明该模式的包的传递依赖闭包构造上下文；与 `--pack` 同用时仅允许该根包闭包内声明的模式。
+- `--override-input <id> <local-ref>`（可重复，不同 ID）：按 Package ID 在本次可达图上全局改写指向 `<id>` 的依赖边为本地目录、`path:` 或 `.zip[#subdir]`，在冲突检查与下载之前生效，避免拉取已被替换的远程源；替换后仍执行循环、来源唯一性、模式冲突与内容校验。禁止重复 ID、未命中可达依赖或目标实际 ID 不符。
+- **默认环境与自动初始化**：未传 `--pack` 且执行需要规则包的命令（`verify`、`convert`、`format`、`migrate`、`arena`、`rpc`、`solve` 以及 YAML `diff`）时使用 `<pack_home>`（见 [用户环境与依赖锁](../modpack/pack.md#用户环境与依赖锁pack_home)）。全新环境（缺 `packs.lock`）自动初始化 [default-profile](../../../crates/mechcore/default-profile) 指定的默认根包；合法空锁保持空并提示先安装。
+- **自包含命令免初始化**：`help`、`--version`、`pack list`、静态 `pack inspect <本地路径>` 以及仅操作 `.mcfr` 录制档案的 `diff`、`query` 不初始化默认环境、不联网。
+- **子进程透传**：`arena` 与 `solve` 会向启动的 Bot 子进程环境注入 `MECHCORE_EXEC_CLOSURE`（JSON 序列化后的已解析闭包绝对路径与模式），保证子进程与父进程共享同一快照而不受工作目录影响或重新查询 HEAD。
+- **其他环境变量**：`MECHCORE_PACK_HOME` 覆写用户环境根目录，`MECHCORE_QUERY_CACHE` 指定 `query` 的 SQLite 缓存目录。
 
 四条规则决定命令属于哪一种形态及其语义：
 
-**只有状态生命周期跨越单次操作的功能才设立命名空间。** `arena` 命名空间负责管理双方 Bot 进程及内存中的整场对局；`pack` 命名空间负责管理本地 Pack Store、读取 ZIP 与配置静态包源。
+**只有状态生命周期跨越单次操作的功能才设立命名空间。** `arena` 命名空间负责管理双方 Bot 进程及内存中的整场对局；`pack` 命名空间负责管理唯一用户环境 `<pack_home>` 中的已安装包与依赖锁。
 
 **面向文件的操作均为顶层动词，且同一动词对其接受的所有文档类型保持统一语义。** 文档类型始终依据内容本身识别，绝不依据参数标志或文件扩展名猜测；若向某个动词传入其不支持的类型，命令必须拒绝并在原因中指明该类型。各类型的识别方式及动词支持矩阵见[文档类型与动词](#文档类型与动词)。
 
@@ -214,7 +213,7 @@ SQL 可包含一条或多条由分号 `;`（位于字符串与注释之外）分
 
 ## `format`
 
-`format <document>` 将文档按规范形式写出，传入 `--write` 时原地覆写。支持 `layout`、`fight` 与 `match` 三种类型。文档顶部的连续注释块及其中的空行原样保留，文档内部的注释不予保留；无顶部注释块时的前导空行会被移除。对于声明了与当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`）不一致的旧构建号（`build` / `game_build`）的文档，`format` 仅做语法级规范拼写（以及战斗断言的 SQL 格式化），不改动 `build`、实体名或动作序列，且拒绝 `--expanded`（旧版本文档请使用 [`migrate`](#migrate) 迁移）。对当前版本对局文档，`--expanded` 将双方 `tech_loadout` 展开为单位到科技列表的完整映射（即使原值为 `"full"`），并将每回合的 `mode_state.reinforce.pool`（开启增援时含第 0 回合）展开为完整活跃普通增援池卡牌列表（而非 `{removed, added}` 差值）；对当前版本布局或战斗文档，`--expanded` 为双方随机圆散布类 `tactics`（`orbital_bombardment`、`lightning_storm`）展开 `sub_effects`（存续型 `sticky_oil_bomb` 与静态几何技能保持紧凑，其几何、落地时间表与油污模板位于静态目录）；此外，`convert --to fight --expanded` 会同时输出完整的展开战果（[fight.md](../document/fight.md#展开战果expanded)），而 `format --expanded` 对战斗文档会规范化并保留已有的展开战果，不会为紧凑战果重新模拟。不传 `--expanded` 时，展开态输入（含 `sub_effects` 与展开战果）经校验后统一收口回紧凑规范形式。
+`format <document>` 将文档按规范形式写出，传入 `--write` 时原地覆写。支持 `layout`、`fight` 与 `match` 三种类型。文档顶部的连续注释块及其中的空行原样保留，文档内部的注释不予保留；无顶部注释块时的前导空行会被移除。对于声明了与当前加载 `ModPack` 的 `compat_build` 不一致的旧构建号（`build` / `game_build`）的文档，`format` 仅做语法级规范拼写（以及战斗断言的 SQL 格式化），不改动 `build`、实体名或动作序列，且拒绝 `--expanded`（旧版本文档请使用 [`migrate`](#migrate) 迁移）。对当前版本对局文档，`--expanded` 将双方 `tech_loadout` 展开为单位到科技列表的完整映射（即使原值为 `"full"`），并将每回合的 `mode_state.reinforce.pool`（开启增援时含第 0 回合）展开为完整活跃普通增援池卡牌列表（而非 `{removed, added}` 差值）；对当前版本布局或战斗文档，`--expanded` 为双方随机圆散布类 `tactics`（`orbital_bombardment`、`lightning_storm`）展开 `sub_effects`（存续型 `sticky_oil_bomb` 与静态几何技能保持紧凑，其几何、落地时间表与油污模板位于静态目录）；此外，`convert --to fight --expanded` 会同时输出完整的展开战果（[fight.md](../document/fight.md#展开战果expanded)），而 `format --expanded` 对战斗文档会规范化并保留已有的展开战果，不会为紧凑战果重新模拟。不传 `--expanded` 时，展开态输入（含 `sub_effects` 与展开战果）经校验后统一收口回紧凑规范形式。
 
 战斗断言中的 SQL 使用 `syntaqlite` 内置的 SQLite 方言与默认样式格式化：80 列行宽、2 空格缩进、关键字大写并以分号结尾，同时正确处理 SQL 字符串与注释。存在语法解析错误的断言会在写出文件前被拒绝。普通读取与规范序列化原样保留 SQL 文本，SQL 重写仅发生于 `format`。
 
@@ -226,7 +225,7 @@ SQL 可包含一条或多条由分号 `;`（位于字符串与注释之外）分
 mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report <path>]
 ```
 
-使用当前加载 `ModPack` 的 `compat/aliases.yaml` 与规则内标记 `retired: true` 的退役增援卡表对旧构建版本的 `layout` 或 `match` 文档执行纯静态迁移至当前规则包版本（`compat_build` / `pack.version`），向标准输出写出规范 YAML（传入 `--write` 时原子原地覆写），并可通过 `--report <path>` 写出结构化 JSON 报告 `mechcore.migrate-report`。`migrate` 从不执行战斗模拟，且拒绝 `kind: fight`（如需在当前模拟器下重算 `source: simulator` 战果，使用 `convert <fight.yaml> --to fight`；如需更新 `source: game` 夹具，须在目标版本参考执行器上重新录制）。对 `layout` 执行别名映射、刷新单位 `exp` 并校验编译；对 `match` 提取单个可玩回合（`--round <n>`，默认取最后一个非终局回合）为截断 `kind: match`，携带该回合 `state` 与校验后的 `action`，保留原始 `source`，并在新版本涨价导致补给缺口时补齐回合开局 `supply`。完整规范见 [migrate.md](migrate.md)。
+使用当前加载 `ModPack` 的 `compat/aliases.yaml` 与规则内标记 `retired: true` 的退役增援卡表对旧构建版本的 `layout` 或 `match` 文档执行纯静态迁移至当前规则包兼容构建版本（`compat_build`），向标准输出写出规范 YAML（传入 `--write` 时原子原地覆写），并可通过 `--report <path>` 写出结构化 JSON 报告 `mechcore.migrate-report`。`migrate` 从不执行战斗模拟，且拒绝 `kind: fight`（如需在当前模拟器下重算 `source: simulator` 战果，使用 `convert <fight.yaml> --to fight`；如需更新 `source: game` 夹具，须在目标版本参考执行器上重新录制）。对 `layout` 执行别名映射、刷新单位 `exp` 并校验编译；对 `match` 提取单个可玩回合（`--round <n>`，默认取最后一个非终局回合）为截断 `kind: match`，携带该回合 `state` 与校验后的 `action`，保留原始 `source`，并在新版本涨价导致补给缺口时补齐回合开局 `supply`。完整规范见 [migrate.md](migrate.md)。
 
 ## `rpc`
 
@@ -248,34 +247,20 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 ## `pack`
 
 ```sh
-mechcore pack profile set <name> --base <pack> [--overlay <ov>]... [--force] [--format json|yaml|text]
-mechcore pack profile list [--format json|yaml|text]
-mechcore pack profile show [<name|file>] [--format json|yaml|text]
-mechcore pack profile use (<name> | --clear) [--format json|yaml|text]
-mechcore pack profile remove <name> [--format json|yaml|text]
-mechcore pack list [--available] [--source <name>] [--refresh] [--format json|yaml|text]
-mechcore pack inspect <path|id[@ver]> [--overlay] [--format json|yaml|text]
-mechcore pack update [profile|github:owner/repo[/branch][#subdir]] [--format json|yaml|text]
-mechcore pack add <dir|file.zip[#subdir]|github:owner/repo[/branch][#subdir]|url[#subdir]|id[@ver]> [--source <name>] [--sha256 <hex>] [--force] [--format json|yaml|text]
-mechcore pack remove <id[@ver]> [--overlay] [--format json|yaml|text]
-mechcore pack source add <name> <url> [--no-fetch] [--format json|yaml|text]
-mechcore pack source list [--format json|yaml|text]
-mechcore pack source update [<name>] [--format json|yaml|text]
-mechcore pack source remove <name> [--format json|yaml|text]
+mechcore pack add <github:owner/repo[/branch][#subdir] | dir | file.zip[#subdir]> [--format json|yaml|text]
+mechcore pack remove <id> [--format json|yaml|text]
+mechcore pack update [<id>] [--format json|yaml|text]
+mechcore pack list [--tree] [--format json|yaml|text]
+mechcore pack inspect <id | dir | file.zip[#subdir] | github:...> [--format json|yaml|text]
 ```
 
-管理本地 [ModPack](../modpack/pack.md#本地包库pack-store与静态源索引) 包库、声明式 Profile 组合、读取 ZIP 归档与维护静态源索引，无需传入全局 `--profile`。
+管理唯一用户环境 `<pack_home>` 中的 [ModPack v3](../modpack/pack.md#用户环境与依赖锁pack_home) 依赖图与 `packs.lock`（v2）。所有持久化写操作均在独占环境锁下通过多目录崩溃安全事务发布，且拒绝混入 `--pack`、`--mode` 或 `--override-input`。
 
-- **`pack profile {set,list,show,use,remove}`**：管理 `<pack_home>/profiles/<name>.json` 与默认激活标记 `<pack_home>/active-profile`。`set` 在落盘前完整解析并编译基础包与全部叠层（fail-closed），显式文件系统路径规范化为绝对路径以确保任意工作目录可用，逻辑 `<id>[@<version>]` 引用原样保留；`show` 解析并打印合成后的 `pack_info`（含 `schema_version`、`compat_build`、`fingerprint`、`behavior_machines`、`has_assets`）与实际路径；`use <name>` / `use --clear` 设定或清除默认激活配置；`remove` 删除命名配置（若当前激活该配置则同步清除激活标记）。
-
-- **`pack list`**：默认纯离线列出本地 Pack Store 中已安装的完整包与叠层包；传入 `--available` 时查询已登记源的本地缓存索引（仅显式传入 `--refresh` 时联网刷新缓存，可用 `--source <name>` 限定单一源）。
-
-- `pack update` 更新当前有效 Profile 的所有 GitHub 输入，也可传入指定 Profile 或 GitHub 引用。更新结果以仓库和分支为键列出 `rev` 与 ZIP 的 `sha256`。更新前验证新快照，失败时保留原锁。没有 GitHub 输入时报用法错误。更新不改写 `pack add` 安装的本地副本。
-- `pack inspect`、`pack add` 与 Profile 共用 ZIP 子目录规则。例如 `mechcore pack add 'github:owner/repo/stable#packs/example'` 安装锁定的包副本。直接使用 HTTPS ZIP URL 时 `#` 片段只用于本地选择，不参与分支锁定。
-- **`pack inspect`**：读取 GitHub 引用、本地目录、`.zip` 归档或本地 Pack Store 引用，执行完整清单校验、规则编译（完整包）与可选资产清单校验，输出 `id`、`version`、`kind`、`compat_build`、`extends`、`capabilities`、`fingerprint`、`has_assets` 与文件计数。
-- **`pack add`**：支持 GitHub 引用、本地目录、本地 `.zip`、直链 URL（`https://` 或测试用 `file://`）或已配置源中的 `<id>[@<version>]`；下载与安装时强制校验可选/索引声明的 `sha256` 与规则 `fingerprint`，多源同名且未传 `--source` 时拒绝，已存在同 `<id>@<version>` 且未传 `--force` 时拒绝；通过校验后原子写入 Pack Store。
-- **`pack remove`**：从本地 Pack Store 移除指定包或叠层（省略 `@<version>` 且存在多个版本时拒绝，要求显式指定版本）。
-- **`pack source {add,list,update,remove}`**：维护 `<pack_home>/sources.json` 与 `<pack_home>/cache/sources/<name>.json`；默认不内置任何远程源。
+- **`pack add <target>`**：解析目标包及其传递依赖，加入 `roots` 并原子发布到 `<pack_home>/packs/<id>/` 与 `packs.lock`。远程 GitHub 引用保持已有 Source 锁定 `rev` 不变，同源多子目录单次下载复用；相同 root 幂等；已安装的传递包可提升为 explicit root；来源冲突拒绝且不改动环境。本地目录或 `.zip[#subdir]` 复制/安全解压为独立快照（不追踪原路径），同 ID 本地快照再次 `add` 时完整替换并清理已删除旧文件；与远程包冲突时拒绝。
+- **`pack remove <id>`**：移除显式 root 并重算可达闭包，同步清理不可达受管目录与无引用 Source 锁项。若仍被其他已安装包依赖，则降级为 `dependency` 并说明依赖链；对纯传递依赖直接 `remove` 时拒绝并输出依赖链；移除最后一个 root 后保留空 `packs.lock`，重启不自动恢复默认包。
+- **`pack update [<id>]`**：无参数时刷新全部可达远程 Source（每个 Source 至多查询一次 HEAD），跟随新清单增删依赖边；保留本地快照原样，同时更新其远程依赖。指定 `<id>` 时按其所属远程 Source 定向更新并报告受影响的同源包，其余已锁 Source 保持原 `rev`；目标为本地快照时提示重新执行 `pack add <路径>`。校验失败时原锁与目录逐字节不变。
+- **`pack list [--tree]`**：纯离线只读列出已安装包（缺锁时返回空列表且不初始化环境），展示 `id`、`explicit`/`dependency`、`source` 与远程 `rev`（本地标为 `local`）；`--tree` 以稳定顺序展示依赖树并标记共享节点。
+- **`pack inspect <target>`**：静态检查已安装包 ID、本地目录、`.zip[#subdir]` 或 `github:` 引用，输出 `schema_version`、`id`、`source`、`rev`、`compat_build`、`dependencies`、`modes`、`fingerprint`、`has_rules`、`has_compat`、`has_assets` 与 `file_count`。独立检查扩展包无需完整世界；静态检查本地目录或 ZIP 不初始化用户环境。
 
 ## `arena`
 

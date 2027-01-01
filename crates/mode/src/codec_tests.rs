@@ -448,14 +448,14 @@ fn match_stream_grammar_build_ratings_and_results() {
     let header = segment_values_with(mode, &game, MatchFormat::Compact)
         .unwrap()
         .remove(0);
-    assert_eq!(header["build"].as_str(), Some(mode.rules.build.as_str()));
+    assert_eq!(header["build"].as_str(), mode.rules.compat_build());
     assert_eq!(read_match(mode, written.as_bytes()).unwrap().unwrap(), game);
     mode.scope(|| {
         let h = header_value(&game).unwrap();
         assert_eq!(h["blue"]["elo_score"].as_i64(), Some(1448));
     });
     let foreign = written.replace(
-        &format!("build: {}", mode.rules.build),
+        &format!("build: {}", mode.rules.build_or_empty()),
         "build: another-version",
     );
     assert!(
@@ -562,7 +562,7 @@ fn loadouts_and_expanded_reinforce_pool_roundtrip() {
     };
     let game = Match {
         has_opening: true,
-        game_build: mode.rules.build.clone(),
+        game_build: mode.rules.build_or_empty().to_owned(),
         source: Source::Simulator,
         reinforce: true,
         max_round: 40,
@@ -701,7 +701,7 @@ fn match_problem_json_normalizes_history_and_round_zero() {
     blue_end.supply = 100;
     let r#match = Match {
         has_opening: true,
-        game_build: mode.rules.build.clone(),
+        game_build: mode.rules.build_or_empty().to_owned(),
         source: Source::Simulator,
         reinforce: true,
         max_round: 13,
@@ -848,7 +848,7 @@ fn chained_projection_and_expanded_sub_effects_preserve_invariants() {
             &opening,
             &end_state,
             2,
-            &mode.rules.build,
+            mode.rules.build_or_empty(),
             Some(1001),
             Some(7)
         )
@@ -858,7 +858,7 @@ fn chained_projection_and_expanded_sub_effects_preserve_invariants() {
             &mid_state,
             &end_state,
             2,
-            &mode.rules.build,
+            mode.rules.build_or_empty(),
             Some(1001),
             Some(7)
         )
@@ -936,7 +936,7 @@ fn match_expanded_standing_oil_rejects_sub_effects() {
     };
     let mut game = Match {
         has_opening: false,
-        game_build: mode.rules.build.clone(),
+        game_build: mode.rules.build_or_empty().to_owned(),
         source: Source::Simulator,
         reinforce: false,
         max_round: 10,

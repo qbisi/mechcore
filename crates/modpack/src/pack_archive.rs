@@ -10,10 +10,9 @@ use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
 
 use crate::assets::validate_single_source_assets;
-use crate::pack::path_to_forward_slashes;
 use crate::pack::{
-    ModPack, PackKind, PackManifest, PackSource, ensure_overlay_non_empty,
-    load_optional_compat_value, load_overlay_rules_value,
+    ModPack, PackManifest, PackSource, load_optional_compat_value, path_to_forward_slashes,
+    read_pack_contribution,
 };
 
 /// Maximum number of entries admitted inside a `.zip` archive.
@@ -30,16 +29,17 @@ pub const MAX_JSON_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
 /// Structured validation summary returned by [`inspect_pack`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackInspection {
+    pub schema_version: u32,
     pub id: String,
-    pub version: String,
-    pub kind: PackKind,
-    pub compat_build: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub extends: Option<String>,
-    pub capabilities: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compat_build: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dependencies: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fingerprint: Option<String>,
-    pub has_data: bool,
+    pub has_rules: bool,
     pub has_compat: bool,
     pub has_assets: bool,
     pub file_count: usize,
@@ -391,79 +391,63 @@ impl PackArchive {
     }
 }
 
-/// Validates a base pack or overlay (directory or `.zip` archive) and returns
-/// its structured metadata and compiled rule fingerprint (for base packs).
+/// Statically validates a single pack (directory or `.zip[#subdir]`) and returns
+/// its manifest metadata, declared mode entries, and optional compiled
+/// fingerprint (populated for standalone self-contained packs).
+///
+/// Extension packs (declaring `dependencies` or omitting `rules/world.yaml`)
+/// are inspected standalone without requiring a complete world.
 ///
 /// # Errors
 ///
-/// Returns an error if the manifest, shards, compatibility files, rule
-/// validation (base packs), or declared asset manifest fail validation.
+/// Returns an error if the manifest, files, compatibility tables, asset
+/// manifest, or standalone rule/mode compilation fail validation.
 pub fn inspect_pack(path: impl AsRef<Path>) -> Result<PackInspection, String> {
     inspect_pack_with(path, |_| Ok(()))
 }
 
-/// Validates a base pack or overlay (directory or `.zip` archive), running
-/// `validate_base` on the loaded base [`ModPack`] before returning its
-/// structured metadata and compiled rule fingerprint.
+/// Statically validates a single pack (directory or `.zip[#subdir]`), running
+/// `validate_standalone` when the pack is self-contained (zero dependencies
+/// and defines `rules/world.yaml`).
 ///
 /// # Errors
 ///
-/// Returns an error if the manifest, shards, compatibility files, rule
-/// validation, `validate_base`, or declared asset manifest fail validation.
+/// Returns an error if any manifest, syntax, asset, or standalone validation
+/// check fails.
 pub fn inspect_pack_with(
     path: impl AsRef<Path>,
-    validate_base: impl FnOnce(&ModPack) -> Result<(), String>,
+    validate_standalone: impl FnOnce(&ModPack) -> Result<(), String>,
 ) -> Result<PackInspection, String> {
     let mut source = PackSource::open(path.as_ref())?;
     let manifest = PackManifest::from_source(&mut source)?;
     let file_count = source.file_count()?;
+    let contribution = read_pack_contribution(&mut source, &manifest.id)?;
+    let modes: Vec<String> = contribution.modes.keys().cloned().collect();
+    let has_rules = contribution.has_any_rules();
+    let has_compat = load_optional_compat_value(&mut source, "aliases")?.is_some()
+        || load_optional_compat_value(&mut source, "native_ids")?.is_some();
+    let has_assets = validate_single_source_assets(&mut source, &manifest.id)?;
 
-    match manifest.kind {
-        PackKind::Pack => {
-            let loaded = ModPack::load(source.path())?;
-            validate_base(&loaded)?;
-            let has_assets = loaded.load_assets()?.is_some();
-            let has_compat = load_optional_compat_value(&mut source, &manifest, "aliases")?
-                .is_some()
-                || load_optional_compat_value(&mut source, &manifest, "native_ids")?.is_some();
-            let compat_build = loaded.manifest.effective_compat_build().to_owned();
-            Ok(PackInspection {
-                id: loaded.manifest.id,
-                version: loaded.manifest.version,
-                kind: loaded.manifest.kind,
-                compat_build,
-                extends: loaded.manifest.extends,
-                capabilities: loaded.manifest.capabilities,
-                fingerprint: Some(loaded.fingerprint),
-                has_data: true,
-                has_compat,
-                has_assets,
-                file_count,
-            })
-        }
-        PackKind::Overlay => {
-            ensure_overlay_non_empty(&source, &manifest)?;
-            let has_data = load_overlay_rules_value(&mut source, &manifest)?.is_some();
-            let has_compat = load_optional_compat_value(&mut source, &manifest, "aliases")?
-                .is_some()
-                || load_optional_compat_value(&mut source, &manifest, "native_ids")?.is_some();
-            let has_assets = validate_single_source_assets(&mut source, &manifest)?;
-            let compat_build = manifest.effective_compat_build().to_owned();
-            Ok(PackInspection {
-                id: manifest.id,
-                version: manifest.version,
-                kind: manifest.kind,
-                compat_build,
-                extends: manifest.extends,
-                capabilities: manifest.capabilities,
-                fingerprint: None,
-                has_data,
-                has_compat,
-                has_assets,
-                file_count,
-            })
-        }
-    }
+    let fingerprint = if manifest.dependencies.is_empty() && contribution.world.is_some() {
+        let loaded = ModPack::load(source.path())?;
+        validate_standalone(&loaded)?;
+        Some(loaded.fingerprint)
+    } else {
+        None
+    };
+
+    Ok(PackInspection {
+        schema_version: manifest.schema_version,
+        id: manifest.id,
+        compat_build: manifest.compat_build,
+        dependencies: manifest.dependencies,
+        modes,
+        fingerprint,
+        has_rules,
+        has_compat,
+        has_assets,
+        file_count,
+    })
 }
 
 /// Safely extracts a `.zip` archive into `dest_dir`, enforcing path safety,
@@ -621,7 +605,7 @@ pub(crate) fn collect_pack_files(
     for entry in entries {
         let name = entry.file_name();
         if let Some(text) = name.to_str()
-            && matches!(text, ".DS_Store" | ".git" | ".mechcore-install.json")
+            && matches!(text, ".DS_Store" | ".git")
         {
             continue;
         }
@@ -668,28 +652,21 @@ mod tests {
     fn zip_load_compile_and_assets_match_directory_fingerprint() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let ref_dir = sandbox_dir();
-        let zip_path = tmp.path().join("reference-1.0.0.zip");
+        let zip_path = tmp.path().join("reference.zip");
 
         write_test_zip(&zip_path, &[("", ref_dir)]);
         let report = inspect_pack(&zip_path).unwrap();
-        // Loading directly from .zip (disk and in-memory bytes) matches directory ModPack fingerprint & assets.
         let dir_pack = ModPack::load(ref_dir).expect("load dir");
         let archive_pack = ModPack::load(&zip_path).expect("load .zip");
         assert_eq!(dir_pack.fingerprint, archive_pack.fingerprint);
         let zip_bytes = fs::read(&zip_path).expect("read .zip bytes");
-        let mem_pack = ModPack::load_zip_bytes(&zip_bytes.into(), &[]).expect("load .zip bytes");
+        let mem_pack = ModPack::load_zip_bytes(&zip_bytes.into()).expect("load .zip bytes");
         assert_eq!(dir_pack.fingerprint, mem_pack.fingerprint);
         assert_eq!(
             report.fingerprint.as_deref(),
             Some(dir_pack.fingerprint.as_str())
         );
-
-        let ids =
-            crate::ResolvedIds::resolve(&archive_pack.rules, archive_pack.native_ids.as_deref())
-                .expect("resolve .zip ids");
-        let _ = crate::pack_rules::derive_semantic_bindings(&archive_pack.rules, &ids);
-        assert!(archive_pack.rules.units.contains_key("trooper"));
-        assert!(archive_pack.rules.units.contains_key("sniper"));
+        assert_eq!(report.modes, vec!["standard".to_owned()]);
 
         let dir_assets = dir_pack.load_assets().expect("dir assets").expect("some");
         let archive_assets = archive_pack
@@ -699,15 +676,6 @@ mod tests {
         assert_eq!(dir_assets.manifest, archive_assets.manifest);
         assert_eq!(dir_assets.i18n, archive_assets.i18n);
 
-        // Inspect works on the .zip archive directly.
-        let inspected = inspect_pack(&zip_path).expect("inspect .zip");
-        assert_eq!(
-            inspected.fingerprint.as_deref(),
-            Some(dir_pack.fingerprint.as_str())
-        );
-        assert!(inspected.has_assets);
-
-        // Extract reproduces identical pack.
         let extracted_dir = tmp.path().join("extracted");
         let extracted_count =
             extract_archive_to_dir(&zip_path, None, &extracted_dir).expect("extract");
@@ -735,7 +703,7 @@ mod tests {
             bytes: fs::read(&path).unwrap().into(),
             subdir: Some("packs/base".into()),
         };
-        let pack = ModPack::load_zip_bytes(&mem, &[]).unwrap();
+        let pack = ModPack::load_zip_bytes(&mem).unwrap();
         assert_eq!(Some(&pack.fingerprint), expected.fingerprint.as_ref());
         assert!(pack.load_assets().unwrap().is_some());
         let out = tmp.path().join("out");
@@ -766,97 +734,75 @@ mod tests {
     }
 
     #[test]
-    fn supports_unwrapped_subdirectories_and_single_github_root() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("repo.zip");
-        let root = sandbox_dir();
-        let expected = inspect_pack(root).unwrap();
-        write_test_zip(&path, &[("repo-main", root)]);
-        assert_eq!(inspect_pack(&path).unwrap(), expected);
-        write_test_zip(&path, &[("packs/base", root), ("other", root)]);
-        assert_eq!(
-            inspect_pack(format!("{}#packs/base", path.display())).unwrap(),
-            expected
-        );
-        assert!(ModPack::load(format!("{}#base", path.display())).is_err());
-    }
-
-    #[test]
-    fn mixed_zip_base_and_zip_rule_and_asset_overlays_work() {
+    fn inspects_extension_pack_without_world_and_assembles_zip_closure() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let ref_dir = sandbox_dir();
         let base_zip = tmp.path().join("reference.zip");
         write_test_zip(&base_zip, &[("", ref_dir)]);
 
-        // Build a rule overlay .zip.
-        let rule_overlay_dir = tmp.path().join("fast_sniper");
-        fs::create_dir_all(rule_overlay_dir.join("rules/entities/units")).expect("mkdir");
+        // Build an extension pack adding a new unit + i18n + icon, depending on reference.
+        let ext_dir = tmp.path().join("community-units");
+        fs::create_dir_all(ext_dir.join("rules/entities/units")).unwrap();
+        fs::create_dir_all(ext_dir.join("assets/i18n")).unwrap();
+        fs::create_dir_all(ext_dir.join("assets/icons")).unwrap();
         fs::write(
-            rule_overlay_dir.join("pack.yaml"),
-            "schema_version: 2\nkind: overlay\nid: fast-sniper\nversion: \"1.0.0\"\nextends: reference\nrules_dir: rules\n",
+            ext_dir.join("pack.yaml"),
+            "schema_version: 3\nid: community-units\ndependencies:\n  reference: github:example/ref\n",
         )
-        .expect("write");
+        .unwrap();
+        let sniper_yaml =
+            fs::read_to_string(ref_dir.join("rules/entities/units/sniper.yaml")).unwrap();
         fs::write(
-            rule_overlay_dir.join("rules/entities/units/sniper.yaml"),
-            "max_life: 2600\n",
+            ext_dir.join("rules/entities/units/railgunner.yaml"),
+            sniper_yaml,
         )
-        .expect("write");
-        let rule_overlay_zip = tmp.path().join("fast-sniper.zip");
-        write_test_zip(&rule_overlay_zip, &[("", &rule_overlay_dir)]);
-        let rule_inspection = inspect_pack(&rule_overlay_zip).unwrap();
-        assert_eq!(rule_inspection.kind, PackKind::Overlay);
-        assert_eq!(rule_inspection.fingerprint, None);
+        .unwrap();
+        fs::write(
+            ext_dir.join("assets/manifest.yaml"),
+            "schema_version: 1\ni18n:\n  en: i18n/en.yaml\nfiles:\n  railgunner_icon: icons/railgunner.png\n",
+        )
+        .unwrap();
+        fs::write(
+            ext_dir.join("assets/i18n/en.yaml"),
+            "units:\n  railgunner:\n    name: Railgunner\n",
+        )
+        .unwrap();
+        fs::write(ext_dir.join("assets/icons/railgunner.png"), b"PNGDATA").unwrap();
 
-        // Build a pure asset-only overlay .zip.
-        let asset_overlay_dir = tmp.path().join("skin_overlay");
-        fs::create_dir_all(asset_overlay_dir.join("assets/i18n")).expect("mkdir");
-        fs::write(
-            asset_overlay_dir.join("pack.yaml"),
-            "schema_version: 2\nkind: overlay\nid: alt-skin\nversion: \"1.0.0\"\nextends: reference\nassets_manifest: assets/manifest.yaml\n",
-        )
-        .expect("write");
-        fs::write(
-            asset_overlay_dir.join("assets/manifest.yaml"),
-            "schema_version: 1\ni18n:\n  en: i18n/en.yaml\n",
-        )
-        .expect("write");
-        fs::write(
-            asset_overlay_dir.join("assets/i18n/en.yaml"),
-            "units:\n  sniper:\n    name: Longshot\n",
-        )
-        .expect("write");
-        let asset_overlay_zip = tmp.path().join("alt-skin.zip");
-        write_test_zip(&asset_overlay_zip, &[("", &asset_overlay_dir)]);
-        let asset_inspection = inspect_pack(&asset_overlay_zip).unwrap();
-        assert_eq!(asset_inspection.kind, PackKind::Overlay);
+        let ext_zip = tmp.path().join("community-units.zip");
+        write_test_zip(&ext_zip, &[("repo-main/packs/community", &ext_dir)]);
 
-        let base_only = ModPack::load(&base_zip).expect("base");
-        let with_asset_overlay =
-            ModPack::load_with_overlays(&base_zip, &[&asset_overlay_zip]).expect("asset stack");
-        assert_eq!(base_only.fingerprint, with_asset_overlay.fingerprint);
+        let ext_sel = format!("{}#packs/community", ext_zip.display());
+        let report = inspect_pack(&ext_sel).expect("inspect extension pack standalone");
+        assert_eq!(report.id, "community-units");
+        assert_eq!(report.compat_build, None);
+        assert_eq!(report.fingerprint, None);
+        assert!(report.has_rules);
+        assert!(report.has_assets);
+        assert_eq!(report.dependencies["reference"], "github:example/ref");
 
-        let assets = with_asset_overlay
-            .load_assets()
-            .expect("load assets")
-            .expect("assets present");
-        assert_eq!(assets.i18n["en"]["units"]["sniper"]["name"], "Longshot");
-        let en_bytes = assets
-            .read_file("alt-skin", "assets/i18n/en.yaml")
-            .expect("read i18n file directly from .zip archive");
-        assert!(String::from_utf8(en_bytes).unwrap().contains("Longshot"));
-
-        let with_both =
-            ModPack::load_with_overlays(&base_zip, &[&rule_overlay_zip, &asset_overlay_zip])
-                .expect("both overlays");
-        assert_ne!(base_only.fingerprint, with_both.fingerprint);
-        assert_eq!(with_both.rules.units["sniper"].max_life, 2600);
+        let closure =
+            ModPack::load_closure(&[base_zip.display().to_string(), ext_sel]).expect("closure");
+        assert_eq!(closure.compat_build.as_deref(), Some("1.0.0"));
+        assert!(closure.rules.units.contains_key("sniper"));
+        assert!(closure.rules.units.contains_key("railgunner"));
+        let assets = closure.load_assets().unwrap().unwrap();
+        assert_eq!(
+            assets.i18n["en"]["units"]["railgunner"]["name"],
+            "Railgunner"
+        );
+        assert_eq!(
+            assets
+                .read_file("community-units", "assets/icons/railgunner.png")
+                .unwrap(),
+            b"PNGDATA"
+        );
     }
 
     #[test]
     fn rejects_zip_slip_missing_manifest_and_symlink_archives() {
         let tmp = tempfile::tempdir().expect("tempdir");
 
-        // 1. Zip Slip entry (`../evil.json`)
         let zip_slip = tmp.path().join("slip.zip");
         {
             let file = File::create(&zip_slip).expect("create");
@@ -867,10 +813,12 @@ mod tests {
             writer.write_all(b"{}").expect("write");
             writer.finish().expect("finish");
         }
-        let err = ModPack::load(&zip_slip).unwrap_err();
-        assert!(err.contains("escapes archive root"), "{err}");
+        assert!(
+            ModPack::load(&zip_slip)
+                .unwrap_err()
+                .contains("escapes archive root")
+        );
 
-        // 2. Nested wrapper dir (no top-level pack.yaml)
         let nested = tmp.path().join("nested.zip");
         {
             let file = File::create(&nested).expect("create");
@@ -881,10 +829,12 @@ mod tests {
             writer.write_all(b"{}").expect("write");
             writer.finish().expect("finish");
         }
-        let err = ModPack::load(&nested).unwrap_err();
-        assert!(err.contains("missing top-level `pack.yaml`"), "{err}");
+        assert!(
+            ModPack::load(&nested)
+                .unwrap_err()
+                .contains("missing top-level `pack.yaml`")
+        );
 
-        // 3. Symlink entry inside zip
         let symlink_zip = tmp.path().join("symlink.zip");
         {
             let file = File::create(&symlink_zip).expect("create");
@@ -894,39 +844,6 @@ mod tests {
                 .expect("add_symlink");
             writer.finish().expect("finish");
         }
-        let err = ModPack::load(&symlink_zip).unwrap_err();
-        assert!(err.contains("symlink"), "{err}");
-
-        // 4. Nested subdirectory under `rules/behaviors/` inside `.zip` archive
-        //    (written directly as ZIP file entries without explicit dir entries to verify
-        //    ancestor-directory tracking fails closed identically to directory packs).
-        let nested_move_zip = tmp.path().join("nested_move.zip");
-        {
-            let file = File::create(&nested_move_zip).expect("create");
-            let mut writer = ZipWriter::new(file);
-            writer
-                .start_file("pack.yaml", SimpleFileOptions::default())
-                .expect("start pack.yaml");
-            writer
-                .write_all(
-                    b"schema_version: 2\nkind: overlay\nid: nested-move-zip\nversion: \"1.0.0\"\nextends: reference\n",
-                )
-                .expect("write pack.yaml");
-            writer
-                .start_file(
-                    "rules/behaviors/movement/leap.fsm",
-                    SimpleFileOptions::default(),
-                )
-                .expect("start nested behavior template");
-            writer
-                .write_all(b"movement initial a state a {}\n")
-                .expect("write nested behavior template");
-            writer.finish().expect("finish");
-        }
-        let err = ModPack::load_with_overlays(sandbox_dir(), &[&nested_move_zip]).unwrap_err();
-        assert!(
-            err.contains("unexpected subdirectory \"movement\""),
-            "{err}"
-        );
+        assert!(ModPack::load(&symlink_zip).unwrap_err().contains("symlink"));
     }
 }

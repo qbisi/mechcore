@@ -98,7 +98,7 @@ fn standard_mode_binds_script_prices_before_building_economy() {
     let mut rules = mechcore_modpack::testing::sandbox_pack().rules.clone();
     let scripts = &mut Arc::make_mut(&mut rules)
         .modes
-        .get_mut("standard_1v1")
+        .get_mut("standard")
         .unwrap()
         .scripts;
     let entry = scripts.get_mut("mode.star").unwrap();
@@ -200,9 +200,9 @@ def on_choose(catalog, pool, card):
 "#;
 
     let mut rules_a = rules.clone();
-    rules_a.modes.get_mut("standard_1v1").unwrap().scripts = sources(mode_a);
+    rules_a.modes.get_mut("standard").unwrap().scripts = sources(mode_a);
     let mut rules_b = rules.clone();
-    rules_b.modes.get_mut("standard_1v1").unwrap().scripts = sources(mode_b);
+    rules_b.modes.get_mut("standard").unwrap().scripts = sources(mode_b);
 
     let m_a = StandardMode::from_compiled_rules(
         mechcore_modpack::CompiledRules::from_rules(Arc::new(rules_a), None).unwrap(),
@@ -362,7 +362,7 @@ fn mode_registration_rejects_duplicates_conflicts_and_invalid_references() {
         let mut pack = base_pack.clone();
         let scripts = &mut Arc::make_mut(&mut pack.rules)
             .modes
-            .get_mut("standard_1v1")
+            .get_mut("standard")
             .unwrap()
             .scripts;
         if let Some((file, content)) = replace_file {
