@@ -91,7 +91,7 @@
   - 若 `path` 为目录，按 `Usage` 拒绝；
   - 若为 `DocumentKind::Mcfr`，仅校验前 4 字节魔数并返回空 `Vec<u8>`，避免把大体积录制档案读入内存（调用方直接用 `McfrReader::open(path)` 打开）；
   - 其余类型返回完整文件字节；I/O 失败返回 `Failed`，内容不合法返回 `Refused`。
-- `MechEngine::project_match(&self, opening, actions, round, map_id, seed) -> Result<Deployment>`：委托当前绑定的 `StandardMode` 将一回合开局状态与双边决策投影为规范战斗布局（`Layout`）、部署后状态（`State`）与顺序敏感告警列表；未绑定单一模式或任一决策/站位违规按 `Refused` 拒绝。
+- `MechEngine::project_match(&self, opening, actions, round, map_id, seed) -> Result<Deployment>`：委托当前绑定的 `StandardMode` 将一回合开局状态与双边决策投影为规范战斗布局（`Layout`）与部署后状态（`State`）；未绑定单一模式或任一决策/站位违规按 `Refused` 拒绝。
 
 ---
 
@@ -104,16 +104,16 @@
 - **构造**：
   - `MechEngine::state_context(state)` / `MechEngine::state_context_from_json(value)` / `MechEngine::state_context_from_yaml(bytes)`（或底层 `StateContext::from_standalone_with(simulation, state)` / `StateContext::from_json_state_with(simulation, value)`）：解析并强制校验有效构建等于当前加载 `ModPack` 的 `compat_build`；非 JSON 对象返回 `Usage`，解析或版本错误返回 `Refused`。
 - **单边步进与校验**：
-  - `step_side_actions(side, actions: &[Action], cancel)` 与 `step_raw_side_actions(side, raw: &[Value], cancel)`：按序校验每条决策（开局合法性、科技配置携带检查、资源/商店限额、落地碰撞与领地编译），记录部署顺序告警；
+  - `step_side_actions(side, actions: &[Action], cancel)` 与 `step_raw_side_actions(side, raw: &[Value], cancel)`：按序校验每条决策（开局合法性、科技配置携带检查、资源/商店限额、落地碰撞与领地编译），返回部署后的阵营状态，原始动作接口同时返回解析后的动作；
     - 取消时返回 `Cancelled`；
     - 某条动作操作数格式非法返回 `Usage`，规则违规返回 `Refused`，并在 `error.details` 中携带 `{"side": "blue"|"red", "action_index": <usize>}`；
     - `concede` 之后出现后续动作按 `Refused` 拒绝。
   - `finish_side_actions(side, actions, position, either_conceded)`：执行序列末完备性检查（第 0 回合必须恰好选择一条合法先遣队；存在增援牌面且未认输时必须完成选择；部署终态可通过站位编译）。失败返回 `Refused` 并附带 `{"side": "blue"|"red"}`。
 - **无状态推演（`act` / `act_raw`）**：
-  - `act(ActActions { blue, red }, cancel) -> Result<ActResult>` 与 `act_raw(RawActActions { blue, red }, cancel) -> Result<ActResult>`：仅对显式传入的阵营应用类型化决策（`&[Action]`）或原始 JSON 决策（`&[Value]`）并执行末检，省略阵营保持原态不变；已终局状态（`reactor_core <= 0`）或双方同回合同时 `concede` 按 `Refused` 拒绝（`act_raw` 对非法动作 JSON 返回 `Usage` 并携带 `details: {"side", "action_index"}`；末检失败携带 `details: {"side"}`）。返回更新后的 `StandaloneState`、`warnings` 与 `either_conceded`。
+  - `act(ActActions { blue, red }, cancel) -> Result<ActResult>` 与 `act_raw(RawActActions { blue, red }, cancel) -> Result<ActResult>`：仅对显式传入的阵营应用类型化决策（`&[Action]`）或原始 JSON 决策（`&[Value]`）并执行末检，省略阵营保持原态不变；已终局状态（`reactor_core <= 0`）或双方同回合同时 `concede` 按 `Refused` 拒绝（`act_raw` 对非法动作 JSON 返回 `Usage` 并携带 `details: {"side", "action_index"}`；末检失败携带 `details: {"side"}`）。返回更新后的 `StandaloneState` 与 `either_conceded`。
 - **布局投影与战前准备（`project_layout` / `prepare_combat_raw`）**：
-  - `project_layout(actions: &TurnActions, seed: Option<i32>, cancel) -> Result<Option<(Layout, Vec<String>)>>`：校验双边类型化序列后投影为战斗布局；`seed == Some(0)` 返回 `Usage`；已终局态返回 `Refused`；第 0 回合或任一方认输时返回 `Ok(None)`（不开战）。
-  - `prepare_combat_raw(blue_raw: &[Value], red_raw: &[Value], seed: Option<i32>, cancel) -> Result<PreparedCombat>`：解析并校验双边原始 JSON 动作并投影战斗布局，供 `simulate` 与 `timeline` 等上层入口复用；`seed == Some(0)` 或动作 JSON 非法返回 `Usage`，已终局态、双边同时认输或规则/投影失败返回 `Refused`。第 0 回合或任一方认输时返回 `PreparedCombat::NoFight { conceded, warnings }`；可开战回合返回 `PreparedCombat::Fight(Box<PreparedFight>)`，其中 `PreparedFight` 包含已解析 `actions: TurnActions`、部署终态 `deployed: State`、投影布局 `layout: Layout`、生效种子 `seed: i32` 与顺序告警 `warnings: Vec<String>`。
+  - `project_layout(actions: &TurnActions, seed: Option<i32>, cancel) -> Result<Option<Layout>>`：校验双边类型化序列后投影为战斗布局；`seed == Some(0)` 返回 `Usage`；已终局态返回 `Refused`；第 0 回合或任一方认输时返回 `Ok(None)`（不开战）。
+  - `prepare_combat_raw(blue_raw: &[Value], red_raw: &[Value], seed: Option<i32>, cancel) -> Result<PreparedCombat>`：解析并校验双边原始 JSON 动作并投影战斗布局，供 `simulate` 与 `timeline` 等上层入口复用；`seed == Some(0)` 或动作 JSON 非法返回 `Usage`，已终局态、双边同时认输或规则/投影失败返回 `Refused`。第 0 回合或任一方认输时返回 `PreparedCombat::NoFight { conceded }`；可开战回合返回 `PreparedCombat::Fight(Box<PreparedFight>)`，其中 `PreparedFight` 包含已解析 `actions: TurnActions`、部署终态 `deployed: State`、投影布局 `layout: Layout`、生效种子 `seed: i32`。
 - **无状态跨回合推进（`MechEngine::advance` / `StateContext::advance`）**：
   - `MechEngine::advance(&self, state: &StandaloneState, actions: &TurnActions, options: AdvanceOptions, cancel: &AtomicBool) -> Result<StatelessAdvance>`（亦作为 `StateContext::advance(&self, actions, options, cancel)` 方法提供）：从任意回合开局态出发，无状态地校验双边动作并推进一整回合，与 `MatchGame::advance_round` 保持完全等价的转移、发牌与结算语义：
     - 要求输入 `state` 为未终局的回合开局态（`is_round_opening()`），传入已终局态或部署中间态按 `Refused` 拒绝；`options.seed == Some(0)` 按 `Usage` 拒绝；

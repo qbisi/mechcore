@@ -6,8 +6,8 @@ use std::collections::HashSet;
 
 use super::{
     AliasesCatalog, AttackKind, Effect, GrantPayload, GrantSpec, GrantTiming, NativeIds, PackRules,
-    PerkEconomySpec, PerkSpec, ResolvedIds, ScalarOrByLevel, StatModifiersEffect, UnitDomain,
-    UnitFilter, UnitSpec, VariantSpec, format_variant_ref, parse_variant_ref,
+    PerkEconomySpec, PerkSpec, ResolvedIds, ScalarOrByLevel, StatModifiersEffect, UnitFilter,
+    UnitSpec, VariantSpec, format_variant_ref, parse_variant_ref,
 };
 use crate::behaviors::BehaviorOwnerKey;
 use crate::compiled::CompiledRules;
@@ -477,7 +477,7 @@ fn resolved_ids_enforce_shared_uniqueness_and_positive_pins() {
 }
 
 #[test]
-fn aliases_and_air_init_order_route_perks_and_variants() {
+fn aliases_route_perks_and_variants() {
     let mut aliases = AliasesCatalog::default();
     aliases
         .perks
@@ -496,32 +496,6 @@ fn aliases_and_air_init_order_route_perks_and_variants() {
     .unwrap_err()
     .to_string();
     assert!(err.contains("unknown field `legacy_specialists`"), "{err}");
-
-    let mut air_rules = sandbox_builder().rules;
-    air_rules.perks.insert(
-        "air_perk".to_owned(),
-        PerkSpec {
-            core_hp_delta: Some(400),
-            filter: Some(UnitFilter {
-                domain: Some(UnitDomain::Air),
-                ..UnitFilter::default()
-            }),
-            effects: vec![Effect::StatModifiers(StatModifiersEffect {
-                damage_rate: Some(ScalarOrByLevel::Scalar(0.1)),
-                ..StatModifiersEffect::default()
-            })],
-            ..PerkSpec::default()
-        },
-    );
-    let compiled_air = CompiledRules::from_rules(std::sync::Arc::new(air_rules), None).unwrap();
-    let air_id = compiled_air.ids.perks["air_perk"];
-    assert!(
-        compiled_air
-            .init_order()
-            .air_officers
-            .iter()
-            .any(|(id, _)| *id == air_id)
-    );
 }
 
 #[test]

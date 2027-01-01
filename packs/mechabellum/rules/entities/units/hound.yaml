@@ -62,7 +62,6 @@ technologies:
             reset_condition: on_projectile_hit
   fire_extinguisher:
     supply: 200
-    init_order: terrain_clear
     effects:
       - type: behavior
         template: terrain_clear

@@ -101,7 +101,6 @@ technologies:
       - {type: stat_modifiers, damage_rate: -0.3, splash_range_add: 7}
   land_cruiser:
     supply: 300
-    init_order: domain_transition
     effects:
       - {type: stat_modifiers, attack_range_add: 50, attack_interval_add: 0.6}
       - {type: targeting_rule, skill_scope: all_skills, toggle_air_attack: true}

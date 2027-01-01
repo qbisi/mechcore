@@ -889,7 +889,6 @@ mod tests {
                 supply: 200,
                 emp_immune: false,
                 deferred: false,
-                init_order: None,
                 effects: vec![pack_rules::Effect::InterceptMissile(
                     pack_rules::InterceptMissileEffect {
                         intercept: spec,
@@ -909,7 +908,6 @@ mod tests {
                 supply: 200,
                 emp_immune: true,
                 deferred: false,
-                init_order: None,
                 effects: vec![pack_rules::Effect::InterceptMissile(
                     pack_rules::InterceptMissileEffect {
                         intercept: spec,

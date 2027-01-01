@@ -63,7 +63,6 @@ pub struct RawActActions<'a> {
 #[derive(Clone, Debug)]
 pub struct ActResult {
     pub state: StandaloneState,
-    pub warnings: Vec<String>,
     pub either_conceded: bool,
 }
 
@@ -74,17 +73,13 @@ pub struct PreparedFight {
     pub deployed: State,
     pub layout: Layout,
     pub seed: i32,
-    pub warnings: Vec<String>,
 }
 
 /// Result of preparing a standalone state and both sides' actions for combat.
 #[derive(Clone, Debug)]
 pub enum PreparedCombat {
     /// No combat occurs (round 0 opening or either side conceded).
-    NoFight {
-        conceded: bool,
-        warnings: Vec<String>,
-    },
+    NoFight { conceded: bool },
     /// Combat layout and post-deployment state are ready to simulate.
     Fight(Box<PreparedFight>),
 }
@@ -110,8 +105,6 @@ pub struct StatelessAdvance {
     pub fight: Option<Fight>,
     /// Final match result when this round concludes the match.
     pub result: Option<MatchResult>,
-    /// Order-sensitivity deployment warnings collected while validating actions.
-    pub warnings: Vec<String>,
 }
 
 /// Statelessly validates both sides' `actions`, settles the current round
@@ -294,10 +287,9 @@ impl StateContext {
         side: Side,
         raw_actions: &[Value],
         cancel: &AtomicBool,
-    ) -> Result<(Vec<Action>, SideState, Vec<String>)> {
+    ) -> Result<(Vec<Action>, SideState)> {
         let (actions, deployer) = self.run_raw_side_deployer(side, raw_actions, cancel)?;
-        let warnings = deployer.warnings();
-        Ok((actions, deployer.into_state(), warnings))
+        Ok((actions, deployer.into_state()))
     }
 
     fn run_raw_side_deployer(
@@ -347,22 +339,18 @@ impl StateContext {
         Ok(deployer)
     }
 
-    fn finish_single_deployer(
-        side: Side,
-        deployer: SideDeployer<'_>,
-    ) -> Result<(SideState, Vec<String>, bool)> {
+    fn finish_single_deployer(side: Side, deployer: SideDeployer<'_>) -> Result<(SideState, bool)> {
         let conceded = deployer.conceded();
         deployer
             .finish(conceded)
             .map_err(|reason| Error::refused(reason).with_details(json!({"side": side})))?;
-        let warnings = deployer.warnings();
-        Ok((deployer.into_state(), warnings, conceded))
+        Ok((deployer.into_state(), conceded))
     }
 
     fn finish_both_deployers(
         blue: SideDeployer<'_>,
         red: SideDeployer<'_>,
-    ) -> Result<(SideState, SideState, Vec<String>, bool, bool)> {
+    ) -> Result<(SideState, SideState, bool, bool)> {
         if blue.conceded() && red.conceded() {
             return Err(Error::refused("a round ends on its first concession"));
         }
@@ -372,12 +360,9 @@ impl StateContext {
             .map_err(|reason| Error::refused(reason).with_details(json!({"side": Side::Blue})))?;
         red.finish(either_conceded)
             .map_err(|reason| Error::refused(reason).with_details(json!({"side": Side::Red})))?;
-        let mut warnings = blue.warnings();
-        warnings.extend(red.warnings());
         Ok((
             blue.into_state(),
             red.into_state(),
-            warnings,
             blue_conceded,
             either_conceded,
         ))
@@ -388,7 +373,7 @@ impl StateContext {
         blue_actions: &[Action],
         red_actions: &[Action],
         cancel: &AtomicBool,
-    ) -> Result<(SideState, SideState, Vec<String>, bool, bool)> {
+    ) -> Result<(SideState, SideState, bool, bool)> {
         let blue = self.run_side_deployer(Side::Blue, blue_actions, cancel)?;
         let red = self.run_side_deployer(Side::Red, red_actions, cancel)?;
         Self::finish_both_deployers(blue, red)
@@ -399,11 +384,10 @@ impl StateContext {
         blue_raw: &[Value],
         red_raw: &[Value],
         cancel: &AtomicBool,
-    ) -> Result<(TurnActions, SideState, SideState, Vec<String>, bool)> {
+    ) -> Result<(TurnActions, SideState, SideState, bool)> {
         let (blue_actions, blue) = self.run_raw_side_deployer(Side::Blue, blue_raw, cancel)?;
         let (red_actions, red) = self.run_raw_side_deployer(Side::Red, red_raw, cancel)?;
-        let (blue_state, red_state, warnings, _, either_conceded) =
-            Self::finish_both_deployers(blue, red)?;
+        let (blue_state, red_state, _, either_conceded) = Self::finish_both_deployers(blue, red)?;
         Ok((
             TurnActions {
                 blue: blue_actions,
@@ -411,7 +395,6 @@ impl StateContext {
             },
             blue_state,
             red_state,
-            warnings,
             either_conceded,
         ))
     }
@@ -447,10 +430,9 @@ impl StateContext {
         side: Side,
         actions: &[Action],
         cancel: &AtomicBool,
-    ) -> Result<(SideState, Vec<String>)> {
+    ) -> Result<SideState> {
         let deployer = self.run_side_deployer(side, actions, cancel)?;
-        let warnings = deployer.warnings();
-        Ok((deployer.into_state(), warnings))
+        Ok(deployer.into_state())
     }
 
     /// Verifies end-of-sequence completeness for `side` given whether either
@@ -510,17 +492,16 @@ impl StateContext {
         &self,
         side: Side,
         raw_actions: &[Value],
-    ) -> Result<(Vec<Action>, SideState, Vec<String>)> {
+    ) -> Result<(Vec<Action>, SideState)> {
         let never_cancel = AtomicBool::new(false);
-        let (actions, position, warnings) =
-            self.step_raw_side_actions(side, raw_actions, &never_cancel)?;
+        let (actions, position) = self.step_raw_side_actions(side, raw_actions, &never_cancel)?;
         let conceded = actions.contains(&Action::Concede);
         self.finish_side_actions(side, &actions, &position, conceded)?;
-        Ok((actions, position, warnings))
+        Ok((actions, position))
     }
 
     /// Applies optional per-side typed action sequences onto this immutable
-    /// state, returning the updated [`StandaloneState`] and warnings.
+    /// state, returning the updated [`StandaloneState`].
     ///
     /// # Errors
     ///
@@ -537,37 +518,34 @@ impl StateContext {
             ));
         }
 
-        let (blue_state, red_state, warnings, either_conceded) = match (actions.blue, actions.red) {
+        let (blue_state, red_state, either_conceded) = match (actions.blue, actions.red) {
             (Some(blue_seq), Some(red_seq)) => {
-                let (blue_state, red_state, warnings, _, either) =
+                let (blue_state, red_state, _, either) =
                     self.deploy_both_sides(blue_seq, red_seq, cancel)?;
-                (Some(blue_state), Some(red_state), warnings, either)
+                (Some(blue_state), Some(red_state), either)
             }
             (Some(blue_seq), None) => {
                 let deployer = self.run_side_deployer(Side::Blue, blue_seq, cancel)?;
-                let (state, warnings, conceded) =
-                    Self::finish_single_deployer(Side::Blue, deployer)?;
-                (Some(state), None, warnings, conceded)
+                let (state, conceded) = Self::finish_single_deployer(Side::Blue, deployer)?;
+                (Some(state), None, conceded)
             }
             (None, Some(red_seq)) => {
                 let deployer = self.run_side_deployer(Side::Red, red_seq, cancel)?;
-                let (state, warnings, conceded) =
-                    Self::finish_single_deployer(Side::Red, deployer)?;
-                (None, Some(state), warnings, conceded)
+                let (state, conceded) = Self::finish_single_deployer(Side::Red, deployer)?;
+                (None, Some(state), conceded)
             }
-            (None, None) => (None, None, Vec::new(), false),
+            (None, None) => (None, None, false),
         };
 
         let next = self.with_updated_sides(blue_state, red_state, [true, true]);
         Ok(ActResult {
             state: next,
-            warnings,
             either_conceded,
         })
     }
 
     /// Applies optional per-side raw JSON action sequences onto this immutable
-    /// state, returning the updated [`StandaloneState`] and warnings.
+    /// state, returning the updated [`StandaloneState`].
     ///
     /// # Errors
     ///
@@ -587,31 +565,28 @@ impl StateContext {
             ));
         }
 
-        let (blue_state, red_state, warnings, either_conceded) = match (actions.blue, actions.red) {
+        let (blue_state, red_state, either_conceded) = match (actions.blue, actions.red) {
             (Some(blue_raw), Some(red_raw)) => {
-                let (_, blue_state, red_state, warnings, either) =
+                let (_, blue_state, red_state, either) =
                     self.deploy_both_raw_sides(blue_raw, red_raw, cancel)?;
-                (Some(blue_state), Some(red_state), warnings, either)
+                (Some(blue_state), Some(red_state), either)
             }
             (Some(blue_raw), None) => {
                 let (_, deployer) = self.run_raw_side_deployer(Side::Blue, blue_raw, cancel)?;
-                let (state, warnings, conceded) =
-                    Self::finish_single_deployer(Side::Blue, deployer)?;
-                (Some(state), None, warnings, conceded)
+                let (state, conceded) = Self::finish_single_deployer(Side::Blue, deployer)?;
+                (Some(state), None, conceded)
             }
             (None, Some(red_raw)) => {
                 let (_, deployer) = self.run_raw_side_deployer(Side::Red, red_raw, cancel)?;
-                let (state, warnings, conceded) =
-                    Self::finish_single_deployer(Side::Red, deployer)?;
-                (None, Some(state), warnings, conceded)
+                let (state, conceded) = Self::finish_single_deployer(Side::Red, deployer)?;
+                (None, Some(state), conceded)
             }
-            (None, None) => (None, None, Vec::new(), false),
+            (None, None) => (None, None, false),
         };
 
         let next = self.with_updated_sides(blue_state, red_state, [true, true]);
         Ok(ActResult {
             state: next,
-            warnings,
             either_conceded,
         })
     }
@@ -651,13 +626,12 @@ impl StateContext {
             ));
         }
 
-        let (actions, blue_state, red_state, warnings, either_conceded) =
+        let (actions, blue_state, red_state, either_conceded) =
             self.deploy_both_raw_sides(blue_raw, red_raw, cancel)?;
 
         if self.round() == 0 || either_conceded {
             return Ok(PreparedCombat::NoFight {
                 conceded: either_conceded,
-                warnings,
             });
         }
 
@@ -675,7 +649,6 @@ impl StateContext {
             deployed,
             layout,
             seed: effective_seed,
-            warnings,
         })))
     }
 
@@ -693,7 +666,7 @@ impl StateContext {
         actions: &TurnActions,
         seed: Option<i32>,
         cancel: &AtomicBool,
-    ) -> Result<Option<(Layout, Vec<String>)>> {
+    ) -> Result<Option<Layout>> {
         if seed == Some(0) {
             return Err(Error::usage(
                 "seed 0 is not valid for reproducible simulation",
@@ -705,7 +678,7 @@ impl StateContext {
             ));
         }
 
-        let (blue_state, red_state, warnings, _, either_conceded) =
+        let (blue_state, red_state, _, either_conceded) =
             self.deploy_both_sides(&actions.blue, &actions.red, cancel)?;
 
         if self.round() == 0 || either_conceded {
@@ -720,7 +693,7 @@ impl StateContext {
         };
         let layout =
             self.project_deployed_layout(&opening, &deployed, seed.unwrap_or(self.state.seed))?;
-        Ok(Some((layout, warnings)))
+        Ok(Some(layout))
     }
 
     /// Statelessly advances this round-opening [`StateContext`] by one full
@@ -769,12 +742,12 @@ impl StateContext {
         }
 
         let round = self.round();
-        let (blue_deployed, red_deployed, warnings, blue_conceded, either_conceded) =
+        let (blue_deployed, red_deployed, blue_conceded, either_conceded) =
             self.deploy_both_sides(&actions.blue, &actions.red, cancel)?;
 
         let opened = self.round_state();
         if either_conceded {
-            return Ok(conceded_advance(round, &opened, blue_conceded, warnings));
+            return Ok(conceded_advance(round, &opened, blue_conceded));
         }
 
         let fight = if round > 0 {
@@ -808,7 +781,6 @@ impl StateContext {
                 next_state: None,
                 fight,
                 result,
-                warnings,
             });
         }
 
@@ -825,7 +797,6 @@ impl StateContext {
             next_state: Some(next_standalone),
             fight,
             result,
-            warnings,
         })
     }
 
@@ -1661,12 +1632,7 @@ const fn state_of(state: &State, side: Side) -> &SideState {
     }
 }
 
-fn conceded_advance(
-    round: i32,
-    opened: &State,
-    blue_conceded: bool,
-    warnings: Vec<String>,
-) -> StatelessAdvance {
+fn conceded_advance(round: i32, opened: &State, blue_conceded: bool) -> StatelessAdvance {
     let winner = if blue_conceded {
         Winner::Red
     } else {
@@ -1686,7 +1652,6 @@ fn conceded_advance(
                 reactor_core: opened.red.reactor_core,
             },
         }),
-        warnings,
     }
 }
 
@@ -2110,7 +2075,7 @@ mod tests {
         assert_eq!(prepared.actions.red.len(), 0);
         assert_eq!(prepared.deployed.blue.units.len(), 2);
         assert!(prepared.deployed.blue.supply < r1_ctx.round_state().blue.supply);
-        let (expected_layout, _) = r1_ctx
+        let expected_layout = r1_ctx
             .project_layout(&prepared.actions, Some(777), &cancel)
             .unwrap()
             .expect("project_layout produces layout");

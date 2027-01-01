@@ -68,7 +68,7 @@ fn match_game_advances_opening_and_combat_and_builds_timeline() {
     let r1_state = game.standalone_opening().unwrap();
     let r1_ctx = engine.state_context(r1_state).unwrap();
     let empty_actions = TurnActions::default();
-    let (layout, _) = r1_ctx
+    let layout = r1_ctx
         .project_layout(&empty_actions, None, &cancel)
         .unwrap()
         .expect("round 1 produces a combat layout");

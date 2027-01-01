@@ -151,7 +151,6 @@ fn same_named_tech_and_variant_and_multi_variants_compose_cleanly() {
                 supply: 200,
                 emp_immune: false,
                 deferred: false,
-                init_order: None,
                 effects: vec![Effect::StatModifiers(StatModifiersEffect {
                     attack_range_add: Some(ScalarOrByLevel::Scalar(20.0)),
                     ..StatModifiersEffect::default()

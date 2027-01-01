@@ -58,9 +58,8 @@ pub use behaviors::{
     MovementTrigger, ParamRef, ParamSlot,
 };
 pub use compiled::{
-    CompiledRules, CompiledSideModifier, ConstructionCatalogEntry, ContraptionCatalogEntry,
-    InitOrderMetadata, InitOrderTech, LandedExtraWeaponPair, Named, StaticNames, TowerCardCatalog,
-    TowerCardChoiceEntry, UnitCatalogEntry, UnitTimelineProfile,
+    CompiledRules, CompiledSideModifier, ConstructionCatalogEntry, ContraptionCatalogEntry, Named,
+    StaticNames, TowerCardCatalog, TowerCardChoiceEntry, UnitCatalogEntry, UnitTimelineProfile,
 };
 pub use graph::{
     GitHubPackageRef, GitHubSource, LoadedManifestInfo, MAX_GRAPH_DEPTH, MAX_GRAPH_PACKAGES,

@@ -657,7 +657,7 @@ fn rpc_act_and_chained_simulate() {
 }
 
 #[test]
-fn rpc_simulate_emits_projection_warnings() {
+fn rpc_simulate_matches_for_equivalent_deployments() {
     let cloak_state = json!({
         "kind": "state",
         "round": 5,
@@ -678,7 +678,7 @@ fn rpc_simulate_emits_projection_warnings() {
             "units": [{"name": "marksman", "index": 0, "value": 100, "position": {"x": 0, "y": -100}}]
         }
     });
-    let warn_sim = json!({
+    let request = json!({
         "jsonrpc": "2.0",
         "id": 31,
         "method": "simulate",
@@ -693,16 +693,17 @@ fn rpc_simulate_emits_projection_warnings() {
             }
         }
     });
-    let (replies, _, st) = roundtrip(&[&warn_sim.to_string()], &[]);
+    let mut reordered = request.clone();
+    reordered["id"] = json!(32);
+    reordered["params"]["actions"]["blue"]
+        .as_array_mut()
+        .unwrap()
+        .swap(1, 2);
+    let (replies, _, st) = roundtrip(&[&request.to_string(), &reordered.to_string()], &[]);
     assert!(st.success());
     assert!(replies[0]["result"]["settled"].as_bool().unwrap());
-    assert_ne!(
-        replies[0]["result"]["warnings"]
-            .as_array()
-            .unwrap()
-            .as_slice(),
-        [] as [Value; 0]
-    );
+    assert!(replies[0]["result"].get("warnings").is_none());
+    assert_eq!(replies[0]["result"], replies[1]["result"]);
 }
 
 #[test]

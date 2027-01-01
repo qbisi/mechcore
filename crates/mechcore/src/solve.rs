@@ -192,7 +192,7 @@ async fn run_bot_solve(
         }
     };
 
-    let (actions, _, _) = ctx
+    let (actions, _) = ctx
         .validate_raw_side_actions(side, &raw_actions)
         .map_err(|err| {
             let failure = Failure::from(err);

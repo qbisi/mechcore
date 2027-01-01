@@ -17,19 +17,16 @@ use std::collections::BTreeMap;
 use mechcore_document::layout::{
     BattleSkillEntry, BattleSkillRelease, Layout, Side, StandingBattleSkill, Team, UnitSource,
 };
-use mechcore_document::r#match::{
-    Action, Offers, SideState, SkillTarget, State, StateUnit, TurnActions,
-};
+use mechcore_document::r#match::{Action, SideState, SkillTarget, State, StateUnit, TurnActions};
 use mechcore_document::migrate::{
     migrate_fight_layout_in, migrate_layout_with_report_in, peek_build,
 };
 use mechcore_document::standalone::StandaloneBody;
-use mechcore_document::territory::Standard1v1Map;
+
 use mechcore_document::{
     DocumentKind, compile_layout_with, fight, parse_fight_yaml_with, parse_layout_yaml_with,
 };
 use mechcore_modpack::CompiledRules;
-use mechcore_modpack::compiled::InitOrderMetadata;
 
 use super::StandardMode;
 use super::codec::{
@@ -94,18 +91,10 @@ fn project_state(
     })
 }
 
-/// A deployment state, its projected layout, and any projection warnings.
+/// Deployment state and its projected layout.
 pub struct Deployment {
     pub state: State,
     pub layout: Layout,
-    pub warnings: Vec<String>,
-}
-
-/// A projected combat [`Layout`] together with any order-sensitivity warnings
-/// collected while replaying match deployment history.
-pub struct ProjectedLayout {
-    pub layout: Layout,
-    pub warnings: Vec<String>,
 }
 
 /// Projects one round of a match YAML document (`kind: match`) into its
@@ -120,7 +109,7 @@ pub fn match_layout_bytes(
     mode: &StandardMode,
     bytes: &[u8],
     round: Option<i32>,
-) -> Result<ProjectedLayout, String> {
+) -> Result<Layout, String> {
     let stated_build = peek_build(bytes)?;
     if !mode.rules.is_current_build(stated_build.as_deref()) {
         let migrated = migrate_match_turn(mode, bytes, round)?;
@@ -137,10 +126,7 @@ pub fn match_layout_bytes(
             migrated.game.map_id,
             migrated.game.seed,
         )?;
-        return Ok(ProjectedLayout {
-            layout: deployed.layout,
-            warnings: deployed.warnings,
-        });
+        return Ok(deployed.layout);
     }
     let stated =
         stated_match(mode, bytes)?.ok_or("the document names itself a match and holds none")?;
@@ -175,10 +161,7 @@ pub fn match_layout_bytes(
         stated.map_id,
         stated.seed,
     )?;
-    Ok(ProjectedLayout {
-        layout: deployed.layout,
-        warnings: deployed.warnings,
-    })
+    Ok(deployed.layout)
 }
 
 /// Projects a YAML battle document (`layout`, `fight`, or `match`) into its
@@ -193,7 +176,7 @@ pub fn layout_from_document(
     kind: DocumentKind,
     bytes: &[u8],
     round: Option<i32>,
-) -> Result<ProjectedLayout, String> {
+) -> Result<Layout, String> {
     match kind {
         DocumentKind::Layout => {
             let stated = peek_build(bytes)?;
@@ -202,10 +185,7 @@ pub fn layout_from_document(
             } else {
                 migrate_layout_with_report_in(&mode.rules, bytes)?.0
             };
-            Ok(ProjectedLayout {
-                layout,
-                warnings: Vec::new(),
-            })
+            Ok(layout)
         }
         DocumentKind::Fight => {
             let stated = peek_build(bytes)?;
@@ -214,10 +194,7 @@ pub fn layout_from_document(
             } else {
                 migrate_fight_layout_in(&mode.rules, bytes)?
             };
-            Ok(ProjectedLayout {
-                layout,
-                warnings: Vec::new(),
-            })
+            Ok(layout)
         }
         DocumentKind::Match => match_layout_bytes(mode, bytes, round),
         other => Err(format!(
@@ -227,12 +204,11 @@ pub fn layout_from_document(
     }
 }
 
-/// Projects an ordered deployment, warning when technology initialization
-/// history cannot be represented by the resulting layout.
+/// Applies ordered decisions and projects the resulting deployment.
 ///
 /// # Errors
 ///
-/// Returns a deployment or projection error; warnings do not refuse a layout.
+/// Returns a deployment or projection error.
 pub fn deployment(
     mode: &StandardMode,
     opening: &State,
@@ -242,24 +218,18 @@ pub fn deployment(
     seed: i32,
 ) -> Result<Deployment, String> {
     let map = mode.resolve_1v1_map(Some(map_id))?;
-    let mut warnings = Vec::new();
-    let mut deploy = |opened: &SideState, actions: &[Action], red| {
-        let (position, side_warnings) = deploy_side(
+    let deploy = |opened: &SideState, actions: &[Action], red| {
+        transition::deployed_on_map(
             mode,
             &map,
             opened,
             actions,
             red,
             opening.reinforce_offers.as_ref(),
-        )?;
-        let side = if red { "red" } else { "blue" };
-        warnings.extend(
-            side_warnings
-                .into_iter()
-                .map(|warning| format!("round {round} {side}: {warning}")),
-        );
-        Ok::<_, String>(position)
+        )
+        .map_err(|error| error.to_string())
     };
+
     let state = State {
         random_state: opening.random_state,
         reinforce_pool: opening.reinforce_pool.clone(),
@@ -268,180 +238,7 @@ pub fn deployment(
         red: deploy(&opening.red, &actions.red, true)?,
     };
     let layout = project(mode, opening, &state, round, map_id, seed)?;
-    Ok(Deployment {
-        state,
-        layout,
-        warnings,
-    })
-}
-
-/// Apply one side's decisions and identify history that a layout cannot carry.
-/// Conversion and formatting use the same boundary as battle verification.
-fn deploy_side(
-    mode: &StandardMode,
-    map: &Standard1v1Map,
-    opened: &SideState,
-    actions: &[Action],
-    red: bool,
-    offers: Option<&Offers>,
-) -> Result<(SideState, Vec<String>), String> {
-    let mut position = opened.clone();
-    let mut history = InitializationHistory::default();
-    let meta = mode.rules.init_order();
-    for action in actions {
-        let next = transition::deployed_on_map(
-            mode,
-            map,
-            &position,
-            std::slice::from_ref(action),
-            red,
-            offers,
-        )
-        .map_err(|error| error.to_string())?;
-        history.record_with(meta, &position, &next, action);
-        position = next;
-    }
-    let warnings = history.warnings_with(meta, opened, &position);
-    Ok((position, warnings))
-}
-
-/// Initialization effects that cannot be reconstructed from endpoint state.
-/// Record these while stepping the actual history, before normalizing actions.
-#[derive(Clone, Default)]
-pub struct InitializationHistory {
-    cloak_after_flank: std::collections::BTreeMap<i32, std::collections::BTreeSet<i32>>,
-    landed_extra_weapons: std::collections::BTreeSet<(i32, i32)>,
-}
-
-impl InitializationHistory {
-    pub(crate) fn record_with(
-        &mut self,
-        meta: &InitOrderMetadata,
-        before: &SideState,
-        after: &SideState,
-        action: &Action,
-    ) {
-        if let Action::UpgradeTechnology { tech, .. } = *action {
-            for cloak in &meta.cloak_techs {
-                if cloak.tech_id == tech {
-                    self.cloak_after_flank.entry(tech).or_default().extend(
-                        before
-                            .active_units()
-                            .filter(|entry| {
-                                entry.type_name == cloak.unit_slug && entry.travelling == Some(true)
-                            })
-                            .map(|entry| entry.index),
-                    );
-                }
-            }
-            for pair in &meta.landed_extra_weapon_pairs {
-                if pair.extra_weapon_tech_id == tech && before.techs.contains(&pair.land_tech_id) {
-                    self.landed_extra_weapons
-                        .insert((pair.land_tech_id, pair.extra_weapon_tech_id));
-                }
-            }
-        }
-        for indices in self.cloak_after_flank.values_mut() {
-            indices.retain(|index| {
-                after
-                    .active_units()
-                    .any(|entry| entry.index == *index && entry.travelling == Some(true))
-            });
-        }
-        self.cloak_after_flank
-            .retain(|_, indices| !indices.is_empty());
-    }
-
-    #[must_use]
-    pub(crate) fn warnings_with(
-        &self,
-        meta: &InitOrderMetadata,
-        opened: &SideState,
-        position: &SideState,
-    ) -> Vec<String> {
-        let mut warnings = Vec::new();
-        for cloak in &meta.cloak_techs {
-            if let Some(indices) = self.cloak_after_flank.get(&cloak.tech_id)
-                && !indices.is_empty()
-            {
-                warnings.push(format!(
-                    "{} activated after flank deployment of {} formations {indices:?}. The layout activates technologies before flank deployment and cannot preserve that native initialization order. The match retains the historical operation order instead of reconstructing the standard sequence.",
-                    cloak.tech_name, cloak.unit_label
-                ));
-            }
-        }
-        for g2a in &meta.ground_to_air_techs {
-            let affected =
-                travelling_research_formations(opened, position, g2a.tech_id, &g2a.unit_slug);
-            if !affected.is_empty()
-                && let Some((_, officer_name)) = meta
-                    .air_officers
-                    .iter()
-                    .find(|(id, _)| position.all_modifier_ids().any(|held| held == *id))
-            {
-                warnings.push(format!(
-                    "{} acquired with {officer_name} and travelling {} formations {affected:?}. Native life corrections depend on whether research follows flank deployment. State/layout does not preserve this initialization history, including after match normalization; the projected fight may differ.",
-                    g2a.tech_name, g2a.unit_label
-                ));
-            }
-        }
-        for clear in &meta.terrain_clear_techs {
-            let affected =
-                travelling_research_formations(opened, position, clear.tech_id, &clear.unit_slug);
-            if !affected.is_empty() {
-                warnings.push(format!(
-                    "{} acquired with travelling {} formations {affected:?}. Native terrain-clearing activation depends on whether research follows flank deployment. State/layout does not preserve this initialization history, including after match normalization; the projected fight may differ.",
-                    clear.tech_name, clear.unit_label
-                ));
-            }
-        }
-        for pair in &meta.landed_extra_weapon_pairs {
-            if (opened.techs.contains(&pair.land_tech_id)
-                || self
-                    .landed_extra_weapons
-                    .contains(&(pair.land_tech_id, pair.extra_weapon_tech_id)))
-                && position.techs.contains(&pair.extra_weapon_tech_id)
-                && let Some((_, officer_name)) = meta
-                    .air_officers
-                    .iter()
-                    .find(|(id, _)| position.all_modifier_ids().any(|held| held == *id))
-            {
-                let affected = position
-                    .active_units()
-                    .filter(|entry| entry.type_name == pair.unit_slug)
-                    .map(|entry| entry.index)
-                    .collect::<Vec<_>>();
-                if !affected.is_empty() {
-                    warnings.push(format!(
-                        "{} formations {affected:?} have {}, {officer_name} and {}. Native extra-weapon officer corrections can retain cross-round initialization history or differ when {} is researched after {} in this round. State/layout does not preserve those corrections; the projected fight may differ.",
-                        pair.unit_label,
-                        pair.extra_weapon_tech_name,
-                        pair.land_tech_name,
-                        pair.extra_weapon_tech_name,
-                        pair.land_tech_name
-                    ));
-                }
-            }
-        }
-        warnings
-    }
-}
-
-/// Travelling formations exposed to a technology's acquisition this deployment.
-fn travelling_research_formations(
-    opening: &SideState,
-    deployed: &SideState,
-    technology: i32,
-    unit_type: &str,
-) -> Vec<i32> {
-    if opening.techs.contains(&technology) || !deployed.techs.contains(&technology) {
-        return Vec::new();
-    }
-    deployed
-        .active_units()
-        .filter(|entry| entry.type_name == unit_type && entry.travelling == Some(true))
-        .map(|entry| entry.index)
-        .collect()
+    Ok(Deployment { state, layout })
 }
 
 /// Projects one round's position onto a layout: `state`, which the round
@@ -921,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn deployment_warns_for_historical_cloak_after_flank_movement() {
+    fn cloak_and_flank_orders_project_the_same_layout() {
         let mode = StandardMode::test_mechabellum();
         let mut opening = State {
             blue: SideState {
@@ -971,27 +768,15 @@ mod tests {
             )
             .unwrap()
         };
-        let warned = check(vec![moved.clone(), cloak.clone()]);
-        assert_eq!(warned.warnings.len(), 1);
-        assert!(warned.warnings[0].contains("round 5 blue"));
-        let canonical = check(vec![cloak.clone(), moved.clone()]);
-        assert_eq!(canonical.warnings, [] as [String; 0]);
-        assert_eq!(warned.layout, canonical.layout);
-        let returned = Action::MoveUnit {
-            index: 0,
-            position: Position { x: -100, y: -160 },
-            rotated: false,
-        };
-        assert_eq!(
-            check(vec![moved, cloak, returned]).warnings,
-            [] as [String; 0]
-        );
+        let historical = check(vec![moved.clone(), cloak.clone()]);
+        let canonical = check(vec![cloak, moved]);
+        assert_eq!(historical.layout, canonical.layout);
     }
 
     #[test]
-    fn aerial_mode_history_warning_survives_canonical_order_and_stays_scoped() {
+    fn aerial_mode_and_flank_orders_project_the_same_layout() {
         let mode = StandardMode::test_mechabellum();
-        let mut opening = State {
+        let opening = State {
             blue: SideState {
                 supply: 100_000,
                 unlocked_units: vec![30],
@@ -1045,112 +830,8 @@ mod tests {
             &opening,
             vec![bought.clone(), moved.clone(), research.clone()],
         );
-        let canonical = check(
-            &opening,
-            vec![research.clone(), bought.clone(), moved.clone()],
-        );
+        let canonical = check(&opening, vec![research, bought, moved]);
         assert_eq!(historical.layout, canonical.layout);
-        assert_eq!(canonical.warnings.len(), 1);
-        assert!(canonical.warnings[0].contains("round 5 blue: Aerial Mode"));
-        assert!(canonical.warnings[0].contains("[1]"));
-        assert_eq!(
-            check(&opening, vec![research.clone(), bought.clone()]).warnings,
-            [] as [String; 0]
-        );
-        opening.blue.perks.clear();
-        assert_eq!(
-            check(
-                &opening,
-                vec![research.clone(), bought.clone(), moved.clone()]
-            )
-            .warnings,
-            [] as [String; 0]
-        );
-        opening.blue.perks.push(20021);
-        opening.blue.techs.push(4430);
-        assert_eq!(
-            check(&opening, vec![bought, moved]).warnings,
-            [] as [String; 0]
-        );
-    }
-
-    #[test]
-    fn landed_wraith_extra_weapon_history_warning_stays_scoped() {
-        let mode = StandardMode::test_mechabellum();
-        let opening = State {
-            blue: SideState {
-                supply: 100_000,
-                unlocked_units: vec![18],
-                perks: vec![20021],
-                techs: vec![4418, 110_181],
-                units: vec![mode.scope(|| {
-                    serde_json::from_value(json!({"name": "wraith", "index": 0,
-                        "position": {"x": -100, "y": -160}}))
-                    .unwrap()
-                })],
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let check = |opening: &State, blue| {
-            deployment(
-                mode,
-                opening,
-                &TurnActions { blue, red: vec![] },
-                9,
-                1012,
-                1,
-            )
-            .unwrap()
-        };
-        let warned = check(&opening, vec![]);
-        assert_eq!(warned.warnings.len(), 1);
-        assert!(warned.warnings[0].contains("round 9 blue: Wraith formations [0]"));
-        for absent in [20021, 4418, 110_181] {
-            let mut other = opening.clone();
-            other.blue.perks.retain(|id| *id != absent);
-            other.blue.techs.retain(|id| *id != absent);
-            assert_eq!(check(&other, vec![]).warnings, [] as [String; 0]);
-        }
-        let mut just_researched = opening.clone();
-        just_researched.blue.techs.retain(|id| *id != 4418);
-        assert_eq!(
-            check(
-                &just_researched,
-                vec![Action::UpgradeTechnology {
-                    unit: 18,
-                    tech: 4418
-                }],
-            )
-            .warnings,
-            [] as [String; 0]
-        );
-        let mut both_researched = opening.clone();
-        both_researched.blue.techs.clear();
-        let land_cruiser = Action::UpgradeTechnology {
-            unit: 18,
-            tech: 4418,
-        };
-        let artillery = Action::UpgradeTechnology {
-            unit: 18,
-            tech: 110_181,
-        };
-        assert_eq!(
-            check(
-                &both_researched,
-                vec![land_cruiser.clone(), artillery.clone()]
-            )
-            .warnings
-            .len(),
-            1
-        );
-        assert_eq!(
-            check(&both_researched, vec![artillery, land_cruiser]).warnings,
-            [] as [String; 0]
-        );
-        let mut no_wraith = opening;
-        no_wraith.blue.units.clear();
-        assert_eq!(check(&no_wraith, vec![]).warnings, [] as [String; 0]);
     }
 
     #[test]

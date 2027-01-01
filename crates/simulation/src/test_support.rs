@@ -319,7 +319,6 @@ pub(crate) fn tech_spec(effects: Vec<Effect>) -> TechSpec {
         supply: 100,
         emp_immune: false,
         deferred: false,
-        init_order: None,
         effects,
     }
 }

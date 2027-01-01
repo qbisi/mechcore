@@ -75,7 +75,6 @@ technologies:
       - {type: stat_modifiers, attack_range_add: 40}
   stealth_cloak:
     supply: 150
-    init_order: cloak
     effects:
       - {type: stat_modifiers, max_life_rate: 0.2, damage_rate: 0.2}
       - type: behavior

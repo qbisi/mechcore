@@ -26,9 +26,7 @@ use crate::{
     document::DocumentKind,
     error::{Error, Result},
     mode::{
-        DEFAULT_MODE_SLUG, StandardMode,
-        migrate::MigratedMatch,
-        project::{Deployment, ProjectedLayout},
+        DEFAULT_MODE_SLUG, StandardMode, migrate::MigratedMatch, project::Deployment,
         rules::BoardGeometry,
     },
     outcome,
@@ -662,11 +660,7 @@ impl MechEngine {
     /// # Errors
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] on mode or projection errors.
-    pub fn project_match_layout_bytes(
-        &self,
-        bytes: &[u8],
-        round: Option<i32>,
-    ) -> Result<ProjectedLayout> {
+    pub fn project_match_layout_bytes(&self, bytes: &[u8], round: Option<i32>) -> Result<Layout> {
         self.mode()?
             .project_match_layout_bytes(bytes, round)
             .map_err(Error::refused)
@@ -687,7 +681,7 @@ impl MechEngine {
         kind: DocumentKind,
         bytes: &[u8],
         round: Option<i32>,
-    ) -> Result<ProjectedLayout> {
+    ) -> Result<Layout> {
         let rules = self.rules();
         match kind {
             DocumentKind::Layout => {
@@ -701,10 +695,7 @@ impl MechEngine {
                         .map_err(Error::refused)?
                         .0
                 };
-                Ok(ProjectedLayout {
-                    layout,
-                    warnings: Vec::new(),
-                })
+                Ok(layout)
             }
             DocumentKind::Fight => {
                 let stated =
@@ -717,10 +708,7 @@ impl MechEngine {
                     mechcore_document::migrate::migrate_fight_layout_in(rules, bytes)
                         .map_err(Error::refused)?
                 };
-                Ok(ProjectedLayout {
-                    layout,
-                    warnings: Vec::new(),
-                })
+                Ok(layout)
             }
             DocumentKind::Match => self.project_match_layout_bytes(bytes, round),
             _ => Err(Error::refused(format!(

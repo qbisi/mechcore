@@ -2,8 +2,7 @@
 //!
 //! The standard sequence uses the opening and closing states and the round's
 //! offers. Conversion and formatting can retain an effective action history
-//! when initialization depends on order or the standard sequence disagrees
-//! with the closing state.
+//! when the standard sequence disagrees with the closing state.
 
 use std::collections::BTreeSet;
 
@@ -19,36 +18,11 @@ use super::codec::{read_match, segment_values_with, stated_match};
 use super::landing;
 use super::ledger::Purse;
 use super::mobility;
-use super::project::InitializationHistory;
 use super::transition;
 
 const ENHANCEMENT_MODULE: i32 = 13_030_004;
 
-/// The effective actions and the initialization effects of their order.
-#[derive(Default)]
-pub(crate) struct DeploymentHistory {
-    actions: Vec<Action>,
-    initialization: InitializationHistory,
-}
-
-impl DeploymentHistory {
-    /// Observe an action after it has been stepped in its historical order.
-    pub(crate) fn record(
-        &mut self,
-        rules: &CompiledRules,
-        before: &SideState,
-        position: &SideState,
-        action: &Action,
-    ) {
-        self.initialization
-            .record_with(rules.init_order(), before, position, action);
-        if !matches!(action, Action::Concede) {
-            self.actions.push(action.clone());
-        }
-    }
-}
-
-/// Normalizes a recorded deployment when its endpoint and initialization allow it.
+/// Reconstructs the deployment from its endpoint, falling back to verified actions.
 pub(crate) fn deployment_with_history(
     mode: &StandardMode,
     map: &Standard1v1Map,
@@ -56,23 +30,15 @@ pub(crate) fn deployment_with_history(
     ended: &SideState,
     offers: Option<&Offers>,
     red: bool,
-    history: &DeploymentHistory,
+    history: &[Action],
 ) -> Result<Vec<Action>, String> {
-    let has_warnings = !history
-        .initialization
-        .warnings_with(mode.rules.init_order(), opened, ended)
-        .is_empty();
-    if has_warnings {
-        return historical_deployment(mode, map, opened, ended, red, offers, &history.actions);
-    }
     match deployment(mode, map, opened, ended, offers, red) {
         Ok(actions) => Ok(actions),
-        Err(error) if history.actions.is_empty() => Err(error),
-        Err(error) => {
-            historical_deployment(mode, map, opened, ended, red, offers, &history.actions).map_err(
-                |historical| format!("{error}; historical deployment also failed: {historical}"),
-            )
-        }
+        Err(error) if history.is_empty() => Err(error),
+        Err(error) => historical_deployment(mode, map, opened, ended, red, offers, history)
+            .map_err(|historical| {
+                format!("{error}; historical deployment also failed: {historical}")
+            }),
     }
 }
 
@@ -86,8 +52,7 @@ pub fn match_yaml(mode: &StandardMode, bytes: &[u8]) -> Result<String, String> {
     match_yaml_with(mode, bytes, MatchFormat::Compact)
 }
 
-/// Normalizes one completed turn-side action sequence in `round`, retaining
-/// order-sensitive histories when required to preserve initialization behavior.
+/// Rebuilds the standard sequence or replays the original decisions to verify the endpoint.
 pub(crate) fn normalize_turn_side(
     mode: &StandardMode,
     map: &Standard1v1Map,
@@ -108,7 +73,6 @@ pub(crate) fn normalize_turn_side(
 
     let mut closed = open_side.clone();
     let mut placement = landing::placement_on_map(&mode.rules, map.clone(), red);
-    let mut history = DeploymentHistory::default();
     let side_name = if red { "red" } else { "blue" };
     for action in actions {
         let next = transition::step_placing_on_map(
@@ -121,12 +85,12 @@ pub(crate) fn normalize_turn_side(
             &mut placement,
         )
         .map_err(|error| format!("round {round} {side_name}: {action:?}: {error}"))?;
-        history.record(&mode.rules, &closed, &next, action);
         closed = next;
     }
-    let conceded = actions.last() == Some(&Action::Concede);
+    let history = actions.strip_suffix(&[Action::Concede]).unwrap_or(actions);
+    let conceded = history.len() != actions.len();
     let mut normalized =
-        deployment_with_history(mode, map, &open_side, &closed, offers, red, &history)
+        deployment_with_history(mode, map, &open_side, &closed, offers, red, history)
             .map_err(|error| format!("round {round} {side_name}: {error}"))?;
     if conceded {
         normalized.push(Action::Concede);
@@ -1171,20 +1135,8 @@ mod tests {
         actions
     }
 
-    fn recorded_history(opened: &SideState, history: &[Action]) -> DeploymentHistory {
-        let mode = mode();
-        let mut dependencies = DeploymentHistory::default();
-        let mut position = opened.clone();
-        for action in history {
-            let next = close(&position, std::slice::from_ref(action));
-            dependencies.record(&mode.rules, &position, &next, action);
-            position = next;
-        }
-        dependencies
-    }
-
     #[test]
-    fn cloak_history_keeps_crossings_and_research_between_move_runs() {
+    fn flank_before_research_normalizes_to_the_same_endpoint_plan() {
         let mut opened = side();
         opened.units[0].type_name = "phantom_ray".into();
         opened.units[0].position.as_mut().unwrap().x = -100;
@@ -1193,77 +1145,11 @@ mod tests {
             unit: 25,
             tech: 3925,
         };
-        let history = vec![
-            moved(0, -150, -260),
-            moved(0, -200, -260),
-            moved(0, 330, 50),
-            moved(0, 330, 100),
-            moved(0, 330, 150),
-            research.clone(),
-            moved(0, 330, 200),
-            moved(0, 330, 250),
-        ];
+        let history = [moved(0, 330, 50), research.clone()];
         let ended = close(&opened, &history);
-        let standard = normalized(&opened, &ended);
-        assert_eq!(standard.first(), Some(&research));
-        let actions =
-            normalized_with_history(&opened, &ended, &recorded_history(&opened, &history));
-        assert_eq!(
-            actions,
-            vec![
-                moved(0, -200, -260),
-                moved(0, 330, 50),
-                moved(0, 330, 150),
-                research,
-                moved(0, 330, 250),
-            ]
-        );
-    }
-
-    #[test]
-    fn purchased_cloak_units_keep_research_after_flank_deployment() {
-        let opened = side();
-        let history = vec![
-            bought(25, -150, -260),
-            moved(2, 330, 50),
-            Action::UpgradeTechnology {
-                unit: 25,
-                tech: 3925,
-            },
-        ];
-        let ended = close(&opened, &history);
-        assert_eq!(
-            normalized_with_history(&opened, &ended, &recorded_history(&opened, &history)),
-            history
-        );
-    }
-
-    #[test]
-    fn other_initialization_warnings_also_retain_history() {
-        let mode = mode();
-        for (name, tech, initial_techs, perks, destination) in [
-            ("void_eye", 4430, vec![], vec![20021], (330, 50)),
-            ("hound", 4228, vec![], vec![], (330, 50)),
-            ("wraith", 110_181, vec![4418], vec![20021], (-200, -160)),
-        ] {
-            let unit = mode.rules.unit_id_from_type(name).unwrap();
-            let mut opened = side();
-            opened.units[0].type_name = name.into();
-            opened.units[0].position.as_mut().unwrap().x = -100;
-            opened.units[0].value = None;
-            opened.techs = initial_techs;
-            opened.perks = perks;
-            let history = vec![
-                moved(0, destination.0, destination.1),
-                Action::UpgradeTechnology { unit, tech },
-            ];
-            let ended = close(&opened, &history);
-            assert_eq!(
-                normalized_with_history(&opened, &ended, &recorded_history(&opened, &history)),
-                history,
-                "{name}"
-            );
-        }
+        let actions = normalized_with_history(&opened, &ended, &history);
+        assert_eq!(actions, normalized(&opened, &ended));
+        assert_eq!(actions.first(), Some(&research));
     }
 
     #[test]
@@ -1272,7 +1158,7 @@ mod tests {
         let history = vec![moved(0, 20, -160), moved(0, -100, -160)];
         let ended = close(&opened, &history);
         assert_eq!(
-            normalized_with_history(&opened, &ended, &recorded_history(&opened, &history)),
+            normalized_with_history(&opened, &ended, &history),
             vec![moved(0, -100, -160)],
         );
     }
@@ -1283,7 +1169,7 @@ mod tests {
         let opened = side();
         let mut closed = opened.clone();
         closed.supply += 1;
-        let history = recorded_history(&opened, &[moved(0, -100, -160)]);
+        let history = [moved(0, -100, -160)];
         let error = deployment_with_history(
             mode,
             &default_map(),
@@ -1319,7 +1205,7 @@ mod tests {
     fn normalized_with_history(
         opened: &SideState,
         closed: &SideState,
-        dependencies: &DeploymentHistory,
+        dependencies: &[Action],
     ) -> Vec<Action> {
         let mode = mode();
         let map = default_map();
@@ -1328,16 +1214,8 @@ mod tests {
         let reproduced = transition::deployed(mode, opened, &actions, false, None).unwrap();
         assert_eq!(&reproduced, closed);
         assert_eq!(
-            deployment_with_history(
-                mode,
-                &map,
-                opened,
-                &reproduced,
-                None,
-                false,
-                &recorded_history(opened, &actions)
-            )
-            .unwrap(),
+            deployment_with_history(mode, &map, opened, &reproduced, None, false, &actions)
+                .unwrap(),
             actions
         );
         actions
@@ -1394,10 +1272,7 @@ mod tests {
             } else {
                 assert!(pure.unwrap_err().contains("supply"));
             }
-            assert_eq!(
-                normalized_with_history(&opened, &closed, &recorded_history(&opened, &history)),
-                history
-            );
+            assert_eq!(normalized_with_history(&opened, &closed, &history), history);
         }
     }
 
@@ -1432,10 +1307,7 @@ mod tests {
                 .unwrap_err()
                 .contains("supply")
         );
-        assert_eq!(
-            normalized_with_history(&opened, &closed, &recorded_history(&opened, &history)),
-            history
-        );
+        assert_eq!(normalized_with_history(&opened, &closed, &history), history);
     }
 
     #[test]
@@ -1509,10 +1381,7 @@ mod tests {
             error.contains("default purchase of marksman has no landing space"),
             "{error}"
         );
-        assert_eq!(
-            normalized_with_history(&opened, &closed, &recorded_history(&opened, &history)),
-            history
-        );
+        assert_eq!(normalized_with_history(&opened, &closed, &history), history);
     }
 
     #[test]
@@ -1634,10 +1503,7 @@ mod tests {
                 .unwrap_err()
                 .contains("supply")
         );
-        assert_eq!(
-            normalized_with_history(&opened, &closed, &recorded_history(&opened, &paid)),
-            paid
-        );
+        assert_eq!(normalized_with_history(&opened, &closed, &paid), paid);
         assert_eq!(
             normalized(&opened, &close(&opened, std::slice::from_ref(&recover))),
             [recover]
@@ -1720,8 +1586,7 @@ mod tests {
             },
         ];
         let closed = close(&opened, &history);
-        let actions =
-            normalized_with_history(&opened, &closed, &recorded_history(&opened, &history));
+        let actions = normalized_with_history(&opened, &closed, &history);
         assert!(matches!(actions[0], Action::BuyUnit { unit: 15, .. }));
         assert!(actions.contains(&Action::UpgradeUnit { index: 2 }));
         assert_eq!(normalized(&opened, &closed), actions);

@@ -813,7 +813,7 @@ pub(crate) fn run_simulate(
     if cancel.load(Ordering::Relaxed) {
         return Err(RpcError::cancelled("simulate"));
     }
-    let (layout, warnings) = match resolved {
+    let layout = match resolved {
         SimContext::Layout(mut layout) => {
             if params.actions.is_some() {
                 return Err(RpcError::invalid_params(
@@ -824,7 +824,7 @@ pub(crate) fn run_simulate(
             if let Some(seed) = params.seed {
                 layout.seed = Some(seed);
             }
-            (*layout, Vec::new())
+            *layout
         }
         SimContext::State(ctx) => {
             let actions = params.actions.unwrap_or_default();
@@ -840,7 +840,7 @@ pub(crate) fn run_simulate(
                         "collect": {},
                     }));
                 }
-                PreparedCombat::Fight(prepared) => (prepared.layout, prepared.warnings),
+                PreparedCombat::Fight(prepared) => prepared.layout,
             }
         }
     };
@@ -855,9 +855,6 @@ pub(crate) fn run_simulate(
     });
     response["stop"] = observation.stop;
     response["collect"] = Value::Object(observation.collect);
-    if !warnings.is_empty() {
-        response["warnings"] = json!(warnings);
-    }
     Ok(response)
 }
 
@@ -920,7 +917,7 @@ pub(crate) fn run_timeline(
         return Err(RpcError::cancelled("timeline"));
     }
 
-    let (mut computed, mut warnings) = match resolved {
+    let mut computed = match resolved {
         SimContext::Layout(layout) => {
             if params.actions.is_some() {
                 return Err(RpcError::invalid_params(
@@ -928,10 +925,9 @@ pub(crate) fn run_timeline(
                     Failure::usage("actions are not allowed when context is \"layout\""),
                 ));
             }
-            let computed = engine
+            engine
                 .timeline_from_layout(&layout, params.seed, parallelism, cancel)
-                .map_err(|e| engine_rpc_error("timeline", e))?;
-            (computed, Vec::new())
+                .map_err(|e| engine_rpc_error("timeline", e))?
         }
         SimContext::State(ctx) => {
             let actions = params.actions.unwrap_or_default();
@@ -962,13 +958,12 @@ pub(crate) fn run_timeline(
                         )
                         .map_err(|e| engine_rpc_error("timeline", e))?;
                     computed.seed_source = Some(seed_source);
-                    (computed, prepared.warnings)
+                    computed
                 }
             }
         }
     };
 
-    warnings.append(&mut computed.warnings);
     computed.timeline.apply_view(view);
     let pack_fingerprint = &engine.rules().fingerprint;
     let payload = TimelineRpcResult {
@@ -977,7 +972,7 @@ pub(crate) fn run_timeline(
         view,
         seed: computed.seed,
         seed_source: computed.seed_source,
-        warnings: &warnings,
+        warnings: &computed.warnings,
         timeline: &computed.timeline,
     };
     let raw = serde_json::value::to_raw_value(&payload)

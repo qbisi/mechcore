@@ -263,15 +263,9 @@ fn projected(
     bytes: &[u8],
 ) -> Result<mechcore_document::Layout, Failure> {
     match from {
-        Kind::Layout | Kind::Fight | Kind::Match => {
-            let projected = engine
-                .layout_from_document(from, bytes, request.round)
-                .map_err(Failure::from)?;
-            for warning in &projected.warnings {
-                eprintln!("warning: {warning}");
-            }
-            Ok(projected.layout)
-        }
+        Kind::Layout | Kind::Fight | Kind::Match => engine
+            .layout_from_document(from, bytes, request.round)
+            .map_err(Failure::from),
         Kind::Mcfr => Ok(crate::recording::open(engine, &request.input)?
             .layout()
             .clone()),
@@ -298,13 +292,9 @@ pub(crate) fn match_layout(
     bytes: &[u8],
     round: Option<i32>,
 ) -> Result<mechcore_document::Layout, Failure> {
-    let projected = engine
+    engine
         .project_match_layout_bytes(bytes, round)
-        .map_err(Failure::from)?;
-    for warning in &projected.warnings {
-        eprintln!("warning: {warning}");
-    }
-    Ok(projected.layout)
+        .map_err(Failure::from)
 }
 
 /// A projected layout on standard output or written to a destination.

@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use crate::pack_rules::{
-    AttackTargets, AttackTiming, PerkEconomySpec, StructureSpec, TechInitOrder, TechSpec,
-    UnitFilter, UnitSpec, VariantSpec, WeaponMount,
+    AttackTargets, AttackTiming, PerkEconomySpec, StructureSpec, TechSpec, UnitFilter, UnitSpec,
+    VariantSpec, WeaponMount,
 };
 use crate::skills::{
     DamageAmount, DamageEffect, GroupPolicySpec, ImpactOrigin, ImpactWave, ModifierGroup,
@@ -734,8 +734,6 @@ pub(crate) struct TechSpecWire {
     pub emp_immune: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub deferred: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub init_order: Option<TechInitOrder>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<crate::pack_rules::Effect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -815,7 +813,6 @@ fn collect_inline_weapons(
                 supply: tw.supply,
                 emp_immune: tw.emp_immune,
                 deferred: tw.deferred,
-                init_order: tw.init_order,
                 effects: tw.effects,
             },
         );
@@ -1009,7 +1006,6 @@ pub(crate) fn project_unit_weapons(unit: &UnitSpec) -> ProjectedUnitWeapons {
                 supply: tech.supply,
                 emp_immune: tech.emp_immune,
                 deferred: tech.deferred,
-                init_order: tech.init_order,
                 effects: tech.effects.clone(),
                 weapon: tech_weapon_map.remove(slug),
             },
