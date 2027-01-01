@@ -1,14 +1,14 @@
 //! Structured human-readable CLI help for `mechcore`.
 //!
 //! `-h` / `--help` and `help [command [subcommand]]` write
-//! to stdout and exit 0 without requiring an active `ModPack` profile.
+//! to stdout and exit 0 without initializing or reading `<pack_home>`.
 
 /// Renders help for a command path (empty for top-level help).
 ///
 /// Returns `None` if the requested command path does not exist.
 #[allow(clippy::too_many_lines, reason = "static command help catalog")]
 pub(crate) fn render(program: &str, path: &[&str]) -> Option<String> {
-    let default_profile = crate::github::DEFAULT_PROFILE;
+    let default_root = crate::pack_env::DEFAULT_ROOT_REF.trim();
     let text = match path {
         [] => format!(
             "\
@@ -18,15 +18,19 @@ USAGE:
   {program} [GLOBAL OPTIONS] <COMMAND> [ARGS...]
   {program} help [COMMAND [SUBCOMMAND]]
 
-GLOBAL OPTIONS:
-  --profile <target>  ModPack profile: named profile in Pack Store, declarative
-                      *.json profile file, pack directory, repo.zip[#packs/name], or
-                      github:owner/repo[/branch][#subdir] or installed <id>[@<version>] [env: MECHCORE_PROFILE]
-  -h, --help          Print help (use `<command> --help` for details)
-  -V, --version       Print version
+GLOBAL OPTIONS (execution commands only; rejected by `pack`):
+  --pack <ref>                  Ephemeral root pack for this run: installed <id>,
+                                local dir/path:/repo.zip[#subdir], or github: ref
+                                [env: MECHCORE_PACK]
+  --mode <slug>                 Select game mode entry (default: standard)
+                                [env: MECHCORE_MODE]
+  --override-input <id> <ref>   Temporarily override a reachable dependency by ID
+                                with a local dir or .zip[#subdir] (repeatable)
+  -h, --help                    Print help (use `<command> --help` for details)
+  -V, --version                 Print version
 
-PACK MANAGEMENT (no --profile required):
-  pack       Manage local Pack Store, profiles, .zip archives, and sources
+PACK MANAGEMENT:
+  pack       Install, remove, update, list, and inspect ModPack v3 packages
 
 DOCUMENTS & SIMULATION:
   verify     Validate layout, fight, match, or mcfr documents against rules/sim
@@ -34,7 +38,7 @@ DOCUMENTS & SIMULATION:
   format     Rewrite a layout, fight, or match document into canonical YAML
   migrate    Statically migrate a historical layout or match to the active pack
 
-RECORDING ANALYSIS (--profile optional for .mcfr):
+RECORDING ANALYSIS (no pack required for self-contained .mcfr):
   diff       Compare two layout, fight, or mcfr files (field-level for mcfr)
   query      Run SQL or built-in named queries against mcfr recording tables
 
@@ -43,147 +47,125 @@ BOTS & HEADLESS MATCHES:
   solve      Ask a single bot process for one round's actions on a match/state
   arena      Run a full 1v1 match between two persistent bot processes
 
-PROFILE PRECEDENCE:
-  1. --profile <target>
-  2. MECHCORE_PROFILE environment variable
-  3. Active profile set via `{program} pack profile use <name>`
-  4. {default_profile} for commands requiring a pack
-     First use downloads a snapshot. Run `{program} pack update` to refresh it.
+ENVIRONMENT & DEFAULT PACK:
+  Default pack home is $XDG_DATA_HOME/mechcore (or ~/.local/share/mechcore).
+  In a fresh environment with no packs.lock, commands that need a pack install
+  the default root package from {default_root}.
+  `pack list` is strictly offline and never triggers first-run network init.
 
-ENVIRONMENT:
-  MECHCORE_PROFILE       Default --profile target
-  MECHCORE_PACK_HOME     Override local Pack Store root
-  MECHCORE_PACK_SOURCES  Extra read-only source specs (`name=url,...`)
+  MECHCORE_PACK_HOME     Override pack environment root (<pack_home>)
+  MECHCORE_PACK          Default --pack target (ignored by `pack` subcommands)
+  MECHCORE_MODE          Default --mode slug (ignored by `pack` subcommands)
   MECHCORE_QUERY_CACHE   SQLite query cache directory (default: system temp dir)
 
 EXIT CODES:
   0  Success / affirmative verdict (valid, equal)
   1  Negative verdict (invalid document or files differ; report on stdout)
-  2  Usage error (invalid CLI syntax, missing profile, unknown flag)
-  3  Refused (rule violation, unsupported kind/conversion, out-of-scope fight)
-  5  Failed (I/O error, corrupt file, bot failure)
+  2  Usage error (invalid CLI syntax, unknown flag, bad reference)
+  3  Refused (rule violation, source/mode conflict, missing pack, out-of-scope fight)
+  5  Failed (I/O error, network/corrupt-file error, bot failure)
 
 Run `{program} <command> --help` for options and examples.
 See docs/spec/mechcore/cli.md for the full CLI specification."
         ),
         ["pack"] => format!(
             "\
-{program} pack — Manage local Pack Store, profiles, .zip archives, and sources
+{program} pack — Manage installed ModPack v3 packages and <pack_home>/packs.lock
 
 USAGE:
   {program} pack <SUBCOMMAND> [ARGS...]
 
 SUBCOMMANDS:
-  profile    Create, list, inspect, activate, or remove declarative pack profiles
-  list       List installed packs (or --available from configured sources)
-  inspect    Validate and inspect a pack directory, .zip, or installed ref
-  add        Install a pack from directory, .zip, URL, or configured source
-  update     Refresh locked GitHub revisions for a profile or source
-  remove     Remove an installed pack or overlay from the local Pack Store
-  source     Manage static pack source registries (add, list, update, remove)
+  add        Install a GitHub package or copy a local directory/ZIP snapshot
+  remove     Remove an explicit root package and prune unreachable dependencies
+  update     Refresh pinned GitHub revisions (all remote sources or one package)
+  list       List installed packages (offline; optional --tree dependency view)
+  inspect    Validate and inspect an installed ID, local dir/ZIP, or GitHub ref
 
-All `pack` subcommands accept `--format json|yaml|text` and need no `--profile`.
+All `pack` subcommands accept `--format json|yaml|text` and reject global
+`--pack`, `--mode`, and `--override-input` flags.
 Run `{program} pack <subcommand> --help` for details."
-        ),
-        ["pack", "profile"] => format!(
-            "\
-{program} pack profile — Manage declarative ModPack profiles (base + overlays)
-
-USAGE:
-  {program} pack profile set <name> --base <pack> [--overlay <ov>]... [--force] [--format <fmt>]
-  {program} pack profile list [--format <fmt>]
-  {program} pack profile show [<name|file>] [--format <fmt>]
-  {program} pack profile use (<name> | --clear) [--format <fmt>]
-  {program} pack profile remove <name> [--format <fmt>]
-
-DESCRIPTION:
-  A profile declares one base pack plus zero or more ordered overlays in
-  `<pack_home>/profiles/<name>.json` (or a standalone `*.json` file).
-  Explicit paths passed to `set` are canonicalized so the saved profile works
-  from any working directory; logical `<id>[@<version>]` references are kept
-  as-is and resolved from the Pack Store.
-
-  `use <name>` marks a named profile as the default when neither `--profile`
-  nor `MECHCORE_PROFILE` is set; `use --clear` removes the default marker.
-
-EXAMPLES:
-  {program} pack profile set dev --base packs/my-pack
-  {program} pack profile set hd --base my-pack@1.0.0 --overlay hd-assets
-  {program} pack profile use hd
-  {program} pack profile show hd --format text"
-        ),
-        ["pack", "list"] => format!(
-            "\
-{program} pack list — List installed or source-available packs
-
-USAGE:
-  {program} pack list [--available [--source <name>] [--refresh]] [--format <fmt>]
-
-OPTIONS:
-  --available        List packs from configured source index caches instead of local store
-  --source <name>    Restrict --available listing to one named source
-  --refresh          Fetch fresh remote index.json before listing (requires --available)
-  --format <fmt>     Output format: json (default), yaml, text"
-        ),
-        ["pack", "inspect"] => format!(
-            "\
-{program} pack inspect — Validate and inspect a pack directory, .zip, or store ref
-
-USAGE:
-  {program} pack inspect <path|id[@ver]> [--overlay] [--format <fmt>]
-  {program} pack inspect repo.zip#packs/name
-  {program} pack inspect github:owner/repo[/branch]#packs/name
-
-OPTIONS:
-  --overlay          Resolve an installed logical ref in `overlays/` instead of `packs/`
-  --format <fmt>     Output format: json (default), yaml, text"
         ),
         ["pack", "add"] => format!(
             "\
-{program} pack add — Install a pack or overlay into the local Pack Store
+{program} pack add — Install a remote GitHub pack or local snapshot
 
 USAGE:
-  {program} pack add <dir|repo.zip[#packs/name]|github:owner/repo[/branch][#subdir]|url[#packs/name]|id[@ver]> [--source <name>] [--sha256 <hex>] [--force] [--format <fmt>]
+  {program} pack add <github:owner/repo[/branch][#subdir] | dir | file.zip[#subdir]> [--format <fmt>]
+
+DESCRIPTION:
+  Resolves the full dependency graph, validates every affected mode, rules,
+  compat table, and asset manifest, and atomically updates <pack_home>/packs/
+  and <pack_home>/packs.lock.
+  Local directories and ZIPs are copied as independent snapshots (re-adding
+  the same local ID replaces the snapshot cleanly).
 
 OPTIONS:
-  --source <name>    Select a specific configured source when installing by <id>[@<ver>]
-  --sha256 <hex>     Verify archive SHA-256 digest before extracting
-  --force            Replace an already-installed <id>@<version>
+  --format <fmt>     Output format: json (default), yaml, text"
+        ),
+        ["pack", "remove"] => format!(
+            "\
+{program} pack remove — Remove an explicit root package
+
+USAGE:
+  {program} pack remove <id> [--format <fmt>]
+
+DESCRIPTION:
+  Removes <id> from explicit roots and recomputes the reachable dependency
+  graph. If another root still depends on <id>, <id> is demoted to a
+  dependency. Pure transitive dependencies cannot be removed directly.
+  Removing the last root leaves an empty packs.lock without auto-restoring
+  the default pack.
+
+OPTIONS:
   --format <fmt>     Output format: json (default), yaml, text"
         ),
         ["pack", "update"] => format!(
             "\
-{program} pack update — Refresh GitHub inputs in <pack_home>/packs.lock
+{program} pack update — Refresh pinned GitHub revisions
 
 USAGE:
-  {program} pack update [profile|github:owner/repo[/branch][#subdir]] [--format <fmt>]
+  {program} pack update [<id>] [--format <fmt>]
 
-With no target, update the effective profile (default {default_profile}).
-Only validated snapshots replace previous pins. Installed copies stay unchanged."
-        ),
-        ["pack", "remove"] => format!(
-            "\
-{program} pack remove — Remove an installed pack or overlay from Pack Store
-
-USAGE:
-  {program} pack remove <id[@ver]> [--overlay] [--format <fmt>]
+DESCRIPTION:
+  With no <id>, refreshes every reachable remote GitHub channel (querying each
+  channel at most once) while keeping local snapshots untouched (still updating
+  their remote dependencies). With <id>, updates only that package's GitHub
+  channel and reports all affected co-sourced packages.
 
 OPTIONS:
-  --overlay          Remove from `overlays/` instead of `packs/`
   --format <fmt>     Output format: json (default), yaml, text"
         ),
-        ["pack", "source"] => format!(
+        ["pack", "list"] => format!(
             "\
-{program} pack source — Manage static pack source registries
+{program} pack list — List installed packages (offline, read-only)
 
 USAGE:
-  {program} pack source add <name> <url> [--no-fetch] [--format <fmt>]
-  {program} pack source list [--format <fmt>]
-  {program} pack source update [<name>] [--format <fmt>]
-  {program} pack source remove <name> [--format <fmt>]
+  {program} pack list [--tree] [--format <fmt>]
+
+DESCRIPTION:
+  Displays installed explicit roots and transitive dependencies, their sources,
+  and pinned remote revisions. Strictly offline: never triggers first-run
+  initialization when packs.lock is absent.
 
 OPTIONS:
-  --no-fetch         Register source without immediately downloading its index.json
+  --tree             Render the dependency graph tree (marking shared nodes)
+  --format <fmt>     Output format: json (default), yaml, text"
+        ),
+        ["pack", "inspect"] => format!(
+            "\
+{program} pack inspect — Validate and inspect a package
+
+USAGE:
+  {program} pack inspect <id | dir | file.zip[#subdir] | github:owner/repo[/branch][#subdir]> [--format <fmt>]
+
+DESCRIPTION:
+  Outputs schema_version, id, compat_build, dependencies, source, modes,
+  and (for standalone packs) compiled rules fingerprint. Extension packs are
+  validated standalone without requiring a complete world. Inspecting a local
+  directory or ZIP never initializes <pack_home>.
+
+OPTIONS:
   --format <fmt>     Output format: json (default), yaml, text"
         ),
         ["verify"] => format!(
@@ -207,8 +189,8 @@ TOOLING MODES (used by external alignment harnesses):
       candidate YAML from paired game and simulator recordings.
 
 EXAMPLES:
-  {program} --profile packs/my-pack verify layout.yaml
-  find tests -name '*.yaml' | {program} --profile dev verify"
+  {program} --pack ./packs/my-pack verify layout.yaml
+  find fixtures -name '*.yaml' | {program} --pack ./packs/my-pack verify"
         ),
         ["convert"] => format!(
             "\
@@ -230,16 +212,7 @@ OPTIONS:
   --parallel <n>     Simulator worker thread cap for one fight (default: 1)
   --expanded         Write expanded YAML (layout, fight only)
   --force            Overwrite an existing <out> file
-  --format <fmt>     Report format: json (default), yaml, text
-
-STDOUT BEHAVIOR:
-  - Omitting <out> for layout/fight writes canonical YAML directly to stdout.
-  - Omitting <out> for mcfr simulates and prints the report without writing disk.
-
-EXAMPLES:
-  {program} convert layout.yaml --to mcfr out.mcfr --seed 42
-  {program} convert match.yaml --to layout --round 3 > r3.layout.yaml
-  {program} convert recording.mcfr --to fight > fight.yaml"
+  --format <fmt>     Report format: json (default), yaml, text"
         ),
         ["format"] => format!(
             "\
@@ -250,12 +223,7 @@ USAGE:
 
 OPTIONS:
   --write            Overwrite <document.yaml> in place instead of writing stdout
-  --expanded         Write expanded YAML (current-build documents only)
-
-DESCRIPTION:
-  Preserves any leading comment block verbatim. Formats SQLite assertions inside
-  `fight` documents. Historical-build documents receive syntactic formatting
-  only (use `{program} migrate` to upgrade them to the active pack)."
+  --expanded         Write expanded YAML (current-build documents only)"
         ),
         ["migrate"] => format!(
             "\
@@ -268,11 +236,7 @@ OPTIONS:
   --round <n>        Extract one playable round from a match (default: last non-terminal)
   --write            Atomically overwrite <document.yaml> in place
   --expanded         Write expanded YAML output
-  --report <path>    Write structured JSON migration report to <path>
-
-DESCRIPTION:
-  Pure static migration using the active pack's compat/aliases.yaml and
-  retired reinforcement cards; never runs combat simulation and refuses `kind: fight`."
+  --report <path>    Write structured JSON migration report to <path>"
         ),
         ["diff"] => format!(
             "\
@@ -287,8 +251,8 @@ OPTIONS:
   --format <fmt>     Output format: json (default), yaml, text (mcfr only)
 
 NOTES:
-  Exits 0 if equal, 1 if different. Comparing .mcfr files needs no --profile
-  (though an explicit profile is bound if provided); YAML diffs require one."
+  Exits 0 if equal, 1 if different. Comparing .mcfr files does not initialize
+  the default pack or access the network."
         ),
         ["query"] => format!(
             "\
@@ -298,10 +262,6 @@ USAGE:
   {program} query <file>... (--sql <sql> | --sql-file <path> | --query <name> | --schema)
                   [--param name=value]... [--no-cache] [--format <fmt>]
 
-INPUTS:
-  One path (unprefixed tables), two paths (`left` and `right`), or any number
-  of `name=path` bindings queried as `<name>.<table>`.
-
 OPTIONS:
   --sql <sql>        Execute inline SQLite SQL statement(s)
   --sql-file <path>  Read SQLite SQL from <path>
@@ -309,12 +269,7 @@ OPTIONS:
   --schema           Print all tables, columns, enums, and built-in named queries
   --param k=v        Bind `:k` SQL parameter (repeatable)
   --no-cache         Keep decoded tables in memory instead of MECHCORE_QUERY_CACHE
-  --format <fmt>     Output format: json (default), yaml, text
-
-EXAMPLES:
-  {program} query fight.mcfr --schema --format text
-  {program} query fight.mcfr --query death-timeline --format text
-  {program} query a.mcfr b.mcfr --sql 'SELECT count(*) FROM left.units'"
+  --format <fmt>     Output format: json (default), yaml, text"
         ),
         ["rpc"] => format!(
             "\
@@ -324,12 +279,7 @@ USAGE:
   {program} rpc [--parallel <n>]
 
 OPTIONS:
-  --parallel <n>     Concurrent worker thread limit (default: available CPU cores)
-
-DESCRIPTION:
-  Reads JSON-RPC 2.0 JSONL requests from stdin (`initialize`, `rules`,
-  `assets`, `convert`, `act`, `simulate`, `timeline`, `$/cancel`) and writes
-  responses to stdout. See docs/spec/mechcore/rpc.md for the wire protocol."
+  --parallel <n>     Concurrent worker thread limit (default: available CPU cores)"
         ),
         ["solve"] => format!(
             "\
@@ -350,7 +300,7 @@ OPTIONS:
   --format <fmt>     Output format: json (default), yaml, text
 
 NOTES:
-  Automatically propagates the resolved profile via MECHCORE_PROFILE to the bot."
+  Shares the resolved pack closure and mode selection with the child bot process."
         ),
         ["arena"] => format!(
             "\
@@ -362,9 +312,7 @@ USAGE:
 
 SUBCOMMANDS:
   new        Start a fresh 1v1 match from round 0 and write match.yaml to stdout
-  load       Reopen an existing match.yaml at --round and continue to completion
-
-Run `{program} arena new --help` or `{program} arena load --help` for options."
+  load       Reopen an existing match.yaml at --round and continue to completion"
         ),
         ["arena", "new"] => format!(
             "\
@@ -417,12 +365,11 @@ mod tests {
         let topics: &[&[&str]] = &[
             &[],
             &["pack"],
-            &["pack", "profile"],
-            &["pack", "list"],
-            &["pack", "inspect"],
             &["pack", "add"],
             &["pack", "remove"],
-            &["pack", "source"],
+            &["pack", "update"],
+            &["pack", "list"],
+            &["pack", "inspect"],
             &["verify"],
             &["convert"],
             &["format"],
@@ -443,6 +390,8 @@ mod tests {
                 "topic {topic:?} missing USAGE:"
             );
         }
+        assert!(render("mechcore", &["pack", "profile"]).is_none());
+        assert!(render("mechcore", &["pack", "source"]).is_none());
         assert!(render("mechcore", &["nonexistent"]).is_none());
     }
 }

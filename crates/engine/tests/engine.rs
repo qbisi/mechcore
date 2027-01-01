@@ -1746,7 +1746,7 @@ fn round4_specialist_delivery_sell_never_restores_on_resume() {
         assert!(sold.units[0].recovered);
 
         let standalone = StandaloneState {
-            build: Some(mode.rules.build.clone()),
+            build: mode.rules.compat_build.clone(),
             reinforce: Some(false),
             max_round: Some(10),
             map_id: Some(map_id),

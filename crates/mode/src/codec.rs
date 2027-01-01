@@ -919,7 +919,7 @@ pub fn match_problem_json(
     target_round: i32,
     ref_id: Option<&str>,
 ) -> Result<JsonValue, String> {
-    mode.rules.require_build(Some(&game.game_build))?;
+    mode.rules.check_document_build(&game.game_build)?;
     let state = standalone_to_json_value(
         mode,
         &standalone_from_match_round(mode, game, target_round)?,

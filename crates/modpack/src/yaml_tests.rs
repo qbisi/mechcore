@@ -330,7 +330,7 @@ fn l1_c8_and_c9_schema_independence_and_reserved_slugs() {
         assert!(bad_tech.validate().is_err(), "tech slug {reserved}");
 
         let mut bad_mode = rules.clone();
-        let m = bad_mode.modes["standard_1v1"].clone();
+        let m = bad_mode.modes["standard"].clone();
         bad_mode.modes.insert(reserved.to_owned(), m);
         assert!(bad_mode.validate().is_err(), "mode slug {reserved}");
     }

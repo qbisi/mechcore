@@ -94,8 +94,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
     "game_build": "<pack.compat_build>",
     "pack": {
       "id": "<pack.id>",
-      "version": "<pack.version>",
-      "schema_version": 2,
+      "rules_schema_version": 2,
       "fingerprint": "<blake3-hex>"
     },
     "capabilities": {
@@ -115,7 +114,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 }
 ```
 
-其中 `params.pack` 与独立 [`rpc.md`](rpc.md#initialize请求) 握手共享完全一致的 4 键身份结构（`id`、`version`、`schema_version`、`fingerprint`）。
+其中 `params.pack` 与独立 [`rpc.md`](rpc.md#initialize请求) 握手共享完全一致的 3 键身份结构（`id`、`rules_schema_version`、`fingerprint`）。
 
 校验规则：
 
@@ -133,7 +132,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 {
   "state": {
     "kind": "state",
-    "build": "<pack_version>",
+    "build": "<compat_build>",
     "reinforce": true,
     "max_round": 40,
     "map_id": 1001,
@@ -291,7 +290,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 启用 `--log` 时，宿主新建目标文件（若已存在则以 `failed` 拒绝，绝不覆盖），按事件发生的时间顺序每行写入一条 JSON 对象：
 
 ```jsonl
-{"side":"blue","direction":"host_to_bot","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocol":"mechcore-rpc","version":"<mechcore_version>","game_build":"<pack.compat_build>","pack":{"id":"<pack.id>","version":"<pack.version>","schema_version":2,"fingerprint":"<blake3-hex>"},"capabilities":{"methods":["rules","convert","act","simulate"],"parallel":8}}}}
+{"side":"blue","direction":"host_to_bot","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocol":"mechcore-rpc","version":"<mechcore_version>","game_build":"<pack.compat_build>","pack":{"id":"<pack.id>","rules_schema_version":2,"fingerprint":"<blake3-hex>"},"capabilities":{"methods":["rules","convert","act","simulate"],"parallel":8}}}}
 {"side":"blue","direction":"bot_to_host","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","result":{"name":"game-ai"}}}
 {"side":"blue","direction":"host_to_bot","phase":"solve","message":{"jsonrpc":"2.0","id":"solve-1-blue","method":"solve","params":{...}}}
 {"side":"blue","direction":"bot_to_host","phase":"solve","message":{"jsonrpc":"2.0","id":"solve-1-blue","result":{"actions":[]}}}

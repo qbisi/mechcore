@@ -36,13 +36,29 @@ def find_binary(explicit: Path | str | None = None) -> Path:
 
 
 def find_pack(explicit: Path | str | None = None) -> str:
-    """Locate the ModPack profile target (explicit value, MECHCORE_PROFILE, or repo packs/mechabellum)."""
+    """Locate the ModPack target (explicit value, MECHCORE_PACK, or repo packs/mechabellum)."""
     if explicit is not None:
         return str(explicit)
-    env_profile = os.environ.get("MECHCORE_PROFILE")
-    if env_profile:
-        return env_profile
+    env_pack = os.environ.get("MECHCORE_PACK")
+    if env_pack:
+        return env_pack
     return str(ROOT / "packs/mechabellum")
+
+
+def pack_selector_flag(binary: Path | str) -> str:
+    """Return `--pack` for ModPack v3 binaries, or `--profile` for older pre-refactor binaries."""
+    try:
+        proc = subprocess.run(
+            [str(binary), "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if "--pack " in proc.stdout or "--pack <" in proc.stdout:
+            return "--pack"
+    except OSError:
+        pass
+    return "--profile"
 
 
 class MechcoreRpc:
@@ -62,7 +78,7 @@ class MechcoreRpc:
         self._next_id = 0
 
     def __enter__(self) -> MechcoreRpc:
-        cmd = [str(self.binary), "--profile", str(self.pack), "rpc"]
+        cmd = [str(self.binary), pack_selector_flag(self.binary), str(self.pack), "rpc"]
         if self.parallel is not None:
             cmd.extend(["--parallel", str(self.parallel)])
         self._proc = subprocess.Popen(

@@ -346,13 +346,13 @@ impl StandaloneState {
         self.reinforce.unwrap_or(true)
     }
 
-    /// Declared `build`, defaulting to `rules.build` when omitted.
+    /// Declared `build`, defaulting to `rules.build_or_empty()` when omitted.
     #[must_use]
     pub fn effective_build_in_rules<'a>(
         &'a self,
         rules: &'a mechcore_modpack::CompiledRules,
     ) -> &'a str {
-        self.build.as_deref().unwrap_or(&rules.build)
+        self.build.as_deref().unwrap_or(rules.build_or_empty())
     }
 
     /// Whether either reactor core has reached zero or below.

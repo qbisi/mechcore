@@ -73,8 +73,8 @@ for raw in sys.stdin:
         p = msg["params"]
         caps = p["capabilities"]
         assert p["protocol"] == "mechcore-rpc"
-        assert sorted(p["pack"].keys()) == ["fingerprint", "id", "schema_version", "version"]
-        assert p["pack"]["schema_version"] == 2
+        assert sorted(p["pack"].keys()) == ["fingerprint", "id", "rules_schema_version"]
+        assert p["pack"]["rules_schema_version"] == 2
         assert caps["methods"] == ["rules", "convert", "act", "simulate"]
         reply = {"jsonrpc": "2.0", "id": msg_id, "result": {"name": bot_name}}
         # Delay wire recording until first solve tells us our side, or record on flush once side is known.

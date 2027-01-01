@@ -1,8 +1,8 @@
 """Run the PR comparison using synthetic reference fights or optional corpus fixtures.
 
     python3 scripts/benchmark/suite.py ./before ./after results.json
-    python3 scripts/benchmark/suite.py --profile packs/mechabellum ./before ./after results.json
-    python3 scripts/benchmark/suite.py --profile packs/mechabellum --suite corpus ./before ./after results.json
+    python3 scripts/benchmark/suite.py --pack ./packs/mechabellum ./before ./after results.json
+    python3 scripts/benchmark/suite.py --pack ./packs/mechabellum --suite corpus ./before ./after results.json
 
 Print a Markdown table and keep the checked samples and phase timings in JSON.
 A failed case leaves the other comparisons usable and never gets a speedup.
@@ -176,17 +176,17 @@ def _pack_compat_build(pack_path: Path) -> str:
     return "1.0.0"
 
 
-def _inspect_profile(binary: str, profile_target: str) -> tuple[str, str]:
-    """Return `(pack_id, compat_build)` for any profile target (path, .json, .zip, or store ref)."""
+def _inspect_pack(binary: str, pack_target: str) -> tuple[str, str]:
+    """Return `(pack_id, compat_build)` for any pack target (dir, .zip[#subdir], or installed ID)."""
     try:
         raw = subprocess.check_output(
-            [binary, "pack", "profile", "show", profile_target],
+            [binary, "pack", "inspect", pack_target],
             stderr=subprocess.DEVNULL,
         )
-        info = json.loads(raw)["pack_info"]
-        return info["id"], info["compat_build"]
+        info = json.loads(raw)
+        return info["id"], info.get("compat_build") or "1.0.0"
     except (OSError, subprocess.CalledProcessError, KeyError, ValueError):
-        pack_path = Path(profile_target)
+        pack_path = Path(pack_target)
         manifest = _read_pack_manifest_scalars(pack_path)
         build = manifest.get("compat_build") or manifest.get("version") or "1.0.0"
         pack_id = manifest.get("id") or pack_path.name
@@ -255,11 +255,11 @@ def _select_suite(suite: str, pack_id: str) -> str:
     return "corpus"
 
 
-def default_profile() -> str:
-    return os.environ.get("MECHCORE_PROFILE") or "packs/mechabellum"
+def default_pack() -> str:
+    return os.environ.get("MECHCORE_PACK") or "./packs/mechabellum"
 
 
-def _normalize_profile_target(raw: str | Path) -> str:
+def _normalize_pack_target(raw: str | Path) -> str:
     text = str(raw)
     if Path(text).exists():
         return os.path.abspath(text)
@@ -267,11 +267,11 @@ def _normalize_profile_target(raw: str | Path) -> str:
 
 
 def measure(before, after, *, pack: str | Path | None = None, suite: str = "auto"):
-    profile_target = _normalize_profile_target(pack if pack is not None else default_profile())
-    pack_id, compat_build = _inspect_profile(after, profile_target)
+    pack_target = _normalize_pack_target(pack if pack is not None else default_pack())
+    pack_id, compat_build = _inspect_pack(after, pack_target)
     chosen = _select_suite(suite, pack_id)
-    prev_profile_env = os.environ.get("MECHCORE_PROFILE")
-    os.environ["MECHCORE_PROFILE"] = profile_target
+    prev_pack_env = os.environ.get("MECHCORE_PACK")
+    os.environ["MECHCORE_PACK"] = pack_target
     try:
         with tempfile.TemporaryDirectory(prefix="mechcore-bench-") as tmp:
             cases: dict[str, tuple[str, ...]] = {}
@@ -293,10 +293,10 @@ def measure(before, after, *, pack: str | Path | None = None, suite: str = "auto
                     results[name] = "mismatch" if isinstance(error, ResultMismatch) else "failed"
             return results
     finally:
-        if prev_profile_env is None:
-            os.environ.pop("MECHCORE_PROFILE", None)
+        if prev_pack_env is None:
+            os.environ.pop("MECHCORE_PACK", None)
         else:
-            os.environ["MECHCORE_PROFILE"] = prev_profile_env
+            os.environ["MECHCORE_PACK"] = prev_pack_env
 
 
 def duration(report, side):
@@ -357,10 +357,10 @@ if __name__ == "__main__":
     parser.add_argument("after")
     parser.add_argument("output", type=Path)
     parser.add_argument(
-        "--profile",
+        "--pack",
         type=str,
         default=None,
-        help="ModPack profile target: named profile, *.json file, pack dir, .zip, or <id>[@<ver>] (defaults to MECHCORE_PROFILE or packs/mechabellum)",
+        help="ModPack target: pack dir, .zip[#subdir], installed ID, or github: ref (defaults to MECHCORE_PACK or ./packs/mechabellum)",
     )
     parser.add_argument(
         "--suite",
@@ -369,7 +369,7 @@ if __name__ == "__main__":
         help="benchmark fixture suite (default: auto selects reference for packs/reference or when tests/corpus/ is absent)",
     )
     args = parser.parse_args()
-    results = measure(args.before, args.after, pack=args.profile, suite=args.suite)
+    results = measure(args.before, args.after, pack=args.pack, suite=args.suite)
     args.output.write_text(json.dumps(results, indent=2, default=str) + "\n", encoding="utf-8")
     print(table(results))
     if any(isinstance(report, str) for report in results.values()):

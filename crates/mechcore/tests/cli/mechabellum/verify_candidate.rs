@@ -249,7 +249,7 @@ fn worker_handles_simulate_compare_layout_probe_and_recovers_from_errors() {
 
     let (mut worker, hello) = WorkerClient::start();
     assert_eq!(hello["protocol"], 1);
-    assert_eq!(hello["build"], mechabellum().build);
+    assert_eq!(hello["build"], mechabellum().build_or_empty());
 
     // 1. op: simulate produces a fresh simulator MCFR.
     let sim_out = dir.join("sim-out.mcfr");

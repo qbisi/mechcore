@@ -37,14 +37,14 @@ Modes:
 
 Environment:
   MECHCORE              Path to mechcore binary (default: target/release-fast/mechcore)
-  MECHCORE_PROFILE      Pack profile path (default: packs/mechabellum)
+  MECHCORE_PACK         Pack path or selector (default: ./packs/mechabellum)
   JOBS / MECHCORE_JOBS  Worker count (default: min(nproc, 48))
   FIXTURE_REPORT_DIR    Output directory for run reports (default: work/check/fixtures)
 EOF
 }
 
 bin=${MECHCORE:-target/release-fast/mechcore}
-pack=${MECHCORE_PROFILE:-packs/mechabellum}
+pack=${MECHCORE_PACK:-./packs/mechabellum}
 
 mode=verify
 manifest=''
@@ -325,7 +325,7 @@ xargs -0 -P "$jobs" -n 1 sh -c '
     report="$fixture_reports/$fixture"
     mkdir -p "$(dirname "$report")"
     status=0
-    "$fixture_bin" --profile "$fixture_pack" verify "$fixture" > "$report.json" 2> "$report.stderr" || status=$?
+    "$fixture_bin" --pack "$fixture_pack" verify "$fixture" > "$report.json" 2> "$report.stderr" || status=$?
     printf "%s\n" "$status" > "$report.status"
 ' fixture-worker < "$fixture_reports/fixtures.paths" || workers_status=$?
 

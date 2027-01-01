@@ -1,14 +1,12 @@
 //! Thin `ModPack` asset container (`assets/manifest.yaml` and `assets/i18n/`).
 //!
-//! `mechcore-document` owns only container-level invariants—manifest schema
-//! version, RFC 7396 overlay merging, per-layer source-pack path rebasing,
-//! asset-directory containment safety, and uniform file reading across
-//! directory packs and `.zip` archives. Client-specific rendering/VFX/HUD
-//! schemas live in the opaque `visuals` JSON object and are owned by host
-//! clients.
+//! `mechcore-modpack` owns only container-level invariants — manifest schema
+//! version, ownership-checked additive composition across a dependency closure,
+//! per-package source-pack path rebasing, asset-directory containment safety,
+//! and uniform file reading across directory packs and `.zip` archives.
 //!
-//! Pure simulation loading (`ModPack::load` / `ModPack::load_with_overlays`)
-//! performs zero asset file I/O; hosts opt in via [`ModPack::load_assets`].
+//! Pure simulation loading (`ModPack::load` / `ModPack::load_closure`) performs
+//! zero asset file I/O; hosts opt in via [`ModPack::load_assets`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -17,16 +15,19 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::pack::{
-    PackKind, PackManifest, PackSource, load_overlay_manifest, merge_json_patch,
-    path_to_forward_slashes, validate_relative_path,
+    PackManifest, PackSource, merge_disjoint_json_objects, path_to_forward_slashes,
+    validate_relative_path,
 };
 use crate::pack_archive::PackArchive;
 
 /// Current supported `assets/manifest.yaml` schema version.
 pub const ASSETS_SCHEMA_VERSION: u32 = 1;
+
+/// Fixed pack-relative location of the optional visual/i18n asset manifest.
+pub const ASSETS_MANIFEST_REL_PATH: &str = "assets/manifest.yaml";
 
 /// Maximum uncompressed size allowed when reading a single asset file (64 MiB).
 pub const MAX_ASSET_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -35,7 +36,7 @@ pub const MAX_ASSET_FILE_BYTES: u64 = 64 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssetRef {
-    /// Canonical `id` of the base pack or overlay pack that declared this path.
+    /// Canonical `id` of the package that declared this path.
     pub pack_id: String,
     /// Normalized forward-slash path relative to the declaring pack's root
     /// (for example `"assets/icons/sniper.png"`).
@@ -50,20 +51,21 @@ fn is_empty_json_object(value: &Value) -> bool {
     value.as_object().is_some_and(Map::is_empty)
 }
 
-/// Thin merged `assets/manifest.yaml` container.
+/// Thin assembled `assets/manifest.yaml` container.
 ///
-/// - `i18n`: rebased locale files (`<locale>` -> [`AssetRef`]) merged into
+/// - `i18n`: rebased locale files per language tag (`<locale>` -> declaring
+///   [`AssetRef`]s) whose disjoint key trees are assembled into
 ///   [`LoadedAssets::i18n`].
 /// - `files`: generic logical-key file registry (`<key>` -> [`AssetRef`]) for
 ///   icons, portraits, 3D models, audio, fonts, or host data tables.
-/// - `visuals`: opaque client-owned JSON object merged via RFC 7396 without
-///   Rust-side rendering DSL validation.
+/// - `visuals`: opaque client-owned JSON object composed additively with
+///   leaf-key collision checks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssetsManifest {
     pub schema_version: u32,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub i18n: BTreeMap<String, AssetRef>,
+    pub i18n: BTreeMap<String, Vec<AssetRef>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<String, AssetRef>,
     #[serde(
@@ -74,7 +76,7 @@ pub struct AssetsManifest {
 }
 
 impl AssetsManifest {
-    /// Validates structural invariants of the merged manifest.
+    /// Validates structural invariants of the assembled manifest.
     ///
     /// # Errors
     ///
@@ -90,9 +92,14 @@ impl AssetsManifest {
         if !self.visuals.is_object() {
             return Err("assets manifest `visuals` must be a JSON object".to_owned());
         }
-        for (locale, asset) in &self.i18n {
+        for (locale, refs) in &self.i18n {
             validate_non_empty_key("i18n", locale)?;
-            validate_asset_ref(&format!("i18n.{locale}"), asset)?;
+            if refs.is_empty() {
+                return Err(format!("i18n.{locale} must reference at least one file"));
+            }
+            for asset in refs {
+                validate_asset_ref(&format!("i18n.{locale}"), asset)?;
+            }
         }
         for (key, asset) in &self.files {
             validate_non_empty_key("files", key)?;
@@ -104,8 +111,11 @@ impl AssetsManifest {
     /// Visits every declared [`AssetRef`] (`i18n` and `files`) in deterministic
     /// order.
     pub fn visit_asset_refs(&self, mut f: impl FnMut(&str, &AssetRef)) {
-        for (locale, asset) in &self.i18n {
-            f(&format!("i18n.{locale}"), asset);
+        for (locale, refs) in &self.i18n {
+            let label = format!("i18n.{locale}");
+            for asset in refs {
+                f(&label, asset);
+            }
         }
         for (key, asset) in &self.files {
             f(&format!("files.{key}"), asset);
@@ -118,12 +128,13 @@ impl AssetsManifest {
     pub fn is_declared(&self, pack_id: &str, rel_path: &str) -> bool {
         self.i18n
             .values()
+            .flatten()
             .chain(self.files.values())
             .any(|asset| asset.pack_id == pack_id && asset.path == rel_path)
     }
 }
 
-/// One in-memory asset layer input for RPC / embedded / test hosts.
+/// One in-memory asset package input for RPC / embedded / test hosts.
 #[derive(Clone, Copy, Debug)]
 pub struct AssetLayerInput<'a> {
     pub pack_id: &'a str,
@@ -132,9 +143,9 @@ pub struct AssetLayerInput<'a> {
     pub i18n_files: &'a BTreeMap<String, String>,
 }
 
-/// Backing storage for one pack layer so [`LoadedAssets::read_file`] works
-/// uniformly across directory packs and `.zip` archives without re-cloning
-/// or re-indexing archives on every file read.
+/// Backing storage for one package so [`LoadedAssets::read_file`] works
+/// uniformly across directory packs and `.zip` archives without re-cloning or
+/// re-indexing archives on every read.
 #[derive(Clone)]
 enum AssetBacking {
     Dir {
@@ -166,92 +177,265 @@ impl fmt::Debug for AssetBacking {
     }
 }
 
-/// Validated, RFC 7396-merged `assets/manifest.yaml` and `assets/i18n/` tables
-/// loaded from a `ModPack` stack (directory, `.zip`, or in-memory JSON).
+/// Validated, ownership-checked `assets/manifest.yaml` and `assets/i18n/`
+/// tables assembled across a `ModPack` closure.
 #[derive(Clone, Debug)]
 pub struct LoadedAssets {
     pub manifest: AssetsManifest,
-    /// Merged localization JSON object per locale (e.g. `"en"`, `"zh"`).
+    /// Assembled localization JSON object per locale (e.g. `"en"`, `"zh"`).
     pub i18n: BTreeMap<String, Value>,
     sources: BTreeMap<String, AssetBacking>,
 }
 
+#[derive(Default)]
+struct AssetsAssembler {
+    i18n_refs: BTreeMap<String, Vec<AssetRef>>,
+    files: BTreeMap<String, AssetRef>,
+    visuals: Value,
+    visuals_owners: BTreeMap<String, (String, String)>,
+    i18n_values: BTreeMap<String, Value>,
+    i18n_owners: BTreeMap<String, BTreeMap<String, (String, String)>>,
+    sources: BTreeMap<String, AssetBacking>,
+    any_assets: bool,
+}
+
+impl AssetsAssembler {
+    fn new() -> Self {
+        Self {
+            visuals: Value::Object(Map::new()),
+            ..Self::default()
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn absorb_raw(
+        &mut self,
+        source: Option<&PackSource>,
+        pack_id: &str,
+        manifest_dir: &Path,
+        mut raw_value: Value,
+    ) -> Result<BTreeMap<String, String>, String> {
+        let Some(root_obj) = raw_value.as_object_mut() else {
+            return Err(format!(
+                "pack {pack_id:?}: assets manifest root must be a JSON object"
+            ));
+        };
+
+        let Some(version_val) = root_obj.get("schema_version") else {
+            return Err(format!(
+                "pack {pack_id:?}: assets manifest must declare `schema_version: {ASSETS_SCHEMA_VERSION}`"
+            ));
+        };
+        let Some(version) = version_val.as_u64() else {
+            return Err(format!(
+                "pack {pack_id:?}: `schema_version` must be a positive integer"
+            ));
+        };
+        if version != u64::from(ASSETS_SCHEMA_VERSION) {
+            return Err(format!(
+                "pack {pack_id:?}: unsupported assets manifest schema_version {version}, expected {ASSETS_SCHEMA_VERSION}"
+            ));
+        }
+
+        for key in root_obj.keys() {
+            if !matches!(
+                key.as_str(),
+                "schema_version" | "i18n" | "files" | "visuals"
+            ) {
+                return Err(format!(
+                    "pack {pack_id:?}: unknown assets manifest field {key:?} (allowed: schema_version, i18n, files, visuals)"
+                ));
+            }
+        }
+
+        if let Some(visuals) = root_obj.remove("visuals") {
+            if !visuals.is_object() {
+                return Err(format!(
+                    "pack {pack_id:?}: assets manifest `visuals` must be a JSON object"
+                ));
+            }
+            merge_disjoint_json_objects(
+                &mut self.visuals,
+                visuals,
+                pack_id,
+                ASSETS_MANIFEST_REL_PATH,
+                &mut self.visuals_owners,
+            )?;
+        }
+
+        let mut raw_i18n_paths = BTreeMap::new();
+        if let Some(i18n_val) = root_obj.remove("i18n") {
+            let Some(i18n_obj) = i18n_val.as_object() else {
+                return Err(format!(
+                    "pack {pack_id:?}: assets manifest `i18n` must be a JSON object"
+                ));
+            };
+            for (locale, slot) in i18n_obj {
+                validate_non_empty_key("i18n", locale)?;
+                let Some(rel) = slot.as_str() else {
+                    return Err(format!(
+                        "pack {pack_id:?}: i18n.{locale} must be a relative path string"
+                    ));
+                };
+                let asset_ref = rebase_asset_ref(
+                    source,
+                    pack_id,
+                    manifest_dir,
+                    rel,
+                    &format!("i18n.{locale}"),
+                )?;
+                raw_i18n_paths.insert(locale.clone(), rel.to_owned());
+                self.i18n_refs
+                    .entry(locale.clone())
+                    .or_default()
+                    .push(asset_ref);
+            }
+        }
+
+        if let Some(files_val) = root_obj.remove("files") {
+            let Some(files_obj) = files_val.as_object() else {
+                return Err(format!(
+                    "pack {pack_id:?}: assets manifest `files` must be a JSON object"
+                ));
+            };
+            for (key, slot) in files_obj {
+                validate_non_empty_key("files", key)?;
+                let Some(rel) = slot.as_str() else {
+                    return Err(format!(
+                        "pack {pack_id:?}: files.{key} must be a relative path string"
+                    ));
+                };
+                let asset_ref =
+                    rebase_asset_ref(source, pack_id, manifest_dir, rel, &format!("files.{key}"))?;
+                if let Some(existing) = self.files.get(key) {
+                    return Err(format!(
+                        "duplicate asset file key {key:?}: defined in pack {:?} ({}) and pack {:?} ({})",
+                        existing.pack_id, existing.path, asset_ref.pack_id, asset_ref.path
+                    ));
+                }
+                self.files.insert(key.clone(), asset_ref);
+            }
+        }
+
+        self.any_assets = true;
+        Ok(raw_i18n_paths)
+    }
+
+    fn absorb_locale_value(
+        &mut self,
+        pack_id: &str,
+        locale: &str,
+        file_label: &str,
+        parsed: Value,
+    ) -> Result<(), String> {
+        if !parsed.is_object() {
+            return Err(format!(
+                "pack {pack_id:?}: i18n.{locale} must be a JSON object"
+            ));
+        }
+        let target = self
+            .i18n_values
+            .entry(locale.to_owned())
+            .or_insert_with(|| Value::Object(Map::new()));
+        let owners = self.i18n_owners.entry(locale.to_owned()).or_default();
+        merge_disjoint_json_objects(target, parsed, pack_id, file_label, owners)
+    }
+
+    fn finish(self) -> Result<Option<LoadedAssets>, String> {
+        if !self.any_assets {
+            return Ok(None);
+        }
+        let manifest = AssetsManifest {
+            schema_version: ASSETS_SCHEMA_VERSION,
+            i18n: self.i18n_refs,
+            files: self.files,
+            visuals: self.visuals,
+        };
+        manifest.validate()?;
+        for (locale, value) in &self.i18n_values {
+            if !value.is_object() {
+                return Err(format!("i18n.{locale}: expected JSON object"));
+            }
+        }
+        Ok(Some(LoadedAssets {
+            manifest,
+            i18n: self.i18n_values,
+            sources: self.sources,
+        }))
+    }
+}
+
 impl LoadedAssets {
-    /// Loads and validates `assets/` from a single base `ModPack` directory or
-    /// `.zip` archive. Returns `Ok(None)` if `assets_manifest` is omitted.
+    /// Loads and validates `assets/manifest.yaml` from a single `ModPack`
+    /// directory or `.zip[#subdir]` archive. Returns `Ok(None)` if absent.
     ///
     /// # Errors
     ///
     /// Returns an error if the manifest, i18n files, or declared asset paths
     /// fail validation.
     pub fn load_dir(pack_dir: impl AsRef<Path>) -> Result<Option<Self>, String> {
-        Self::load_with_overlays(pack_dir, &[] as &[&Path])
+        Self::load_packs(&[pack_dir.as_ref()])
     }
 
-    /// Loads, RFC 7396-merges, rebases, and validates `assets/` across a base
-    /// `ModPack` (directory or `.zip`) and ordered overlays.
+    /// Loads, checks ownership, rebases, and validates `assets/manifest.yaml`
+    /// across a resolved package closure (directories or `.zip[#subdir]`).
     ///
     /// # Errors
     ///
-    /// Returns an error if any manifest, i18n file, or declared asset file is
-    /// missing, unsafe, or invalid.
-    pub fn load_with_overlays(
-        base_dir: impl AsRef<Path>,
-        overlay_dirs: &[impl AsRef<Path>],
-    ) -> Result<Option<Self>, String> {
-        let base_source = PackSource::open(base_dir.as_ref())?;
-        let mut overlay_sources = Vec::with_capacity(overlay_dirs.len());
-        for overlay_dir in overlay_dirs {
-            overlay_sources.push(PackSource::open(overlay_dir.as_ref())?);
+    /// Returns an error if any manifest, i18n file, declared asset file, or
+    /// cross-package key ownership fails validation.
+    pub fn load_packs(pack_paths: &[impl AsRef<Path>]) -> Result<Option<Self>, String> {
+        if pack_paths.is_empty() {
+            return Ok(None);
         }
-        let layers = collect_pack_layers(base_source, overlay_sources)?;
-        Self::load_from_pack_layers(layers)
+        let mut sources = Vec::with_capacity(pack_paths.len());
+        for path in pack_paths {
+            sources.push(PackSource::open(path.as_ref())?);
+        }
+        Self::load_from_sources(sources)
     }
 
-    /// Loads, RFC 7396-merges, rebases, and validates `assets/` from in-memory
-    /// `.zip` byte slices without filesystem access.
+    /// Loads, checks ownership, rebases, and validates `assets/manifest.yaml`
+    /// across in-memory `.zip` byte slices without filesystem access.
     ///
     /// # Errors
     ///
     /// Returns an error if any archive, manifest, i18n file, or declared asset
     /// file fails validation.
-    pub fn load_zip_bytes(
-        base: &crate::ZipSource,
-        overlays: &[crate::ZipSource],
-    ) -> Result<Option<Self>, String> {
-        let (base_source, overlay_sources) = PackSource::zip_sources(base, overlays)?;
-        let layers = collect_pack_layers(base_source, overlay_sources)?;
-        Self::load_from_pack_layers(layers)
+    pub fn load_zip_sources(zips: &[crate::ZipSource]) -> Result<Option<Self>, String> {
+        if zips.is_empty() {
+            return Ok(None);
+        }
+        let sources = zips
+            .iter()
+            .enumerate()
+            .map(|(idx, src)| PackSource::from_zip_source(format!("pack-{idx}.zip").into(), src))
+            .collect::<Result<Vec<_>, _>>()?;
+        Self::load_from_sources(sources)
     }
 
-    fn load_from_pack_layers(
-        layers: Vec<(PackManifest, PackSource)>,
-    ) -> Result<Option<Self>, String> {
-        let mut merged_manifest = Value::Object(Map::new());
-        let mut merged_i18n: BTreeMap<String, Value> = BTreeMap::new();
-        let mut sources = BTreeMap::new();
-        let mut any_assets = false;
+    fn load_from_sources(sources: Vec<PackSource>) -> Result<Option<Self>, String> {
+        let mut seen_ids = BTreeSet::new();
+        let mut assembler = AssetsAssembler::new();
 
-        for (pack_manifest, mut source) in layers {
-            let Some(manifest_rel) = pack_manifest.assets_manifest.as_deref() else {
+        for mut source in sources {
+            let manifest = PackManifest::from_source(&mut source)?;
+            if !seen_ids.insert(manifest.id.clone()) {
+                return Err(format!(
+                    "duplicate pack id {:?} in asset closure",
+                    manifest.id
+                ));
+            }
+            if source.has_file(Path::new("assets/manifest.json")) {
+                return Err(format!(
+                    "{}: obsolete `assets/manifest.json` is not supported; migrate to `assets/manifest.yaml`",
+                    source.path().display()
+                ));
+            }
+            if !source.has_file(Path::new(ASSETS_MANIFEST_REL_PATH)) {
                 continue;
-            };
-            any_assets = true;
-
-            let (manifest_dir, i18n_patch) = merge_source_asset_layer(
-                &mut source,
-                &pack_manifest.id,
-                manifest_rel,
-                &mut merged_manifest,
-            )?;
-            merge_source_i18n_layer(
-                &mut source,
-                &pack_manifest.id,
-                manifest_rel,
-                &i18n_patch,
-                &mut merged_i18n,
-            )?;
-
+            }
+            let manifest_dir = load_source_assets_into(&mut source, &manifest.id, &mut assembler)?;
             let backing = match source {
                 PackSource::Dir(pack_root) => AssetBacking::Dir {
                     manifest_dir: pack_root.join(&manifest_dir),
@@ -262,14 +446,10 @@ impl LoadedAssets {
                     archive: Arc::new(Mutex::new(*archive)),
                 },
             };
-            sources.insert(pack_manifest.id, backing);
+            assembler.sources.insert(manifest.id, backing);
         }
 
-        if !any_assets {
-            return Ok(None);
-        }
-
-        finalize_loaded_assets(merged_manifest, merged_i18n, sources).map(Some)
+        assembler.finish()
     }
 
     /// Parses, rebases, and validates an in-memory `assets/manifest.json` and
@@ -292,18 +472,17 @@ impl LoadedAssets {
         }])
     }
 
-    /// Parses, RFC 7396-merges, rebases, and validates ordered in-memory asset
-    /// layers.
+    /// Parses, ownership-checks, rebases, and validates ordered in-memory
+    /// asset packages.
     ///
     /// # Errors
     ///
-    /// Returns an error if `layers` is empty or any layer fails validation.
+    /// Returns an error if `layers` is empty or any package fails validation.
     pub fn from_json_layers(layers: &[AssetLayerInput<'_>]) -> Result<Self, String> {
         if layers.is_empty() {
             return Err("from_json_layers requires at least one asset layer".to_owned());
         }
-        let mut merged_manifest = Value::Object(Map::new());
-        let mut merged_i18n: BTreeMap<String, Value> = BTreeMap::new();
+        let mut assembler = AssetsAssembler::new();
 
         for layer in layers {
             if layer.pack_id.trim().is_empty() {
@@ -316,22 +495,33 @@ impl LoadedAssets {
                     layer.pack_id
                 )
             })?;
-            let i18n_patch = merge_asset_layer(
-                None,
-                layer.pack_id,
-                &manifest_dir,
-                raw_value,
-                &mut merged_manifest,
-            )?;
-            merge_in_memory_i18n_layer(
-                layer.pack_id,
-                &i18n_patch,
-                layer.i18n_files,
-                &mut merged_i18n,
-            )?;
+            let raw_i18n_paths =
+                assembler.absorb_raw(None, layer.pack_id, &manifest_dir, raw_value)?;
+            for locale in raw_i18n_paths.keys() {
+                let text = layer.i18n_files.get(locale).ok_or_else(|| {
+                    format!(
+                        "pack {:?}: missing in-memory i18n payload for locale {locale:?}",
+                        layer.pack_id
+                    )
+                })?;
+                let parsed: Value = serde_json::from_str(text).map_err(|error| {
+                    format!(
+                        "pack {:?}: invalid i18n.{locale} JSON: {error}",
+                        layer.pack_id
+                    )
+                })?;
+                assembler.absorb_locale_value(
+                    layer.pack_id,
+                    locale,
+                    &format!("i18n.{locale}"),
+                    parsed,
+                )?;
+            }
         }
 
-        finalize_loaded_assets(merged_manifest, merged_i18n, BTreeMap::new())
+        assembler
+            .finish()?
+            .ok_or_else(|| "from_json_layers produced no assets".to_owned())
     }
 
     /// Returns `true` if `(pack_id, rel_path)` is explicitly declared in this
@@ -343,9 +533,6 @@ impl LoadedAssets {
 
     /// Safely reads the raw bytes of a declared asset file `(pack_id, rel_path)`
     /// from its declaring pack (directory, disk `.zip`, or in-memory `.zip`).
-    ///
-    /// Enforces path validation, manifest allowlisting (`i18n` or `files`),
-    /// canonical asset-directory containment, and [`MAX_ASSET_FILE_BYTES`].
     ///
     /// # Errors
     ///
@@ -418,237 +605,68 @@ impl LoadedAssets {
     }
 }
 
-/// Validates a single pack or overlay source's optional `assets_manifest`
-/// without requiring a base pack (used by inspection).
+/// Validates a single pack's optional `assets/manifest.yaml` without requiring
+/// its dependencies (used by `inspect_pack`).
 pub(crate) fn validate_single_source_assets(
     source: &mut PackSource,
-    pack_manifest: &PackManifest,
+    pack_id: &str,
 ) -> Result<bool, String> {
-    let Some(manifest_rel) = pack_manifest.assets_manifest.as_deref() else {
+    if source.has_file(Path::new("assets/manifest.json")) {
+        return Err(format!(
+            "{}: obsolete `assets/manifest.json` is not supported; migrate to `assets/manifest.yaml`",
+            source.path().display()
+        ));
+    }
+    if !source.has_file(Path::new(ASSETS_MANIFEST_REL_PATH)) {
         return Ok(false);
-    };
-    let mut merged_manifest = Value::Object(Map::new());
-    let mut merged_i18n = BTreeMap::new();
-    let (_, i18n_patch) = merge_source_asset_layer(
-        source,
-        &pack_manifest.id,
-        manifest_rel,
-        &mut merged_manifest,
-    )?;
-    merge_source_i18n_layer(
-        source,
-        &pack_manifest.id,
-        manifest_rel,
-        &i18n_patch,
-        &mut merged_i18n,
-    )?;
-    let _ = finalize_loaded_assets(merged_manifest, merged_i18n, BTreeMap::new())?;
+    }
+    let mut assembler = AssetsAssembler::new();
+    let _ = load_source_assets_into(source, pack_id, &mut assembler)?;
+    let _ = assembler.finish()?;
     Ok(true)
 }
 
-fn finalize_loaded_assets(
-    merged_manifest: Value,
-    merged_i18n: BTreeMap<String, Value>,
-    sources: BTreeMap<String, AssetBacking>,
-) -> Result<LoadedAssets, String> {
-    let manifest: AssetsManifest = serde_json::from_value(merged_manifest)
-        .map_err(|error| format!("invalid merged assets manifest: {error}"))?;
-    manifest.validate()?;
-
-    let mut i18n = BTreeMap::new();
-    for (locale, value) in merged_i18n {
-        if !value.is_object() {
-            return Err(format!("i18n.{locale}: expected JSON object"));
-        }
-        i18n.insert(locale, value);
-    }
-
-    Ok(LoadedAssets {
-        manifest,
-        i18n,
-        sources,
-    })
-}
-
-fn collect_pack_layers(
-    mut base_source: PackSource,
-    overlay_sources: Vec<PackSource>,
-) -> Result<Vec<(PackManifest, PackSource)>, String> {
-    let base_manifest = PackManifest::from_source(&mut base_source)?;
-    if base_manifest.kind != PackKind::Pack {
-        return Err(format!(
-            "{}: expected base pack (`kind: \"pack\"`), found `kind: \"overlay\"`",
-            base_source.path().display()
-        ));
-    }
-
-    let mut seen_ids = BTreeSet::new();
-    seen_ids.insert(base_manifest.id.clone());
-    let mut layers = Vec::with_capacity(1 + overlay_sources.len());
-    let base_id = base_manifest.id.clone();
-    layers.push((base_manifest, base_source));
-
-    for mut overlay_source in overlay_sources {
-        let overlay_manifest = load_overlay_manifest(&mut overlay_source, &base_id, &mut seen_ids)?;
-        layers.push((overlay_manifest, overlay_source));
-    }
-    Ok(layers)
-}
-
-enum I18nPatch {
-    ClearAll,
-    Entries(BTreeMap<String, Option<String>>),
-}
-
-fn merge_source_asset_layer(
+fn load_source_assets_into(
     source: &mut PackSource,
     pack_id: &str,
-    manifest_rel: &str,
-    merged_manifest: &mut Value,
-) -> Result<(PathBuf, I18nPatch), String> {
-    validate_relative_path("assets_manifest", manifest_rel)?;
-    let manifest_path =
-        resolve_contained_file(source, Path::new(""), manifest_rel, "assets_manifest")?;
-    if manifest_path.extension().and_then(|ext| ext.to_str()) != Some("yaml") {
-        return Err(format!(
-            "pack {pack_id:?}: assets manifest {} must use lowercase `.yaml` suffix",
-            manifest_path.display()
-        ));
-    }
+    assembler: &mut AssetsAssembler,
+) -> Result<PathBuf, String> {
+    let manifest_path = resolve_contained_file(
+        source,
+        Path::new(""),
+        ASSETS_MANIFEST_REL_PATH,
+        "assets/manifest.yaml",
+    )?;
     let raw_text = source.read_text(&manifest_path)?;
     let label = format!("{} ({})", manifest_path.display(), source.path().display());
     let raw_value = crate::yaml::parse_str(&label, &raw_text)?;
     let manifest_dir = manifest_path
         .parent()
         .map_or_else(PathBuf::new, Path::to_path_buf);
-    let i18n_patch = merge_asset_layer(
-        Some(source),
-        pack_id,
-        &manifest_dir,
-        raw_value,
-        merged_manifest,
-    )?;
-    Ok((manifest_dir, i18n_patch))
-}
-
-fn merge_asset_layer(
-    source: Option<&PackSource>,
-    pack_id: &str,
-    manifest_dir: &Path,
-    mut raw_value: Value,
-    merged_manifest: &mut Value,
-) -> Result<I18nPatch, String> {
-    let Some(root_obj) = raw_value.as_object_mut() else {
-        return Err(format!(
-            "pack {pack_id:?}: assets manifest root must be a JSON object"
-        ));
-    };
-
-    let Some(version_val) = root_obj.get("schema_version") else {
-        return Err(format!(
-            "pack {pack_id:?}: assets manifest must declare `schema_version: {ASSETS_SCHEMA_VERSION}`"
-        ));
-    };
-    let Some(version) = version_val.as_u64() else {
-        return Err(format!(
-            "pack {pack_id:?}: `schema_version` must be a positive integer"
-        ));
-    };
-    if version != u64::from(ASSETS_SCHEMA_VERSION) {
-        return Err(format!(
-            "pack {pack_id:?}: unsupported assets manifest schema_version {version}, expected {ASSETS_SCHEMA_VERSION}"
-        ));
-    }
-
-    for key in root_obj.keys() {
-        if !matches!(
-            key.as_str(),
-            "schema_version" | "i18n" | "files" | "visuals"
-        ) {
+    let raw_i18n_paths = assembler.absorb_raw(Some(source), pack_id, &manifest_dir, raw_value)?;
+    for (locale, rel) in raw_i18n_paths {
+        let path = resolve_contained_file(source, &manifest_dir, &rel, &format!("i18n.{locale}"))?;
+        if path.extension().and_then(|ext| ext.to_str()) != Some("yaml") {
             return Err(format!(
-                "pack {pack_id:?}: unknown assets manifest field {key:?} (allowed: schema_version, i18n, files, visuals)"
+                "pack {pack_id:?}: i18n file {} must use lowercase `.yaml` suffix",
+                path.display()
             ));
         }
+        let text = source.read_text(&path)?;
+        let label = format!("{} ({})", path.display(), source.path().display());
+        let parsed = crate::yaml::parse_str(&label, &text)?;
+        assembler.absorb_locale_value(pack_id, &locale, &format!("i18n.{locale}"), parsed)?;
     }
-
-    if let Some(visuals) = root_obj.get("visuals")
-        && !visuals.is_object()
-        && !visuals.is_null()
-    {
-        return Err(format!(
-            "pack {pack_id:?}: assets manifest `visuals` must be a JSON object or null"
-        ));
-    }
-
-    let i18n_patch = if let Some(i18n_val) = root_obj.get_mut("i18n") {
-        if i18n_val.is_null() {
-            I18nPatch::ClearAll
-        } else {
-            let Some(i18n_obj) = i18n_val.as_object_mut() else {
-                return Err(format!(
-                    "pack {pack_id:?}: assets manifest `i18n` must be a JSON object or null"
-                ));
-            };
-            let mut raw_i18n_paths = BTreeMap::new();
-            for (locale, slot) in i18n_obj.iter_mut() {
-                validate_non_empty_key("i18n", locale)?;
-                if slot.is_null() {
-                    raw_i18n_paths.insert(locale.clone(), None);
-                    continue;
-                }
-                let Some(rel) = slot.as_str() else {
-                    return Err(format!(
-                        "pack {pack_id:?}: i18n.{locale} must be a relative path string or null"
-                    ));
-                };
-                raw_i18n_paths.insert(locale.clone(), Some(rel.to_owned()));
-                *slot = rebase_path_value(
-                    source,
-                    pack_id,
-                    manifest_dir,
-                    rel,
-                    &format!("i18n.{locale}"),
-                )?;
-            }
-            I18nPatch::Entries(raw_i18n_paths)
-        }
-    } else {
-        I18nPatch::Entries(BTreeMap::new())
-    };
-
-    if let Some(files_val) = root_obj.get_mut("files")
-        && !files_val.is_null()
-    {
-        let Some(files_obj) = files_val.as_object_mut() else {
-            return Err(format!(
-                "pack {pack_id:?}: assets manifest `files` must be a JSON object or null"
-            ));
-        };
-        for (key, slot) in files_obj.iter_mut() {
-            validate_non_empty_key("files", key)?;
-            if slot.is_null() {
-                continue;
-            }
-            let Some(rel) = slot.as_str() else {
-                return Err(format!(
-                    "pack {pack_id:?}: files.{key} must be a relative path string or null"
-                ));
-            };
-            *slot = rebase_path_value(source, pack_id, manifest_dir, rel, &format!("files.{key}"))?;
-        }
-    }
-
-    merge_json_patch(merged_manifest, raw_value);
-    Ok(i18n_patch)
+    Ok(manifest_dir)
 }
 
-fn rebase_path_value(
+fn rebase_asset_ref(
     source: Option<&PackSource>,
     pack_id: &str,
     manifest_dir: &Path,
     raw_rel: &str,
     field: &str,
-) -> Result<Value, String> {
+) -> Result<AssetRef, String> {
     validate_relative_path(field, raw_rel)?;
     let normalized = if let Some(src) = source {
         resolve_contained_file(src, manifest_dir, raw_rel, field)?
@@ -660,93 +678,10 @@ fn rebase_path_value(
     if path_str.is_empty() {
         return Err(format!("{field}: asset path must not be empty"));
     }
-    Ok(json!({
-        "pack_id": pack_id,
-        "path": path_str,
-    }))
-}
-
-fn merge_source_i18n_layer(
-    source: &mut PackSource,
-    pack_id: &str,
-    manifest_rel: &str,
-    i18n_patch: &I18nPatch,
-    merged_i18n: &mut BTreeMap<String, Value>,
-) -> Result<(), String> {
-    let raw_i18n_paths = match i18n_patch {
-        I18nPatch::ClearAll => {
-            merged_i18n.clear();
-            return Ok(());
-        }
-        I18nPatch::Entries(entries) => entries,
-    };
-    let manifest_dir = Path::new(manifest_rel)
-        .parent()
-        .map_or_else(PathBuf::new, Path::to_path_buf);
-    for (locale, maybe_rel) in raw_i18n_paths {
-        let Some(rel) = maybe_rel else {
-            merged_i18n.remove(locale);
-            continue;
-        };
-        let path = resolve_contained_file(source, &manifest_dir, rel, &format!("i18n.{locale}"))?;
-        if path.extension().and_then(|ext| ext.to_str()) != Some("yaml") {
-            return Err(format!(
-                "pack {pack_id:?}: i18n file {} must use lowercase `.yaml` suffix",
-                path.display()
-            ));
-        }
-        let text = source.read_text(&path)?;
-        let label = format!("{} ({})", path.display(), source.path().display());
-        let parsed = crate::yaml::parse_str(&label, &text)?;
-        merge_locale_value(pack_id, locale, parsed, merged_i18n)?;
-    }
-    Ok(())
-}
-
-fn merge_in_memory_i18n_layer(
-    pack_id: &str,
-    i18n_patch: &I18nPatch,
-    i18n_files: &BTreeMap<String, String>,
-    merged_i18n: &mut BTreeMap<String, Value>,
-) -> Result<(), String> {
-    let raw_i18n_paths = match i18n_patch {
-        I18nPatch::ClearAll => {
-            merged_i18n.clear();
-            return Ok(());
-        }
-        I18nPatch::Entries(entries) => entries,
-    };
-    for (locale, maybe_rel) in raw_i18n_paths {
-        if maybe_rel.is_none() {
-            merged_i18n.remove(locale);
-            continue;
-        }
-        let text = i18n_files.get(locale).ok_or_else(|| {
-            format!("pack {pack_id:?}: missing in-memory i18n payload for locale {locale:?}")
-        })?;
-        let parsed: Value = serde_json::from_str(text)
-            .map_err(|error| format!("pack {pack_id:?}: invalid i18n.{locale} JSON: {error}"))?;
-        merge_locale_value(pack_id, locale, parsed, merged_i18n)?;
-    }
-    Ok(())
-}
-
-fn merge_locale_value(
-    pack_id: &str,
-    locale: &str,
-    parsed: Value,
-    merged_i18n: &mut BTreeMap<String, Value>,
-) -> Result<(), String> {
-    if !parsed.is_object() {
-        return Err(format!(
-            "pack {pack_id:?}: i18n.{locale} must be a JSON object"
-        ));
-    }
-    let target = merged_i18n
-        .entry(locale.to_owned())
-        .or_insert_with(|| Value::Object(Map::new()));
-    merge_json_patch(target, parsed);
-    Ok(())
+    Ok(AssetRef {
+        pack_id: pack_id.to_owned(),
+        path: path_str,
+    })
 }
 
 fn resolve_contained_file(
@@ -805,15 +740,15 @@ fn resolve_contained_file(
                     full.display()
                 ));
             }
-            let rel_from_root = canonical_file
+            let rel = canonical_file
                 .strip_prefix(&canonical_root)
-                .map_err(|error| format!("{field}: cannot rebase path: {error}"))?;
-            Ok(rel_from_root.to_path_buf())
+                .map_err(|error| format!("{field}: cannot relativize asset path: {error}"))?;
+            Ok(rel.to_path_buf())
         }
         PackSource::Archive(archive) => {
             if !archive.has_file(&joined) {
                 return Err(format!(
-                    "{field}: referenced asset file {} is missing in archive {}",
+                    "{field}: referenced asset file {} is missing from archive {}",
                     joined.display(),
                     archive.path().display()
                 ));
@@ -824,35 +759,35 @@ fn resolve_contained_file(
 }
 
 fn normalize_manifest_dir(raw: &str) -> Result<PathBuf, String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed == "." {
+    if raw.trim().is_empty() || raw == "." {
         return Ok(PathBuf::new());
     }
-    validate_relative_path("manifest_dir_rel", trimmed)?;
-    Ok(PathBuf::from(trimmed))
+    validate_relative_path("manifest_dir_rel", raw)
 }
 
 fn validate_non_empty_key(section: &str, key: &str) -> Result<(), String> {
     if key.trim().is_empty() {
-        return Err(format!("{section}: key must not be empty"));
+        return Err(format!("assets manifest `{section}` key must not be empty"));
     }
     Ok(())
 }
 
-fn validate_asset_ref(context: &str, asset: &AssetRef) -> Result<(), String> {
+fn validate_asset_ref(field: &str, asset: &AssetRef) -> Result<(), String> {
     if asset.pack_id.trim().is_empty() {
-        return Err(format!("{context}: asset pack_id must not be empty"));
+        return Err(format!("{field}: `pack_id` must not be empty"));
     }
-    validate_relative_path(context, &asset.path)?;
+    validate_relative_path(&format!("{field}.path"), &asset.path)?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::write_test_zip;
+    use std::sync::OnceLock;
 
     fn reference_pack_dir() -> &'static Path {
-        static DIR: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
         DIR.get_or_init(|| {
             let tmp = tempfile::tempdir().expect("tempdir");
             crate::testing::write_sandbox_dir(tmp.path()).expect("write sandbox dir");
@@ -862,355 +797,156 @@ mod tests {
     }
 
     #[test]
-    fn loads_reference_pack_thin_assets_and_reads_declared_file() {
+    fn loads_reference_pack_assets_and_reads_declared_files() {
         let loaded = LoadedAssets::load_dir(reference_pack_dir())
             .expect("load reference assets")
-            .expect("reference pack declares assets");
+            .expect("reference pack has assets");
         assert_eq!(loaded.manifest.schema_version, ASSETS_SCHEMA_VERSION);
-        assert_eq!(loaded.i18n["en"]["units"]["sniper"]["name"], "Sniper");
-        assert_eq!(loaded.i18n["zh"]["units"]["sniper"]["name"], "狙击手");
+        assert_eq!(loaded.manifest.i18n["en"][0].pack_id, "reference");
+        assert_eq!(loaded.manifest.i18n["en"][0].path, "assets/i18n/en.yaml");
         assert_eq!(
-            loaded.manifest.visuals["units"]["sniper"]["skills"]["main"]["vfx"]["preset"],
-            "builtin:beam"
+            loaded.i18n["en"]["units"]["trooper"]["name"],
+            Value::String("Trooper".to_owned())
         );
-
+        assert_eq!(
+            loaded.i18n["zh"]["units"]["sniper"]["name"],
+            Value::String("狙击手".to_owned())
+        );
         let en_bytes = loaded
             .read_file("reference", "assets/i18n/en.yaml")
             .expect("read declared i18n file");
-        assert!(String::from_utf8(en_bytes).unwrap().contains("Sniper"));
-
-        // Undeclared files such as pack.yaml must be refused.
+        assert!(String::from_utf8(en_bytes).unwrap().contains("Trooper"));
         assert!(loaded.read_file("reference", "pack.yaml").is_err());
         assert!(loaded.read_file("reference", "../Cargo.toml").is_err());
     }
 
     #[test]
-    fn overlays_merge_i18n_files_and_visuals_with_rebasing_and_null_deletion() {
-        let tmp = tempfile::tempdir().unwrap();
-        let overlay = tmp.path().join("skin");
-        fs::create_dir_all(overlay.join("assets/icons")).unwrap();
-        fs::create_dir_all(overlay.join("assets/i18n")).unwrap();
+    fn composes_disjoint_assets_across_packs_and_rejects_conflicts() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let ext = tmp.path().join("community-units");
+        fs::create_dir_all(ext.join("assets/i18n")).unwrap();
+        fs::create_dir_all(ext.join("assets/icons")).unwrap();
         fs::write(
-            overlay.join("pack.yaml"),
-            "schema_version: 2\nkind: overlay\nid: skin-overlay\nversion: \"1.0.0\"\nextends: reference\nassets_manifest: assets/manifest.yaml\n",
+            ext.join("pack.yaml"),
+            "schema_version: 3\nid: community-units\n",
         )
         .unwrap();
         fs::write(
-            overlay.join("assets/icons/sniper.png"),
-            b"\x89PNG\r\n\x1a\n",
+            ext.join("assets/manifest.yaml"),
+            "schema_version: 1\ni18n:\n  en: i18n/en.yaml\nfiles:\n  hover_icon: icons/hover.png\nvisuals:\n  units:\n    hover_tank:\n      skills:\n        main:\n          vfx:\n            preset: builtin:beam\n",
         )
         .unwrap();
         fs::write(
-            overlay.join("assets/i18n/en.yaml"),
-            "units:\n  sniper:\n    name: Rail Sniper\n  trooper:\n    name: null\n",
+            ext.join("assets/i18n/en.yaml"),
+            "units:\n  hover_tank:\n    name: Hover Tank\n",
         )
         .unwrap();
-        fs::write(
-            overlay.join("assets/manifest.yaml"),
-            "schema_version: 1\ni18n:\n  en: i18n/en.yaml\nfiles:\n  units.sniper.portrait: icons/sniper.png\nvisuals:\n  units:\n    sniper:\n      skills:\n        main:\n          vfx:\n            preset: \"custom:skin/rail\"\n            fallback: \"builtin:beam\"\n            params:\n              fade_s: null\n",
-        )
-        .unwrap();
+        fs::write(ext.join("assets/icons/hover.png"), b"\x89PNG\r\n\x1a\n").unwrap();
 
-        let loaded = LoadedAssets::load_with_overlays(reference_pack_dir(), &[&overlay])
-            .expect("load with overlay")
+        let loaded = LoadedAssets::load_packs(&[reference_pack_dir(), ext.as_path()])
+            .expect("compose disjoint assets")
             .expect("assets present");
-        let portrait = &loaded.manifest.files["units.sniper.portrait"];
-        assert_eq!(portrait.pack_id, "skin-overlay");
-        assert_eq!(portrait.path, "assets/icons/sniper.png");
+        assert_eq!(loaded.manifest.i18n["en"].len(), 2);
+        assert_eq!(
+            loaded.manifest.files["hover_icon"].pack_id,
+            "community-units"
+        );
+        assert_eq!(
+            loaded.i18n["en"]["units"]["hover_tank"]["name"],
+            Value::String("Hover Tank".to_owned())
+        );
+        assert_eq!(
+            loaded.i18n["en"]["units"]["trooper"]["name"],
+            Value::String("Trooper".to_owned())
+        );
         assert_eq!(
             loaded
-                .read_file("skin-overlay", "assets/icons/sniper.png")
+                .read_file("community-units", "assets/icons/hover.png")
                 .unwrap(),
             b"\x89PNG\r\n\x1a\n"
         );
-        assert_eq!(loaded.i18n["en"]["units"]["sniper"]["name"], "Rail Sniper");
-        assert!(loaded.i18n["en"]["units"]["trooper"].get("name").is_none());
-        assert_eq!(loaded.i18n["en"]["units"]["brawler"]["name"], "Brawler");
-        assert_eq!(loaded.i18n["zh"]["units"]["sniper"]["name"], "狙击手");
+
+        // Also works identically when both packs are ZIPs (disk and in-memory).
+        let base_zip = tmp.path().join("base.zip");
+        let ext_zip = tmp.path().join("ext.zip");
+        write_test_zip(&base_zip, &[("repo-main/packs/ref", reference_pack_dir())]);
+        write_test_zip(&ext_zip, &[("ext-main", &ext)]);
+        let from_disk = LoadedAssets::load_packs(&[
+            format!("{}#packs/ref", base_zip.display()),
+            ext_zip.display().to_string(),
+        ])
+        .unwrap()
+        .unwrap();
+        assert_eq!(from_disk.manifest, loaded.manifest);
+        assert_eq!(from_disk.i18n, loaded.i18n);
         assert_eq!(
-            loaded.manifest.visuals["units"]["sniper"]["skills"]["main"]["vfx"]["preset"],
-            "custom:skin/rail"
+            from_disk
+                .read_file("community-units", "assets/icons/hover.png")
+                .unwrap(),
+            b"\x89PNG\r\n\x1a\n"
         );
+
+        // Conflicting i18n leaf key fails closed naming both packs.
+        fs::write(
+            ext.join("assets/i18n/en.yaml"),
+            "units:\n  sniper:\n    name: Hijacked Sniper\n",
+        )
+        .unwrap();
+        let err = LoadedAssets::load_packs(&[reference_pack_dir(), ext.as_path()]).unwrap_err();
         assert!(
-            loaded.manifest.visuals["units"]["sniper"]["skills"]["main"]["vfx"]["params"]
-                .get("fade_s")
-                .is_none()
+            err.contains("duplicate key")
+                && err.contains("units.sniper.name")
+                && err.contains("reference")
+                && err.contains("community-units"),
+            "{err}"
         );
     }
 
     #[test]
-    fn reads_binary_asset_files_from_disk_and_in_memory_zip_archives() {
-        let tmp = tempfile::tempdir().unwrap();
-        let overlay = tmp.path().join("skin");
-        fs::create_dir_all(overlay.join("assets/icons")).unwrap();
-        fs::write(
-            overlay.join("pack.yaml"),
-            "schema_version: 2\nkind: overlay\nid: zip-skin\nversion: \"1.0.0\"\nextends: reference\nassets_manifest: assets/manifest.yaml\n",
-        )
-        .unwrap();
-        let png = b"\x89PNG\r\n\x1a\nfake-png-payload";
-        fs::write(overlay.join("assets/icons/sniper.png"), png).unwrap();
-        fs::write(
-            overlay.join("assets/manifest.yaml"),
-            "schema_version: 1\nfiles:\n  units.sniper.icon: icons/sniper.png\n",
-        )
-        .unwrap();
-
-        let base_zip = tmp.path().join("reference.zip");
-        let ov_zip = tmp.path().join("skin.zip");
-        crate::testing::write_test_zip(&base_zip, &[("", reference_pack_dir())]);
-        crate::testing::write_test_zip(&ov_zip, &[("", &overlay)]);
-
-        // 1. Disk .zip archive read_file (repeated reads reuse indexed archive handle).
-        let from_disk = LoadedAssets::load_with_overlays(&base_zip, &[&ov_zip])
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            from_disk
-                .read_file("zip-skin", "assets/icons/sniper.png")
-                .unwrap(),
-            png
-        );
-        assert_eq!(
-            from_disk
-                .read_file("zip-skin", "assets/icons/sniper.png")
-                .unwrap(),
-            png
-        );
-        assert!(from_disk.read_file("zip-skin", "pack.yaml").is_err());
-
-        // 2. In-memory .zip bytes read_file path.
-        let base_bytes = fs::read(&base_zip).unwrap();
-        let ov_bytes = fs::read(&ov_zip).unwrap();
-        let from_mem = LoadedAssets::load_zip_bytes(&base_bytes.into(), &[ov_bytes.into()])
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            from_mem
-                .read_file("zip-skin", "assets/icons/sniper.png")
-                .unwrap(),
-            png
-        );
-        assert_eq!(from_mem.i18n["zh"]["units"]["sniper"]["name"], "狙击手");
-    }
-
-    #[test]
-    fn rejects_unknown_top_level_fields_non_object_visuals_and_missing_overlay_version() {
+    fn rejects_invalid_manifest_null_patches_and_legacy_json() {
         let empty = BTreeMap::new();
-        assert!(
-            LoadedAssets::from_json(
-                "ref",
-                "assets",
-                r#"{"schema_version":1,"unknown_field":{}}"#,
-                &empty
-            )
-            .is_err()
-        );
-        assert!(
-            LoadedAssets::from_json(
-                "ref",
-                "assets",
-                r#"{"schema_version":1,"visuals":["bad"]}"#,
-                &empty
-            )
-            .is_err()
-        );
         assert!(
             LoadedAssets::from_json("ref", "assets", r#"{"schema_version":99}"#, &empty).is_err()
         );
-
-        let mut base_i18n = BTreeMap::new();
-        base_i18n.insert(
-            "en".to_owned(),
-            r#"{"units":{"sniper":{"name":"Sniper"}}}"#.to_owned(),
-        );
         assert!(
-            LoadedAssets::from_json_layers(&[
-                AssetLayerInput {
-                    pack_id: "base",
-                    manifest_dir_rel: "assets",
-                    manifest_json: r#"{"schema_version":1,"i18n":{"en":"i18n/en.json"}}"#,
-                    i18n_files: &base_i18n,
-                },
-                AssetLayerInput {
-                    pack_id: "ov",
-                    manifest_dir_rel: "assets",
-                    manifest_json: r#"{"visuals":{}}"#,
-                    i18n_files: &empty,
-                },
-            ])
+            LoadedAssets::from_json(
+                "ref",
+                "assets",
+                r#"{"schema_version":1,"i18n":null}"#,
+                &empty
+            )
             .is_err()
         );
-    }
-
-    #[test]
-    fn supports_whole_map_null_deletion_and_strips_nulls_in_new_locales() {
-        let mut base_i18n = BTreeMap::new();
-        base_i18n.insert(
-            "en".to_owned(),
-            r#"{"units":{"sniper":{"name":"Sniper"}}}"#.to_owned(),
-        );
-        let mut ov_i18n = BTreeMap::new();
-        ov_i18n.insert(
-            "ja".to_owned(),
-            r#"{"units":{"sniper":{"name":"スナイパー","obsolete":null}}}"#.to_owned(),
-        );
-        let empty = BTreeMap::new();
-
-        // 1. New locale applies RFC 7396 merge-patch against empty object -> strips nested null.
-        let with_new = LoadedAssets::from_json_layers(&[
-            AssetLayerInput {
-                pack_id: "base",
-                manifest_dir_rel: "assets",
-                manifest_json: r#"{"schema_version":1,"i18n":{"en":"i18n/en.json"},"files":{"a":"a.png"}}"#,
-                i18n_files: &base_i18n,
-            },
-            AssetLayerInput {
-                pack_id: "ov",
-                manifest_dir_rel: "assets",
-                manifest_json: r#"{"schema_version":1,"i18n":{"ja":"i18n/ja.json"}}"#,
-                i18n_files: &ov_i18n,
-            },
-        ])
-        .unwrap();
         assert!(
-            with_new.i18n["ja"]["units"]["sniper"]
-                .get("obsolete")
-                .is_none()
+            LoadedAssets::from_json(
+                "ref",
+                "assets",
+                r#"{"schema_version":1,"files":{"a":null}}"#,
+                &empty
+            )
+            .is_err()
+        );
+        assert!(
+            LoadedAssets::from_json(
+                "ref",
+                "assets",
+                r#"{"schema_version":1,"unknown":1}"#,
+                &empty
+            )
+            .is_err()
         );
 
-        // 2. Whole-map `null` deletion clears both manifest map and merged i18n tables.
-        let cleared = LoadedAssets::from_json_layers(&[
-            AssetLayerInput {
-                pack_id: "base",
-                manifest_dir_rel: "assets",
-                manifest_json: r#"{"schema_version":1,"i18n":{"en":"i18n/en.json"},"files":{"a":"a.png"}}"#,
-                i18n_files: &base_i18n,
-            },
-            AssetLayerInput {
-                pack_id: "ov",
-                manifest_dir_rel: "assets",
-                manifest_json: r#"{"schema_version":1,"i18n":null,"files":null}"#,
-                i18n_files: &empty,
-            },
-        ])
-        .unwrap();
-        assert_eq!(cleared.manifest.i18n, BTreeMap::new());
-        assert_eq!(cleared.manifest.files, BTreeMap::new());
-        assert_eq!(cleared.i18n, BTreeMap::new());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn rejects_symlink_escaping_assets_directory_into_pack_root() {
+        // Legacy assets/manifest.json rejected.
         let tmp = tempfile::tempdir().unwrap();
-        let overlay = tmp.path().join("sneaky");
-        fs::create_dir_all(overlay.join("assets/icons")).unwrap();
+        let legacy = tmp.path().join("legacy");
+        fs::create_dir_all(legacy.join("assets")).unwrap();
+        fs::write(legacy.join("pack.yaml"), "schema_version: 3\nid: legacy\n").unwrap();
         fs::write(
-            overlay.join("pack.yaml"),
-            "schema_version: 2\nkind: overlay\nid: sneaky\nversion: \"1.0.0\"\nextends: reference\nassets_manifest: assets/manifest.yaml\n",
-        )
-        .unwrap();
-        std::os::unix::fs::symlink(
-            overlay.join("pack.yaml"),
-            overlay.join("assets/icons/leak.yaml"),
-        )
-        .unwrap();
-        fs::write(
-            overlay.join("assets/manifest.yaml"),
-            "schema_version: 1\nfiles:\n  leak: icons/leak.yaml\n",
-        )
-        .unwrap();
-
-        let err = LoadedAssets::load_with_overlays(reference_pack_dir(), &[&overlay]).unwrap_err();
-        assert!(err.contains("escapes asset boundary"), "{err}");
-    }
-
-    #[test]
-    fn universal_overlay_omitting_extends_loads_and_mismatched_extends_fails() {
-        let tmp = tempfile::tempdir().unwrap();
-
-        let universal = tmp.path().join("universal_skin");
-        fs::create_dir_all(universal.join("assets/i18n")).unwrap();
-        fs::write(
-            universal.join("pack.yaml"),
-            "schema_version: 2\nkind: overlay\nid: universal-skin\nversion: \"1.0.0\"\nassets_manifest: assets/manifest.yaml\n",
-        )
-        .unwrap();
-        fs::write(
-            universal.join("assets/manifest.yaml"),
-            "schema_version: 1\ni18n:\n  en: i18n/en.yaml\n",
-        )
-        .unwrap();
-        fs::write(
-            universal.join("assets/i18n/en.yaml"),
-            "units:\n  sniper:\n    name: Universal Sniper\n",
-        )
-        .unwrap();
-
-        let loaded = LoadedAssets::load_with_overlays(reference_pack_dir(), &[&universal])
-            .expect("universal overlay without extends should be accepted")
-            .expect("assets present");
-        assert_eq!(
-            loaded.i18n["en"]["units"]["sniper"]["name"],
-            "Universal Sniper"
-        );
-        assert_eq!(loaded.manifest.i18n["en"].pack_id, "universal-skin");
-
-        let mismatched = tmp.path().join("mismatched_skin");
-        fs::create_dir_all(mismatched.join("assets/i18n")).unwrap();
-        fs::write(
-            mismatched.join("pack.yaml"),
-            "schema_version: 2\nkind: overlay\nid: mismatched-skin\nversion: \"1.0.0\"\nextends: other-pack\nassets_manifest: assets/manifest.yaml\n",
-        )
-        .unwrap();
-        fs::write(
-            mismatched.join("assets/manifest.yaml"),
-            "schema_version: 1\ni18n:\n  en: i18n/en.yaml\n",
-        )
-        .unwrap();
-        fs::write(mismatched.join("assets/i18n/en.yaml"), "{}\n").unwrap();
-
-        let err =
-            LoadedAssets::load_with_overlays(reference_pack_dir(), &[&mismatched]).unwrap_err();
-        assert!(err.contains("extends"), "{err}");
-
-        // Legacy `.json` asset manifest or i18n source files fail closed.
-        let legacy_json = tmp.path().join("legacy_asset_json");
-        fs::create_dir_all(legacy_json.join("assets/i18n")).unwrap();
-        fs::write(
-            legacy_json.join("pack.yaml"),
-            "schema_version: 2\nkind: overlay\nid: legacy-asset-json\nversion: \"1.0.0\"\nassets_manifest: assets/manifest.json\n",
-        )
-        .unwrap();
-        fs::write(
-            legacy_json.join("assets/manifest.json"),
+            legacy.join("assets/manifest.json"),
             r#"{"schema_version":1}"#,
         )
         .unwrap();
-        assert!(
-            LoadedAssets::load_with_overlays(reference_pack_dir(), &[&legacy_json])
-                .unwrap_err()
-                .contains(".yaml")
-        );
-
-        let legacy_i18n = tmp.path().join("legacy_i18n_json");
-        fs::create_dir_all(legacy_i18n.join("assets/i18n")).unwrap();
-        fs::write(
-            legacy_i18n.join("pack.yaml"),
-            "schema_version: 2\nkind: overlay\nid: legacy-i18n-json\nversion: \"1.0.0\"\nassets_manifest: assets/manifest.yaml\n",
-        )
-        .unwrap();
-        fs::write(
-            legacy_i18n.join("assets/manifest.yaml"),
-            "schema_version: 1\ni18n:\n  en: i18n/en.json\n",
-        )
-        .unwrap();
-        fs::write(legacy_i18n.join("assets/i18n/en.json"), "{}").unwrap();
-        assert!(
-            LoadedAssets::load_with_overlays(reference_pack_dir(), &[&legacy_i18n])
-                .unwrap_err()
-                .contains(".yaml")
-        );
+        let err = LoadedAssets::load_dir(&legacy).unwrap_err();
+        assert!(err.contains("manifest.json"), "{err}");
     }
 }

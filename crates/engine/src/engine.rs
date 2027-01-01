@@ -16,7 +16,7 @@ use mechcore_document::{
     standalone::StandaloneState,
 };
 use mechcore_frame::SettlementEvidence;
-use mechcore_modpack::{AssetsManifest, CompiledRules, LoadedAssets, ModPack, ResolvedProfile};
+use mechcore_modpack::{AssetsManifest, CompiledRules, LoadedAssets, ModPack};
 use mechcore_simulation::SimulationCatalog;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -26,7 +26,7 @@ use crate::{
     document::DocumentKind,
     error::{Error, Result},
     mode::{
-        StandardMode,
+        DEFAULT_MODE_SLUG, StandardMode,
         migrate::MigratedMatch,
         project::{Deployment, ProjectedLayout},
         rules::BoardGeometry,
@@ -43,9 +43,9 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackInfo {
     pub id: String,
-    pub version: String,
-    pub schema_version: u32,
-    pub compat_build: String,
+    pub rules_schema_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compat_build: Option<String>,
     pub fingerprint: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub behavior_machines: Vec<String>,
@@ -82,7 +82,9 @@ pub struct MechEngine {
 }
 
 impl MechEngine {
-    /// Loads a `ModPack` directory from disk and compiles its simulation catalog.
+    /// Loads a standalone `ModPack` directory or `.zip[#subdir]` from disk and
+    /// compiles its simulation catalog using the default mode (`"standard"` if
+    /// present).
     ///
     /// Pure simulation loading performs zero asset file I/O; call
     /// [`MechEngine::load_assets`] or [`MechEngine::export_assets_json`]
@@ -90,52 +92,73 @@ impl MechEngine {
     ///
     /// # Errors
     ///
-    /// Returns [`crate::error::ErrorKind::Refused`] if the pack manifest, shards,
-    /// or cross-table validation fail.
+    /// Returns [`crate::error::ErrorKind::Refused`] if the pack manifest, rules,
+    /// or default mode validation fail.
     pub fn load_pack(path: impl AsRef<Path>) -> Result<Self> {
-        Self::load_pack_with_overlays(path, &[] as &[&Path])
+        Self::load_pack_with_mode(path, None)
     }
 
-    /// Loads a base `ModPack` directory with ordered RFC 7396 overlay directories.
-    ///
-    /// Pure simulation loading performs zero asset file I/O; asset overlays are
-    /// loaded and validated lazily on [`MechEngine::load_assets`].
+    /// Loads a standalone `ModPack` directory or `.zip[#subdir]` and binds an
+    /// optional explicit mode slug (defaulting to `"standard"` when `None`).
     ///
     /// # Errors
     ///
-    /// Returns [`crate::error::ErrorKind::Refused`] if loading, merging, or
-    /// validation fails.
-    pub fn load_pack_with_overlays(
-        path: impl AsRef<Path>,
-        overlays: &[impl AsRef<Path>],
-    ) -> Result<Self> {
-        let pack = ModPack::load_with_overlays(path, overlays).map_err(Error::refused)?;
-        Self::from_pack(&pack)
+    /// Returns [`crate::error::ErrorKind::Refused`] if loading, compilation, or
+    /// requested mode binding fails.
+    pub fn load_pack_with_mode(path: impl AsRef<Path>, mode: Option<&str>) -> Result<Self> {
+        let pack = ModPack::load(path).map_err(Error::refused)?;
+        Self::from_pack_with_mode(&pack, mode)
     }
 
-    /// Loads a [`ResolvedProfile`] (base pack + ordered overlays).
+    /// Loads a resolved dependency closure (directories or `.zip[#subdir]`,
+    /// dependencies first, entry package last) using the default mode.
     ///
     /// # Errors
     ///
-    /// Returns [`crate::error::ErrorKind::Refused`] if loading, merging, or
-    /// validation fails.
-    pub fn load_resolved_profile(profile: &ResolvedProfile) -> Result<Self> {
-        Self::load_pack_with_overlays(&profile.base, &profile.overlays)
+    /// Returns [`crate::error::ErrorKind::Refused`] if assembly, ownership
+    /// checks, or compilation fail.
+    pub fn load_closure(paths: &[impl AsRef<Path>]) -> Result<Self> {
+        Self::load_closure_with_mode(paths, None)
     }
 
-    /// Compiles a [`MechEngine`] from an already-loaded [`ModPack`].
-    ///
-    /// Validates every declared game mode up front so broken references fail
-    /// closed immediately; packs with zero or multiple valid modes still
-    /// construct cleanly for standalone `Layout`/`Fight` simulation while
-    /// mode-dependent match operations refuse missing or ambiguous mode selection.
+    /// Loads a resolved dependency closure and binds an optional explicit mode
+    /// slug (defaulting to `"standard"` when `None`).
     ///
     /// # Errors
     ///
-    /// Returns [`crate::error::ErrorKind::Refused`] if compilation fails.
+    /// Returns [`crate::error::ErrorKind::Refused`] if assembly, ownership
+    /// checks, compilation, or requested mode binding fail.
+    pub fn load_closure_with_mode(paths: &[impl AsRef<Path>], mode: Option<&str>) -> Result<Self> {
+        let pack = ModPack::load_closure(paths).map_err(Error::refused)?;
+        Self::from_pack_with_mode(&pack, mode)
+    }
+
+    /// Compiles a [`MechEngine`] from an already-loaded [`ModPack`], binding
+    /// `"standard"` if declared.
+    ///
+    /// Packs without `"standard"` still construct cleanly for standalone
+    /// `Layout`/`Fight` simulation while mode-dependent match operations refuse
+    /// and list available modes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] if compilation or `"standard"`
+    /// mode initialization fails.
     pub fn from_pack(pack: &ModPack) -> Result<Self> {
+        Self::from_pack_with_mode(pack, None)
+    }
+
+    /// Compiles a [`MechEngine`] from an already-loaded [`ModPack`] and binds
+    /// an optional explicit mode slug (defaulting to `"standard"` when `None`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] if compilation fails, an
+    /// explicit `mode` is missing, or the selected mode fails initialization.
+    pub fn from_pack_with_mode(pack: &ModPack, mode: Option<&str>) -> Result<Self> {
         Self::compile_pack(
             pack,
+            mode,
             AssetSource::Pack {
                 pack: Arc::new(pack.clone()),
                 loaded: Arc::new(OnceLock::new()),
@@ -143,7 +166,7 @@ impl MechEngine {
         )
     }
 
-    /// Compiles a [`MechEngine`] from in-memory `ModPack` v2 JSON strings
+    /// Compiles a [`MechEngine`] from in-memory `ModPack` JSON strings
     /// (for embedded hosts, RPC, and tests).
     ///
     /// In-memory engines start with no loaded assets; chain
@@ -161,7 +184,7 @@ impl MechEngine {
         Self::from_pack_json_with_compat(manifest_json, rules_json, None, aliases_json)
     }
 
-    /// Compiles a [`MechEngine`] from in-memory `ModPack` v2 JSON strings,
+    /// Compiles a [`MechEngine`] from in-memory `ModPack` JSON strings,
     /// including optional `native_ids` and `aliases` compat JSON tables.
     ///
     /// # Errors
@@ -180,12 +203,16 @@ impl MechEngine {
             aliases_json,
         )
         .map_err(Error::refused)?;
-        Self::compile_pack(&pack, AssetSource::Inline(None))
+        Self::compile_pack(&pack, None, AssetSource::Inline(None))
     }
 
-    fn compile_pack(pack: &ModPack, assets: AssetSource) -> Result<Self> {
+    fn compile_pack(
+        pack: &ModPack,
+        requested_mode: Option<&str>,
+        assets: AssetSource,
+    ) -> Result<Self> {
         let rules = pack.try_compiled_rules().map_err(Error::refused)?;
-        let mode = Self::bind_modes(&rules).map_err(Error::refused)?;
+        let mode = Self::bind_mode(&rules, requested_mode).map_err(Error::refused)?;
         let simulation = SimulationCatalog::from_compiled_rules(rules)
             .map(Arc::new)
             .map_err(|error| Error::refused(error.to_string()))?;
@@ -196,22 +223,30 @@ impl MechEngine {
         })
     }
 
-    // Reject invalid declarations at load time. Defer missing/ambiguous selection
-    // errors until a match operation actually needs a mode.
-    fn bind_modes(rules: &Arc<CompiledRules>) -> std::result::Result<ModeSelection, String> {
-        if let Ok(Some((slug, _))) = rules.rules.single_mode() {
+    // Bind the requested mode (or default `standard` if present). If `None` was
+    // requested and `standard` is absent, defer the missing-mode error until a
+    // match operation needs a mode so pure combat remains usable.
+    fn bind_mode(
+        rules: &Arc<CompiledRules>,
+        requested: Option<&str>,
+    ) -> std::result::Result<ModeSelection, String> {
+        if let Some(slug) = requested {
             let mode = StandardMode::from_mode(Arc::clone(rules), slug)
                 .map_err(|error| format!("mode {slug:?}: {error}"))?;
             return Ok(Ok(Arc::new(mode)));
         }
-        StandardMode::validate_all_modes(rules)?;
+        if rules.rules.modes.contains_key(DEFAULT_MODE_SLUG) {
+            let mode = StandardMode::from_mode(Arc::clone(rules), DEFAULT_MODE_SLUG)
+                .map_err(|error| format!("mode {DEFAULT_MODE_SLUG:?}: {error}"))?;
+            return Ok(Ok(Arc::new(mode)));
+        }
         Ok(StandardMode::from_compiled_rules(Arc::clone(rules)).map(Arc::new))
     }
 
     /// Wraps an already-compiled [`SimulationCatalog`].
     #[must_use]
     pub fn from_simulation_catalog(simulation: Arc<SimulationCatalog>) -> Self {
-        let mode = Self::bind_modes(&simulation.rules).unwrap_or_else(Err);
+        let mode = Self::bind_mode(&simulation.rules, None).unwrap_or_else(Err);
         Self {
             simulation,
             mode,
@@ -323,10 +358,17 @@ impl MechEngine {
         &self.simulation
     }
 
-    /// Effective `game_build` string targeted by this engine's loaded pack.
+    /// Optional native compatibility build targeted by this engine's closure.
+    #[must_use]
+    pub fn compat_build(&self) -> Option<&str> {
+        self.simulation.rules.compat_build()
+    }
+
+    /// Effective `game_build` string targeted by this engine's loaded pack
+    /// (empty string when the closure declares no `compat_build`).
     #[must_use]
     pub fn game_build(&self) -> &str {
-        &self.simulation.rules.build
+        self.simulation.rules.build_or_empty()
     }
 
     /// Active single-mode [`StandardMode`] context, if this pack declares
@@ -369,9 +411,8 @@ impl MechEngine {
         let rules = self.rules();
         PackInfo {
             id: rules.pack_id.clone(),
-            version: rules.pack_version.clone(),
-            schema_version: rules.rules.schema_version,
-            compat_build: rules.build.clone(),
+            rules_schema_version: rules.rules.schema_version,
+            compat_build: rules.compat_build.clone(),
             fingerprint: rules.fingerprint.clone(),
             behavior_machines: rules.behaviors.machine_ids().to_vec(),
         }
@@ -393,7 +434,7 @@ impl MechEngine {
     /// # Errors
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] on mismatch or empty build string.
-    pub fn require_build(&self, build: Option<&str>) -> Result<String> {
+    pub fn require_build(&self, build: Option<&str>) -> Result<Option<String>> {
         self.rules().require_build(build).map_err(Error::refused)
     }
 
@@ -1078,37 +1119,56 @@ mod rules_sharing_tests {
     use super::*;
 
     #[test]
-    fn ambiguous_selection_defers_only_valid_modes() {
+    fn default_mode_selects_standard_and_explicit_mode_binds_only_target() {
         let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
-        let mut extra = pack.rules.modes["standard_1v1"].clone();
+        let mut extra = pack.rules.modes["standard"].clone();
+        let patched_econ = extra.scripts["economy.star"]
+            .replace("set_reinforce_decline(50)", "set_reinforce_decline(75)");
+        extra.scripts.insert("economy.star".into(), patched_econ);
         Arc::make_mut(&mut pack.rules)
             .modes
-            .insert("second".into(), extra.clone());
-        let engine = MechEngine::from_pack(&pack).unwrap();
-        assert!(
-            engine
-                .mode()
-                .unwrap_err()
-                .to_string()
-                .contains("multiple modes")
+            .insert("survival".into(), extra.clone());
+
+        // Default selection picks `standard` even when `survival` is also declared.
+        let default_engine = MechEngine::from_pack(&pack).unwrap();
+        assert_eq!(default_engine.mode().unwrap().mode_slug, "standard");
+        assert_eq!(
+            default_engine.mode().unwrap().economy.reinforce_decline(),
+            50
         );
 
+        // Explicit selection binds only `survival`.
+        let survival_engine = MechEngine::from_pack_with_mode(&pack, Some("survival")).unwrap();
+        assert_eq!(survival_engine.mode().unwrap().mode_slug, "survival");
+        assert_eq!(
+            survival_engine.mode().unwrap().economy.reinforce_decline(),
+            75
+        );
+
+        // Missing `standard` does NOT silently fall back to `survival`.
+        let mut no_default = pack.clone();
+        Arc::make_mut(&mut no_default.rules)
+            .modes
+            .remove("standard");
+        let modeless_default = MechEngine::from_pack(&no_default).unwrap();
+        let err = modeless_default.mode().unwrap_err().to_string();
+        assert!(
+            err.contains("standard") && err.contains("survival"),
+            "{err}"
+        );
+
+        // Broken `survival` fails when explicitly selected, while `standard` still loads.
         let broken_opening = extra.scripts["opening.star"]
             .replace("        centers = [(0, -160), (0, -160)],\n", "");
         extra.scripts.insert("opening.star".into(), broken_opening);
         Arc::make_mut(&mut pack.rules)
             .modes
-            .insert("second".into(), extra);
-        for multiple in [true, false] {
-            if !multiple {
-                Arc::make_mut(&mut pack.rules).modes.remove("standard_1v1");
-            }
-            let error = MechEngine::from_pack(&pack).unwrap_err().to_string();
-            assert!(
-                error.contains("second") && error.contains("centers"),
-                "{error}"
-            );
-        }
+            .insert("survival".into(), extra);
+        assert!(MechEngine::from_pack(&pack).is_ok());
+        let err = MechEngine::from_pack_with_mode(&pack, Some("survival"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("survival") && err.contains("centers"), "{err}");
     }
 
     #[test]
@@ -1129,8 +1189,8 @@ mod rules_sharing_tests {
         // Modeless pack constructs cleanly for standalone Layout/Fight simulation,
         // while mode-dependent match entry points fail closed.
         let mut modeless_pack = pack_a.clone();
-        modeless_pack.manifest.version = "2.0.0".to_owned();
         modeless_pack.manifest.compat_build = Some("2.0.0".to_owned());
+        modeless_pack.compat_build = Some("2.0.0".to_owned());
         let rules_b = Arc::make_mut(&mut modeless_pack.rules);
         let trooper = rules_b.units.remove("trooper").unwrap();
         rules_b.units.insert("vanguard".to_owned(), trooper);

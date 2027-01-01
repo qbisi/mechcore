@@ -28,10 +28,10 @@
 ## 命令行入口
 
 ```sh
-mechcore [--profile <target>] rpc [--parallel <N>]
+mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... rpc [--parallel <N>]
 ```
 
-- `--profile <target>` 可选。服务端按 [CLI 配置优先级](cli.md) 加载基础包和叠层，未配置时锁定 CLI 默认的 GitHub 输入，首次加载可能需要联网。
+- `--pack <ref>` / `--mode <slug>` / `--override-input <id> <local>` 可选。服务端按 [CLI 数据包与模式解析规则](cli.md) 加载对应依赖闭包；未配置且环境全新时初始化默认根包，首次加载可能需要联网。服务在活跃期间保持读取视图一致（持共享环境锁直至退出）。
 - `--parallel <N>`：可选正整数，限制服务端并发执行 `convert`、`act`、`simulate` 与 `timeline` 计算请求的最大工作线程数；省略时默认为当前进程可用的逻辑 CPU 核心数（无法获取时为 `1`）。传入 `0`、负数、非整数或多余参数均返回 `usage` 错误并退出 `2`。
 - **标准流分工**：`stdin` 专用于接收 JSON-RPC 2.0 请求与通知，`stdout` 专用于写回 JSON-RPC 2.0 响应，诊断信息统一输出到 `stderr`。
 - **生命周期**：进程启动后持续读取并处理 `stdin`，当 `stdin` 收到 EOF 且所有已接收的非取消请求处理完毕并刷出响应后以退出码 `0` 正常结束。
@@ -98,8 +98,7 @@ mechcore [--profile <target>] rpc [--parallel <N>]
     "game_build": "<pack.compat_build>",
     "pack": {
       "id": "<pack.id>",
-      "version": "<pack.version>",
-      "schema_version": 2,
+      "rules_schema_version": 2,
       "fingerprint": "<blake3-hex>"
     },
     "parallel": 8,
@@ -109,16 +108,16 @@ mechcore [--profile <target>] rpc [--parallel <N>]
     }
   }
   ```
-  其中 `pack` 固定且仅包含 4 个身份键（`id`、`version`、`schema_version`、`fingerprint`，不重复携带 `compat_build`、`behavior_machines` 或本地路径；独立 `rpc` 响应与 `solve`/`arena` 反向握手参数共享完全一致的 `protocol`、`version`、`game_build` 与 `pack` 四键结构）。`"assets"` 和 `"timeline"` 仅在独立 `mechcore rpc` 服务端开放，`has_assets` 指示当前加载数据包/叠层是否声明了 `assets_manifest`；`solve`/`arena` 宿主对 Bot 会话仍仅开放 `["rules", "convert", "act", "simulate"]`。
+  其中 `pack` 固定且仅包含 3 个身份键（`id`、`rules_schema_version`、`fingerprint`，不重复携带 `compat_build`、`behavior_machines` 或本地路径；独立 `rpc` 响应与 `solve`/`arena` 反向握手参数共享完全一致的 `protocol`、`version`、`game_build` 与 `pack` 三键结构）。`"assets"` 和 `"timeline"` 仅在独立 `mechcore rpc` 服务端开放，`has_assets` 指示当前加载依赖闭包是否包含 `assets/manifest.yaml`；`solve`/`arena` 宿主对 Bot 会话仍仅开放 `["rules", "convert", "act", "simulate"]`。
 
 ### `rules`（请求）
 
-无状态、纯静态地导出当前加载 [`ModPack` v2](../modpack/pack.md) 及其叠层合并后的完整规则树 JSON（`PackRules` v2），与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模拟与完整决策 MDP 所需的全部静态规则知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
+无状态、纯静态地导出当前加载 [`ModPack` v3](../modpack/pack.md) 依赖闭包组合后的完整规则树 JSON（`PackRules` v2），与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模拟与完整决策 MDP 所需的全部静态规则知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
 
 - **Params**（可选）：省略、`null`、空对象 `{}` 或 `{"build"?: "<build>"}`。
-  - `build`（可选字符串）：若提供则必须等于当前加载规则包的 `compat_build`（缺省为 `pack.version`）；省略或为 `null` 时等价于当前加载规则包的兼容构建版本。传入未知键、非对象或非字符串 `build` 按 `-32602`（`usage`）拒绝；传入不匹配或空字符串按 `-32001`（`refused`）拒绝。
+  - `build`（可选字符串）：若提供则必须等于当前加载规则包闭包的 `compat_build`；省略或为 `null` 时等价于当前加载规则包的兼容构建版本。传入未知键、非对象或非字符串 `build` 按 `-32602`（`usage`）拒绝；传入不匹配或空字符串按 `-32001`（`refused`）拒绝。
 - **设计边界与顶层结构**：
-  - **版本标识与去修订号**：顶层包含 `schema_version`（固定为 `2`）与 `build`（规则包兼容构建标识 `compat_build` / `pack.version`），**不携带 `mechcore` 自身的 git `rev`/`version`**（引擎版本通过 `initialize` 响应获取）；规则内容完全由当前加载的基础包与叠层序列决定；
+  - **版本标识与去修订号**：顶层包含 `schema_version`（固定为 `2`）与可选 `build`（规则包兼容构建标识 `compat_build`），**不携带 `mechcore` 自身的 git `rev`/`version`**（引擎版本通过 `initialize` 响应获取）；规则内容完全由当前加载的依赖闭包决定；
   - **零数字 ID、零展示文案、全可读十进制**：所有实体与跨表引用均使用规范蛇形 `slug`，时间/空间/倍率均为可读 JSON 十进制数（不再包含旧版原生数字 `id`、原始 Q32.32 整数或 `localization` 文案；多语言展示名与视觉资产统一通过 [`assets`](#assets请求) 方法读取）；
   - **顶层段结构**：完整对应 [`PackRules`](../modpack/pack.md) 规范，包含 `schema_version`、`build`、`world`、`units`（含扁平化 `main_weapon`、`skill_slots`、`technologies` 与 `variants`）、`structures`（`tower` [含托管 `actions` 与 `upgrades`] 与 `fortification`）、`contraptions`、`equipments`、`perks`、`tactics`、`behaviors`（可选编译期行为模板）、`maps`（模板展开后的物理地图 `regions`/`slots`/`structures`/`structure_order`/`crystals`）与 `modes`（每个模式仅导出合并后的 `scripts` 源码映射，不附加初始化结果或运行时 IR）。各段字段形态与约束见 [`pack.md`](../modpack/pack.md)、[`unit.md`](../modpack/unit.md)、[`skills.md`](../modpack/skills.md) 与 [`fsm.md`](../modpack/fsm.md)。
 - **拒绝与错误**：
@@ -176,14 +175,14 @@ mechcore [--profile <target>] rpc [--parallel <N>]
     - `opening`：若流中存在第 0 回合 `action` 段则为该对象，否则为 `null`；
     - `rounds`：正回合数组，元素按回合顺序列出 `{"round": <i32>, "state": <standalone state object>, "actions": <object | null>}`；
     - `result`：若流末存在 `kind: result` 终局段则为 `{"round": <i32>, "winner": "blue" | "red" | "draw", "blue": {"reactor_core": <i32>}, "red": {"reactor_core": <i32>}}`，否则为 `null`。
-  - **构建校验**：对所有 `to` 目标生效——输入声明的 `build` 缺省视为当前加载规则包的 `compat_build`（缺省为 `pack_version`），若显式声明其他构建或空字符串，按 `-32001`（`refused`）拒绝（历史版本须先经 [`migrate.md`](migrate.md) 迁移）。
+  - **构建校验**：对所有 `to` 目标生效——输入声明的 `build` 缺省视为当前加载规则包的 `compat_build`，若显式声明其他构建或空字符串，按 `-32001`（`refused`）拒绝（历史版本须先经 [`migrate.md`](migrate.md) 迁移）。
 - **Result**：
   ```json
   {
     "source_kind": "match",
     "state": {
       "kind": "state",
-      "build": "<pack_version>",
+      "build": "<compat_build>",
       "reinforce": true,
       "max_round": 40,
       "map_id": 1001,
@@ -205,7 +204,7 @@ mechcore [--profile <target>] rpc [--parallel <N>]
   - `<to>`：与参数 `to` 同名的字段（`"state"`、`"layout"`、`"fight"` 或 `"match"`），承载目标导出 JSON 对象。
 - **请求示例**：
   ```json
-  {"jsonrpc":"2.0","id":1,"method":"convert","params":{"input":"kind: match\nbuild: <pack_version>\n...","to":"state","round":3,"apply_actions":false,"expanded":true}}
+  {"jsonrpc":"2.0","id":1,"method":"convert","params":{"input":"kind: match\nbuild: <compat_build>\n...","to":"state","round":3,"apply_actions":false,"expanded":true}}
   ```
 - **拒绝与错误**：
   - 未知 `to` 目标、在不支持的目标/源组合上显式传入 `round`/`apply_actions`、对 `to: "match"` 传入非字符串 `input` 或参数类型错误：返回 `-32602`（`usage`）；
@@ -227,7 +226,7 @@ mechcore [--profile <target>] rpc [--parallel <N>]
   {
     "state": {
       "kind": "state",
-      "build": "<pack_version>",
+      "build": "<compat_build>",
       "round": 1,
       "blue": {
         "supply": 50,

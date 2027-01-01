@@ -95,7 +95,7 @@ impl IdentitiesValidator<'_> {
     ) -> Result<()> {
         if let Some(catalog) = catalog {
             catalog
-                .require_build(Some(&layout.game_build))
+                .check_document_build(&layout.game_build)
                 .map_err(Error::invalid)?;
         }
         self.check_deployments(catalog, layout, meta)?;

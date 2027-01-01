@@ -366,7 +366,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
     "time_units_per_second": 2000
   },
   "format": "0.31.0",
-  "game_build": "<pack_version>",
+  "game_build": "<compat_build>",
   "hash_profile": "30",
   "producer": "game",
   "result_hash": "0000000000000000000000000000000000000000000000000000000000000000",
@@ -401,7 +401,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 | --- | --- | --- |
 | `durable_context` | 对象（`DurableContext`） | 单回合内恒定的时间步与回合上下文 `D` |
 | `format` | 字符串，固定 `"0.31.0"` | 物理容器与逻辑契约版本（`MCFR_FORMAT`） |
-| `game_build` | 非空 UTF-8 字符串 | 录制所依据的规则包兼容构建标识（对齐当前加载 `ModPack` 的 `compat_build` / `pack_version`） |
+| `game_build` | 非空 UTF-8 字符串 | 录制所依据的规则包兼容构建标识（对齐当前加载 `ModPack` 的 `compat_build`） |
 | `hash_profile` | 字符串，固定 `"30"` | 内容哈希剖面编号（`HASH_PROFILE`），独立于 `format` |
 | `producer` | 字符串，`"game"` 或 `"simulator"` | 录制生产者：原生游戏或本仓库模拟器 |
 | `result_hash` | 字符串，64 位小写十六进制 | 全部 `tick_hash` 与 `settlement` 的有序汇总摘要（BLAKE3） |

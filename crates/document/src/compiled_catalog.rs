@@ -32,13 +32,13 @@ pub const fn version() -> &'static str {
 
 /// Default build version when a document omits `build`/`game_build`.
 pub(crate) fn this_build() -> String {
-    with_active_rules(|rules| rules.build.clone())
+    with_active_rules(|rules| rules.build_or_empty().to_owned())
 }
 
 /// Whether a layout or fight writer leaves the build out: when it matches the
 /// active pack's build, so a version is written only where it differs.
 pub(crate) fn is_this_build(stated: &str) -> bool {
-    with_active_rules(|rules| stated == rules.build)
+    with_active_rules(|rules| stated == rules.build_or_empty())
 }
 
 /// Validates that an optional document `build` / `game_build` targets the
@@ -48,7 +48,19 @@ pub(crate) fn is_this_build(stated: &str) -> bool {
 ///
 /// Rejects empty strings and builds other than the active pack's build.
 pub fn require_current_build(stated: Option<&str>) -> Result<String, String> {
-    try_with_active_rules(|rules| rules.require_build(stated))
+    try_with_active_rules(|rules| rules.require_build(stated).map(Option::unwrap_or_default))
+}
+
+/// Validates an already-parsed document's `game_build` / `build` string
+/// against the active pack's `compat_build` (`""` matches when the pack
+/// declares no `compat_build`).
+///
+/// # Errors
+///
+/// Rejects mismatched or missing builds when the active pack declares a
+/// `compat_build`.
+pub fn check_current_document_build(doc_build: &str) -> Result<(), String> {
+    try_with_active_rules(|rules| rules.check_document_build(doc_build))
 }
 
 struct ActiveScope {
@@ -429,7 +441,7 @@ mod reference_pack_tests {
         let pack = sandbox_pack();
         let compiled = pack.try_compiled_rules().expect("sandbox pack compiles");
         assert_eq!(compiled.pack_id, "reference");
-        assert_eq!(compiled.build, "1.0.0");
+        assert_eq!(compiled.compat_build(), Some("1.0.0"));
         assert_eq!(compiled.fingerprint, pack.fingerprint);
         assert!(compiled.is_known_unit_name("trooper"));
         assert!(compiled.is_known_unit_name("sniper"));
@@ -510,7 +522,7 @@ sides:
         assert_eq!(plan.map, default_map);
 
         let mut multi_rules = base_rules;
-        let standard = multi_rules.modes["standard_1v1"].clone();
+        let standard = multi_rules.modes["standard"].clone();
         multi_rules.modes.insert("blitz_1v1".to_owned(), standard);
         let multi = CompiledRules::from_rules(Arc::new(multi_rules), None).unwrap();
         assert!(
@@ -602,7 +614,7 @@ sides:
         let rules = test_reference_rules();
         let map = resolve_1v1_physical(rules, None, None).unwrap();
         assert_eq!(rules.pack_id, "reference");
-        assert_eq!(rules.build, "1.0.0");
+        assert_eq!(rules.compat_build(), Some("1.0.0"));
         assert_eq!(rules.units.len(), 6);
         assert_eq!(rules.constructions.len(), 1);
         assert_eq!(rules.contraptions.len(), 3);
@@ -730,7 +742,7 @@ sides:
         let rules = test_reference_rules();
         let unscoped = crate::Layout {
             kind: crate::DocumentKind::Layout,
-            game_build: rules.build.clone(),
+            game_build: rules.build_or_empty().to_owned(),
             map: Some(rules.default_physical_map().to_owned()),
             seed: Some(1),
             round: 2,
@@ -1023,7 +1035,7 @@ mod tests {
     fn loads_and_compiles_mechabellum_pack() {
         let compiled = test_mechabellum_rules();
         assert_eq!(compiled.pack_id, "mechabellum");
-        assert_ne!(compiled.build, "");
+        assert!(compiled.compat_build().is_some());
         assert_eq!(compiled.units.len(), 35);
     }
 
@@ -1117,7 +1129,7 @@ mod tests {
 
         assert!(!obj.contains_key("version"));
         assert_eq!(value["schema_version"], PACK_RULES_SCHEMA_VERSION);
-        assert_eq!(value["build"], rules.build);
+        assert_eq!(value["build"].as_str(), rules.compat_build());
         assert_eq!(value["world"]["tick_rate"], 20);
         assert_eq!(value["world"]["max_fight_ticks"], 2360);
 

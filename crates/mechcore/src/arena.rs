@@ -2,7 +2,7 @@
 
 use std::{
     num::NonZeroUsize,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, atomic::AtomicBool},
     time::Duration,
 };
@@ -11,7 +11,7 @@ use mechcore_document::r#match::{Action, TurnActions};
 use mechcore_engine::{MatchGame, MatchOptions, MechEngine};
 
 use crate::{
-    cli::{Args, Failure, Outcome, ProfileSpec, Verdict},
+    cli::{Args, Failure, Outcome, PackSpec, Verdict},
     rpc::{
         engine::ComputeRuntime,
         session::{BotProcess, SolveOutcome, WireLog},
@@ -19,7 +19,7 @@ use crate::{
     side::Side,
 };
 
-pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
+pub(crate) fn run(mut args: Args, pack_spec: &PackSpec) -> Outcome {
     let log_path = args.value("--log")?;
     let parallel = args
         .parsed::<NonZeroUsize>("--parallel", "a positive number of concurrent trials")?
@@ -46,8 +46,9 @@ pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
     let timeout = (!duration.is_zero()).then_some(duration);
     let open = parse_open_args(&verb, args)?;
 
-    let (engine, env_profile) = profile.load_required_with_env_path()?;
-    let mut game = open_game(&engine, open)?;
+    let loaded = pack_spec.load_required()?;
+    let child_env = loaded.child_env_value()?;
+    let mut game = open_game(&loaded.engine, open)?;
     let log = log_path.as_deref().map(WireLog::open).transpose()?;
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -56,8 +57,8 @@ pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
         .map_err(|e| Failure::failed(e.to_string()))?;
 
     let document = runtime.block_on(play_match(
-        &engine,
-        Some(env_profile.as_path()),
+        &loaded.engine,
+        Some(child_env.as_str()),
         &mut game,
         &blue,
         &red,
@@ -73,7 +74,7 @@ pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
 #[allow(clippy::too_many_arguments)]
 async fn play_match(
     engine: &Arc<MechEngine>,
-    pack_path: Option<&Path>,
+    child_closure_env: Option<&str>,
     game: &mut MatchGame,
     blue: &str,
     red: &str,
@@ -82,8 +83,8 @@ async fn play_match(
     log: Option<&WireLog>,
 ) -> Result<String, Failure> {
     let mut bots = [
-        BotProcess::start(blue, Side::Blue, log, pack_path)?,
-        BotProcess::start(red, Side::Red, log, pack_path)?,
+        BotProcess::start(blue, Side::Blue, log, child_closure_env)?,
+        BotProcess::start(red, Side::Red, log, child_closure_env)?,
     ];
 
     let blue_name = match bots[0].initialize(engine, parallel, timeout).await {

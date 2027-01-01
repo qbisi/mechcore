@@ -194,7 +194,7 @@ fn prepare_inputs(
     }
     catalog
         .rules
-        .require_build(Some(&layout.game_build))
+        .check_document_build(&layout.game_build)
         .map_err(Error::new)?;
     let (layout_seed, compiled, _) = layout::prepare(layout.clone(), catalog)?;
     let (seed, seed_source) = match (options.seed, layout_seed) {

@@ -125,7 +125,8 @@ pub fn reference_pack() -> std::path::PathBuf {
 #[allow(dead_code)]
 pub fn mechcore_ref_cmd() -> std::process::Command {
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_mechcore"));
-    cmd.env("MECHCORE_PROFILE", reference_pack());
+    cmd.env("MECHCORE_PACK", reference_pack());
+    cmd.env_remove("MECHCORE_EXEC_CLOSURE");
     cmd
 }
 
@@ -137,7 +138,8 @@ pub fn mechabellum_pack() -> std::path::PathBuf {
 #[allow(dead_code)]
 pub fn mechcore_cmd() -> std::process::Command {
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_mechcore"));
-    cmd.env("MECHCORE_PROFILE", mechabellum_pack());
+    cmd.env("MECHCORE_PACK", mechabellum_pack());
+    cmd.env_remove("MECHCORE_EXEC_CLOSURE");
     cmd
 }
 

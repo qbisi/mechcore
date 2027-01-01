@@ -1,8 +1,10 @@
-//! Runtime `ModPack` v2 loader, RFC 7396 overlay merger, and `blake3` content
-//! fingerprinting.
+//! Runtime `ModPack` v3 manifest, dependency-closure content assembly, and
+//! `blake3` content fingerprinting.
 //!
-//! Implements the container, manifest, `rules/` tree assembly, overlay merge,
-//! and fingerprinting contract specified in `docs/spec/modpack/pack.md`.
+//! Implements the container, 4-field `pack.yaml` v3 manifest, fixed-path
+//! discovery (`rules/`, `modes/`, `compat/`, `assets/manifest.yaml`),
+//! ownership-checked additive composition, and fingerprinting contract
+//! specified in `docs/spec/modpack/pack.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -10,81 +12,31 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::assets::LoadedAssets;
 use crate::behaviors::BehaviorSet;
 use crate::compiled::CompiledRules;
+use crate::graph::{GitHubPackageRef, LoadedManifestInfo, is_valid_package_id};
 use crate::pack_archive::{PackArchive, count_pack_dir_files};
 use crate::pack_rules::{AliasesCatalog, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules};
 
-/// Current supported `pack.yaml` schema version.
-pub const PACK_SCHEMA_VERSION: u32 = PACK_RULES_SCHEMA_VERSION;
+/// Current supported `pack.yaml` manifest schema version.
+///
+/// Decoupled from [`PACK_RULES_SCHEMA_VERSION`] so manifest-only evolutions do
+/// not perturb the compiled rule tree fingerprint.
+pub const PACK_SCHEMA_VERSION: u32 = 3;
 
-/// Built-in engine capability satisfied by standard `ModPack` v2 static rule packs.
-pub const BUILTIN_CAPABILITY: &str = "builtin_v2";
-
-/// Whether a pack directory is a full base pack or an entity-level overlay.
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum PackKind {
-    #[default]
-    Pack,
-    Overlay,
-}
-
-impl PackKind {
-    /// Returns the lowercase human-readable label (`"pack"` or `"overlay"`).
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Pack => "pack",
-            Self::Overlay => "overlay",
-        }
-    }
-}
-
-fn default_capabilities() -> Vec<String> {
-    vec![BUILTIN_CAPABILITY.to_owned()]
-}
-
-#[allow(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde skip_serializing_if requires &T"
-)]
-fn is_default_pack_kind(kind: &PackKind) -> bool {
-    *kind == PackKind::Pack
-}
-
-/// Strict schema for `ModPack` v2 `pack.yaml` (and in-memory manifest JSON).
+/// Strict 4-field schema for `ModPack` v3 `pack.yaml` (and in-memory manifest JSON).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackManifest {
     pub schema_version: u32,
-    #[serde(default, skip_serializing_if = "is_default_pack_kind")]
-    pub kind: PackKind,
     pub id: String,
-    pub version: String,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub name: BTreeMap<String, String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compat_build: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub extends: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rules_dir: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rules_file: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub compat_dir: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub assets_manifest: Option<String>,
-    #[serde(default = "default_capabilities")]
-    pub capabilities: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dependencies: BTreeMap<String, String>,
 }
 
 impl PackManifest {
@@ -119,7 +71,7 @@ impl PackManifest {
     }
 
     /// Reads and validates `<dir>/pack.yaml` (or top-level `pack.yaml` inside a
-    /// `.zip` archive).
+    /// `.zip` archive, optionally with `#subdir`).
     ///
     /// # Errors
     ///
@@ -149,13 +101,8 @@ impl PackManifest {
         Self::from_yaml(&format!("{} (pack.yaml)", source.path().display()), &text)
     }
 
-    /// Effective document build string matched against `game_build`.
-    #[must_use]
-    pub fn effective_compat_build(&self) -> &str {
-        self.compat_build.as_deref().unwrap_or(&self.version)
-    }
-
-    /// Validates all schema, path-safety, and capability invariants.
+    /// Validates all schema, package-ID, `compat_build`, and dependency-ref
+    /// invariants.
     ///
     /// # Errors
     ///
@@ -167,53 +114,110 @@ impl PackManifest {
                 self.schema_version
             ));
         }
-        if !crate::pack_profile::is_valid_identifier(&self.id) {
+        if !is_valid_package_id(&self.id) {
             return Err(format!(
-                "invalid pack id {:?}: must be non-empty lowercase ASCII alphanumeric, '-' or '_'",
+                "invalid pack id {:?}: must start with lowercase ASCII alphanumeric and contain only [a-z0-9_-] (1..=64 chars)",
                 self.id
             ));
         }
-        if self.version.trim().is_empty() {
-            return Err("pack version must not be empty".to_owned());
-        }
         if let Some(compat) = &self.compat_build
-            && compat.trim().is_empty()
+            && (compat.trim().is_empty() || compat.chars().any(char::is_control))
         {
-            return Err("pack compat_build must not be empty when specified".to_owned());
+            return Err(
+                "pack compat_build must be non-empty without control characters when specified"
+                    .to_owned(),
+            );
         }
-        if self.kind == PackKind::Pack && self.extends.is_some() {
-            return Err("base pack (kind: \"pack\") must not specify `extends`".to_owned());
-        }
-        if let Some(extends) = &self.extends
-            && !crate::pack_profile::is_valid_identifier(extends)
-        {
-            return Err(format!("invalid `extends` pack id {extends:?}"));
-        }
-        if self.rules_dir.is_some() && self.rules_file.is_some() {
-            return Err("`rules_dir` and `rules_file` are mutually exclusive".to_owned());
-        }
-        for (field, value) in [
-            ("rules_dir", self.rules_dir.as_deref()),
-            ("rules_file", self.rules_file.as_deref()),
-            ("compat_dir", self.compat_dir.as_deref()),
-            ("assets_manifest", self.assets_manifest.as_deref()),
-        ] {
-            if let Some(raw) = value {
-                validate_relative_path(field, raw)?;
+        for (dep_id, raw_ref) in &self.dependencies {
+            if !is_valid_package_id(dep_id) {
+                return Err(format!(
+                    "invalid dependency pack id {dep_id:?} in pack {:?}",
+                    self.id
+                ));
             }
-        }
-        for capability in &self.capabilities {
-            match capability.as_str() {
-                BUILTIN_CAPABILITY => {}
-                _ => {
-                    return Err(format!(
-                        "unsupported pack capability {capability:?} (supported: {BUILTIN_CAPABILITY:?})"
-                    ));
-                }
-            }
+            GitHubPackageRef::parse(raw_ref).map_err(|err| {
+                format!(
+                    "pack {:?} dependency {dep_id:?}: {err} (only github:owner/repo[/branch][#subdir] is allowed in pack.yaml)",
+                    self.id
+                )
+            })?;
         }
         Ok(())
     }
+}
+
+/// Reads `pack.yaml` and discovers directly declared `modes/<slug>/mode.star`
+/// entries from a directory or `.zip[#subdir]` without compiling rules.
+///
+/// # Errors
+///
+/// Returns an error if the manifest or `modes/` layout is invalid.
+pub fn read_manifest_info(path: impl AsRef<Path>) -> Result<LoadedManifestInfo, String> {
+    let mut source = PackSource::open(path.as_ref())?;
+    read_manifest_info_from_source(&mut source)
+}
+
+/// Reads `pack.yaml` and discovers directly declared `modes/<slug>/mode.star`
+/// entries from an in-memory [`crate::ZipSource`].
+///
+/// # Errors
+///
+/// Returns an error if the archive, manifest, or `modes/` layout is invalid.
+pub fn read_manifest_info_zip(zip: &crate::ZipSource) -> Result<LoadedManifestInfo, String> {
+    let mut source = PackSource::from_zip_source("pack.zip".into(), zip)?;
+    read_manifest_info_from_source(&mut source)
+}
+
+pub(crate) fn read_manifest_info_from_source(
+    source: &mut PackSource,
+) -> Result<LoadedManifestInfo, String> {
+    let manifest = PackManifest::from_source(source)?;
+    let declared_modes = discover_declared_modes(source)?;
+    Ok(LoadedManifestInfo {
+        manifest,
+        declared_modes,
+    })
+}
+
+pub(crate) fn discover_declared_modes(source: &PackSource) -> Result<Vec<String>, String> {
+    let modes_root = Path::new("modes");
+    if !source.has_dir(modes_root) {
+        return Ok(Vec::new());
+    }
+    if let Some(file_rel) = source.list_files(modes_root, None)?.into_iter().next() {
+        return Err(format!(
+            "{} ({}): unexpected file under modes/ (modes must be subdirectories containing mode.star)",
+            file_rel.display(),
+            source.path().display()
+        ));
+    }
+    let mut slugs = Vec::new();
+    for mode_name in source.list_subdirs(modes_root)? {
+        if !crate::skills::is_valid_skill_slug(&mode_name) {
+            return Err(format!(
+                "{}: invalid mode directory slug {mode_name:?} under modes/",
+                source.path().display()
+            ));
+        }
+        let mode_dir = modes_root.join(&mode_name);
+        if let Some(sub) = source.list_subdirs(&mode_dir)?.into_iter().next() {
+            return Err(format!(
+                "{}: unexpected subdirectory {sub:?} under {}",
+                source.path().display(),
+                mode_dir.display()
+            ));
+        }
+        if !source.has_file(&mode_dir.join("mode.star")) {
+            return Err(format!(
+                "{}: missing required {}/mode.star",
+                source.path().display(),
+                mode_dir.display()
+            ));
+        }
+        slugs.push(mode_name);
+    }
+    slugs.sort();
+    Ok(slugs)
 }
 
 /// Unified read-only handle over a pack directory or `.zip` archive.
@@ -223,20 +227,11 @@ pub(crate) enum PackSource {
 }
 
 impl PackSource {
-    pub(crate) fn zip_sources(
-        base: &crate::ZipSource,
-        overlays: &[crate::ZipSource],
-    ) -> Result<(Self, Vec<Self>), String> {
-        let open = |label: PathBuf, source: &crate::ZipSource| {
-            PackArchive::from_bytes(label, source).map(|archive| Self::Archive(Box::new(archive)))
-        };
-        let base = open("base.zip".into(), base)?;
-        let overlays = overlays
-            .iter()
-            .enumerate()
-            .map(|(idx, source)| open(format!("overlay-{idx}.zip").into(), source))
-            .collect::<Result<_, _>>()?;
-        Ok((base, overlays))
+    pub(crate) fn from_zip_source(
+        label: PathBuf,
+        source: &crate::ZipSource,
+    ) -> Result<Self, String> {
+        PackArchive::from_bytes(label, source).map(|archive| Self::Archive(Box::new(archive)))
     }
 
     pub(crate) fn open(path: &Path) -> Result<Self, String> {
@@ -364,161 +359,188 @@ impl PackSource {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct PackSourceDirs {
-    base_dir: PathBuf,
-    overlay_dirs: Vec<PathBuf>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct PackSourceBytes {
-    base: crate::ZipSource,
-    overlays: Vec<crate::ZipSource>,
-}
-
-/// A loaded, merged, and schema-validated runtime `ModPack` v2.
+/// A loaded, ownership-validated, and compiled runtime `ModPack` assembled from
+/// one standalone pack or a resolved dependency closure.
 #[derive(Clone, Debug)]
 pub struct ModPack {
+    /// Manifest of the entry (root) package for this loaded closure.
     pub manifest: PackManifest,
-    pub overlays: Vec<PackManifest>,
+    /// Manifests of every package in the closure (dependencies first, entry last).
+    pub packages: Vec<PackManifest>,
+    /// Inherited effective `compat_build` across the closure (if declared).
+    pub compat_build: Option<String>,
     pub rules: Arc<PackRules>,
     pub native_ids: Option<Arc<NativeIds>>,
     pub aliases: AliasesCatalog,
     pub behaviors: Arc<BehaviorSet>,
     pub fingerprint: String,
+    has_assets: bool,
     compiled: Arc<CompiledRules>,
-    source_dirs: Option<PackSourceDirs>,
-    source_bytes: Option<PackSourceBytes>,
+    source_paths: Option<Vec<PathBuf>>,
+    source_zips: Option<Vec<crate::ZipSource>>,
 }
 
 impl PartialEq for ModPack {
     fn eq(&self, other: &Self) -> bool {
         self.manifest == other.manifest
-            && self.overlays == other.overlays
+            && self.packages == other.packages
+            && self.compat_build == other.compat_build
             && self.rules == other.rules
             && self.native_ids == other.native_ids
             && self.aliases == other.aliases
             && self.behaviors == other.behaviors
             && self.fingerprint == other.fingerprint
-            && self.source_dirs == other.source_dirs
-            && self.source_bytes == other.source_bytes
+            && self.has_assets == other.has_assets
+            && self.source_paths == other.source_paths
+            && self.source_zips == other.source_zips
     }
 }
 
 impl ModPack {
-    /// Loads a base `ModPack` from a directory or `.zip` archive (with no
-    /// overlays).
+    /// Loads a standalone `ModPack` from a single directory or `.zip[#subdir]`.
     ///
     /// # Errors
     ///
     /// Returns an error if the manifest, rules tree, or compatibility files are
     /// missing, malformed, or fail validation.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, String> {
-        Self::load_with_overlays(path, &[] as &[&Path])
+        Self::load_closure(&[path.as_ref()])
     }
 
-    /// Loads a base `ModPack` (directory or `.zip` archive) and applies
-    /// `overlay_dirs` (directories or `.zip` archives) in order via RFC 7396
-    /// JSON Merge Patch before strict [`PackRules`] validation.
+    /// Loads and assembles a resolved dependency closure (directories and/or
+    /// `.zip[#subdir]` archives, dependencies first, entry package last).
+    ///
+    /// Every package in `paths` must have a distinct `id`, and all rules,
+    /// modes, compatibility entries, and `compat_build` declarations must be
+    /// conflict-free.
     ///
     /// # Errors
     ///
-    /// Returns an error if the base pack, any overlay, or the merged rules
-    /// fail validation.
-    pub fn load_with_overlays(
-        base_dir: impl AsRef<Path>,
-        overlay_dirs: &[impl AsRef<Path>],
-    ) -> Result<Self, String> {
-        let base_source = PackSource::open(base_dir.as_ref())?;
-        let base_path = base_source.path().to_path_buf();
-        let mut overlay_sources = Vec::with_capacity(overlay_dirs.len());
-        let mut canonical_overlay_dirs = Vec::with_capacity(overlay_dirs.len());
-        for overlay_ref in overlay_dirs {
-            let source = PackSource::open(overlay_ref.as_ref())?;
-            canonical_overlay_dirs.push(source.path().to_path_buf());
-            overlay_sources.push(source);
+    /// Returns an error if `paths` is empty, any package is invalid, any
+    /// ownership conflict occurs, or final rule validation fails.
+    pub fn load_closure(paths: &[impl AsRef<Path>]) -> Result<Self, String> {
+        if paths.is_empty() {
+            return Err("cannot load an empty package closure".to_owned());
         }
-        let mut pack = Self::load_from_sources(base_source, overlay_sources)?;
-        pack.source_dirs = Some(PackSourceDirs {
-            base_dir: base_path,
-            overlay_dirs: canonical_overlay_dirs,
-        });
+        let mut sources = Vec::with_capacity(paths.len());
+        let mut canonical_paths = Vec::with_capacity(paths.len());
+        for path in paths {
+            let source = PackSource::open(path.as_ref())?;
+            canonical_paths.push(source.path().to_path_buf());
+            sources.push(source);
+        }
+        let mut pack = Self::assemble_sources(sources)?;
+        pack.source_paths = Some(canonical_paths);
         Ok(pack)
     }
 
-    /// Loads a base `.zip` archive and ordered overlay `.zip` archives
-    /// purely from in-memory byte slices with zero filesystem access.
+    /// Loads a standalone `.zip` archive purely from in-memory bytes.
     ///
     /// # Errors
     ///
-    /// Returns an error if any archive, manifest, rules file, or behavior
-    /// specification fails validation.
-    pub fn load_zip_bytes(
-        base: &crate::ZipSource,
-        overlays: &[crate::ZipSource],
-    ) -> Result<Self, String> {
-        let (base_source, overlay_sources) = PackSource::zip_sources(base, overlays)?;
-        let mut pack = Self::load_from_sources(base_source, overlay_sources)?;
-        pack.source_bytes = Some(PackSourceBytes {
-            base: base.clone(),
-            overlays: overlays.to_vec(),
-        });
+    /// Returns an error if the archive, manifest, or rules fail validation.
+    pub fn load_zip_bytes(source: &crate::ZipSource) -> Result<Self, String> {
+        Self::load_zip_closure(std::slice::from_ref(source))
+    }
+
+    /// Loads a resolved dependency closure purely from in-memory `.zip` byte
+    /// slices with zero filesystem access (dependencies first, entry last).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sources` is empty or any package/conflict check fails.
+    pub fn load_zip_closure(sources: &[crate::ZipSource]) -> Result<Self, String> {
+        if sources.is_empty() {
+            return Err("cannot load an empty in-memory ZIP closure".to_owned());
+        }
+        let opened = sources
+            .iter()
+            .enumerate()
+            .map(|(idx, src)| PackSource::from_zip_source(format!("pack-{idx}.zip").into(), src))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut pack = Self::assemble_sources(opened)?;
+        pack.source_zips = Some(sources.to_vec());
         Ok(pack)
     }
 
     #[allow(clippy::too_many_lines)]
-    fn load_from_sources(
-        mut base_source: PackSource,
-        mut overlay_sources: Vec<PackSource>,
-    ) -> Result<Self, String> {
-        let base_path = base_source.path().to_path_buf();
-        let manifest = PackManifest::from_source(&mut base_source)?;
-        if manifest.kind != PackKind::Pack {
-            return Err(format!(
-                "{}: expected base pack (`kind: \"pack\"`), found `kind: \"overlay\"`",
-                base_path.display()
-            ));
-        }
-
-        let mut overlays = Vec::with_capacity(overlay_sources.len());
+    fn assemble_sources(mut sources: Vec<PackSource>) -> Result<Self, String> {
+        let mut manifests = Vec::with_capacity(sources.len());
         let mut seen_ids = BTreeSet::new();
-        seen_ids.insert(manifest.id.clone());
+        let mut resolved_compat_build: Option<(String, String)> = None;
+        let mut has_assets = false;
 
-        for overlay_source in &mut overlay_sources {
-            let overlay_manifest =
-                load_overlay_manifest(overlay_source, &manifest.id, &mut seen_ids)?;
-            overlays.push(overlay_manifest);
-        }
-
-        let mut merged_rules = load_base_rules_value(&mut base_source, &manifest)?;
-        let mut merged_native_ids =
-            load_optional_compat_value(&mut base_source, &manifest, "native_ids")?;
-        let mut merged_aliases =
-            load_optional_compat_value(&mut base_source, &manifest, "aliases")?;
-
-        for (mut overlay_source, overlay_manifest) in overlay_sources.into_iter().zip(&overlays) {
-            if let Some(patch_rules) =
-                load_overlay_rules_value(&mut overlay_source, overlay_manifest)?
-            {
-                reject_overlay_schema_version_patch(&patch_rules, overlay_manifest, "rules patch")?;
-                merge_rules(&mut merged_rules, patch_rules);
+        for source in &mut sources {
+            let manifest = PackManifest::from_source(source)?;
+            if !seen_ids.insert(manifest.id.clone()) {
+                return Err(format!(
+                    "duplicate pack id {:?} in closure (each dependency must be assembled once)",
+                    manifest.id
+                ));
             }
-            merge_optional_patch(
-                &mut merged_native_ids,
-                load_optional_compat_value(&mut overlay_source, overlay_manifest, "native_ids")?,
-            );
-            merge_optional_patch(
-                &mut merged_aliases,
-                load_optional_compat_value(&mut overlay_source, overlay_manifest, "aliases")?,
-            );
+            if let Some(build) = &manifest.compat_build {
+                match &resolved_compat_build {
+                    None => resolved_compat_build = Some((build.clone(), manifest.id.clone())),
+                    Some((existing, existing_pack)) if existing != build => {
+                        return Err(format!(
+                            "conflicting compat_build in closure: pack {existing_pack:?} declares {existing:?}, but pack {:?} declares {build:?}",
+                            manifest.id
+                        ));
+                    }
+                    Some(_) => {}
+                }
+            }
+            if source.has_file(Path::new("assets/manifest.json")) {
+                return Err(format!(
+                    "{}: obsolete `assets/manifest.json` is not supported; migrate to `assets/manifest.yaml`",
+                    source.path().display()
+                ));
+            }
+            if source.has_file(Path::new("assets/manifest.yaml")) {
+                has_assets = true;
+            }
+            manifests.push(manifest);
         }
 
+        let mut assembler = ClosureRulesAssembler::default();
+        let mut native_ids_map: Option<Value> = None;
+        let mut native_ids_owners = BTreeMap::new();
+        let mut aliases_map: Option<Value> = None;
+        let mut aliases_owners = BTreeMap::new();
+
+        for (mut source, manifest) in sources.into_iter().zip(&manifests) {
+            let contribution = read_pack_contribution(&mut source, &manifest.id)?;
+            assembler.absorb(&manifest.id, contribution)?;
+
+            if let Some(val) = load_optional_compat_value(&mut source, "native_ids")? {
+                let target = native_ids_map.get_or_insert_with(|| Value::Object(Map::new()));
+                merge_disjoint_json_objects(
+                    target,
+                    val,
+                    &manifest.id,
+                    "compat/native_ids.yaml",
+                    &mut native_ids_owners,
+                )?;
+            }
+            if let Some(val) = load_optional_compat_value(&mut source, "aliases")? {
+                let target = aliases_map.get_or_insert_with(|| Value::Object(Map::new()));
+                merge_disjoint_json_objects(
+                    target,
+                    val,
+                    &manifest.id,
+                    "compat/aliases.yaml",
+                    &mut aliases_owners,
+                )?;
+            }
+        }
+
+        let mut merged_rules = assembler.finish()?;
         expand_rules_templates(&mut merged_rules)?;
         let rules: PackRules = serde_json::from_value(merged_rules)
-            .map_err(|error| format!("invalid merged pack rules: {error}"))?;
+            .map_err(|error| format!("invalid assembled pack rules: {error}"))?;
         rules.validate()?;
 
-        let native_ids: Option<Arc<NativeIds>> = match merged_native_ids {
+        let native_ids: Option<Arc<NativeIds>> = match native_ids_map {
             Some(value) => {
                 let parsed: NativeIds = serde_json::from_value(value)
                     .map_err(|error| format!("invalid compat/native_ids.yaml: {error}"))?;
@@ -526,13 +548,27 @@ impl ModPack {
             }
             None => None,
         };
-        let aliases: AliasesCatalog = match merged_aliases {
+        let aliases: AliasesCatalog = match aliases_map {
             Some(value) => serde_json::from_value(value)
                 .map_err(|error| format!("invalid compat/aliases.yaml: {error}"))?,
             None => AliasesCatalog::default(),
         };
 
-        Self::finalize(manifest, overlays, rules, native_ids, aliases)
+        let entry_manifest = manifests
+            .last()
+            .expect("non-empty closure has an entry pack")
+            .clone();
+        let compat_build = resolved_compat_build.map(|(b, _)| b);
+
+        Self::finalize(
+            entry_manifest,
+            manifests,
+            compat_build,
+            rules,
+            native_ids,
+            aliases,
+            has_assets,
+        )
     }
 
     /// Builds a `ModPack` from in-memory JSON strings.
@@ -560,54 +596,36 @@ impl ModPack {
         native_ids_json: Option<&str>,
         aliases_json: Option<&str>,
     ) -> Result<Self, String> {
-        let (manifest, rules) = if let Some(text) = manifest_json {
+        let (manifest, compat_build, rules) = if let Some(text) = manifest_json {
             let manifest = PackManifest::from_json(text)?;
-            if manifest.kind != PackKind::Pack {
-                return Err("in-memory ModPack requires `kind: \"pack\"`".to_owned());
-            }
             let mut rules_val: Value = serde_json::from_str(rules_json)
-                .map_err(|error| format!("invalid ModPack v2 rules JSON: {error}"))?;
-            reconcile_manifest_rules_schema_version(
-                &mut rules_val,
-                &manifest,
-                &format!("pack {:?}", manifest.id),
-            )?;
+                .map_err(|error| format!("invalid ModPack rules JSON: {error}"))?;
+            reconcile_rules_schema_version(&mut rules_val, &format!("pack {:?}", manifest.id))?;
             expand_rules_templates(&mut rules_val)?;
             let mut rules: PackRules = serde_json::from_value(rules_val)
-                .map_err(|error| format!("invalid ModPack v2 rules JSON: {error}"))?;
+                .map_err(|error| format!("invalid ModPack rules JSON: {error}"))?;
             rules.validate()?;
             let rules_build = rules.build.take();
             if let Some(ref b) = rules_build
-                && b != manifest.effective_compat_build()
+                && manifest.compat_build.as_deref() != Some(b.as_str())
             {
                 return Err(format!(
                     "pack {:?} rules build {b:?} does not match manifest compat_build {:?}",
-                    manifest.id,
-                    manifest.effective_compat_build()
+                    manifest.id, manifest.compat_build
                 ));
             }
-            (manifest, rules)
+            let compat_build = manifest.compat_build.clone();
+            (manifest, compat_build, rules)
         } else {
             let mut rules = PackRules::from_json(rules_json)?;
             let rules_build = rules.build.take();
-            let ver = rules_build.unwrap_or_else(|| "1.0.0".to_owned());
-            let caps = default_capabilities();
             let manifest = PackManifest {
-                schema_version: rules.schema_version,
-                kind: PackKind::Pack,
+                schema_version: PACK_SCHEMA_VERSION,
                 id: "inline".to_owned(),
-                version: ver.clone(),
-                name: BTreeMap::new(),
-                description: None,
-                compat_build: Some(ver),
-                extends: None,
-                rules_dir: None,
-                rules_file: None,
-                compat_dir: None,
-                assets_manifest: None,
-                capabilities: caps,
+                compat_build: rules_build.clone(),
+                dependencies: BTreeMap::new(),
             };
-            (manifest, rules)
+            (manifest, rules_build, rules)
         };
         let native_ids: Option<Arc<NativeIds>> = match native_ids_json {
             Some(text) => {
@@ -622,7 +640,16 @@ impl ModPack {
                 .map_err(|error| format!("invalid aliases JSON: {error}"))?,
             None => AliasesCatalog::default(),
         };
-        Self::from_validated_parts(manifest, rules, native_ids, aliases)
+        let packages = vec![manifest.clone()];
+        Self::finalize(
+            manifest,
+            packages,
+            compat_build,
+            rules,
+            native_ids,
+            aliases,
+            false,
+        )
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -632,60 +659,64 @@ impl ModPack {
     ) -> Result<Self, String> {
         manifest.validate()?;
         rules.validate()?;
-        if rules.schema_version != manifest.schema_version {
-            return Err(format!(
-                "pack {:?}: rules `schema_version` ({}) does not match manifest `schema_version` ({})",
-                manifest.id, rules.schema_version, manifest.schema_version
-            ));
-        }
-        Self::from_validated_parts(manifest, rules, None, AliasesCatalog::default())
+        let compat_build = manifest.compat_build.clone();
+        let packages = vec![manifest.clone()];
+        Self::finalize(
+            manifest,
+            packages,
+            compat_build,
+            rules,
+            None,
+            AliasesCatalog::default(),
+            false,
+        )
     }
 
-    fn from_validated_parts(
-        manifest: PackManifest,
-        rules: PackRules,
-        native_ids: Option<Arc<NativeIds>>,
-        aliases: AliasesCatalog,
-    ) -> Result<Self, String> {
-        Self::finalize(manifest, Vec::new(), rules, native_ids, aliases)
-    }
-
-    /// Single shared compilation path across directory, overlay, `.zip`
-    /// archive, `rules_file`, and in-memory JSON construction.
+    #[allow(clippy::too_many_arguments)]
     fn finalize(
         manifest: PackManifest,
-        overlays: Vec<PackManifest>,
+        packages: Vec<PackManifest>,
+        compat_build: Option<String>,
         rules: PackRules,
         native_ids: Option<Arc<NativeIds>>,
         aliases: AliasesCatalog,
+        has_assets: bool,
     ) -> Result<Self, String> {
         let behaviors = BehaviorSet::from_rules(&rules)?;
         let compiled_behaviors = Arc::new(behaviors.compile_for_rules(&rules)?);
         let fingerprint = compute_fingerprint(&rules, native_ids.as_deref(), &behaviors)?;
         let rules = Arc::new(rules);
-        let build = manifest.effective_compat_build().to_owned();
         let compiled = Arc::new(CompiledRules::from_validated_parts(
             Arc::clone(&rules),
             native_ids.clone(),
             manifest.id.clone(),
-            manifest.version.clone(),
-            build,
+            compat_build.clone(),
             fingerprint.clone(),
             aliases.clone(),
             compiled_behaviors,
         )?);
         Ok(Self {
             manifest,
-            overlays,
+            packages,
+            compat_build,
             rules,
             native_ids,
             aliases,
             behaviors: Arc::new(behaviors),
             fingerprint,
+            has_assets,
             compiled,
-            source_dirs: None,
-            source_bytes: None,
+            source_paths: None,
+            source_zips: None,
         })
+    }
+
+    fn effective_compat_build(&self) -> Option<String> {
+        if self.packages.len() <= 1 {
+            self.manifest.compat_build.clone()
+        } else {
+            self.compat_build.clone()
+        }
     }
 
     fn compiled_cache_matches(&self) -> bool {
@@ -697,17 +728,11 @@ impl ModPack {
         Arc::ptr_eq(&self.compiled.rules, &self.rules)
             && native_matches
             && self.compiled.pack_id == self.manifest.id
-            && self.compiled.pack_version == self.manifest.version
-            && self.compiled.build == self.manifest.effective_compat_build()
+            && self.compiled.compat_build == self.effective_compat_build()
             && self.compiled.aliases == self.aliases
     }
 
     /// Returns the shared immutable [`CompiledRules`] built once for this pack.
-    ///
-    /// Unmutated packs return the cached `Arc<CompiledRules>` in O(1) without
-    /// recompilation. If public fields (`rules`, `native_ids`, `manifest`, or
-    /// `aliases`) were mutated after loading, recompiles and validates the
-    /// updated state so callers never observe stale tables.
     ///
     /// # Errors
     ///
@@ -719,13 +744,12 @@ impl ModPack {
         let behaviors = BehaviorSet::from_rules(&self.rules)?;
         let compiled_behaviors = Arc::new(behaviors.compile_for_rules(&self.rules)?);
         let fingerprint = compute_fingerprint(&self.rules, self.native_ids.as_deref(), &behaviors)?;
-        let build = self.manifest.effective_compat_build().to_owned();
+        let compat_build = self.effective_compat_build();
         CompiledRules::from_validated_parts(
             Arc::clone(&self.rules),
             self.native_ids.clone(),
             self.manifest.id.clone(),
-            self.manifest.version.clone(),
-            build,
+            compat_build,
             fingerprint,
             self.aliases.clone(),
             compiled_behaviors,
@@ -737,42 +761,37 @@ impl ModPack {
     ///
     /// # Panics
     ///
-    /// Panics if public fields were mutated into an invalid state after loading;
-    /// use [`Self::try_compiled_rules`] when handling potentially mutated packs.
+    /// Panics if public fields were mutated into an invalid state after loading.
     #[must_use]
     pub fn compiled_rules(&self) -> Arc<CompiledRules> {
         self.try_compiled_rules()
             .expect("mutated ModPack failed CompiledRules compilation")
     }
 
-    /// Returns `true` if the base pack or any loaded overlay declares an
-    /// `assets_manifest`.
+    /// Returns `true` if any package in this loaded closure contains
+    /// `assets/manifest.yaml`.
     #[must_use]
-    pub fn has_assets(&self) -> bool {
-        self.manifest.assets_manifest.is_some()
-            || self
-                .overlays
-                .iter()
-                .any(|overlay| overlay.assets_manifest.is_some())
+    pub const fn has_assets(&self) -> bool {
+        self.has_assets
     }
 
-    /// Explicitly loads, merges, rebases, and fail-closed validates the
-    /// `assets/` manifest and localization tables for this pack stack.
+    /// Explicitly loads, assembles, rebases, and fail-closed validates the
+    /// `assets/manifest.yaml` and localization tables across this closure.
     ///
     /// # Errors
     ///
     /// Returns an error if this `ModPack` was constructed in-memory while
-    /// declaring `assets_manifest`, or if any asset manifest, i18n file, or
-    /// referenced asset file fails validation.
+    /// declaring assets, or if any asset manifest, i18n file, ownership check,
+    /// or referenced asset file fails validation.
     pub fn load_assets(&self) -> Result<Option<LoadedAssets>, String> {
-        if !self.has_assets() {
+        if !self.has_assets {
             return Ok(None);
         }
-        if let Some(sources) = &self.source_dirs {
-            return LoadedAssets::load_with_overlays(&sources.base_dir, &sources.overlay_dirs);
+        if let Some(paths) = &self.source_paths {
+            return LoadedAssets::load_packs(paths);
         }
-        if let Some(bytes) = &self.source_bytes {
-            return LoadedAssets::load_zip_bytes(&bytes.base, &bytes.overlays);
+        if let Some(zips) = &self.source_zips {
+            return LoadedAssets::load_zip_sources(zips);
         }
         Err(
             "cannot load disk assets for an in-memory ModPack; use LoadedAssets::from_json"
@@ -781,86 +800,286 @@ impl ModPack {
     }
 }
 
-// Behavior templates are atomic. Recursive merge would retain obsolete states and parameters.
-fn merge_rules(target: &mut Value, patch: Value) {
-    if let Some(templates) = patch.get("behaviors").and_then(Value::as_object)
-        && let Some(old) = target.get_mut("behaviors").and_then(Value::as_object_mut)
-    {
-        for name in templates.keys() {
-            old.remove(name);
-        }
-    }
-    merge_json_patch(target, patch);
+/// Raw rules/modes payload discovered from a single package before closure
+/// assembly.
+pub(crate) struct PackContribution {
+    pub(crate) world: Option<(String, Value)>,
+    pub(crate) behaviors: BTreeMap<String, (String, Value)>,
+    pub(crate) units: BTreeMap<String, (String, Value)>,
+    pub(crate) structures: BTreeMap<String, (String, Value)>,
+    pub(crate) structure_templates: BTreeMap<String, (String, Value)>,
+    pub(crate) contraptions: BTreeMap<String, (String, Value)>,
+    pub(crate) equipments: BTreeMap<String, (String, Value)>,
+    pub(crate) perks: BTreeMap<String, (String, Value)>,
+    pub(crate) tactics: BTreeMap<String, (String, Value)>,
+    pub(crate) maps: BTreeMap<String, (String, Value)>,
+    pub(crate) map_templates: BTreeMap<String, (String, Value)>,
+    pub(crate) modes: BTreeMap<String, (String, Value)>,
 }
 
-fn behavior_sources(
-    source: &mut PackSource,
-    dir: &Path,
-    overlay: bool,
-) -> Result<Option<serde_json::Map<String, Value>>, String> {
-    if !source.has_dir(dir) {
-        return Ok(None);
+impl PackContribution {
+    pub(crate) fn has_any_rules(&self) -> bool {
+        self.world.is_some()
+            || !self.behaviors.is_empty()
+            || !self.units.is_empty()
+            || !self.structures.is_empty()
+            || !self.structure_templates.is_empty()
+            || !self.contraptions.is_empty()
+            || !self.equipments.is_empty()
+            || !self.perks.is_empty()
+            || !self.tactics.is_empty()
+            || !self.maps.is_empty()
+            || !self.map_templates.is_empty()
     }
-    let mut templates = serde_json::Map::new();
-    for path in source.list_files(dir, None)? {
-        let slug = file_stem_string(&path)?;
-        if path.extension().is_none_or(|ext| ext != "fsm")
-            || !crate::skills::is_valid_skill_slug(&slug)
-        {
+}
+
+#[derive(Default)]
+struct ClosureRulesAssembler {
+    world: Option<(String, String, Value)>,
+    behaviors: BTreeMap<String, (String, String, Value)>,
+    units: BTreeMap<String, (String, String, Value)>,
+    structures: BTreeMap<String, (String, String, Value)>,
+    structure_templates: BTreeMap<String, (String, String, Value)>,
+    contraptions: BTreeMap<String, (String, String, Value)>,
+    equipments: BTreeMap<String, (String, String, Value)>,
+    perks: BTreeMap<String, (String, String, Value)>,
+    tactics: BTreeMap<String, (String, String, Value)>,
+    maps: BTreeMap<String, (String, String, Value)>,
+    map_templates: BTreeMap<String, (String, String, Value)>,
+    modes: BTreeMap<String, (String, String, Value)>,
+}
+
+impl ClosureRulesAssembler {
+    fn absorb(&mut self, pack_id: &str, contrib: PackContribution) -> Result<(), String> {
+        if let Some((path, val)) = contrib.world {
+            if let Some((owner, owner_path, _)) = &self.world {
+                return Err(format!(
+                    "duplicate world rules: defined in pack {owner:?} ({owner_path}) and pack {pack_id:?} ({path})"
+                ));
+            }
+            self.world = Some((pack_id.to_owned(), path, val));
+        }
+        insert_owned_map(
+            "behavior template",
+            &mut self.behaviors,
+            pack_id,
+            contrib.behaviors,
+        )?;
+        insert_owned_map("unit", &mut self.units, pack_id, contrib.units)?;
+        insert_owned_map(
+            "structure",
+            &mut self.structures,
+            pack_id,
+            contrib.structures,
+        )?;
+        insert_owned_map(
+            "structure template",
+            &mut self.structure_templates,
+            pack_id,
+            contrib.structure_templates,
+        )?;
+        insert_owned_map(
+            "contraption",
+            &mut self.contraptions,
+            pack_id,
+            contrib.contraptions,
+        )?;
+        insert_owned_map(
+            "equipment",
+            &mut self.equipments,
+            pack_id,
+            contrib.equipments,
+        )?;
+        insert_owned_map("perk", &mut self.perks, pack_id, contrib.perks)?;
+        insert_owned_map("tactic", &mut self.tactics, pack_id, contrib.tactics)?;
+        insert_owned_map("map", &mut self.maps, pack_id, contrib.maps)?;
+        insert_owned_map(
+            "map template",
+            &mut self.map_templates,
+            pack_id,
+            contrib.map_templates,
+        )?;
+        insert_owned_map("mode", &mut self.modes, pack_id, contrib.modes)?;
+        Ok(())
+    }
+
+    fn finish(self) -> Result<Value, String> {
+        let Some((_, _, world)) = self.world else {
+            return Err("missing required rules/world.yaml in package closure".to_owned());
+        };
+        if self.units.is_empty() {
+            return Err("package closure defines no units under rules/entities/units/".to_owned());
+        }
+        if self.structures.is_empty() {
+            return Err(
+                "package closure defines no structures under rules/entities/structures/".to_owned(),
+            );
+        }
+        if self.maps.is_empty() {
+            return Err("package closure defines no maps under rules/maps/".to_owned());
+        }
+
+        let mut assembled = Map::new();
+        assembled.insert(
+            "schema_version".to_owned(),
+            Value::from(PACK_RULES_SCHEMA_VERSION),
+        );
+        assembled.insert("world".to_owned(), world);
+        assembled.insert("units".to_owned(), owned_to_object(self.units));
+        assembled.insert("structures".to_owned(), owned_to_object(self.structures));
+        if !self.contraptions.is_empty() {
+            assembled.insert(
+                "contraptions".to_owned(),
+                owned_to_object(self.contraptions),
+            );
+        }
+        if !self.equipments.is_empty() {
+            assembled.insert("equipments".to_owned(), owned_to_object(self.equipments));
+        }
+        if !self.perks.is_empty() {
+            assembled.insert("perks".to_owned(), owned_to_object(self.perks));
+        }
+        if !self.tactics.is_empty() {
+            assembled.insert("tactics".to_owned(), owned_to_object(self.tactics));
+        }
+        if !self.behaviors.is_empty() {
+            assembled.insert("behaviors".to_owned(), owned_to_object(self.behaviors));
+        }
+        assembled.insert("maps".to_owned(), owned_to_object(self.maps));
+
+        let mut templates = Map::new();
+        if !self.structure_templates.is_empty() {
+            templates.insert(
+                "structures".to_owned(),
+                owned_to_object(self.structure_templates),
+            );
+        }
+        if !self.map_templates.is_empty() {
+            templates.insert("maps".to_owned(), owned_to_object(self.map_templates));
+        }
+        if !templates.is_empty() {
+            assembled.insert("templates".to_owned(), Value::Object(templates));
+        }
+        if !self.modes.is_empty() {
+            assembled.insert("modes".to_owned(), owned_to_object(self.modes));
+        }
+        Ok(Value::Object(assembled))
+    }
+}
+
+fn insert_owned_map(
+    kind: &str,
+    dest: &mut BTreeMap<String, (String, String, Value)>,
+    pack_id: &str,
+    incoming: BTreeMap<String, (String, Value)>,
+) -> Result<(), String> {
+    for (slug, (path, val)) in incoming {
+        if let Some((owner, owner_path, _)) = dest.get(&slug) {
             return Err(format!(
-                "{}: expected a <slug>.fsm behavior source",
-                path.display()
+                "duplicate {kind} {slug:?}: defined in pack {owner:?} ({owner_path}) and pack {pack_id:?} ({path})"
             ));
         }
-        let text = source.read_text(&path)?;
-        let value = if overlay && text.trim() == "delete" {
-            Value::Null
+        dest.insert(slug, (pack_id.to_owned(), path, val));
+    }
+    Ok(())
+}
+
+fn owned_to_object(map: BTreeMap<String, (String, String, Value)>) -> Value {
+    let mut out = Map::with_capacity(map.len());
+    for (slug, (_, _, val)) in map {
+        out.insert(slug, val);
+    }
+    Value::Object(out)
+}
+
+/// Recursively merges two JSON objects while forbidding leaf-key collisions or
+/// container-vs-leaf type conflicts across packages.
+pub(crate) fn merge_disjoint_json_objects(
+    target: &mut Value,
+    incoming: Value,
+    pack_id: &str,
+    file_label: &str,
+    owners: &mut BTreeMap<String, (String, String)>,
+) -> Result<(), String> {
+    merge_disjoint_inner(target, incoming, pack_id, file_label, "", owners)
+}
+
+fn merge_disjoint_inner(
+    target: &mut Value,
+    incoming: Value,
+    pack_id: &str,
+    file_label: &str,
+    prefix: &str,
+    owners: &mut BTreeMap<String, (String, String)>,
+) -> Result<(), String> {
+    let (Value::Object(target_map), Value::Object(incoming_map)) = (target, incoming) else {
+        let key_path = if prefix.is_empty() { "<root>" } else { prefix };
+        let prev = owners
+            .get(prefix)
+            .map_or("another pack", |(p, _)| p.as_str());
+        return Err(format!(
+            "conflicting key {key_path:?} in {file_label}: already defined by pack {prev:?}, redefined by pack {pack_id:?}"
+        ));
+    };
+
+    for (key, value) in incoming_map {
+        let full_key = if prefix.is_empty() {
+            key.clone()
         } else {
-            crate::behaviors::dsl::parse(&text)
-                .map_err(|e| format!("{} ({}): {e}", path.display(), source.path().display()))?
+            format!("{prefix}.{key}")
         };
-        if templates.insert(slug, value).is_some() {
-            return Err(format!("{}: duplicate template", path.display()));
+        if let Some(existing) = target_map.get_mut(&key) {
+            if existing.is_object() && value.is_object() {
+                merge_disjoint_inner(existing, value, pack_id, file_label, &full_key, owners)?;
+            } else {
+                let prev = owners.get(&full_key).map_or_else(
+                    || {
+                        owners
+                            .iter()
+                            .find(|(k, _)| {
+                                k.starts_with(&format!("{full_key}."))
+                                    || full_key.starts_with(&format!("{k}."))
+                            })
+                            .map_or("another pack", |(_, (p, _))| p.as_str())
+                    },
+                    |(p, _)| p.as_str(),
+                );
+                return Err(format!(
+                    "duplicate key {full_key:?} in {file_label}: defined in pack {prev:?} and pack {pack_id:?}"
+                ));
+            }
+        } else {
+            record_leaf_owners(&value, &full_key, pack_id, file_label, owners);
+            target_map.insert(key, value);
         }
     }
-    Ok(Some(templates))
+    Ok(())
 }
 
-/// Applies an RFC 7396 JSON Merge Patch in place.
-pub fn merge_json_patch(target: &mut Value, patch: Value) {
-    match (target, patch) {
-        (Value::Object(target_map), Value::Object(patch_map)) => {
-            for (key, value) in patch_map {
-                if value.is_null() {
-                    target_map.remove(&key);
-                } else if let Some(existing) = target_map.get_mut(&key) {
-                    merge_json_patch(existing, value);
-                } else {
-                    let mut inserted = Value::Null;
-                    merge_json_patch(&mut inserted, value);
-                    target_map.insert(key, inserted);
-                }
-            }
+fn record_leaf_owners(
+    value: &Value,
+    prefix: &str,
+    pack_id: &str,
+    file_label: &str,
+    owners: &mut BTreeMap<String, (String, String)>,
+) {
+    if let Value::Object(map) = value
+        && !map.is_empty()
+    {
+        for (k, v) in map {
+            let next = format!("{prefix}.{k}");
+            record_leaf_owners(v, &next, pack_id, file_label, owners);
         }
-        (slot, Value::Object(patch_map)) => {
-            let mut clean = serde_json::Map::new();
-            for (key, value) in patch_map {
-                if !value.is_null() {
-                    let mut inserted = Value::Null;
-                    merge_json_patch(&mut inserted, value);
-                    clean.insert(key, inserted);
-                }
-            }
-            *slot = Value::Object(clean);
-        }
-        (slot, other) => {
-            *slot = other;
-        }
+    } else {
+        owners.insert(
+            prefix.to_owned(),
+            (pack_id.to_owned(), file_label.to_owned()),
+        );
     }
 }
 
-/// Computes the deterministic 64-char lowercase hex `blake3` fingerprint of a
-/// merged `ModPack` v2 rule set (plus optional `compat/native_ids.yaml`).
+/// Computes the deterministic 64-char lowercase hex `blake3` fingerprint of an
+/// assembled `ModPack` rule set (plus optional `compat/native_ids.yaml`).
 ///
 /// # Errors
 ///
@@ -944,177 +1163,24 @@ pub(crate) fn validate_relative_path(field: &str, raw: &str) -> Result<PathBuf, 
     Ok(normalized)
 }
 
-pub(crate) fn ensure_overlay_non_empty(
-    source: &PackSource,
-    manifest: &PackManifest,
-) -> Result<(), String> {
-    let has_declared_payload = manifest.rules_dir.is_some()
-        || manifest.rules_file.is_some()
-        || manifest.compat_dir.is_some()
-        || manifest.assets_manifest.is_some();
-    let has_implicit_payload = source.has_dir(Path::new("rules"))
-        || source.has_dir(Path::new("modes"))
-        || source.has_dir(Path::new("compat"));
-    if !has_declared_payload && !has_implicit_payload {
-        return Err(format!(
-            "overlay {:?} is empty: must declare `rules_dir`, `rules_file`, `compat_dir`, or `assets_manifest`, or provide a `rules/`, `modes/`, or `compat/` directory",
-            manifest.id
-        ));
-    }
-    Ok(())
-}
-
-pub(crate) fn load_overlay_manifest(
-    source: &mut PackSource,
-    base_id: &str,
-    seen_ids: &mut BTreeSet<String>,
-) -> Result<PackManifest, String> {
-    let overlay_manifest = PackManifest::from_source(source)?;
-    if overlay_manifest.kind != PackKind::Overlay {
-        return Err(format!(
-            "{}: expected overlay pack (`kind: \"overlay\"`), found `kind: \"pack\"`",
-            source.path().display()
-        ));
-    }
-    if let Some(expected_base) = &overlay_manifest.extends
-        && expected_base != base_id
-    {
-        return Err(format!(
-            "overlay {:?} extends {:?}, but base pack id is {:?}",
-            overlay_manifest.id, expected_base, base_id
-        ));
-    }
-    if !seen_ids.insert(overlay_manifest.id.clone()) {
-        return Err(format!(
-            "duplicate pack id {:?} in overlay stack",
-            overlay_manifest.id
-        ));
-    }
-    ensure_overlay_non_empty(source, &overlay_manifest)?;
-    Ok(overlay_manifest)
-}
-
-fn merge_optional_patch(target: &mut Option<Value>, patch: Option<Value>) {
-    if let Some(patch_val) = patch {
-        let slot = target.get_or_insert_with(|| Value::Object(serde_json::Map::new()));
-        merge_json_patch(slot, patch_val);
-    }
-}
-
-fn reconcile_manifest_rules_schema_version(
-    value: &mut Value,
-    manifest: &PackManifest,
-    context: &str,
-) -> Result<(), String> {
+fn reconcile_rules_schema_version(value: &mut Value, context: &str) -> Result<(), String> {
     let Some(obj) = value.as_object_mut() else {
         return Err(format!("{context}: expected a JSON object"));
     };
-    let expected = u64::from(manifest.schema_version);
+    let expected = u64::from(PACK_RULES_SCHEMA_VERSION);
     if let Some(raw) = obj.get("schema_version") {
         if raw.as_u64() != Some(expected) {
             return Err(format!(
-                "{context}: rules `schema_version` ({raw}) does not match manifest `schema_version` ({})",
-                manifest.schema_version
+                "{context}: unsupported rules `schema_version` ({raw}), expected {PACK_RULES_SCHEMA_VERSION}"
             ));
         }
     } else {
         obj.insert(
             "schema_version".to_owned(),
-            Value::from(manifest.schema_version),
+            Value::from(PACK_RULES_SCHEMA_VERSION),
         );
     }
     Ok(())
-}
-
-fn reject_overlay_schema_version_patch(
-    patch: &Value,
-    manifest: &PackManifest,
-    source_label: &str,
-) -> Result<(), String> {
-    if let Some(raw) = patch.as_object().and_then(|obj| obj.get("schema_version")) {
-        let action = if raw.is_null() { "delete" } else { "overwrite" };
-        return Err(format!(
-            "overlay {:?} ({source_label}) must not {action} root `schema_version`",
-            manifest.id
-        ));
-    }
-    Ok(())
-}
-
-fn load_base_rules_value(
-    source: &mut PackSource,
-    manifest: &PackManifest,
-) -> Result<Value, String> {
-    if let Some(rules_file) = &manifest.rules_file {
-        let rel = validate_relative_path("rules_file", rules_file)?;
-        let mut value = read_json_object_from_source(source, &rel)?;
-        reconcile_manifest_rules_schema_version(
-            &mut value,
-            manifest,
-            &format!("{} ({})", rel.display(), source.path().display()),
-        )?;
-        return Ok(value);
-    }
-
-    let rules_dir_str = manifest.rules_dir.as_deref().unwrap_or("rules");
-    let rules_dir = validate_relative_path("rules_dir", rules_dir_str)?;
-    if !source.has_dir(&rules_dir) {
-        return Err(format!(
-            "missing pack rules directory {} in {}",
-            rules_dir.display(),
-            source.path().display()
-        ));
-    }
-    load_rules_tree_from_source(source, &rules_dir, Some(manifest.schema_version))
-}
-
-pub(crate) fn load_overlay_rules_value(
-    source: &mut PackSource,
-    manifest: &PackManifest,
-) -> Result<Option<Value>, String> {
-    if let Some(rules_file) = &manifest.rules_file {
-        let rel = validate_relative_path("rules_file", rules_file)?;
-        let patch = read_json_object_from_source(source, &rel)?;
-        reject_overlay_schema_version_patch(&patch, manifest, &rel.display().to_string())?;
-        return Ok(Some(patch));
-    }
-
-    if let Some(rules_dir_str) = &manifest.rules_dir {
-        let rules_dir = validate_relative_path("rules_dir", rules_dir_str)?;
-        if !source.has_dir(&rules_dir) {
-            return Err(format!(
-                "missing overlay pack rules directory {} in {}",
-                rules_dir.display(),
-                source.path().display()
-            ));
-        }
-        return load_rules_tree_from_source(source, &rules_dir, None).map(Some);
-    }
-
-    let implicit_rules_dir = Path::new("rules");
-    if !source.has_dir(implicit_rules_dir) && !source.has_dir(Path::new("modes")) {
-        return Ok(None);
-    }
-    load_rules_tree_from_source(source, implicit_rules_dir, None).map(Some)
-}
-
-fn read_json_object_from_source(source: &mut PackSource, rel_path: &Path) -> Result<Value, String> {
-    let text = source.read_text(rel_path)?;
-    let value: Value = serde_json::from_str(&text).map_err(|error| {
-        format!(
-            "invalid JSON in {} ({}): {error}",
-            rel_path.display(),
-            source.path().display()
-        )
-    })?;
-    if !value.is_object() {
-        return Err(format!(
-            "{} ({}): expected a JSON object",
-            rel_path.display(),
-            source.path().display()
-        ));
-    }
-    Ok(value)
 }
 
 fn read_yaml_value_from_source(source: &mut PackSource, rel_path: &Path) -> Result<Value, String> {
@@ -1167,29 +1233,12 @@ fn contains_inline_machine(value: &Value) -> bool {
 fn load_entity_dir(
     source: &mut PackSource,
     rel_dir: &Path,
-    required: bool,
-    allow_null_tombstone: bool,
-) -> Result<Option<serde_json::Map<String, Value>>, String> {
+) -> Result<BTreeMap<String, (String, Value)>, String> {
+    let mut map = BTreeMap::new();
     if !source.has_dir(rel_dir) {
-        if required {
-            return Err(format!(
-                "missing required rules directory {} in {}",
-                rel_dir.display(),
-                source.path().display()
-            ));
-        }
-        return Ok(None);
+        return Ok(map);
     }
-    let files = source.list_files(rel_dir, None)?;
-    if required && files.is_empty() {
-        return Err(format!(
-            "required rules directory {} in {} contains no .yaml files",
-            rel_dir.display(),
-            source.path().display()
-        ));
-    }
-    let mut map = serde_json::Map::new();
-    for file_rel in files {
+    for file_rel in source.list_files(rel_dir, None)? {
         if file_rel.extension().and_then(|ext| ext.to_str()) != Some("yaml") {
             return Err(format!(
                 "{} ({}): entity filename must use lowercase `.yaml` suffix",
@@ -1213,44 +1262,93 @@ fn load_entity_dir(
                 rel_dir.display()
             ));
         }
-        let val = if allow_null_tombstone {
-            read_yaml_value_from_source(source, &file_rel)?
-        } else {
-            read_yaml_object_from_source(source, &file_rel)?
-        };
-        if !(val.is_object() || allow_null_tombstone && val.is_null()) {
-            return Err(format!(
-                "{} ({}): expected YAML mapping{}",
-                file_rel.display(),
-                source.path().display(),
-                if allow_null_tombstone { " or null" } else { "" }
-            ));
-        }
+        let val = read_yaml_object_from_source(source, &file_rel)?;
         if contains_inline_machine(&val) {
             return Err(format!(
                 "{}: inline behavior source is not supported, reference a .fsm template",
                 file_rel.display()
             ));
         }
-        map.insert(stem, val);
+        let rel_str = path_to_forward_slashes(&file_rel)?;
+        map.insert(stem, (rel_str, val));
     }
-    Ok(Some(map))
+    Ok(map)
+}
+
+fn load_behavior_sources(
+    source: &mut PackSource,
+    dir: &Path,
+) -> Result<BTreeMap<String, (String, Value)>, String> {
+    let mut templates = BTreeMap::new();
+    if !source.has_dir(dir) {
+        return Ok(templates);
+    }
+    if let Some(sub) = source.list_subdirs(dir)?.into_iter().next() {
+        return Err(format!(
+            "{}: unexpected subdirectory {sub:?} under {} (nested directories are not supported)",
+            source.path().display(),
+            dir.display()
+        ));
+    }
+    for path in source.list_files(dir, None)? {
+        let slug = file_stem_string(&path)?;
+        if path.extension().is_none_or(|ext| ext != "fsm")
+            || !crate::skills::is_valid_skill_slug(&slug)
+        {
+            return Err(format!(
+                "{}: expected a <slug>.fsm behavior source",
+                path.display()
+            ));
+        }
+        let text = source.read_text(&path)?;
+        let value = crate::behaviors::dsl::parse(&text)
+            .map_err(|e| format!("{} ({}): {e}", path.display(), source.path().display()))?;
+        let rel_str = path_to_forward_slashes(&path)?;
+        if templates.insert(slug, (rel_str, value)).is_some() {
+            return Err(format!("{}: duplicate template", path.display()));
+        }
+    }
+    Ok(templates)
+}
+
+fn load_optional_templates_dir(
+    source: &mut PackSource,
+    category_dir: &Path,
+) -> Result<BTreeMap<String, (String, Value)>, String> {
+    if !source.has_dir(category_dir) {
+        return Ok(BTreeMap::new());
+    }
+    for sub in source.list_subdirs(category_dir)? {
+        if sub != "templates" {
+            return Err(format!(
+                "{}: unexpected subdirectory {sub:?} under {} (only `templates` is supported)",
+                source.path().display(),
+                category_dir.display()
+            ));
+        }
+    }
+    let templates_dir = category_dir.join("templates");
+    if !source.has_dir(&templates_dir) {
+        return Ok(BTreeMap::new());
+    }
+    if let Some(sub) = source.list_subdirs(&templates_dir)?.into_iter().next() {
+        return Err(format!(
+            "{}: unexpected subdirectory {sub:?} under {} (nested template directories are not supported)",
+            source.path().display(),
+            templates_dir.display()
+        ));
+    }
+    load_entity_dir(source, &templates_dir)
 }
 
 #[allow(clippy::too_many_lines)]
-fn load_rules_tree_from_source(
+pub(crate) fn read_pack_contribution(
     source: &mut PackSource,
-    rules_dir: &Path,
-    base_schema_version: Option<u32>,
-) -> Result<Value, String> {
-    let is_base = base_schema_version.is_some();
-    let mut assembled = serde_json::Map::new();
-    if let Some(schema_version) = base_schema_version {
-        assembled.insert("schema_version".to_owned(), Value::from(schema_version));
-    }
-
+    pack_id: &str,
+) -> Result<PackContribution, String> {
+    let rules_dir = Path::new("rules");
     if source.has_dir(&rules_dir.join("modes")) {
-        return Err("modes/ belongs at the pack root".into());
+        return Err(format!("pack {pack_id:?}: modes/ belongs at the pack root"));
     }
     for stem in ["equipments", "specialists", "powers", "facilities"] {
         for ext in ["json", "yaml"] {
@@ -1261,28 +1359,15 @@ fn load_rules_tree_from_source(
                 } else {
                     "use one file per entity under entities/"
                 };
-                return Err(format!("obsolete tactics/{file}: {hint}"));
+                return Err(format!("pack {pack_id:?}: obsolete tactics/{file}: {hint}"));
             }
         }
     }
-
-    // Optional compile-time typed behavior templates (`rules/behaviors/*.fsm`,
-    // discriminated by `"kind": "skill"` (default) vs `"kind": "movement"`).
-    let behaviors_dir = rules_dir.join("behaviors");
-    if source.has_dir(&behaviors_dir)
-        && let Some(sub) = source.list_subdirs(&behaviors_dir)?.into_iter().next()
-    {
+    if source.has_dir(&rules_dir.join("entities/specialists")) {
         return Err(format!(
-            "{}: unexpected subdirectory {sub:?} under {} (nested directories are not supported)",
-            source.path().display(),
-            behaviors_dir.display()
+            "pack {pack_id:?}: obsolete entities/specialists/: move opening/general perks to entities/perks/ and unit variants to entities/units/<unit>.yaml"
         ));
     }
-    if let Some(behaviors) = behavior_sources(source, &behaviors_dir, !is_base)? {
-        assembled.insert("behaviors".to_owned(), Value::Object(behaviors));
-    }
-
-    // 1. world.yaml
     if source.has_file(&rules_dir.join("world.json")) {
         return Err(format!(
             "obsolete {} in {}: migrate to world.yaml",
@@ -1290,149 +1375,36 @@ fn load_rules_tree_from_source(
             source.path().display()
         ));
     }
-    let world_rel = rules_dir.join("world.yaml");
-    if source.has_file(&world_rel) {
-        assembled.insert(
-            "world".to_owned(),
-            read_yaml_object_from_source(source, &world_rel)?,
-        );
-    } else if is_base {
-        return Err(format!(
-            "missing required rules file {} in {}",
-            world_rel.display(),
-            source.path().display()
-        ));
-    }
 
-    // 2. entities/{units,structures,contraptions}/*.yaml (+ structures/templates/*.yaml)
-    let mut templates = serde_json::Map::new();
-    if let Some(units) =
-        load_entity_dir(source, &rules_dir.join("entities/units"), is_base, !is_base)?
-    {
-        assembled.insert("units".to_owned(), Value::Object(units));
-    }
+    let world = if source.has_file(&rules_dir.join("world.yaml")) {
+        let rel = rules_dir.join("world.yaml");
+        let val = read_yaml_object_from_source(source, &rel)?;
+        Some(("rules/world.yaml".to_owned(), val))
+    } else {
+        None
+    };
+
+    let behaviors = load_behavior_sources(source, &rules_dir.join("behaviors"))?;
+    let units = load_entity_dir(source, &rules_dir.join("entities/units"))?;
     let structures_dir = rules_dir.join("entities/structures");
-    if let Some(struct_templates) = load_optional_templates_dir(source, &structures_dir, !is_base)?
-    {
-        templates.insert("structures".to_owned(), Value::Object(struct_templates));
-    }
-    if let Some(structures) = load_entity_dir(source, &structures_dir, is_base, !is_base)? {
-        assembled.insert("structures".to_owned(), Value::Object(structures));
-    }
-    if let Some(contraptions) = load_entity_dir(
-        source,
-        &rules_dir.join("entities/contraptions"),
-        false,
-        !is_base,
-    )? {
-        assembled.insert("contraptions".to_owned(), Value::Object(contraptions));
-    }
-
-    // 3. maps/*.yaml (+ maps/templates/*.yaml)
+    let structure_templates = load_optional_templates_dir(source, &structures_dir)?;
+    let structures = load_entity_dir(source, &structures_dir)?;
+    let contraptions = load_entity_dir(source, &rules_dir.join("entities/contraptions"))?;
+    let equipments = load_entity_dir(source, &rules_dir.join("entities/equipments"))?;
+    let perks = load_entity_dir(source, &rules_dir.join("entities/perks"))?;
+    let tactics = load_entity_dir(source, &rules_dir.join("entities/tactics"))?;
     let maps_dir = rules_dir.join("maps");
-    if let Some(map_templates) = load_optional_templates_dir(source, &maps_dir, !is_base)? {
-        templates.insert("maps".to_owned(), Value::Object(map_templates));
-    }
-    if let Some(maps) = load_entity_dir(source, &maps_dir, is_base, !is_base)? {
-        assembled.insert("maps".to_owned(), Value::Object(maps));
-    }
-    if !templates.is_empty() {
-        assembled.insert("templates".to_owned(), Value::Object(templates));
-    }
+    let map_templates = load_optional_templates_dir(source, &maps_dir)?;
+    let maps = load_entity_dir(source, &maps_dir)?;
 
-    if source.has_dir(&rules_dir.join("entities/specialists")) {
-        return Err(
-            "obsolete entities/specialists/: move opening/general perks to entities/perks/ and unit variants to entities/units/<unit>.yaml"
-                .into(),
-        );
-    }
-
-    for key in ["equipments", "perks", "tactics"] {
-        if let Some(rows) = load_entity_dir(
-            source,
-            &rules_dir.join("entities").join(key),
-            false,
-            !is_base,
-        )? {
-            assembled.insert(key.to_owned(), Value::Object(rows));
-        }
-    }
-
-    // 5. modes/<mode>/*.star (and overlay modes/<mode>.star `delete` tombstones)
+    // modes/<slug>/*.star
+    let mut modes = BTreeMap::new();
     let modes_root = Path::new("modes");
     if source.has_dir(modes_root) {
-        let mut modes_map = serde_json::Map::new();
-        for file_rel in source.list_files(modes_root, None)? {
-            let ext = file_rel.extension().and_then(|ext| ext.to_str());
-            if ext == Some("yaml") {
-                return Err(format!(
-                    "{} ({}): obsolete YAML mode tombstone under modes/; use modes/<slug>.star containing `delete` in overlays",
-                    file_rel.display(),
-                    source.path().display()
-                ));
-            }
-            if is_base {
-                return Err(format!(
-                    "{} ({}): unexpected file under modes/ (modes must be subdirectories)",
-                    file_rel.display(),
-                    source.path().display()
-                ));
-            }
-            if ext != Some("star") {
-                return Err(format!(
-                    "{} ({}): unexpected file under modes/ (overlay mode tombstones must be <slug>.star containing `delete`)",
-                    file_rel.display(),
-                    source.path().display()
-                ));
-            }
-            let stem = file_stem_string(&file_rel)?;
-            if !crate::skills::is_valid_skill_slug(&stem) {
-                return Err(format!(
-                    "{} ({}): invalid mode tombstone slug {stem:?}",
-                    file_rel.display(),
-                    source.path().display()
-                ));
-            }
-            let text = source.read_text(&file_rel)?;
-            if text.trim() != "delete" {
-                return Err(format!(
-                    "{} ({}): unexpected file under modes/ (overlay mode tombstones must contain only `delete`)",
-                    file_rel.display(),
-                    source.path().display()
-                ));
-            }
-            if modes_map.contains_key(&stem) {
-                return Err(format!(
-                    "{} ({}): duplicate mode tombstone slug {stem:?} under modes/",
-                    file_rel.display(),
-                    source.path().display()
-                ));
-            }
-            modes_map.insert(stem, Value::Null);
-        }
-        let mode_names = source.list_subdirs(modes_root)?;
+        let mode_names = discover_declared_modes(source)?;
         for mode_name in mode_names {
-            if !crate::skills::is_valid_skill_slug(&mode_name) {
-                return Err(format!(
-                    "{}: invalid mode directory slug {mode_name:?} under modes/",
-                    source.path().display()
-                ));
-            }
-            if modes_map.contains_key(&mode_name) {
-                return Err(format!(
-                    "{}: mode {mode_name:?} has both a directory and a delete tombstone under modes/",
-                    source.path().display()
-                ));
-            }
             let mode_dir = modes_root.join(&mode_name);
-            if let Some(sub) = source.list_subdirs(&mode_dir)?.into_iter().next() {
-                return Err(format!(
-                    "{}: unexpected subdirectory {sub:?} under {}",
-                    source.path().display(),
-                    mode_dir.display()
-                ));
-            }
-            let mut scripts = serde_json::Map::new();
+            let mut scripts = Map::new();
             for file_rel in source.list_files(&mode_dir, None)? {
                 let file_name = file_rel
                     .file_name()
@@ -1453,12 +1425,7 @@ fn load_rules_tree_from_source(
                     .is_some_and(crate::skills::is_valid_skill_slug)
                 {
                     let text = source.read_text(&file_rel)?;
-                    let val = if !is_base && text.trim() == "delete" {
-                        Value::Null
-                    } else {
-                        Value::String(text)
-                    };
-                    scripts.insert(file_name.to_owned(), val);
+                    scripts.insert(file_name.to_owned(), Value::String(text));
                     continue;
                 }
                 return Err(format!(
@@ -1467,68 +1434,79 @@ fn load_rules_tree_from_source(
                     source.path().display()
                 ));
             }
-            if is_base && !scripts.contains_key("mode.star") {
-                return Err(format!("missing required {}/mode.star", mode_dir.display()));
-            }
-            if !scripts.is_empty() {
-                let mut mode_obj = serde_json::Map::new();
-                mode_obj.insert("scripts".into(), Value::Object(scripts));
-                modes_map.insert(mode_name, Value::Object(mode_obj));
-            }
-        }
-        if !modes_map.is_empty() {
-            assembled.insert("modes".to_owned(), Value::Object(modes_map));
+            let mut mode_obj = Map::new();
+            mode_obj.insert("scripts".into(), Value::Object(scripts));
+            modes.insert(
+                mode_name.clone(),
+                (
+                    format!("modes/{mode_name}/mode.star"),
+                    Value::Object(mode_obj),
+                ),
+            );
         }
     }
 
-    Ok(Value::Object(assembled))
-}
-
-fn load_optional_templates_dir(
-    source: &mut PackSource,
-    category_dir: &Path,
-    allow_null_tombstone: bool,
-) -> Result<Option<serde_json::Map<String, Value>>, String> {
-    if !source.has_dir(category_dir) {
-        return Ok(None);
-    }
-    for sub in source.list_subdirs(category_dir)? {
-        if sub != "templates" {
-            return Err(format!(
-                "{}: unexpected subdirectory {sub:?} under {} (only `templates` is supported)",
-                source.path().display(),
-                category_dir.display()
-            ));
-        }
-    }
-    let templates_dir = category_dir.join("templates");
-    if !source.has_dir(&templates_dir) {
-        return Ok(None);
-    }
-    if let Some(sub) = source.list_subdirs(&templates_dir)?.into_iter().next() {
-        return Err(format!(
-            "{}: unexpected subdirectory {sub:?} under {} (nested template directories are not supported)",
-            source.path().display(),
-            templates_dir.display()
-        ));
-    }
-    load_entity_dir(source, &templates_dir, false, allow_null_tombstone)
+    Ok(PackContribution {
+        world,
+        behaviors,
+        units,
+        structures,
+        structure_templates,
+        contraptions,
+        equipments,
+        perks,
+        tactics,
+        maps,
+        map_templates,
+        modes,
+    })
 }
 
 const TEMPLATE_CATEGORIES: [&str; 2] = ["maps", "structures"];
 
-/// Expands single-layer category templates (`maps`, `structures`) on a merged
-/// raw rules JSON object and strips the transient `templates` section before
-/// typed [`PackRules`] deserialization and entity ID allocation.
+fn apply_template_overrides(target: &mut Value, overrides: Value) {
+    match (target, overrides) {
+        (Value::Object(target_map), Value::Object(override_map)) => {
+            for (key, value) in override_map {
+                if value.is_null() {
+                    target_map.remove(&key);
+                } else if let Some(existing) = target_map.get_mut(&key) {
+                    apply_template_overrides(existing, value);
+                } else {
+                    let mut inserted = Value::Null;
+                    apply_template_overrides(&mut inserted, value);
+                    target_map.insert(key, inserted);
+                }
+            }
+        }
+        (slot, Value::Object(override_map)) => {
+            let mut clean = Map::new();
+            for (key, value) in override_map {
+                if !value.is_null() {
+                    let mut inserted = Value::Null;
+                    apply_template_overrides(&mut inserted, value);
+                    clean.insert(key, inserted);
+                }
+            }
+            *slot = Value::Object(clean);
+        }
+        (slot, other) => {
+            *slot = other;
+        }
+    }
+}
+
+/// Expands single-layer category templates (`maps`, `structures`) on an
+/// assembled raw rules JSON object and strips the transient `templates`
+/// section before typed [`PackRules`] deserialization and entity ID allocation.
 pub(crate) fn expand_rules_templates(root: &mut Value) -> Result<(), String> {
     let Some(root_obj) = root.as_object_mut() else {
         return Ok(());
     };
-    let mut category_templates: BTreeMap<&'static str, serde_json::Map<String, Value>> =
-        TEMPLATE_CATEGORIES
-            .into_iter()
-            .map(|cat| (cat, serde_json::Map::new()))
-            .collect();
+    let mut category_templates: BTreeMap<&'static str, Map<String, Value>> = TEMPLATE_CATEGORIES
+        .into_iter()
+        .map(|cat| (cat, Map::new()))
+        .collect();
 
     if let Some(raw_templates) = root_obj.remove("templates") {
         let Some(templates_obj) = raw_templates.as_object() else {
@@ -1610,7 +1588,7 @@ pub(crate) fn expand_rules_templates(root: &mut Value) -> Result<(), String> {
             };
             let mut expanded = base_tpl.clone();
             let overrides = Value::Object(std::mem::take(entity_obj));
-            merge_json_patch(&mut expanded, overrides);
+            apply_template_overrides(&mut expanded, overrides);
             *entity_val = expanded;
         }
     }
@@ -1620,23 +1598,9 @@ pub(crate) fn expand_rules_templates(root: &mut Value) -> Result<(), String> {
 
 pub(crate) fn load_optional_compat_value(
     source: &mut PackSource,
-    manifest: &PackManifest,
     stem: &str,
 ) -> Result<Option<Value>, String> {
-    let compat_dir = match &manifest.compat_dir {
-        Some(raw) => {
-            let dir = validate_relative_path("compat_dir", raw)?;
-            if !source.has_dir(&dir) {
-                return Err(format!(
-                    "missing pack compat directory {} in {}",
-                    dir.display(),
-                    source.path().display()
-                ));
-            }
-            dir
-        }
-        None => PathBuf::from("compat"),
-    };
+    let compat_dir = Path::new("compat");
     let legacy = compat_dir.join(format!("{stem}.json"));
     if source.has_file(&legacy) {
         return Err(format!(

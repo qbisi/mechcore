@@ -61,16 +61,13 @@ impl SimulationCatalog {
         Self::from_pack(&pack)
     }
 
-    /// Loads a [`SimulationCatalog`] from a `ModPack` directory with overlays at runtime.
+    /// Loads a [`SimulationCatalog`] from a resolved dependency closure at runtime.
     ///
     /// # Errors
     ///
-    /// Returns an error if the base pack, any overlay, or compilation fails validation.
-    pub fn load_pack_with_overlays(
-        base_dir: impl AsRef<Path>,
-        overlays: &[impl AsRef<Path>],
-    ) -> Result<Self> {
-        let pack = ModPack::load_with_overlays(base_dir, overlays).map_err(Error::new)?;
+    /// Returns an error if any pack, ownership check, or compilation fails validation.
+    pub fn load_closure(paths: &[impl AsRef<Path>]) -> Result<Self> {
+        let pack = ModPack::load_closure(paths).map_err(Error::new)?;
         Self::from_pack(&pack)
     }
 

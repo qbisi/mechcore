@@ -582,7 +582,7 @@ fn variant_groups_preserve_pinned_holes_and_synthesize_deterministically() {
 #[test]
 fn ordinary_cards_reject_legacy_mode_fields_and_flat_collisions() {
     let rules = sandbox_builder().rules;
-    let mut mode_val = serde_json::to_value(&rules.modes["standard_1v1"]).unwrap();
+    let mut mode_val = serde_json::to_value(&rules.modes["standard"]).unwrap();
     mode_val["reinforcements"] = serde_json::json!({});
     assert!(serde_json::from_value::<super::ModeRulesSpec>(mode_val).is_err());
 

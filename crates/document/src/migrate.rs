@@ -122,9 +122,7 @@ pub fn peek_build(bytes: &[u8]) -> Result<Option<String>, String> {
 /// (an omitted build always targets the active build).
 #[must_use]
 pub fn is_current_build(stated: Option<&str>) -> bool {
-    crate::compiled_catalog::with_active_rules(|rules| {
-        stated.is_none_or(|build| build == rules.build)
-    })
+    crate::compiled_catalog::with_active_rules(|rules| rules.is_current_build(stated))
 }
 
 /// Migrates a `layout` YAML document against explicit static [`CompiledRules`].
@@ -773,7 +771,7 @@ sides:
         assert_eq!(peek_build(implicit.as_bytes()).unwrap(), None);
         assert!(is_current_build(None));
         assert!(is_current_build(Some(
-            crate::test_mechabellum_rules().build.as_str()
+            crate::test_mechabellum_rules().build_or_empty()
         )));
     }
 
@@ -783,7 +781,7 @@ sides:
         let (layout, report) = migrate_layout_with_report(sample_old_layout().as_bytes()).unwrap();
         assert_eq!(
             layout.game_build,
-            crate::test_mechabellum_rules().build.as_str()
+            crate::test_mechabellum_rules().build_or_empty()
         );
         let catalog = crate::test_mechabellum_rules();
         let expected_equip = catalog.names.equipment.id("basic_amplifying_core").unwrap();
@@ -805,7 +803,7 @@ sides:
         assert_eq!(report.source_build.as_deref(), Some(OLD_BUILD));
         assert_eq!(
             report.target_build,
-            crate::test_mechabellum_rules().build.as_str()
+            crate::test_mechabellum_rules().build_or_empty()
         );
         assert_eq!(report.round, None);
         assert_eq!(report.supply_top_up, SupplyTopUp::default());
@@ -858,7 +856,7 @@ hash: 25:0000000000000000000000000000000000000000000000000000000000000000
         let layout = migrate_fight_layout(old_fight.as_bytes()).unwrap();
         assert_eq!(
             layout.game_build,
-            crate::test_mechabellum_rules().build.as_str()
+            crate::test_mechabellum_rules().build_or_empty()
         );
         assert_eq!(layout.seed, Some(7));
         assert_eq!(layout.round, 1);
@@ -897,7 +895,7 @@ sides:
 ";
         let (migrated, report) =
             migrate_layout_with_report_in(&rules, old_layout).expect("layout migrates statically");
-        assert_eq!(migrated.game_build, rules.build);
+        assert_eq!(migrated.game_build, rules.build_or_empty());
         assert_eq!(migrated.blue().unwrap().units[0].type_name, "sniper");
         assert_eq!(report.source_build.as_deref(), Some("0.9.0"));
         assert_eq!(report.aliases_applied.len(), 1);

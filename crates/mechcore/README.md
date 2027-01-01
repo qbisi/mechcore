@@ -5,9 +5,11 @@ runner built on `mechcore-engine`.
 
 This binary crate owns
 
-- local `ModPack` store management, declarative profiles (`pack profile`),
-  ZIP subdirectory selection (`repo.zip#packs/name`), GitHub input locking
-  (`github:owner/repo[/branch]#packs/name`) and static source fetching (`pack`),
+- single-environment `ModPack` v3 package management (`pack_env`, `pack_cmd`):
+  flat `<pack_home>/packs/<id>/` layout, `packs.lock` v2, GitHub branch/commit
+  pinning (`github:owner/repo[/branch][#subdir]`), local snapshot installation,
+  crash-safe multi-directory transactions, and ephemeral `--pack` / `--mode` /
+  `--override-input` closure resolution with child-process propagation,
 - document inspection, formatting (including SQLite assertions), structural
   diffing, verification, and static cross-version migration (`format`, `diff`,
   `verify`, `migrate`),
@@ -19,11 +21,13 @@ This binary crate owns
 - headless bot evaluation, playback timelines, and 1v1 self-play orchestration
   over bidirectional JSON-RPC 2.0 (`rpc`, `solve`, `arena`).
 
-When a command needs a pack and no profile is configured, the CLI uses
-`github:qbisi/mechcore#packs/mechabellum` (see [default-profile](default-profile)).
-The first load downloads a ZIP and records the commit and SHA-256 in
-`<pack_home>/packs.lock`. Subsequent loads use the cache offline.
-Run `mechcore pack update` to update the effective profile.
+When a command needs a pack and no `--pack` / `MECHCORE_PACK` is given, the
+CLI loads from `<pack_home>`. A brand-new environment (missing `packs.lock`)
+automatically initializes the default root `github:qbisi/mechcore#packs/mechabellum`
+(see [default-profile](default-profile)), downloading the ZIP once and pinning
+its commit and SHA-256 in `<pack_home>/packs.lock`. Subsequent runs work
+offline from the flat directory tree. Run `mechcore pack update` to refresh
+remote sources.
 
 Every build includes all commands. Use `--parallel` on `convert` and `rpc` to
 set worker limits at runtime.
@@ -42,8 +46,8 @@ contracts.
   `mechcore-engine`, while pure format/diff helpers and archive operations use
   `mechcore-document` and `mechcore-mcfr` directly without duplicating kernel
   logic in CLI handlers.
-- **Explicit runtime `ModPack` loading**: rule data is loaded at runtime from a
-  configured `ModPack` (and optional overlays); the binary embeds no commercial
+- **Explicit runtime `ModPack` loading**: rule data is loaded at runtime from
+  resolved `ModPack` v3 dependency closures; the binary embeds no commercial
   game data, no repository version pin, and no live-game adapter or
   reverse-engineering tools.
 - **Headless CLI only**: no HTTP server, no GUI shell, and no embedded

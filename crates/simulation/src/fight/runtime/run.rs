@@ -468,7 +468,7 @@ fn build_frame_header(
     };
     Ok(FrameHeader {
         producer: Producer::Simulator,
-        game_build: catalog.rules.build.clone(),
+        game_build: catalog.rules.build_or_empty().to_owned(),
         pack_fingerprint: Some(catalog.rules.fingerprint.clone()),
         context,
     })

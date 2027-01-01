@@ -1,22 +1,18 @@
 //! What every command shares: how a result leaves, how a failure is named,
-//! how arguments are parsed, and how the active `ModPack` profile is resolved.
+//! how arguments are parsed, and how the active `ModPack` runtime closure is
+//! resolved.
 //!
 //! `docs/spec/mechcore/cli.md` is the contract. A result is one JSON object on
 //! standard output; a failure is one error object on standard error and an
 //! exit code that says who has to fix it.
 
-use std::{path::PathBuf, process::ExitCode, sync::Arc};
+use std::{path::PathBuf, process::ExitCode};
 
-use mechcore_engine::MechEngine;
-use mechcore_modpack::pack_profile::{
-    ProfileError, ProfileErrorKind, ResolvedProfile, resolve_effective_profile,
-};
 use serde::Serialize;
 
+use crate::pack_env::{LoadedRuntime, PackSelection, resolve_runtime};
+
 /// Why an operation did not happen.
-///
-/// The kind is what a caller acts on: a command it must rewrite, a request the
-/// rules refuse, an environment it may wait for, or a failure that is neither.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     Usage,
@@ -125,16 +121,6 @@ impl Failure {
     }
 }
 
-impl From<ProfileError> for Failure {
-    fn from(error: ProfileError) -> Self {
-        match error.kind {
-            ProfileErrorKind::Usage => Self::usage(error.message),
-            ProfileErrorKind::Refused => Self::refused(error.message),
-            ProfileErrorKind::Failed => Self::failed(error.message),
-        }
-    }
-}
-
 impl From<mechcore_engine::Error> for Failure {
     fn from(error: mechcore_engine::Error) -> Self {
         let (kind, reason, sites, details) = error.into_parts();
@@ -157,10 +143,6 @@ impl From<mechcore_engine::Error> for Failure {
 }
 
 /// What an operation answered, when the answer itself may be no.
-///
-/// A no is an answer rather than a failure: a document that does not verify
-/// and two recordings that differ are both reported, and the exit code carries
-/// the verdict.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Verdict {
     Yes,
@@ -207,15 +189,11 @@ impl Format {
 }
 
 /// Writes one result, in the format the caller asked for.
-///
-/// `text` belongs to the operation that has a rendering for it; an operation
-/// that has none refuses it here rather than inventing one.
 pub(crate) fn emit<T: Serialize>(value: &T, format: Format) -> Result<(), Failure> {
     let written = match format {
         Format::Json => serde_json::to_string_pretty(value)
             .map_err(|error| Failure::failed(format!("cannot write the result: {error}")))?,
         Format::Yaml => {
-            // Normalize nested JSON numbers before crossing the YAML boundary.
             let tree = serde_json::to_value(value)
                 .and_then(serde_json::from_value::<yaml_serde::Value>)
                 .map_err(|error| Failure::failed(format!("cannot convert the result: {error}")))?;
@@ -230,101 +208,68 @@ pub(crate) fn emit<T: Serialize>(value: &T, format: Format) -> Result<(), Failur
     Ok(())
 }
 
-/// Global `--profile <target>` / `MECHCORE_PROFILE` / `<pack_home>/active-profile`
-/// specification.
+/// Global `--pack`, `--mode`, and `--override-input` specification parsed once
+/// from the CLI line.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct ProfileSpec {
-    cli_profile: Option<String>,
+pub(crate) struct PackSpec {
+    pub(crate) selection: PackSelection,
 }
 
-impl ProfileSpec {
-    /// Extracts global `--profile <target>` from `args`.
-    ///
-    /// # Errors
-    ///
-    /// Returns a usage failure if `--profile` is duplicated, missing its value,
-    /// or empty.
+impl PackSpec {
+    /// Extracts global `--pack <ref>`, `--mode <slug>`, and repeatable
+    /// `--override-input <id> <local-ref>` options from `args`.
     pub(crate) fn from_args(args: &mut Args) -> Result<Self, Failure> {
-        let cli_profile = match args.value("--profile")? {
+        let pack = match args.value("--pack")? {
             Some(raw) if raw.trim().is_empty() => {
-                return Err(Failure::usage("--profile target must not be empty"));
+                return Err(Failure::usage("--pack target must not be empty"));
             }
             other => other,
         };
-        Ok(Self { cli_profile })
-    }
-
-    /// Resolves the effective profile according to precedence:
-    /// `--profile` > `MECHCORE_PROFILE` > `<pack_home>/active-profile` > CLI default.
-    pub(crate) fn target(&self, override_target: Option<&str>) -> Result<ResolvedProfile, Failure> {
-        if override_target.is_some() && self.cli_profile.is_some() {
-            return Err(Failure::usage("choose a target or --profile, not both"));
-        }
-        if let Some(profile) =
-            resolve_effective_profile(override_target.or(self.cli_profile.as_deref()))?
-        {
-            return Ok(profile);
-        }
-        Ok(mechcore_modpack::pack_profile::resolve_profile_target(
-            crate::github::DEFAULT_PROFILE,
-        )?)
-    }
-
-    pub(crate) fn resolve_required(&self) -> Result<ResolvedProfile, Failure> {
-        let mut profile = self.target(None)?;
-        crate::github::profile(&mut profile, false)?;
-        Ok(profile)
-    }
-
-    pub(crate) fn load_engine(resolved: &ResolvedProfile) -> Result<Arc<MechEngine>, Failure> {
-        MechEngine::load_resolved_profile(resolved)
-            .map(Arc::new)
-            .map_err(Failure::from)
-    }
-
-    /// Loads the required [`MechEngine`] together with the resolved
-    /// `MECHCORE_PROFILE` path to propagate to child Bot processes in one
-    /// profile resolution.
-    pub(crate) fn load_required_with_env_path(
-        &self,
-    ) -> Result<(Arc<MechEngine>, PathBuf), Failure> {
-        let resolved = self.resolve_required()?;
-        let env_path = resolved.env_value();
-        let engine = Self::load_engine(&resolved)?;
-        Ok((engine, env_path))
-    }
-
-    /// Loads the required [`MechEngine`] for commands that depend on a `ModPack` profile.
-    ///
-    /// # Errors
-    ///
-    /// Propagates resolution and pack-loading failures.
-    pub(crate) fn load_required(&self) -> Result<Arc<MechEngine>, Failure> {
-        let resolved = self.resolve_required()?;
-        Self::load_engine(&resolved)
-    }
-
-    /// Loads an optional [`MechEngine`] for commands that can run pack-free on
-    /// self-contained MCFR recordings.
-    ///
-    /// # Errors
-    ///
-    /// Propagates resolution or pack-loading errors when a profile is configured.
-    pub(crate) fn load_optional(&self) -> Result<Option<Arc<MechEngine>>, Failure> {
-        let Some(mut resolved) = resolve_effective_profile(self.cli_profile.as_deref())? else {
-            return Ok(None);
+        let mode = match args.value("--mode")? {
+            Some(raw) if raw.trim().is_empty() => {
+                return Err(Failure::usage("--mode slug must not be empty"));
+            }
+            other => other,
         };
-        crate::github::profile(&mut resolved, false)?;
-        let engine = MechEngine::load_resolved_profile(&resolved)?;
-        Ok(Some(Arc::new(engine)))
+        let overrides = args.value_pairs("--override-input")?;
+        for (id, path) in &overrides {
+            if id.trim().is_empty() || path.trim().is_empty() {
+                return Err(Failure::usage(
+                    "--override-input requires non-empty <id> and <local-ref>",
+                ));
+            }
+        }
+        Ok(Self {
+            selection: PackSelection {
+                pack,
+                mode,
+                overrides,
+            },
+        })
+    }
+
+    /// Rejects `--pack`, `--mode`, and `--override-input` on persistent `pack`
+    /// management subcommands.
+    pub(crate) fn reject_on_pack_command(&self) -> Result<(), Failure> {
+        self.selection.reject_on_pack_command()
+    }
+
+    /// Resolves and loads the required runtime [`LoadedRuntime`] (holding the
+    /// shared read lock and any ephemeral temp dir until dropped).
+    pub(crate) fn load_required(&self) -> Result<LoadedRuntime, Failure> {
+        resolve_runtime(&self.selection, true)?
+            .ok_or_else(|| Failure::failed("internal error: required runtime resolved to None"))
+    }
+
+    /// Resolves an optional runtime [`LoadedRuntime`] for commands (`diff`,
+    /// `query`) that can operate on self-contained MCFR recordings without
+    /// initializing a default pack.
+    pub(crate) fn load_optional(&self) -> Result<Option<LoadedRuntime>, Failure> {
+        resolve_runtime(&self.selection, false)
     }
 }
 
 /// A command line, read as the argument object the contract defines.
-///
-/// Options are taken out wherever they stand before `--`, supporting both
-/// `--opt value` and `--opt=value`, while everything after `--` is preserved
-/// verbatim as positional operands.
 pub(crate) struct Args {
     items: Vec<String>,
     /// Index of the first `--` separator, or `items.len()` if none is present.
@@ -385,7 +330,6 @@ impl Args {
         }
     }
 
-    /// Drops a leading `--` separator if present at position 0.
     fn strip_leading_separator(&mut self) {
         if self.options_end == 0 && self.items.first().is_some_and(|item| item == "--") {
             self.items.remove(0);
@@ -467,8 +411,7 @@ impl Args {
         }
     }
 
-    /// Every value of an option that may be given more than once, such as
-    /// `--param a=1 --param=b=2`, in the order given.
+    /// Every value of an option that may be given more than once.
     pub(crate) fn values(&mut self, name: &str) -> Result<Vec<String>, Failure> {
         let mut values = Vec::new();
         let mut idx = 0;
@@ -496,6 +439,40 @@ impl Args {
             idx += 1;
         }
         Ok(values)
+    }
+
+    /// Repeatable two-argument option such as `--override-input <id> <ref>`.
+    pub(crate) fn value_pairs(&mut self, name: &str) -> Result<Vec<(String, String)>, Failure> {
+        let mut pairs = Vec::new();
+        let mut idx = 0;
+        while idx < self.options_end {
+            if self.items[idx] == name {
+                self.items.remove(idx);
+                self.options_end -= 1;
+                if idx + 1 >= self.options_end {
+                    return Err(Failure::usage(format!(
+                        "option {name} requires two values: <id> <local-ref>"
+                    )));
+                }
+                let first = self.items.remove(idx);
+                self.options_end -= 1;
+                let second = self.items.remove(idx);
+                self.options_end -= 1;
+                pairs.push((first, second));
+                continue;
+            }
+            if name.starts_with("--")
+                && self.items[idx]
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.starts_with('='))
+            {
+                return Err(Failure::usage(format!(
+                    "option {name} requires two separate arguments: {name} <id> <local-ref>"
+                )));
+            }
+            idx += 1;
+        }
+        Ok(pairs)
     }
 
     /// An option's value, read as whatever it names.
@@ -551,7 +528,6 @@ mod tests {
         Args::new(items.iter().map(|item| (*item).to_owned()))
     }
 
-    /// An option is read wherever it stands, and the operands keep their order.
     #[test]
     fn options_are_taken_out_wherever_they_stand() {
         let mut arguments = args(&["--seed=7", "left.mcfr", "--force", "right.mcfr"]);
@@ -574,6 +550,9 @@ mod tests {
             "--param=a=1",
             "--param",
             "b=2",
+            "--override-input",
+            "mechabellum",
+            "../mechabellum",
             "--",
             "--not-a-flag.yaml",
             "-other.yaml",
@@ -581,6 +560,10 @@ mod tests {
         assert_eq!(
             arguments.values("--param").unwrap(),
             vec!["a=1".to_owned(), "b=2".to_owned()]
+        );
+        assert_eq!(
+            arguments.value_pairs("--override-input").unwrap(),
+            vec![("mechabellum".to_owned(), "../mechabellum".to_owned())]
         );
         assert!(!arguments.flag("--not-a-flag.yaml").unwrap());
         assert_eq!(
@@ -596,6 +579,11 @@ mod tests {
         assert!(args(&["--seed"]).value("--seed").is_err());
         assert!(args(&["--seed", "--", "1"]).value("--seed").is_err());
         assert!(args(&["--seed", "1", "--seed=2"]).value("--seed").is_err());
+        assert!(
+            args(&["--override-input", "only_one"])
+                .value_pairs("--override-input")
+                .is_err()
+        );
         assert!(
             args(&["--seed", "x"])
                 .parsed::<i32>("--seed", "an integer")

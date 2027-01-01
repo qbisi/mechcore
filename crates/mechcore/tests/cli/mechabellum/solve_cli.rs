@@ -27,8 +27,8 @@ for line in sys.stdin:
     if msg["method"] == "initialize":
         p = msg["params"]
         assert p["protocol"] == "mechcore-rpc"
-        assert sorted(p["pack"].keys()) == ["fingerprint", "id", "schema_version", "version"]
-        assert p["pack"]["schema_version"] == 2
+        assert sorted(p["pack"].keys()) == ["fingerprint", "id", "rules_schema_version"]
+        assert p["pack"]["rules_schema_version"] == 2
         assert p["capabilities"]["methods"] == ["rules", "convert", "act", "simulate"]
         print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"name": "smart-bot"}}), flush=True)
         continue

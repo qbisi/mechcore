@@ -2,15 +2,11 @@
 //!
 //! Runs by default against the in-memory `mechcore-modpack/test-support`
 //! sandbox pack materialized to a scratch directory, or against any external
-//! `ModPack` (plus optional overlays) supplied at runtime via environment
-//! variables:
+//! `ModPack` supplied at runtime via environment variable:
 //!
 //! - `MECHCORE_CONFORMANCE_PACK`: path to a `ModPack` directory or `.zip`
 //!   archive (relative paths resolve against the current working directory or
 //!   the workspace root).
-//! - `MECHCORE_CONFORMANCE_OVERLAYS`: optional platform path-list (`:` on Unix,
-//!   `;` on Windows) of ordered RFC 7396 overlay directories or `.zip`
-//!   archives.
 //!
 //! Zero commercial identifiers and zero compile-time pack feature gates belong
 //! in this file: every invariant is derived strictly from the loaded `ModPack`
@@ -27,7 +23,6 @@ use mechcore_modpack::split_zip_path;
 struct ConformanceTarget {
     _scratch: Option<tempfile::TempDir>,
     base: PathBuf,
-    overlays: Vec<PathBuf>,
 }
 
 fn workspace_root() -> PathBuf {
@@ -60,25 +55,9 @@ fn conformance_target() -> &'static ConformanceTarget {
                 "MECHCORE_CONFORMANCE_PACK does not exist: {}",
                 base.display()
             );
-            let overlays = std::env::var_os("MECHCORE_CONFORMANCE_OVERLAYS")
-                .map(|raw| {
-                    std::env::split_paths(&raw)
-                        .filter(|p| !p.as_os_str().is_empty())
-                        .map(resolve_input_path)
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            for overlay in &overlays {
-                assert!(
-                    split_zip_path(overlay).0.exists(),
-                    "MECHCORE_CONFORMANCE_OVERLAYS entry does not exist: {}",
-                    overlay.display()
-                );
-            }
             return ConformanceTarget {
                 _scratch: None,
                 base,
-                overlays,
             };
         }
 
@@ -88,21 +67,18 @@ fn conformance_target() -> &'static ConformanceTarget {
         ConformanceTarget {
             _scratch: Some(tmp),
             base,
-            overlays: Vec::new(),
         }
     })
 }
 
 fn load_target_pack() -> ModPack {
     let target = conformance_target();
-    ModPack::load_with_overlays(&target.base, &target.overlays)
-        .expect("conformance target ModPack must load cleanly")
+    ModPack::load(&target.base).expect("conformance target ModPack must load cleanly")
 }
 
 fn load_target_engine() -> MechEngine {
     let target = conformance_target();
-    MechEngine::load_pack_with_overlays(&target.base, &target.overlays)
-        .expect("conformance target MechEngine must compile cleanly")
+    MechEngine::load_pack(&target.base).expect("conformance target MechEngine must compile cleanly")
 }
 
 #[test]
@@ -112,13 +88,13 @@ fn pack_loads_validates_and_fingerprints_deterministically() {
 
     assert_eq!(
         pack.manifest.schema_version,
+        mechcore_modpack::PACK_SCHEMA_VERSION
+    );
+    assert_eq!(
+        pack.rules.schema_version,
         mechcore_modpack::PACK_RULES_SCHEMA_VERSION
     );
     assert!(!pack.manifest.id.is_empty(), "pack id must be non-empty");
-    assert!(
-        !pack.manifest.version.is_empty(),
-        "pack version must be non-empty"
-    );
     assert_eq!(
         pack.fingerprint.len(),
         64,
@@ -139,14 +115,14 @@ fn pack_loads_validates_and_fingerprints_deterministically() {
 
     {
         let target = conformance_target();
-        if target.overlays.is_empty() && target.base.is_dir() {
+        if target.base.is_dir() {
             let tmp = tempfile::tempdir().expect("tempdir for zip roundtrip");
             let archive_path = tmp.path().join("conformance.zip");
             mechcore_modpack::testing::write_test_zip(&archive_path, &[("", &target.base)]);
             let reloaded = ModPack::load(&archive_path).expect("reload ZIP fixture");
             assert_eq!(reloaded.fingerprint, pack.fingerprint);
             assert_eq!(reloaded.manifest.id, pack.manifest.id);
-            assert_eq!(reloaded.manifest.version, pack.manifest.version);
+            assert_eq!(reloaded.compat_build, pack.compat_build);
             assert_eq!(reloaded.has_assets(), pack.has_assets());
         }
     }
@@ -157,10 +133,11 @@ fn engine_compiles_all_catalog_entities_and_exports_valid_json() {
     let pack = load_target_pack();
     let engine = load_target_engine();
 
-    assert_eq!(engine.pack_info().id, pack.manifest.id);
-    assert_eq!(engine.pack_info().version, pack.manifest.version);
-    assert_eq!(engine.pack_info().schema_version, pack.rules.schema_version);
-    assert_eq!(engine.pack_info().fingerprint, pack.fingerprint);
+    let info = engine.pack_info();
+    assert_eq!(info.id, pack.manifest.id);
+    assert_eq!(info.rules_schema_version, pack.rules.schema_version);
+    assert_eq!(info.compat_build, pack.compat_build);
+    assert_eq!(info.fingerprint, pack.fingerprint);
     assert!(
         engine.default_map_id().is_some(),
         "pack must expose a default map"
@@ -168,9 +145,9 @@ fn engine_compiles_all_catalog_entities_and_exports_valid_json() {
 
     let active_build = engine
         .require_build(None)
-        .expect("default build requirement must succeed");
+        .expect("default build requirement");
     assert_eq!(
-        engine.require_build(Some(&active_build)).unwrap(),
+        engine.require_build(active_build.as_deref()).unwrap(),
         active_build
     );
     assert_eq!(

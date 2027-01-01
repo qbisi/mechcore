@@ -3,7 +3,7 @@ use mechcore_document::test_mechabellum_rules;
 use std::{fs, process::Command};
 
 fn mechabellum_build() -> &'static str {
-    test_mechabellum_rules().build.as_str()
+    test_mechabellum_rules().build_or_empty()
 }
 
 const OLD_BUILD: &str = "0.0.0.0.1";

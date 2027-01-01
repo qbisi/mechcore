@@ -1,9 +1,6 @@
 //! Shared persistent bot process, JSONL wire logger, and host `initialize`/`solve` loop.
 
-use std::{
-    collections::HashMap, fs::File, io::Write, path::Path, process::Stdio, sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashMap, fs::File, io::Write, process::Stdio, sync::Arc, time::Duration};
 
 use mechcore_engine::MechEngine;
 
@@ -142,13 +139,13 @@ impl<'a> BotProcess<'a> {
         cmd: &str,
         side: Side,
         log: Option<&'a WireLog>,
-        profile_path: Option<&Path>,
+        child_closure_env: Option<&str>,
     ) -> Result<Self, Failure> {
         let mut command = Command::new("sh");
         #[cfg(unix)]
         command.process_group(0);
-        if let Some(profile) = profile_path {
-            command.env("MECHCORE_PROFILE", profile);
+        if let Some(closure_env) = child_closure_env {
+            command.env(crate::pack_env::EXEC_CLOSURE_ENV, closure_env);
         }
         command
             .args(["-c", cmd])
@@ -200,7 +197,7 @@ impl<'a> BotProcess<'a> {
             "params": {
                 "protocol": "mechcore-rpc",
                 "version": mechcore_document::version(),
-                "game_build": engine.game_build(),
+                "game_build": engine.compat_build(),
                 "pack": crate::rpc::rpc_pack_identity(engine),
                 "capabilities": {
                     "methods": ["rules", "convert", "act", "simulate"],

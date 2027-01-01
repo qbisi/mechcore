@@ -120,7 +120,7 @@ fn insert_grants_perks(rules: &mut mechcore_modpack::PackRules) {
     );
     let opening_star = rules
         .modes
-        .get_mut("standard_1v1")
+        .get_mut("standard")
         .unwrap()
         .scripts
         .get_mut("opening.star")
@@ -472,7 +472,7 @@ fn transition_place_and_shop_price_enforce_unit_max_level() {
     {
         let bad_reinf = Arc::make_mut(&mut bad_pack.rules)
             .modes
-            .get_mut("standard_1v1")
+            .get_mut("standard")
             .unwrap()
             .scripts
             .get_mut("reinforcements.star")
@@ -552,7 +552,7 @@ fn opening_whitelist_override_and_owner_scoped_variant_economy() {
     );
     let opening_star = rules
         .modes
-        .get_mut("standard_1v1")
+        .get_mut("standard")
         .unwrap()
         .scripts
         .get_mut("opening.star")

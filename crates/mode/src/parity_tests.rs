@@ -81,7 +81,7 @@ fn add_opening_and_reinforcement_variety(rules: &mut PackRules) {
         )
         .unwrap();
     }
-    let scripts = &mut rules.modes.get_mut("standard_1v1").unwrap().scripts;
+    let scripts = &mut rules.modes.get_mut("standard").unwrap().scripts;
     scripts
         .get_mut("opening.star")
         .unwrap()
@@ -159,6 +159,7 @@ fn rich_sandbox_mode() -> Arc<StandardMode> {
     }
 
     add_opening_and_reinforcement_variety(rules);
+    rules.build = Some("1.0.0".to_owned());
 
     let compiled = CompiledRules::from_rules(Arc::new(rules.clone()), None).unwrap();
     Arc::new(StandardMode::from_compiled_rules(compiled).unwrap())
@@ -208,7 +209,7 @@ fn build_r1_match(mode: &StandardMode, seed: i32) -> (Match, PoolDelta, SideStat
     r1_state.red.random_state = [55, 66, 77, 88];
     let mut game = Match {
         has_opening: true,
-        game_build: mode.rules.build.clone(),
+        game_build: mode.rules.build_or_empty().to_owned(),
         source: Source::Simulator,
         reinforce: true,
         max_round: mode.opening_max_round(map_id).unwrap(),
@@ -808,17 +809,20 @@ fn multi_mode_fail_closed_and_mode_vs_layout_boundary() {
         .try_compiled_rules()
         .unwrap();
     let mut multi_rules = (*rules.rules).clone();
-    let mut blitz = multi_rules.modes["standard_1v1"].clone();
+    let mut blitz = multi_rules.modes["standard"].clone();
     let patched_econ = blitz.scripts["economy.star"]
         .replace("set_reinforce_decline(50)", "set_reinforce_decline(80)");
     blitz.scripts.insert("economy.star".into(), patched_econ);
     multi_rules.modes.insert("blitz_1v1".to_owned(), blitz);
-    let multi = CompiledRules::from_rules(Arc::new(multi_rules), None).unwrap();
+    let multi = CompiledRules::from_rules(Arc::new(multi_rules.clone()), None).unwrap();
     assert!(StandardMode::validate_all_modes(&multi).is_ok());
-    assert!(
+    // Default selection picks `standard` even when another mode is present.
+    assert_eq!(
         StandardMode::from_compiled_rules(Arc::clone(&multi))
-            .unwrap_err()
-            .contains("multiple modes")
+            .unwrap()
+            .economy
+            .reinforce_decline(),
+        50
     );
     assert_eq!(
         StandardMode::from_mode(multi, "blitz_1v1")
@@ -826,6 +830,14 @@ fn multi_mode_fail_closed_and_mode_vs_layout_boundary() {
             .economy
             .reinforce_decline(),
         80
+    );
+    // Without `standard`, default selection fails closed rather than silently picking `blitz_1v1`.
+    multi_rules.modes.remove("standard");
+    let no_default = CompiledRules::from_rules(Arc::new(multi_rules), None).unwrap();
+    let err = StandardMode::from_compiled_rules(no_default).unwrap_err();
+    assert!(
+        err.contains("standard") && err.contains("blitz_1v1"),
+        "{err}"
     );
 
     let rich = rich_sandbox_mode();

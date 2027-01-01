@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use crate::cli::{Args, Failure, Outcome, ProfileSpec, Verdict};
+use crate::cli::{Args, Failure, Outcome, PackSpec, Verdict};
 use crate::kind::{Kind, KindExt};
 
 /// Writes the document in its normal form, on standard output or in place
@@ -12,15 +12,15 @@ use crate::kind::{Kind, KindExt};
 ///
 /// Returns a usage failure for a command the contract does not define, and a
 /// refusal for a kind `format` does not take or a document that does not read.
-pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
+pub(crate) fn run(mut arguments: Args, pack_spec: &PackSpec) -> Outcome {
     let write = arguments.flag("--write")?;
     let expanded = arguments.flag("--expanded")?;
     let path = arguments.path("a document to format")?;
     arguments.finish()?;
-    let resolved = profile.resolve_required()?;
+    let loaded = pack_spec.load_required()?;
     let (kind, bytes) = Kind::read(&path)?;
     kind.require("format")?;
-    let engine = ProfileSpec::load_engine(&resolved)?;
+    let engine = &loaded.engine;
     let stated_build = mechcore_document::migrate::peek_build(&bytes).map_err(Failure::refused)?;
     let mut canonical = if engine.rules().is_current_build(stated_build.as_deref()) {
         let doc_format = if expanded {

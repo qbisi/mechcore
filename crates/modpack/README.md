@@ -1,8 +1,8 @@
 # mechcore-modpack
 
-Runtime `ModPack` v2 loader, declarative rule/skill/behavior schemas, RFC 7396
-overlay merging, thin `assets/` container, and deterministic Q32.32 fixed-point
-math for `mechcore`.
+Runtime `ModPack` v3 loader, pure package dependency-graph resolver, additive
+closure composer, declarative rule/skill/behavior schemas, thin `assets/`
+container, and deterministic Q32.32 fixed-point math for `mechcore`.
 
 This crate owns
 
@@ -10,21 +10,29 @@ This crate owns
   `Parser::next_token` event stream (`yaml`) enforcing L1-C scalar typing,
   duplicate-key rejection, and fail-closed diagnostics without `YamlLoader`,
 - runtime `ModPack` loading from directories, in-memory JSON, and ZIP files
-  on disk or in memory (`pack`, `pack_archive`). Use `repo.zip#packs/name`
-  or `ZipSource.subdir` to select a pack under a GitHub archive root,
-- raw `modes/<mode>/*.star` source assembly, per-file overlay replacement,
-  `delete` tombstones, fingerprinting, and mode-agnostic `ModeSlugInventory`
-  ID resolution (zero mode business schemas). Only `mechcore-mode` loads
-  imports and executes Starlark,
-- declarative `PackProfile` storage and resolution (`pack_profile`),
-- thin `assets/` manifest validation, source-pack path rebasing, RFC 7396
-  overlay merging, and uniform directory/`.zip` file byte reading (`assets`),
-- zero-ID `ModPack` v2 rule schemas, flattened declarative weapon syntax
-  (`main_weapon`, `technologies.<id>.weapon`, `variants.<id>.weapon`, explicit
-  `skill_slots`) with compile-time expansion (`skills`, `skills_wire`),
-  `perks` and unit-owned `variants`, shared value types, deterministic ID
-  resolution, semantic bindings, and `blake3` catalog fingerprinting
-  (`pack_rules/{mod,world,entities,effects,tactics,modes,compat}`, `types`),
+  on disk or in memory (`pack`, `pack_archive`) with fixed directory discovery
+  (`rules/`, `modes/<slug>/mode.star`, `compat/`, `assets/manifest.yaml`). Use
+  `repo.zip#packs/name` or `ZipSource.subdir` to select a pack under a GitHub
+  archive root,
+- pure dependency-graph resolution (`graph`): `GitHubSource`,
+  `GitHubPackageRef`, `PackageRef`, `PackageGraph::resolve`, cycle/diamond
+  detection, source-conflict checking, mode-ownership collision checks,
+  `--override-input` graph rewriting, and dependency-first closure extraction,
+- additive disjoint closure composition (`ModPack::load_closure`,
+  `ModPack::load_zip_closure`), raw `modes/<mode>/*.star` source assembly,
+  fingerprinting, and mode-agnostic `ModeSlugInventory` ID resolution (zero
+  mode business schemas). Only `mechcore-mode` loads imports and executes
+  Starlark,
+- thin `assets/` manifest validation, source-pack path rebasing, disjoint
+  additive composition across a dependency closure, and uniform
+  directory/`.zip` file byte reading (`assets`),
+- zero-ID `PackRules` v2 rule schemas (decoupled from manifest `schema_version: 3`),
+  flattened declarative weapon syntax (`main_weapon`, `technologies.<id>.weapon`,
+  `variants.<id>.weapon`, explicit `skill_slots`) with compile-time expansion
+  (`skills`, `skills_wire`), `perks` and unit-owned `variants`, shared value
+  types, deterministic ID resolution, semantic bindings, and `blake3` catalog
+  fingerprinting (`pack_rules/{mod,world,entities,effects,tactics,modes,compat}`,
+  `types`),
 - compile-time typed behavior templates (`rules/behaviors/*.fsm`),
   with state-centric `skill` and `movement` sources lowered to full typed JSON
   (explicit declarative movement state machines with `states`, `transitions`,
@@ -55,11 +63,13 @@ This crate owns
   `compat/`), never baked in with `include_str!` or pinned to a specific
   commercial game build.
 - **Fail-closed validation**: unknown fields, invalid slugs, escaping paths,
-  unresolved template parameters, and mismatched pack versions or capabilities
-  are rejected explicitly rather than approximated.
-- **Testing**: keep schema, overlay-merge, template-expansion, movement/skill
-  FSM compilation, fixed-point, and archive-security unit tests self-contained
-  on minimal in-memory JSON, `testing` builders (`test-support` feature for
-  downstream crate dev-dependencies), and `tempfile::tempdir()` fixtures (with
-  data-driven fail-closed tables); isolate full-pack conformance in
-  runtime-parameterized integration tests without on-disk pack dependencies.
+  unresolved template parameters, dependency conflicts, duplicate definitions,
+  and mismatched `compat_build` values are rejected explicitly rather than
+  approximated.
+- **Testing**: keep schema, dependency-graph, additive-composition,
+  template-expansion, movement/skill FSM compilation, fixed-point, and
+  archive-security unit tests self-contained on minimal in-memory JSON,
+  `testing` builders (`test-support` feature for downstream crate
+  dev-dependencies), and `tempfile::tempdir()` fixtures (with data-driven
+  fail-closed tables); isolate full-pack conformance in runtime-parameterized
+  integration tests without on-disk pack dependencies.

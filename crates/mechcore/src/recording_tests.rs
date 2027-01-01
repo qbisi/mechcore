@@ -49,7 +49,7 @@ fn simulate_file_hash_and_compare_recording_agree() {
         .allow_generated_seed();
 
     let written = simulate_with(engine(), &layout, Some(&output), &options).unwrap();
-    assert_eq!(written.game_build, engine().rules().build);
+    assert_eq!(written.game_build, engine().rules().build_or_empty());
     assert_eq!(written.seed, 7);
     assert_eq!(written.seed_source, "external");
     assert_eq!(written.end_reason, "natural_module_drain");

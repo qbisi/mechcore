@@ -6,7 +6,7 @@
 
 ```yaml
 kind: match
-build: <pack_version>
+build: <compat_build>
 source: game
 reinforce: true
 max_round: 40
@@ -104,7 +104,7 @@ red: {reactor_core: -240}
 | 层级 | 字段 | 归属分类 | 含义与来源 |
 | --- | --- | --- | --- |
 | 根级 | `kind` | 格式定位 | 恒为 `match` |
-| 根级 | `build` | 规则不变量 | 文档所依据的规则包兼容构建版本（对齐当前加载 [`ModPack`](../modpack/pack.md#内容指纹与版本匹配) 的 `compat_build`，缺省为 `pack_version`） |
+| 根级 | `build` | 规则不变量 | 文档所依据的规则包兼容构建版本（对齐当前加载 [`ModPack`](../modpack/pack.md#内容指纹与版本匹配) 的 `compat_build`） |
 | 根级 | `source` | 溯源元信息 | 产生对局战斗结果的后端：`game` 或 `simulator` |
 | 根级 | `reinforce` | 规则不变量 | 是否启用增援发牌与选择，默认 `true` |
 | 根级 | `max_round` | 规则不变量 | 最大回合数上限（正整数），默认取 `map_id` 对应场景在当前 `ModPack` `modes/<mode>/*.star` 中的预设（例如地图 `1012` 为 `13`，其余为 `40`） |
@@ -123,7 +123,7 @@ red: {reactor_core: -240}
 - **`source`（必填）**：只能为 `game` 或 `simulator`，记录产生该对局战斗结果的执行后端——它只是**来源事实标记**，绝不用于反向决定后续命令的执行后端：
   - 外部参考实录采集写 `source: game`；由当前执行产生的新战斗（如 `arena` 或本地推进）写入实际承担战斗计算的后端；格式化与截断在未重新执行战斗时保留原 `source`；
   - 缺少 `source`、未知取值或畸形来源元数据一律拒绝。若基于异后端前缀继续模拟后续新回合，产出文档的 `source` 改写为本次执行战斗的后端，不单独逐回合认证来源。
-- **`build`（规范输出必填）**：与 [layout.md](layout.md#文档结构与根级字段) 的 `game_build` 同义，新生成与转换产出的对局均写入当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`，见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）。若输入头文件省略 `build` 则视作当前已加载包的兼容构建版本；严格校验、投影与模拟仅接受与当前加载包一致的构建标识，其他构建或空字符串一律拒绝（历史构建的跨版本迁移与兼容播放由 [`migrate.md`](../mechcore/migrate.md) 定义）。
+- **`build`（规范输出必填）**：与 [layout.md](layout.md#文档结构与根级字段) 的 `game_build` 同义，新生成与转换产出的对局均写入当前加载 `ModPack` 的 `compat_build`（见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）。若输入头文件省略 `build` 则视作当前已加载包的兼容构建版本；严格校验、投影与模拟仅接受与当前加载包一致的构建标识，其他构建或空字符串一律拒绝（历史构建的跨版本迁移与兼容播放由 [`migrate.md`](../mechcore/migrate.md) 定义）。
 
 ### 3. `tech_loadout` 编码规范
 

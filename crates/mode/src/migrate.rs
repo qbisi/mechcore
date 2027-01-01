@@ -81,7 +81,7 @@ impl ReportCollector {
     ) -> MigrationReport {
         MigrationReport {
             source_build,
-            target_build: rules.build.clone(),
+            target_build: rules.build_or_empty().to_owned(),
             round,
             aliases_applied: self.aliases_applied.into_iter().collect(),
             retired_entities: self.retired_entities.into_iter().collect(),
@@ -236,7 +236,7 @@ pub fn migrate_match_turn_with_report(
     };
     let game = Match {
         has_opening: false,
-        game_build: mode.rules.build.clone(),
+        game_build: mode.rules.build_or_empty().to_owned(),
         source: header.source,
         reinforce: header.reinforce,
         max_round: header.max_round,
@@ -300,7 +300,7 @@ fn migrate_opening_turn(
     };
     let game = Match {
         has_opening: true,
-        game_build: mode.rules.build.clone(),
+        game_build: mode.rules.build_or_empty().to_owned(),
         source: header.source,
         reinforce: header.reinforce,
         max_round: header.max_round,
@@ -387,7 +387,7 @@ pub fn adapt_match_all_rounds(mode: &StandardMode, bytes: &[u8]) -> Result<State
         .transpose()?;
     Ok(Stated {
         has_opening,
-        build: mode.rules.build.clone(),
+        build: mode.rules.build_or_empty().to_owned(),
         source: header.source,
         reinforce: header.reinforce,
         max_round: header.max_round,
@@ -2166,14 +2166,14 @@ red: {reactor_core: 1500}
         let (migrated, report) =
             migrate_match_turn_with_report(mode, doc.as_bytes(), None).unwrap();
         assert!(migrated.has_actions);
-        assert_eq!(migrated.game.game_build, mode.rules.build.as_str());
+        assert_eq!(migrated.game.game_build, mode.rules.build_or_empty());
         assert_eq!(migrated.game.source, Source::Game);
         assert_eq!(migrated.game.turns.len(), 1);
         assert_eq!(migrated.game.turns[0].round, 1);
         assert_eq!(migrated.game.turns[0].state.blue.supply, 100);
 
         assert_eq!(report.source_build.as_deref(), Some(OLD_BUILD));
-        assert_eq!(report.target_build, mode.rules.build.as_str());
+        assert_eq!(report.target_build, mode.rules.build_or_empty());
         assert_eq!(report.round, Some(1));
         assert_eq!(report.supply_top_up, SupplyTopUp { blue: 50, red: 0 });
         assert_eq!(
@@ -2324,7 +2324,7 @@ red:
         let actions = "\n- {type: buy_unit, name: fang, position: {x: -65, y: -120}}";
         let doc = old_match_stream(50, actions, true);
         let stated = adapt_match_all_rounds(mode, doc.as_bytes()).unwrap();
-        assert_eq!(stated.build, mode.rules.build.as_str());
+        assert_eq!(stated.build, mode.rules.build_or_empty());
         assert_eq!(stated.turns.len(), 2);
         assert_eq!(stated.turns[0].state.blue.supply, 100);
         assert!(stated.result.is_some());

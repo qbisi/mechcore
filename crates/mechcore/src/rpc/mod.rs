@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-use crate::cli::{Args, Failure, Outcome, ProfileSpec, Verdict};
+use crate::cli::{Args, Failure, Outcome, PackSpec, Verdict};
 use engine::{ComputeJob, ComputePool, RefStore};
 use wire::{
     IncomingMessage, ParsedFrame, RequestId, RpcError, ok_response, ok_response_ref, parse_line,
@@ -24,8 +24,7 @@ const SUPPORTED_METHODS: &[&str] = &["rules", "assets", "convert", "act", "simul
 #[derive(Serialize)]
 pub(crate) struct RpcPackIdentity {
     id: String,
-    version: String,
-    schema_version: u32,
+    rules_schema_version: u32,
     fingerprint: String,
 }
 
@@ -33,8 +32,7 @@ pub(crate) fn rpc_pack_identity(engine: &MechEngine) -> RpcPackIdentity {
     let info = engine.pack_info();
     RpcPackIdentity {
         id: info.id,
-        version: info.version,
-        schema_version: info.schema_version,
+        rules_schema_version: info.rules_schema_version,
         fingerprint: info.fingerprint,
     }
 }
@@ -182,13 +180,13 @@ pub(crate) fn handle_rules_request(
 }
 
 /// Runs `mechcore rpc [--parallel <N>]`.
-pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
+pub(crate) fn run(mut args: Args, pack_spec: &PackSpec) -> Outcome {
     let parallel = args
         .parsed::<NonZeroUsize>("--parallel", "a positive number of worker threads")?
         .unwrap_or_else(|| std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN))
         .get();
     args.finish()?;
-    let engine = profile.load_required()?;
+    let loaded = pack_spec.load_required()?;
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -196,7 +194,7 @@ pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
         .map_err(|e| Failure::failed(e.to_string()))?;
 
     runtime
-        .block_on(serve(parallel, engine))
+        .block_on(serve(parallel, Arc::clone(&loaded.engine)))
         .map(|()| Verdict::Yes)
 }
 
@@ -313,7 +311,7 @@ async fn handle_item(
                 let result = json!({
                     "protocol": "mechcore-rpc",
                     "version": mechcore_document::version(),
-                    "game_build": engine.game_build(),
+                    "game_build": engine.compat_build(),
                     "pack": rpc_pack_identity(engine),
                     "parallel": parallel,
                     "capabilities": {

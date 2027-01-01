@@ -13,7 +13,7 @@ use mechcore_mcfr::McfrReader;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::cli::{Args, Failure, Format, Outcome, ProfileSpec};
+use crate::cli::{Args, Failure, Format, Outcome, PackSpec};
 use crate::difference::{self, Selection};
 use crate::kind::{Kind, KindExt};
 
@@ -25,7 +25,7 @@ const COMPARE_SCHEMA: &str = "mechcore.fight-compare-result";
 ///
 /// Returns a usage failure for a command the contract does not define, and
 /// a refusal for two files of different kinds or a kind `diff` does not take.
-pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
+pub(crate) fn run(mut arguments: Args, pack_spec: &PackSpec) -> Outcome {
     let format = arguments.format()?;
     let fields = arguments
         .value("--fields")?
@@ -34,7 +34,7 @@ pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
     let left = arguments.path("the file on the left")?;
     let right = arguments.path("the file on the right")?;
     arguments.finish()?;
-    let (verdict, report) = diff(&left, &right, fields, tick, profile)?;
+    let (verdict, report) = diff(&left, &right, fields, tick, pack_spec)?;
     if format == Format::Text {
         if report["schema"] != COMPARE_SCHEMA {
             return Err(Failure::usage("a document diff has no text rendering"));
@@ -60,7 +60,7 @@ pub(crate) fn diff(
     right: &Path,
     fields: Option<Vec<String>>,
     tick: Option<u32>,
-    profile: &ProfileSpec,
+    pack_spec: &PackSpec,
 ) -> Result<(bool, Value), Failure> {
     let (kind, left_bytes) = Kind::read(left)?;
     let (other, right_bytes) = Kind::read(right)?;
@@ -75,16 +75,18 @@ pub(crate) fn diff(
     }
     kind.require("diff")?;
     if kind == Kind::Mcfr {
-        let engine = profile.load_optional()?;
+        let loaded = pack_spec.load_optional()?;
+        let engine = loaded.as_ref().map(|r| &r.engine);
         let selection = Selection::of(fields.unwrap_or_default());
-        return compare(left, right, &selection, tick, engine.as_ref()).map_err(Failure::refused);
+        return compare(left, right, &selection, tick, engine).map_err(Failure::refused);
     }
     if fields.is_some() || tick.is_some() {
         return Err(Failure::usage(
             "--fields and --tick select the groups of a recording; a document has none",
         ));
     }
-    let engine = profile.load_required()?;
+    let loaded = pack_spec.load_required()?;
+    let engine = &loaded.engine;
     let (schema, differences) = engine.scope(
         || -> Result<(&'static str, Vec<FieldDifference>), Failure> {
             if kind == Kind::Fight {

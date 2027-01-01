@@ -1652,7 +1652,7 @@ pub fn segment_values_with_mode_state(
     opening_private: Option<Value>,
     round_private: &[Option<Value>],
 ) -> Result<Vec<Value>, String> {
-    crate::compiled_catalog::require_current_build(Some(&game.game_build))?;
+    crate::compiled_catalog::check_current_document_build(&game.game_build)?;
     values_of(&segments_of_with_mode_state(
         game,
         format,
@@ -1692,7 +1692,7 @@ fn values_of(segments: &[Segment<'_>]) -> Result<Vec<Value>, String> {
 /// # Errors
 /// Returns an error when the header cannot be serialized.
 pub fn header_value(game: &Match) -> Result<Value, String> {
-    crate::compiled_catalog::require_current_build(Some(&game.game_build))?;
+    crate::compiled_catalog::check_current_document_build(&game.game_build)?;
     yaml_serde::to_value(Segment::Match(header_of(game, MatchFormat::Compact)))
         .map_err(|error| format!("cannot serialize match header: {error}"))
 }
@@ -2253,7 +2253,7 @@ mod unit_tests {
         };
         let game = Match {
             has_opening: false,
-            game_build: rules.build.clone(),
+            game_build: rules.build_or_empty().to_owned(),
             source: Source::Simulator,
             reinforce: false,
             max_round: 10,
@@ -2297,7 +2297,7 @@ mod unit_tests {
         .expect("is a match");
         let segments = raw.segments_json.expect("segments json");
         assert_eq!(segments.header["kind"], "match");
-        assert_eq!(segments.header["build"], rules.build);
+        assert_eq!(segments.header["build"].as_str(), rules.compat_build());
         assert!(!segments.has_opening_state);
         assert!(segments.opening.is_none());
         assert_eq!(segments.rounds.len(), 1);
@@ -2317,7 +2317,10 @@ mod unit_tests {
             .expect("non-match")
             .is_none()
         );
-        let wrong_build = yaml.replace(&format!("build: {}", rules.build), "build: 9.9.9");
+        let wrong_build = yaml.replace(
+            &format!("build: {}", rules.build_or_empty()),
+            "build: 9.9.9",
+        );
         let err = crate::scope_document(&rules, Some(&refs), || {
             parse_raw_match_stream(wrong_build.as_bytes(), true)
         })

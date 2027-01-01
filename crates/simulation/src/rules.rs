@@ -1506,7 +1506,7 @@ impl SimulationConfig {
         let super_deployment = SuperDeploymentConfig::from_rules(doc)?;
         let ground_fire = GroundFireConfig::from_rules(doc)?;
         Ok(Self {
-            game_build: doc.build.clone(),
+            game_build: doc.build_or_empty().to_owned(),
             units,
             structures,
             contraptions,

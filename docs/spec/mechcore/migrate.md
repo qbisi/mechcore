@@ -2,10 +2,10 @@
 
 ## 范围
 
-本契约定义 `mechcore migrate` 命令及其底层纯静态跨版本文档迁移规则，以及 `format`、`convert`、`verify` 与 `mechcore-engine` 面对与当前加载 [`ModPack`](../modpack/pack.md) 的 `compat_build`（缺省为 `pack_version`）不一致的旧构建文档时的职责分工：
+本契约定义 `mechcore migrate` 命令及其底层纯静态跨版本文档迁移规则，以及 `format`、`convert`、`verify` 与 `mechcore-engine` 面对与当前加载 [`ModPack`](../modpack/pack.md) 的 `compat_build` 不一致的旧构建文档时的职责分工：
 
 - `mechcore migrate` 命令行入口、操作数、选项与结构化诊断报告（`MigrationReport`）；
-- `layout` 与 `match` 两类历史版本输入文档到当前加载规则包版本（`pack_version` / `compat_build`）的纯静态迁移语义；
+- `layout` 与 `match` 两类历史版本输入文档到当前加载规则包兼容构建版本（`compat_build`）的纯静态迁移语义；
 - 实体重命名表（`compat/aliases.yaml`）与在 `modes/<mode>/*.star` 中以 `retired = True` 声明的退役增援卡在迁移及读取中的作用边界；
 - 历史 `match` 回合动作在新版本补给价格上调时的开局补给补足策略（同时适用于 `migrate`、`convert` 与 `mechcore-engine` 内存时间线适配）；
 - 错误分类与拒绝条件。
@@ -53,7 +53,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 {
   "schema": "mechcore.migrate-report",
   "source_build": "0.9.0",
-  "target_build": "<pack_version>",
+  "target_build": "<compat_build>",
   "round": 1,
   "aliases_applied": [
     {"namespace": "equipments", "from": "small_amplifying_core", "to": "basic_amplifying_core"}
@@ -72,7 +72,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 | --- | --- | --- |
 | `schema` | 字符串 | CLI 报告固定为 `"mechcore.migrate-report"`。 |
 | `source_build` | 字符串或 `null` | 源文档声明的 `build` / `game_build`；若源文档省略构建号则为 `null`。 |
-| `target_build` | 字符串 | 迁移目标版本（当前加载 `ModPack` 的 `compat_build`，缺省为 `pack_version`）。 |
+| `target_build` | 字符串 | 迁移目标版本（当前加载 `ModPack` 的 `compat_build`）。 |
 | `round` | 可选整数 | 仅迁移 `kind: match` 时存在，表示本次提取迁移的回合号；迁移 `layout` 时省略。 |
 | `aliases_applied` | 对象数组 | 本次实际触发改写的实体别名列表（去重排序），每项包含 `namespace`、`from`、`to`。 |
 | `retired_entities` | 字符串数组 | 本次迁移识别并保留的退役实体名称（来自 `modes/<mode>/*.star` 中以 `retired = True` 声明的单位增援卡，去重排序）。 |
@@ -95,7 +95,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 ### 1. `layout` 迁移
 
 1. 对 `sides.<slot>` 下全部实体名字段（单位、命名修正 `modifiers`、单位改型 `variants`、装备、科技、战术 `tactics`、建筑、装置）执行 `compat/aliases.yaml` 规范化映射，将旧版 `modifiers` 中属于战斗单位改型的条目自动迁入 `variants.<unit>`（拒绝重复、纯经济改型或与现有 `variants` 冲突），并刷新单位 `exp` 上限；
-2. 将 `game_build` 更新为当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`；按规范形式省略 `game_build`）；
+2. 将 `game_build` 更新为当前加载 `ModPack` 的 `compat_build`（按规范形式省略 `game_build`）；
 3. 经当前规则包的布局解析器与静态布局编译器全量校验，通过后以规范形式（或 `--expanded`）写出。
 
 若出现既不在当前规则包数据分片也不在别名表/退役表中的实体，或布局违反当前规则包部署合法性（如足迹碰撞、槽位超限），按 `refused` 拒绝。
@@ -105,7 +105,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 将源对局裁剪并迁移为当前加载规则包版本的**单回合截断对局（`kind: match`）**，仅保留对局头文件、目标回合 `kind: state` 以及（若源对局该回合存在决策段）该回合双方 `kind: action`，丢弃其余回合与终局 `result` 段：
 
 1. **回合选取**：指定 `--round <n>` 时定位该回合（不存在或已终局即任一方 `reactor_core <= 0` 按 `refused` 拒绝）；未指定时取流中最后一个非终局回合（全流无非终局回合则拒绝）。
-2. **头文件迁移**：将 `build` 更新为当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`），原样保留 `source`（`game` 或 `simulator`）、`reinforce`、`max_round`、`map_id`、`seed` 与双方 `name`/`elo_score`；对双方 `tech_loadout` 应用单位与科技别名映射并滤除当前规则包已移除的科技条目（记录至 `dropped_techs`，不接受 Base64url 位图）。
+2. **头文件迁移**：将 `build` 更新为当前加载 `ModPack` 的 `compat_build`，原样保留 `source`（`game` 或 `simulator`）、`reinforce`、`max_round`、`map_id`、`seed` 与双方 `name`/`elo_score`；对双方 `tech_loadout` 应用单位与科技别名映射并滤除当前规则包已移除的科技条目（记录至 `dropped_techs`，不接受 Base64url 位图）。
 3. **目标回合状态迁移**：
    - 将旧版根级 `reinforce_pool`、`reinforce_offers` 移入 `mode_state.reinforce.pool` 和 `mode_state.reinforce.offers`，拒绝同一字段新旧写法并存。一般读取入口仅接受新结构。
    - 对全量实体名字段应用 `compat/aliases.yaml` 映射，将旧版阵营 `officers` 按身份拆分为 `perks` 与 `variants`（拒绝新旧字段并存冲突及无法映射的实体并给出具体路径），将旧版 `reinforce_offers` 中 `type: officer` 迁移为 `type: perk` / `type: variant`（改型使用 `<unit>.<variant>`），并认可 `modes/<mode>/*.star` 中以 `retired = True` 声明的退役增援卡；

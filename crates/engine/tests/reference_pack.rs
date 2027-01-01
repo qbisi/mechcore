@@ -32,8 +32,14 @@ fn reference_pack_catalog_and_document_recognition_work() {
     assert_eq!(engine.game_build(), "1.0.0");
     assert_eq!(engine.pack_info().id, "reference");
     assert_eq!(engine.default_map_id(), Some(1));
-    assert_eq!(engine.require_build(None).unwrap(), "1.0.0");
-    assert_eq!(engine.require_build(Some("1.0.0")).unwrap(), "1.0.0");
+    assert_eq!(
+        engine.require_build(None).unwrap().as_deref(),
+        Some("1.0.0")
+    );
+    assert_eq!(
+        engine.require_build(Some("1.0.0")).unwrap().as_deref(),
+        Some("1.0.0")
+    );
     assert_eq!(
         engine.require_build(Some("0.0.0.0")).unwrap_err().kind(),
         ErrorKind::Refused
@@ -420,70 +426,70 @@ fn mech_engine_loads_and_exports_reference_pack_assets() {
 }
 
 #[test]
-fn mech_engine_applies_pure_asset_overlay_without_changing_fingerprint() {
+fn mech_engine_applies_pure_asset_extension_without_changing_fingerprint() {
     use std::fs;
 
     let ref_dir = sandbox_dir();
     let base_engine = MechEngine::load_pack(ref_dir).expect("load sandbox pack");
     let tmp = tempfile::tempdir().unwrap();
-    let overlay_dir = tmp.path().join("overlay");
-    fs::create_dir_all(overlay_dir.join("assets/icons")).unwrap();
-    fs::create_dir_all(overlay_dir.join("assets/i18n")).unwrap();
+    let ext_dir = tmp.path().join("asset_ext");
+    fs::create_dir_all(ext_dir.join("assets/icons")).unwrap();
+    fs::create_dir_all(ext_dir.join("assets/i18n")).unwrap();
     fs::write(
-        overlay_dir.join("pack.yaml"),
-        "schema_version: 2\nkind: overlay\nid: reference-skin-overlay\nversion: \"1.0.0\"\nextends: reference\nassets_manifest: assets/manifest.yaml\n",
+        ext_dir.join("pack.yaml"),
+        "schema_version: 3\nid: reference-extra-assets\ndependencies:\n  reference: github:example/reference\n",
     )
     .unwrap();
     fs::write(
-        overlay_dir.join("assets/icons/sniper.png"),
+        ext_dir.join("assets/icons/banner.png"),
         b"\x89PNG\r\n\x1a\n",
     )
     .unwrap();
     fs::write(
-        overlay_dir.join("assets/i18n/en.yaml"),
-        "units:\n  sniper:\n    name: Rail Sniper\n",
+        ext_dir.join("assets/i18n/en.yaml"),
+        "custom:\n  banner:\n    name: Arena Banner\n",
     )
     .unwrap();
     fs::write(
-        overlay_dir.join("assets/manifest.yaml"),
-        "schema_version: 1\ni18n:\n  en: i18n/en.yaml\nfiles:\n  units.sniper.portrait: icons/sniper.png\nvisuals:\n  units:\n    sniper:\n      skills:\n        main:\n          vfx:\n            preset: \"custom:skin/rail_beam\"\n            fallback: \"builtin:beam\"\n            params:\n              outer: \"#22d3ee\"\n              width: 2.4\n",
+        ext_dir.join("assets/manifest.yaml"),
+        "schema_version: 1\ni18n:\n  en: i18n/en.yaml\nfiles:\n  custom.banner: icons/banner.png\nvisuals:\n  custom:\n    banner:\n      preset: \"custom:banner\"\n",
     )
     .unwrap();
 
-    let overlaid_engine =
-        MechEngine::load_pack_with_overlays(ref_dir, &[&overlay_dir]).expect("load with overlay");
+    let combined_engine =
+        MechEngine::load_closure(&[ref_dir, ext_dir.as_path()]).expect("load closure");
     assert_eq!(
-        overlaid_engine.pack_info().fingerprint,
+        combined_engine.pack_info().fingerprint,
         base_engine.pack_info().fingerprint,
-        "pure asset overlay must not change rule fingerprint"
+        "pure asset extension must not change rule fingerprint"
     );
-    let overlaid_assets = overlaid_engine
+    let combined_assets = combined_engine
         .load_assets()
-        .expect("load overlaid assets")
-        .expect("overlaid assets present");
-    let portrait = &overlaid_assets.manifest.files["units.sniper.portrait"];
-    assert_eq!(portrait.pack_id, "reference-skin-overlay");
-    assert_eq!(portrait.path, "assets/icons/sniper.png");
+        .expect("load combined assets")
+        .expect("combined assets present");
+    let banner = &combined_assets.manifest.files["custom.banner"];
+    assert_eq!(banner.pack_id, "reference-extra-assets");
+    assert_eq!(banner.path, "assets/icons/banner.png");
     assert_eq!(
-        overlaid_engine
-            .read_asset_bytes("reference-skin-overlay", "assets/icons/sniper.png")
+        combined_engine
+            .read_asset_bytes("reference-extra-assets", "assets/icons/banner.png")
             .unwrap(),
         b"\x89PNG\r\n\x1a\n"
     );
     assert_eq!(
-        overlaid_assets.manifest.visuals["units"]["sniper"]["skills"]["main"]["vfx"]["preset"],
-        "custom:skin/rail_beam"
+        combined_assets.manifest.visuals["custom"]["banner"]["preset"],
+        "custom:banner"
     );
     assert_eq!(
-        overlaid_assets.i18n["en"]["units"]["sniper"]["name"],
-        "Rail Sniper"
+        combined_assets.i18n["en"]["custom"]["banner"]["name"],
+        "Arena Banner"
     );
     assert_eq!(
-        overlaid_assets.i18n["en"]["units"]["brawler"]["name"],
+        combined_assets.i18n["en"]["units"]["brawler"]["name"],
         "Brawler"
     );
     assert_eq!(
-        overlaid_assets.i18n["zh"]["units"]["sniper"]["name"],
+        combined_assets.i18n["zh"]["units"]["sniper"]["name"],
         "狙击手"
     );
 }
