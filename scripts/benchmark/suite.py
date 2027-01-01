@@ -177,7 +177,7 @@ def _pack_compat_build(pack_path: Path) -> str:
 
 
 def _inspect_profile(binary: str, profile_target: str) -> tuple[str, str]:
-    """Return `(pack_id, compat_build)` for any profile target (path, .json, .mpack, or store ref)."""
+    """Return `(pack_id, compat_build)` for any profile target (path, .json, .zip, or store ref)."""
     try:
         raw = subprocess.check_output(
             [binary, "pack", "profile", "show", profile_target],
@@ -360,7 +360,7 @@ if __name__ == "__main__":
         "--profile",
         type=str,
         default=None,
-        help="ModPack profile target: named profile, *.json file, pack dir, .mpack, or <id>[@<ver>] (defaults to MECHCORE_PROFILE or packs/mechabellum)",
+        help="ModPack profile target: named profile, *.json file, pack dir, .zip, or <id>[@<ver>] (defaults to MECHCORE_PROFILE or packs/mechabellum)",
     )
     parser.add_argument(
         "--suite",

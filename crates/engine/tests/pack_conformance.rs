@@ -5,11 +5,11 @@
 //! `ModPack` (plus optional overlays) supplied at runtime via environment
 //! variables:
 //!
-//! - `MECHCORE_CONFORMANCE_PACK`: path to a `ModPack` directory or `.mpack`
+//! - `MECHCORE_CONFORMANCE_PACK`: path to a `ModPack` directory or `.zip`
 //!   archive (relative paths resolve against the current working directory or
 //!   the workspace root).
 //! - `MECHCORE_CONFORMANCE_OVERLAYS`: optional platform path-list (`:` on Unix,
-//!   `;` on Windows) of ordered RFC 7396 overlay directories or `.mpack`
+//!   `;` on Windows) of ordered RFC 7396 overlay directories or `.zip`
 //!   archives.
 //!
 //! Zero commercial identifiers and zero compile-time pack feature gates belong
@@ -21,6 +21,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 
 use mechcore_engine::{ErrorKind, MechEngine, ModPack, Parallelism};
+
+use mechcore_modpack::split_zip_path;
 
 struct ConformanceTarget {
     _scratch: Option<tempfile::TempDir>,
@@ -36,11 +38,11 @@ fn workspace_root() -> PathBuf {
 }
 
 fn resolve_input_path(raw: PathBuf) -> PathBuf {
-    if raw.is_absolute() || raw.exists() {
+    if raw.is_absolute() || split_zip_path(&raw).0.exists() {
         return raw;
     }
     let from_root = workspace_root().join(&raw);
-    if from_root.exists() {
+    if split_zip_path(&from_root).0.exists() {
         return from_root;
     }
     raw
@@ -54,7 +56,7 @@ fn conformance_target() -> &'static ConformanceTarget {
         {
             let base = resolve_input_path(PathBuf::from(pack_raw));
             assert!(
-                base.exists(),
+                split_zip_path(&base).0.exists(),
                 "MECHCORE_CONFORMANCE_PACK does not exist: {}",
                 base.display()
             );
@@ -68,7 +70,7 @@ fn conformance_target() -> &'static ConformanceTarget {
                 .unwrap_or_default();
             for overlay in &overlays {
                 assert!(
-                    overlay.exists(),
+                    split_zip_path(overlay).0.exists(),
                     "MECHCORE_CONFORMANCE_OVERLAYS entry does not exist: {}",
                     overlay.display()
                 );
@@ -135,15 +137,13 @@ fn pack_loads_validates_and_fingerprints_deterministically() {
         "pack must declare at least one deployable unit"
     );
 
-    #[cfg(feature = "archive")]
     {
         let target = conformance_target();
         if target.overlays.is_empty() && target.base.is_dir() {
-            let tmp = tempfile::tempdir().expect("tempdir for mpack roundtrip");
-            let archive_path = tmp.path().join("conformance.mpack");
-            mechcore_modpack::bundle_pack_dir(&target.base, &archive_path, false)
-                .expect("bundle pack directory into .mpack");
-            let reloaded = ModPack::load(&archive_path).expect("reload bundled .mpack");
+            let tmp = tempfile::tempdir().expect("tempdir for zip roundtrip");
+            let archive_path = tmp.path().join("conformance.zip");
+            mechcore_modpack::testing::write_test_zip(&archive_path, &[("", &target.base)]);
+            let reloaded = ModPack::load(&archive_path).expect("reload ZIP fixture");
             assert_eq!(reloaded.fingerprint, pack.fingerprint);
             assert_eq!(reloaded.manifest.id, pack.manifest.id);
             assert_eq!(reloaded.manifest.version, pack.manifest.version);

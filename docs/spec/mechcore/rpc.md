@@ -28,10 +28,10 @@
 ## 命令行入口
 
 ```sh
-mechcore --profile <target> rpc [--parallel <N>]
+mechcore [--profile <target>] rpc [--parallel <N>]
 ```
 
-- `--profile <target>`（或环境变量 `MECHCORE_PROFILE`、或 `mechcore pack profile use` 激活的默认配置）：必填，指定服务端运行的 [ModPack](../modpack/pack.md) 配置（命名 profile、声明式 `.json`、数据包目录、`.mpack` 或已安装逻辑引用）。缺少配置返回 `usage` 错误并退出 `2`。
+- `--profile <target>` 可选。服务端按 [CLI 配置优先级](cli.md) 加载基础包和叠层，未配置时锁定 CLI 默认的 GitHub 输入，首次加载可能需要联网。
 - `--parallel <N>`：可选正整数，限制服务端并发执行 `convert`、`act`、`simulate` 与 `timeline` 计算请求的最大工作线程数；省略时默认为当前进程可用的逻辑 CPU 核心数（无法获取时为 `1`）。传入 `0`、负数、非整数或多余参数均返回 `usage` 错误并退出 `2`。
 - **标准流分工**：`stdin` 专用于接收 JSON-RPC 2.0 请求与通知，`stdout` 专用于写回 JSON-RPC 2.0 响应，诊断信息统一输出到 `stderr`。
 - **生命周期**：进程启动后持续读取并处理 `stdin`，当 `stdin` 收到 EOF 且所有已接收的非取消请求处理完毕并刷出响应后以退出码 `0` 正常结束。
@@ -128,7 +128,7 @@ mechcore --profile <target> rpc [--parallel <N>]
 
 ### `assets`（请求）
 
-无状态读取当前加载 [`ModPack`](../modpack/pack.md) 及其叠层的视觉资产清单（`manifest` + `i18n`）或单个已声明资产文件的原始字节（仅在独立 `mechcore rpc` 服务端开放，不向 `solve`/`arena` Bot 会话暴露）。服务端在主事件循环中即时响应，复用引擎内缓存的已校验资产包与 `.mpack` 归档索引。
+无状态读取当前加载 [`ModPack`](../modpack/pack.md) 及其叠层的视觉资产清单（`manifest` + `i18n`）或单个已声明资产文件的原始字节（仅在独立 `mechcore rpc` 服务端开放，不向 `solve`/`arena` Bot 会话暴露）。服务端在主事件循环中即时响应，复用引擎内缓存的已校验资产包与 `.zip` 归档索引。
 
 - **Params**（可选）：
   - **省略、`null` 或空对象 `{}`**：导出合并后的宿主可移植资产清单：

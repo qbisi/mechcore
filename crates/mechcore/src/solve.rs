@@ -57,7 +57,7 @@ pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
     let path = args.path("a match or state document")?;
     args.finish()?;
 
-    let resolved = profile.resolve_required("solve")?;
+    let resolved = profile.resolve_required()?;
     let (kind, bytes) = Kind::read(&path)?;
     kind.require("solve")?;
     if kind == Kind::State && requested_round.is_some() {

@@ -157,7 +157,7 @@ pub fn sandbox_pack() -> &'static ModPack {
 
 /// Materializes the neutral sandbox pack (including thin `assets/` manifest
 /// and `en`/`zh` i18n tables) as a canonical `ModPack` v2 directory tree under
-/// `dir` for tests exercising directory loaders, overlays, `.mpack` archives,
+/// `dir` for tests exercising directory loaders, overlays, `.zip` archives,
 /// assets, or CLI commands.
 ///
 /// # Errors

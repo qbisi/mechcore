@@ -43,7 +43,7 @@ use crate::kind::{Kind, KindExt};
 pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
     if arguments.flag("--worker")? {
         arguments.finish()?;
-        let engine = profile.load_required("verify")?;
+        let engine = profile.load_required()?;
         return worker(&engine);
     }
     if arguments.flag("--candidate")? {
@@ -61,7 +61,7 @@ pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
         };
         let path = arguments.path("one fight document")?;
         arguments.finish()?;
-        let engine = profile.load_required("verify")?;
+        let engine = profile.load_required()?;
         let report = candidate(&engine, &path, recordings)
             .unwrap_or_else(|error| Report::refused(&path, error.message));
         write_report(&report)?;
@@ -69,7 +69,7 @@ pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
     }
     let paths = inputs(&mut arguments)?;
     arguments.finish()?;
-    let engine = profile.load_required("verify")?;
+    let engine = profile.load_required()?;
     let mut valid = true;
     for path in paths {
         let report = check(&engine, &path);

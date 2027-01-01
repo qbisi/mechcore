@@ -8,6 +8,7 @@
 /// Returns `None` if the requested command path does not exist.
 #[allow(clippy::too_many_lines, reason = "static command help catalog")]
 pub(crate) fn render(program: &str, path: &[&str]) -> Option<String> {
+    let default_profile = crate::github::DEFAULT_PROFILE;
     let text = match path {
         [] => format!(
             "\
@@ -19,15 +20,15 @@ USAGE:
 
 GLOBAL OPTIONS:
   --profile <target>  ModPack profile: named profile in Pack Store, declarative
-                      *.json profile file, pack directory, .mpack archive, or
-                      installed <id>[@<version>] [env: MECHCORE_PROFILE]
+                      *.json profile file, pack directory, repo.zip[#packs/name], or
+                      github:owner/repo[/branch][#subdir] or installed <id>[@<version>] [env: MECHCORE_PROFILE]
   -h, --help          Print help (use `<command> --help` for details)
   -V, --version       Print version
 
 PACK MANAGEMENT (no --profile required):
-  pack       Manage local Pack Store, profiles, .mpack archives, and sources
+  pack       Manage local Pack Store, profiles, .zip archives, and sources
 
-DOCUMENTS & SIMULATION (--profile required):
+DOCUMENTS & SIMULATION:
   verify     Validate layout, fight, match, or mcfr documents against rules/sim
   convert    Project or simulate a document into another kind
   format     Rewrite a layout, fight, or match document into canonical YAML
@@ -37,7 +38,7 @@ RECORDING ANALYSIS (--profile optional for .mcfr):
   diff       Compare two layout, fight, or mcfr files (field-level for mcfr)
   query      Run SQL or built-in named queries against mcfr recording tables
 
-BOTS & HEADLESS MATCHES (--profile required):
+BOTS & HEADLESS MATCHES:
   rpc        Run stateless JSON-RPC 2.0 engine service over stdin/stdout
   solve      Ask a single bot process for one round's actions on a match/state
   arena      Run a full 1v1 match between two persistent bot processes
@@ -46,6 +47,8 @@ PROFILE PRECEDENCE:
   1. --profile <target>
   2. MECHCORE_PROFILE environment variable
   3. Active profile set via `{program} pack profile use <name>`
+  4. {default_profile} for commands requiring a pack
+     First use downloads a snapshot. Run `{program} pack update` to refresh it.
 
 ENVIRONMENT:
   MECHCORE_PROFILE       Default --profile target
@@ -65,7 +68,7 @@ See docs/spec/mechcore/cli.md for the full CLI specification."
         ),
         ["pack"] => format!(
             "\
-{program} pack — Manage local Pack Store, profiles, .mpack archives, and sources
+{program} pack — Manage local Pack Store, profiles, .zip archives, and sources
 
 USAGE:
   {program} pack <SUBCOMMAND> [ARGS...]
@@ -73,9 +76,9 @@ USAGE:
 SUBCOMMANDS:
   profile    Create, list, inspect, activate, or remove declarative pack profiles
   list       List installed packs (or --available from configured sources)
-  inspect    Validate and inspect a pack directory, .mpack, or installed ref
-  bundle     Deterministically bundle a pack directory into a .mpack archive
-  add        Install a pack from directory, .mpack, URL, or configured source
+  inspect    Validate and inspect a pack directory, .zip, or installed ref
+  add        Install a pack from directory, .zip, URL, or configured source
+  update     Refresh locked GitHub revisions for a profile or source
   remove     Remove an installed pack or overlay from the local Pack Store
   source     Manage static pack source registries (add, list, update, remove)
 
@@ -124,25 +127,15 @@ OPTIONS:
         ),
         ["pack", "inspect"] => format!(
             "\
-{program} pack inspect — Validate and inspect a pack directory, .mpack, or store ref
+{program} pack inspect — Validate and inspect a pack directory, .zip, or store ref
 
 USAGE:
   {program} pack inspect <path|id[@ver]> [--overlay] [--format <fmt>]
+  {program} pack inspect repo.zip#packs/name
+  {program} pack inspect github:owner/repo[/branch]#packs/name
 
 OPTIONS:
   --overlay          Resolve an installed logical ref in `overlays/` instead of `packs/`
-  --format <fmt>     Output format: json (default), yaml, text"
-        ),
-        ["pack", "bundle"] => format!(
-            "\
-{program} pack bundle — Deterministically bundle a pack directory into .mpack
-
-USAGE:
-  {program} pack bundle <dir> (-o | --output) <out.mpack> [--force] [--format <fmt>]
-
-OPTIONS:
-  -o, --output <p>   Destination .mpack file path (required)
-  --force            Overwrite an existing destination archive
   --format <fmt>     Output format: json (default), yaml, text"
         ),
         ["pack", "add"] => format!(
@@ -150,13 +143,23 @@ OPTIONS:
 {program} pack add — Install a pack or overlay into the local Pack Store
 
 USAGE:
-  {program} pack add <dir|.mpack|url|id[@ver]> [--source <name>] [--sha256 <hex>] [--force] [--format <fmt>]
+  {program} pack add <dir|repo.zip[#packs/name]|github:owner/repo[/branch][#subdir]|url[#packs/name]|id[@ver]> [--source <name>] [--sha256 <hex>] [--force] [--format <fmt>]
 
 OPTIONS:
   --source <name>    Select a specific configured source when installing by <id>[@<ver>]
   --sha256 <hex>     Verify archive SHA-256 digest before extracting
   --force            Replace an already-installed <id>@<version>
   --format <fmt>     Output format: json (default), yaml, text"
+        ),
+        ["pack", "update"] => format!(
+            "\
+{program} pack update — Refresh GitHub inputs in <pack_home>/packs.lock
+
+USAGE:
+  {program} pack update [profile|github:owner/repo[/branch][#subdir]] [--format <fmt>]
+
+With no target, update the effective profile (default {default_profile}).
+Only validated snapshots replace previous pins. Installed copies stay unchanged."
         ),
         ["pack", "remove"] => format!(
             "\
@@ -417,7 +420,6 @@ mod tests {
             &["pack", "profile"],
             &["pack", "list"],
             &["pack", "inspect"],
-            &["pack", "bundle"],
             &["pack", "add"],
             &["pack", "remove"],
             &["pack", "source"],

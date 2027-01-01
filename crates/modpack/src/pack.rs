@@ -15,10 +15,7 @@ use serde_json::Value;
 use crate::assets::LoadedAssets;
 use crate::behaviors::BehaviorSet;
 use crate::compiled::CompiledRules;
-#[cfg(feature = "archive-memory")]
-use crate::pack_archive::PackArchive;
-#[cfg(feature = "archive")]
-use crate::pack_archive::count_pack_dir_files;
+use crate::pack_archive::{PackArchive, count_pack_dir_files};
 use crate::pack_rules::{AliasesCatalog, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules};
 
 /// Current supported `pack.yaml` schema version.
@@ -122,7 +119,7 @@ impl PackManifest {
     }
 
     /// Reads and validates `<dir>/pack.yaml` (or top-level `pack.yaml` inside a
-    /// `.mpack` archive when the `archive-memory` feature is enabled).
+    /// `.zip` archive).
     ///
     /// # Errors
     ///
@@ -219,42 +216,49 @@ impl PackManifest {
     }
 }
 
-/// Unified read-only handle over a pack directory or `.mpack` archive.
+/// Unified read-only handle over a pack directory or `.zip` archive.
 pub(crate) enum PackSource {
     Dir(PathBuf),
-    #[cfg(feature = "archive-memory")]
     Archive(Box<PackArchive>),
 }
 
 impl PackSource {
-    #[cfg(feature = "archive-memory")]
-    pub(crate) fn from_mpack_bytes(
-        label: impl Into<PathBuf>,
-        bytes: Vec<u8>,
-    ) -> Result<Self, String> {
-        let archive = PackArchive::from_bytes(label.into(), bytes)?;
-        Ok(Self::Archive(Box::new(archive)))
+    pub(crate) fn zip_sources(
+        base: &crate::ZipSource,
+        overlays: &[crate::ZipSource],
+    ) -> Result<(Self, Vec<Self>), String> {
+        let open = |label: PathBuf, source: &crate::ZipSource| {
+            PackArchive::from_bytes(label, source).map(|archive| Self::Archive(Box::new(archive)))
+        };
+        let base = open("base.zip".into(), base)?;
+        let overlays = overlays
+            .iter()
+            .enumerate()
+            .map(|(idx, source)| open(format!("overlay-{idx}.zip").into(), source))
+            .collect::<Result<_, _>>()?;
+        Ok((base, overlays))
     }
 
     pub(crate) fn open(path: &Path) -> Result<Self, String> {
-        let canonical = fs::canonicalize(path)
-            .map_err(|error| format!("cannot resolve pack path {}: {error}", path.display()))?;
+        let (path, subdir) = crate::split_zip_path(path);
+        // Keep the .zip alias when a symlink points to an extensionless store
+        // object. Lazy asset loading reopens the source with its selector.
+        let canonical = if subdir.is_some() {
+            std::path::absolute(path)
+        } else {
+            fs::canonicalize(path)
+        }
+        .map_err(|error| format!("cannot resolve pack path {}: {error}", path.display()))?;
         if canonical.is_dir() {
+            if subdir.is_some() {
+                return Err(format!("ZIP selector requires a file: {}", path.display()));
+            }
             return Ok(Self::Dir(canonical));
         }
         if canonical.is_file() {
-            #[cfg(feature = "archive-memory")]
-            {
-                let archive = PackArchive::open(canonical)?;
-                return Ok(Self::Archive(Box::new(archive)));
-            }
-            #[cfg(not(feature = "archive-memory"))]
-            {
-                return Err(format!(
-                    "pack path {} is a file; enable the `archive-memory` or `archive` feature to load .mpack archives",
-                    canonical.display()
-                ));
-            }
+            return Ok(Self::Archive(Box::new(PackArchive::open(
+                canonical, subdir,
+            )?)));
         }
         Err(format!(
             "pack path {} is neither a directory nor a regular file",
@@ -265,7 +269,6 @@ impl PackSource {
     pub(crate) fn path(&self) -> &Path {
         match self {
             Self::Dir(path) => path,
-            #[cfg(feature = "archive-memory")]
             Self::Archive(archive) => archive.path(),
         }
     }
@@ -277,7 +280,6 @@ impl PackSource {
                 fs::read_to_string(&full)
                     .map_err(|error| format!("cannot read {}: {error}", full.display()))
             }
-            #[cfg(feature = "archive-memory")]
             Self::Archive(archive) => archive.read_text(rel_path),
         }
     }
@@ -285,7 +287,6 @@ impl PackSource {
     pub(crate) fn has_file(&self, rel_path: &Path) -> bool {
         match self {
             Self::Dir(root) => root.join(rel_path).is_file(),
-            #[cfg(feature = "archive-memory")]
             Self::Archive(archive) => archive.has_file(rel_path),
         }
     }
@@ -293,7 +294,6 @@ impl PackSource {
     pub(crate) fn has_dir(&self, rel_path: &Path) -> bool {
         match self {
             Self::Dir(root) => root.join(rel_path).is_dir(),
-            #[cfg(feature = "archive-memory")]
             Self::Archive(archive) => archive.has_dir(rel_path),
         }
     }
@@ -325,7 +325,6 @@ impl PackSource {
                 files.sort();
                 Ok(files)
             }
-            #[cfg(feature = "archive-memory")]
             Self::Archive(archive) => archive.list_files(rel_dir, extension),
         }
     }
@@ -353,12 +352,10 @@ impl PackSource {
                 dirs.sort();
                 Ok(dirs)
             }
-            #[cfg(feature = "archive-memory")]
             Self::Archive(archive) => archive.list_subdirs(rel_dir),
         }
     }
 
-    #[cfg(feature = "archive")]
     pub(crate) fn file_count(&self) -> Result<usize, String> {
         match self {
             Self::Dir(root) => count_pack_dir_files(root),
@@ -373,11 +370,10 @@ struct PackSourceDirs {
     overlay_dirs: Vec<PathBuf>,
 }
 
-#[cfg(feature = "archive-memory")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct PackSourceBytes {
-    base: Vec<u8>,
-    overlays: Vec<Vec<u8>>,
+    base: crate::ZipSource,
+    overlays: Vec<crate::ZipSource>,
 }
 
 /// A loaded, merged, and schema-validated runtime `ModPack` v2.
@@ -392,7 +388,6 @@ pub struct ModPack {
     pub fingerprint: String,
     compiled: Arc<CompiledRules>,
     source_dirs: Option<PackSourceDirs>,
-    #[cfg(feature = "archive-memory")]
     source_bytes: Option<PackSourceBytes>,
 }
 
@@ -406,21 +401,12 @@ impl PartialEq for ModPack {
             && self.behaviors == other.behaviors
             && self.fingerprint == other.fingerprint
             && self.source_dirs == other.source_dirs
-            && {
-                #[cfg(feature = "archive-memory")]
-                {
-                    self.source_bytes == other.source_bytes
-                }
-                #[cfg(not(feature = "archive-memory"))]
-                {
-                    true
-                }
-            }
+            && self.source_bytes == other.source_bytes
     }
 }
 
 impl ModPack {
-    /// Loads a base `ModPack` from a directory or `.mpack` archive (with no
+    /// Loads a base `ModPack` from a directory or `.zip` archive (with no
     /// overlays).
     ///
     /// # Errors
@@ -431,8 +417,8 @@ impl ModPack {
         Self::load_with_overlays(path, &[] as &[&Path])
     }
 
-    /// Loads a base `ModPack` (directory or `.mpack` archive) and applies
-    /// `overlay_dirs` (directories or `.mpack` archives) in order via RFC 7396
+    /// Loads a base `ModPack` (directory or `.zip` archive) and applies
+    /// `overlay_dirs` (directories or `.zip` archives) in order via RFC 7396
     /// JSON Merge Patch before strict [`PackRules`] validation.
     ///
     /// # Errors
@@ -460,29 +446,22 @@ impl ModPack {
         Ok(pack)
     }
 
-    /// Loads a base `.mpack` archive and ordered overlay `.mpack` archives
+    /// Loads a base `.zip` archive and ordered overlay `.zip` archives
     /// purely from in-memory byte slices with zero filesystem access.
     ///
     /// # Errors
     ///
     /// Returns an error if any archive, manifest, rules file, or behavior
     /// specification fails validation.
-    #[cfg(feature = "archive-memory")]
-    pub fn load_mpack_bytes(base_bytes: &[u8], overlay_bytes: &[&[u8]]) -> Result<Self, String> {
-        let base_owned = base_bytes.to_vec();
-        let overlays_owned: Vec<Vec<u8>> = overlay_bytes.iter().map(|b| (*b).to_vec()).collect();
-        let base_source = PackSource::from_mpack_bytes("base.mpack", base_owned.clone())?;
-        let mut overlay_sources = Vec::with_capacity(overlays_owned.len());
-        for (idx, bytes) in overlays_owned.iter().enumerate() {
-            overlay_sources.push(PackSource::from_mpack_bytes(
-                format!("overlay-{idx}.mpack"),
-                bytes.clone(),
-            )?);
-        }
+    pub fn load_zip_bytes(
+        base: &crate::ZipSource,
+        overlays: &[crate::ZipSource],
+    ) -> Result<Self, String> {
+        let (base_source, overlay_sources) = PackSource::zip_sources(base, overlays)?;
         let mut pack = Self::load_from_sources(base_source, overlay_sources)?;
         pack.source_bytes = Some(PackSourceBytes {
-            base: base_owned,
-            overlays: overlays_owned,
+            base: base.clone(),
+            overlays: overlays.to_vec(),
         });
         Ok(pack)
     }
@@ -671,7 +650,7 @@ impl ModPack {
         Self::finalize(manifest, Vec::new(), rules, native_ids, aliases)
     }
 
-    /// Single shared compilation path across directory, overlay, `.mpack`
+    /// Single shared compilation path across directory, overlay, `.zip`
     /// archive, `rules_file`, and in-memory JSON construction.
     fn finalize(
         manifest: PackManifest,
@@ -705,7 +684,6 @@ impl ModPack {
             fingerprint,
             compiled,
             source_dirs: None,
-            #[cfg(feature = "archive-memory")]
             source_bytes: None,
         })
     }
@@ -793,10 +771,8 @@ impl ModPack {
         if let Some(sources) = &self.source_dirs {
             return LoadedAssets::load_with_overlays(&sources.base_dir, &sources.overlay_dirs);
         }
-        #[cfg(feature = "archive-memory")]
         if let Some(bytes) = &self.source_bytes {
-            let overlay_slices: Vec<&[u8]> = bytes.overlays.iter().map(Vec::as_slice).collect();
-            return LoadedAssets::load_mpack_bytes(&bytes.base, &overlay_slices);
+            return LoadedAssets::load_zip_bytes(&bytes.base, &bytes.overlays);
         }
         Err(
             "cannot load disk assets for an in-memory ModPack; use LoadedAssets::from_json"

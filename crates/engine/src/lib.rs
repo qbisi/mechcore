@@ -26,9 +26,8 @@ pub mod state;
 pub mod timeline;
 
 pub use document::{DocumentKind, identify, read_file};
+pub use engine::inspect_pack;
 pub use engine::{MechEngine, PackInfo};
-#[cfg(feature = "archive")]
-pub use engine::{bundle_pack_dir, inspect_pack};
 pub use error::{Error, ErrorKind, Result};
 pub use mechcore_document::{
     Fight, Layout,

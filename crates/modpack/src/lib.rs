@@ -14,7 +14,6 @@ pub mod maps;
 #[cfg(test)]
 mod maps_templates_tests;
 pub(crate) mod pack;
-#[cfg(feature = "archive-memory")]
 pub(crate) mod pack_archive;
 pub mod pack_profile;
 pub mod pack_rules;
@@ -63,13 +62,11 @@ pub use compiled::{
     TowerCardChoiceEntry, UnitCatalogEntry, UnitTimelineProfile,
 };
 pub use pack::{ModPack, PackKind, PackManifest, compute_fingerprint};
-#[cfg(feature = "archive")]
-pub use pack_archive::{
-    BundleReport, PackInspection, bundle_pack_dir, bundle_pack_dir_with, extract_archive_to_dir,
-    inspect_pack, inspect_pack_with, sha256_bytes, sha256_file,
-};
-#[cfg(feature = "archive-memory")]
 pub use pack_archive::{MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_UNCOMPRESSED_BYTES, MAX_JSON_ENTRY_BYTES};
+pub use pack_archive::{
+    PackInspection, ZipSource, extract_archive_to_dir, inspect_pack, inspect_pack_with,
+    split_zip_path,
+};
 pub use pack_profile::{
     PROFILE_SCHEMA_VERSION, PackProfile, ProfileError, ProfileErrorKind, ProfileOrigin,
     RemovedProfile, ResolvedProfile, StoredProfile,
