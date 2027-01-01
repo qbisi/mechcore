@@ -915,6 +915,7 @@ fn migrate_round_segment(
         offers: offers.as_ref(),
         finished: actions_finished,
         conceded,
+        map_id: header.map_id,
         normalize: normalize_actions,
     });
 
@@ -958,6 +959,7 @@ struct RoundActionCtx<'a> {
     offers: Option<&'a Offers>,
     finished: bool,
     conceded: bool,
+    map_id: i32,
     normalize: bool,
 }
 
@@ -1023,7 +1025,7 @@ fn validate_and_top_up_side(
     if ctx.normalize {
         *side_actions = normalize::normalize_turn_side(
             mode,
-            map,
+            Some(ctx.map_id),
             round,
             opened,
             side_actions,
@@ -2171,6 +2173,16 @@ red: {reactor_core: 1500}
         assert_eq!(migrated.game.turns.len(), 1);
         assert_eq!(migrated.game.turns[0].round, 1);
         assert_eq!(migrated.game.turns[0].state.blue.supply, 100);
+        assert!(matches!(
+            migrated.game.turns[0].actions.blue.as_slice(),
+            [
+                Action::BuyUnit {
+                    position: Some(mechcore_document::Position { x: -65, y: -120 }),
+                    ..
+                },
+                Action::UseEquipment { index: 0, .. }
+            ]
+        ));
 
         assert_eq!(report.source_build.as_deref(), Some(OLD_BUILD));
         assert_eq!(report.target_build, mode.rules.build_or_empty());

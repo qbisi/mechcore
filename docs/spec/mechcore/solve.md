@@ -198,7 +198,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 | 字段 | 要求 | 说明 |
 | --- | --- | --- |
 | `state` | 必填 | 待求解回合的**独立开局态** JSON 对象（遵循 [state.md](../document/state.md#独立状态的-mdp-完备性)），包含根级规则头（`build`、`reinforce`、`max_round`、`map_id`、`seed`）与双边 `tech_loadout`，不包含仅用于溯源展示的 `source`、`name`、`elo_score`。`round: 0` 时包含双方 `reactor_core`、可选玩家 `seed`、`offers` 与 `constructions`。 |
-| `history` | 可选 | 当输入来自 `match` 文档（含 `arena`）且存在早于当前回合的已完成回合时提供；按 `round` 升序排列，每项为 `{"round", "state", "actions"}`，其中 `state` 为该回合的段内开局态（省略已在 `problem.state` 中声明的公共规则头与 `tech_loadout`），`actions` 为该回合双方已结算的规范净决策（`{"blue": [...], "red": [...]}`）。当输入为独立 `state` 文档或尚无前序回合时省略。 |
+| `history` | 可选 | 当输入来自 `match` 文档（含 `arena`）且存在早于当前回合的已完成回合时提供；按 `round` 升序排列，每项为 `{"round", "state", "actions"}`，其中 `state` 为该回合的段内开局态（省略已在 `problem.state` 中声明的公共规则头与 `tech_loadout`），`actions` 为该回合双方已结算的决策，保留执行顺序，仅做[连续同区移动消冗](../document/action.md#2-连续同区移动消冗)（`{"blue": [...], "red": [...]}`）。当输入为独立 `state` 文档或尚无前序回合时省略。 |
 | `ref` | 可选 | 指向宿主内存中已预解析不可变局面的只读句柄，仅在本次 `solve` 请求完成或超时前有效。在本次 `solve` 期间反向调用 `act` 或 `simulate` 时，传入 `{"ref": problem.ref}` 与内联传入 `{"state": problem.state}` 语义严格等价。 |
 
 **完整展开格式约束**：
@@ -306,5 +306,5 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 
 ## 待决问题
 
-1. **带限制与动作前缀的部署中间态 `problem` 定义**：当需要从已执行部分本回合决策的部署中间态 $s_1$ 继续求解时，如何定义 `problem` 中的既有动作前缀、约束条件（如禁止撤回或锁定已定编队）与期望返回语义（增量动作序列抑或全回合序列），以及任意中间态 $s_1$ 到终态 $s_2$ 的净决策规范化如何与 [action.md#2-标准-12-阶段规范化](../document/action.md#2-标准-12-阶段规范化) 衔接。
+1. **带限制与动作前缀的部署中间态 `problem` 定义**：当需要从已执行部分本回合决策的部署中间态 $s_1$ 继续求解时，如何定义 `problem` 中的既有动作前缀、约束条件（如禁止撤回或锁定已定编队）与期望返回语义（增量动作序列抑或全回合序列），以及[连续同区移动消冗](../document/action.md#2-连续同区移动消冗)能否跨越既有动作前缀的边界。
 2. **随机流信息隐藏边界**：`problem.state` 完整携带 `seed`、`random_state` 与展开态 `mode_state.reinforce.pool`，与独立 `state` 的 MDP 完备性一致；在严格隐藏未来抽牌随机源的竞技场景下，是否提供裁剪随机流状态字的受限视图模式尚未决定。

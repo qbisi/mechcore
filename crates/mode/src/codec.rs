@@ -1014,10 +1014,9 @@ fn history_round_entry(
         mode.scope(|| round_side_to_json(&turn.state.red, None, red_opts))?,
     );
     let offers = turn.state.reinforce_offers.as_ref();
-    let map = mode.resolve_1v1_map(Some(game.map_id))?;
     let blue_actions = normalize::normalize_turn_side(
         mode,
-        &map,
+        Some(game.map_id),
         turn.round,
         &turn.state.blue,
         &turn.actions.blue,
@@ -1026,7 +1025,7 @@ fn history_round_entry(
     )?;
     let red_actions = normalize::normalize_turn_side(
         mode,
-        &map,
+        Some(game.map_id),
         turn.round,
         &turn.state.red,
         &turn.actions.red,
