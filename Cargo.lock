@@ -1272,6 +1272,7 @@ dependencies = [
  "libc",
  "mechcore-document",
  "mechcore-engine",
+ "mechcore-frame",
  "mechcore-mcfr",
  "mechcore-mode",
  "mechcore-modpack",
@@ -1306,7 +1307,6 @@ dependencies = [
  "blake3",
  "mechcore-document",
  "mechcore-frame",
- "mechcore-mcfr",
  "mechcore-mode",
  "mechcore-modpack",
  "mechcore-simulation",
@@ -1320,8 +1320,10 @@ dependencies = [
 name = "mechcore-frame"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "schemars",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1331,7 +1333,6 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",
- "blake3",
  "bytes",
  "mechcore-document",
  "mechcore-frame",

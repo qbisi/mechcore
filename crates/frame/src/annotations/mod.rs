@@ -135,6 +135,12 @@ pub struct PreemptionAnnotation {
 /// Collection of authoritative simulation annotations emitted for one logical tick.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TickAnnotations {
+    /// Final combat frame, including a forced time limit. Early observer stops do not count.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub terminal: bool,
+    /// Sentry missile launches, including projectiles removed on their launch tick.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missile_launches: Vec<crate::MissileIdentity>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unit_skills: Vec<UnitSkillBinding>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -153,7 +159,9 @@ impl TickAnnotations {
     /// Returns `true` when no annotations were recorded on this tick.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.unit_skills.is_empty()
+        !self.terminal
+            && self.missile_launches.is_empty()
+            && self.unit_skills.is_empty()
             && self.locomotion.is_empty()
             && self.behavior_states.is_empty()
             && self.sweeps.is_empty()
@@ -163,6 +171,8 @@ impl TickAnnotations {
 
     /// Clears all annotation vectors while retaining allocated capacity.
     pub fn clear(&mut self) {
+        self.terminal = false;
+        self.missile_launches.clear();
         self.unit_skills.clear();
         self.locomotion.clear();
         self.behavior_states.clear();
@@ -406,6 +416,12 @@ mod tests {
 
     fn sample_annotations() -> TickAnnotations {
         TickAnnotations {
+            terminal: true,
+            missile_launches: vec![crate::MissileIdentity {
+                projectile_id: 3,
+                team_id: 0,
+                contraption_index: 1,
+            }],
             unit_skills: vec![UnitSkillBinding {
                 unit_id: 10,
                 slots: Vec::new(),

@@ -79,16 +79,6 @@ impl Error {
         }
     }
 
-    /// Maps an MCFR recording or outcome extraction error onto [`ErrorKind`].
-    #[must_use]
-    pub fn from_mcfr(error: &mechcore_mcfr::Error) -> Self {
-        match error {
-            mechcore_mcfr::Error::Invalid(message) => Self::refused(message.clone()),
-            mechcore_mcfr::Error::Cancelled(message) => Self::cancelled(message.clone()),
-            _ => Self::failed(error.to_string()),
-        }
-    }
-
     #[must_use]
     pub const fn kind(&self) -> ErrorKind {
         self.kind
@@ -134,12 +124,6 @@ impl Error {
             sites: Vec::new(),
             details: None,
         }
-    }
-}
-
-impl From<mechcore_mcfr::Error> for Error {
-    fn from(error: mechcore_mcfr::Error) -> Self {
-        Self::from_mcfr(&error)
     }
 }
 

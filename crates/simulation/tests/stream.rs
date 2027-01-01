@@ -586,7 +586,10 @@ sides:
         &catalog,
         &layout,
         &options,
-        IgnoreAnnotations(DigestSink::new()),
+        AnnotatedTeeSink::new(
+            IgnoreAnnotations(DigestSink::new()),
+            CollectAnnotationsSink::new(),
+        ),
     )
     .unwrap();
     let ann_pipe = simulate_annotated_into_pipelined(
@@ -604,11 +607,19 @@ sides:
     // canonical TickFrame stream, Identities, Settlement, or step count.
     let expected_digest = plain_inline.output.unwrap();
     assert_eq!(plain_pipe.output.unwrap(), expected_digest);
-    assert_eq!(ann_inline.output.unwrap(), expected_digest);
+    let (inline_digest, inline_annotations) = ann_inline.output.unwrap();
+    assert_eq!(inline_digest, expected_digest);
     let (ann_pipe_digest, annotations) = ann_pipe.output.unwrap();
     assert_eq!(ann_pipe_digest, expected_digest);
     assert_eq!(plain_inline.steps, ann_pipe.steps);
 
+    assert_eq!(inline_annotations, annotations);
+    let terminal_ticks: Vec<_> = annotations
+        .iter()
+        .filter(|(_, ann)| ann.terminal)
+        .map(|(tick, _)| u64::from(*tick))
+        .collect();
+    assert_eq!(terminal_ticks, [ann_pipe.steps]);
     assert_all_annotations_present(&annotations);
 }
 

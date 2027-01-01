@@ -218,11 +218,15 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let projectile_id = self.ids.objects.allocate_object(ObjectKind::Projectile)?.id;
-        self.manifest.missiles.push(MissileIdentity {
+        let launch = MissileIdentity {
             contraption_index: missile.contraption_index,
             projectile_id,
             team_id: team,
-        });
+        };
+        if let Some(annotations) = &mut self.tick_annotations {
+            annotations.missile_launches.push(launch);
+        }
+        self.manifest.missiles.push(launch);
         let (target_x_q32, target_y, target_z_q32, target_radius, target_domain) = match target {
             FightActorRef::Unit(uid) => {
                 let actor = &self.actors[&uid];

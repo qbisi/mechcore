@@ -15,16 +15,12 @@ use mechcore_document::{
     migrate::MigrationReport,
     standalone::StandaloneState,
 };
-#[cfg(feature = "archive")]
-use mechcore_mcfr::McfrReader;
-use mechcore_mcfr::{MemoryRecording, Recording, SettlementEvidence};
+use mechcore_frame::SettlementEvidence;
 use mechcore_modpack::{AssetsManifest, CompiledRules, LoadedAssets, ModPack, ResolvedProfile};
 use mechcore_simulation::SimulationCatalog;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[cfg(feature = "archive")]
-use crate::simulate::SimulationComparison;
 use crate::timeline::{self, ComputedRound, PreparedSession, RoundSpec};
 use crate::{
     document::DocumentKind,
@@ -37,8 +33,8 @@ use crate::{
     },
     outcome,
     simulate::{
-        self, ObservationOutput, ObservationPlan, Parallelism, Record, SimulationOptions,
-        SimulationResult,
+        self, ObservationOutput, ObservationPlan, Parallelism, SimulationOptions,
+        StreamSimulationResult,
     },
     state::{AdvanceOptions, MatchGame, MatchOptions, StateContext, StatelessAdvance},
 };
@@ -715,33 +711,111 @@ impl MechEngine {
 
     // ---- Simulation & outcomes ----
 
-    /// Simulates `layout` against this pack's simulation catalog.
+    /// Streams canonical frames into a caller-owned sink.
     ///
     /// # Errors
+    /// Propagates cancellation, simulation and sink errors.
+    pub fn simulate_into<S: mechcore_frame::FrameSink + Send>(
+        &self,
+        layout: &Layout,
+        options: &SimulationOptions<'_>,
+        sink: S,
+    ) -> Result<StreamSimulationResult<S::Output>> {
+        mechcore_simulation::simulate_into_pipelined(&self.simulation, layout, options, sink)
+            .map_err(|error| Error::from_simulation(&error))
+    }
+
+    /// Streams annotated frames into a caller-owned sink.
     ///
-    /// Maps cancellation, build mismatch, layout invalidity, and simulator refusals.
+    /// # Errors
+    /// Propagates cancellation, simulation and sink errors.
+    pub fn simulate_annotated_into<S: mechcore_frame::AnnotatedFrameSink + Send>(
+        &self,
+        layout: &Layout,
+        options: &SimulationOptions<'_>,
+        sink: S,
+    ) -> Result<StreamSimulationResult<S::Output>> {
+        mechcore_simulation::simulate_annotated_into_pipelined(
+            &self.simulation,
+            layout,
+            options,
+            sink,
+        )
+        .map_err(|error| Error::from_simulation(&error))
+    }
+
+    /// Collects trajectory hashes and settlement evidence alongside the run summary.
+    /// Use this when a host needs duration or surviving units as well as the outcome.
+    /// Set `expanded` to collect entity statistics.
+    ///
+    /// # Errors
+    /// Propagates simulation, cancellation and stream validation errors.
+    pub fn simulate_settlement(
+        &self,
+        layout: &Layout,
+        options: &SimulationOptions<'_>,
+        expanded: bool,
+    ) -> Result<StreamSimulationResult<(mechcore_frame::Hashes, SettlementEvidence)>> {
+        self.simulate_annotated_into(layout, options, simulate::FightSink::new(expanded))
+    }
+
+    /// Computes a fight including its trajectory without retaining the tick history.
+    ///
+    /// # Errors
+    /// Propagates simulation, cancellation and settlement errors.
     pub fn simulate_fight(
         &self,
         layout: &Layout,
-        record: Record<'_>,
         options: &SimulationOptions<'_>,
-    ) -> Result<SimulationResult> {
-        simulate::simulate_with(&self.simulation, layout, record, options)
+        expanded: bool,
+    ) -> Result<Fight> {
+        let run = self.simulate_settlement(layout, options, expanded)?;
+        let (hashes, facts) = run
+            .output
+            .ok_or_else(|| Error::failed("fight did not settle"))?;
+        let mut layout = layout.clone().normalized();
+        layout.seed = Some(run.seed);
+        layout
+            .map
+            .get_or_insert_with(|| self.rules().default_physical_map().to_owned());
+        let trajectory = mechcore_document::fight::Trajectory {
+            ticks: u32::try_from(run.steps)
+                .map_err(|_| Error::failed("simulation tick count exceeds u32"))?,
+            hash: mechcore_document::FightHash {
+                profile: mechcore_frame::HASH_PROFILE.to_owned(),
+                result: hashes.result_hash,
+            },
+        };
+        self.project_fight(
+            layout,
+            facts,
+            trajectory,
+            mechcore_document::Source::Simulator,
+            expanded,
+        )
     }
 
-    /// Simulates `layout` to completion in memory and returns its [`MemoryRecording`].
+    /// Projects settled evidence with its original trajectory and producer.
     ///
     /// # Errors
-    ///
-    /// Propagates cancellation, simulator refusals, or internal errors.
-    pub fn simulate_recording(
+    /// Returns an error for incompatible builds or unresolved settlement.
+    pub fn project_fight(
         &self,
-        layout: &Layout,
-        seed: Option<i32>,
-        parallelism: Parallelism,
-        cancel: &AtomicBool,
-    ) -> Result<(SimulationResult, MemoryRecording)> {
-        simulate::simulate_recording_with(&self.simulation, layout, seed, parallelism, cancel)
+        layout: Layout,
+        facts: SettlementEvidence,
+        trajectory: mechcore_document::fight::Trajectory,
+        source: mechcore_document::Source,
+        expanded: bool,
+    ) -> Result<Fight> {
+        outcome::project(
+            self.rules(),
+            layout,
+            facts,
+            trajectory.ticks,
+            source,
+            Some(trajectory.hash),
+            expanded,
+        )
     }
 
     /// Runs an [`ObservationPlan`] against `layout` using this pack's catalog.
@@ -774,69 +848,6 @@ impl MechEngine {
     /// Propagates cancellation, simulator refusals, and settlement errors.
     pub fn fight_outcome(&self, layout: Layout, cancel: &AtomicBool) -> Result<Fight> {
         simulate::fight_outcome_with(&self.simulation, layout, cancel)
-    }
-
-    /// Simulates the layout embedded in `recording` and compares ticks directly.
-    ///
-    /// # Errors
-    ///
-    /// Propagates cancellation, build mismatches, and simulator refusals.
-    #[cfg(feature = "archive")]
-    pub fn compare_recording(
-        &self,
-        recording: &McfrReader,
-        cancel: &AtomicBool,
-    ) -> Result<SimulationComparison> {
-        simulate::compare_recording_with(&self.simulation, recording, cancel)
-    }
-
-    /// Opens an MCFR recording on disk validated against this pack's catalog.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::error::ErrorKind::Refused`] if the recording is invalid or
-    /// targets a different build.
-    #[cfg(feature = "archive")]
-    pub fn open_recording(&self, path: &Path) -> Result<McfrReader> {
-        outcome::open_with(self.rules(), path)
-    }
-
-    /// Extracts a compact [`Fight`] from an MCFR recording on disk.
-    ///
-    /// # Errors
-    ///
-    /// Propagates recording open or settlement extraction errors.
-    #[cfg(feature = "archive")]
-    pub fn recording_fight(&self, path: &Path) -> Result<Fight> {
-        outcome::fight_with(self.rules(), path)
-    }
-
-    /// Extracts an expanded [`Fight`] from an MCFR recording on disk.
-    ///
-    /// # Errors
-    ///
-    /// Propagates recording open or settlement extraction errors.
-    #[cfg(feature = "archive")]
-    pub fn recording_fight_expanded(&self, path: &Path) -> Result<Fight> {
-        outcome::fight_expanded_with(self.rules(), path)
-    }
-
-    /// Reads settlement facts from any in-memory or on-disk [`Recording`].
-    ///
-    /// # Errors
-    ///
-    /// Propagates reading or build mismatch errors.
-    pub fn read_outcome(&self, reader: &dyn Recording) -> Result<outcome::Reading> {
-        outcome::read_with(self.rules(), reader)
-    }
-
-    /// Reads expanded settlement facts from any [`Recording`].
-    ///
-    /// # Errors
-    ///
-    /// Propagates reading or build mismatch errors.
-    pub fn read_outcome_expanded(&self, reader: &dyn Recording) -> Result<outcome::Reading> {
-        outcome::read_expanded_with(self.rules(), reader)
     }
 
     /// Builds a compact [`Fight`] from simulator settlement evidence.

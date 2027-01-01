@@ -203,8 +203,7 @@ fn play_match_yaml(
             },
             StandaloneBody::Round(state) => on_round(round, state),
         };
-        game.advance_round(answers, false, &cancel)
-            .expect("advance_round");
+        game.advance_round(answers, &cancel).expect("advance_round");
     }
     game.canonical_yaml().expect("canonical_yaml")
 }

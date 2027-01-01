@@ -2,6 +2,7 @@
 //! using the in-memory `mechcore-modpack/test-support` sandbox pack, no
 //! Mechabellum data required).
 
+mod support;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
@@ -67,11 +68,7 @@ fn reference_pack_catalog_and_document_recognition_work() {
     );
 }
 
-#[test]
-fn reference_pack_layout_simulation_and_timeline_roundtrip() {
-    let engine = reference_engine();
-    let cancel = AtomicBool::new(false);
-    let layout_yaml = br"
+const DUEL: &[u8] = br"
 kind: layout
 seed: 42
 round: 1
@@ -88,26 +85,56 @@ sides:
     units:
     - {name: trooper, index: 0, position: {x: 5, y: -50}}
 ";
-    let layout = engine.parse_layout(layout_yaml).unwrap();
 
-    let (result, recording) = engine
-        .simulate_recording(&layout, None, Parallelism::Serial, &cancel)
+#[test]
+fn streamed_settlement_preserves_run_summary_and_fight_projection() {
+    let engine = reference_engine();
+    let cancel = AtomicBool::new(false);
+    let layout = engine.parse_layout(DUEL).unwrap();
+
+    let result = engine
+        .simulate_settlement(
+            &layout,
+            &mechcore_engine::SimulationOptions::default(),
+            true,
+        )
         .unwrap();
+    assert!(result.simulated_duration_milliseconds > 0);
+    assert!(result.teams.iter().any(|team| team.alive));
     assert_eq!(result.game_build, "1.0.0");
     assert!(result.steps > 1);
     assert!(result.winner.is_some());
 
     let read_fight = engine
-        .read_outcome(&recording)
-        .expect("read outcome from reference recording")
-        .fight()
-        .expect("extract fight from reading");
+        .simulate_fight(
+            &layout,
+            &mechcore_engine::SimulationOptions::default(),
+            false,
+        )
+        .unwrap();
+    let (hashes, evidence) = result.output.unwrap();
+    let trajectory = read_fight.trajectory.as_ref().unwrap();
+    assert_eq!(hashes.result_hash, trajectory.hash.result);
+    let expanded = engine
+        .observed_outcome_expanded(layout.clone(), evidence, trajectory.ticks)
+        .unwrap();
+    assert!(expanded.outcome.is_expanded());
+    assert_eq!(
+        expanded.outcome.blue.core_damage,
+        read_fight.outcome.blue.core_damage
+    );
     assert!(read_fight.outcome.blue.core_damage > 0 || read_fight.outcome.red.core_damage > 0);
     let direct_fight = engine
         .fight_outcome(layout.clone(), &cancel)
         .expect("fight_outcome on reference layout");
     assert_eq!(direct_fight.outcome, read_fight.outcome);
+}
 
+#[test]
+fn reference_pack_layout_timeline_roundtrip() {
+    let engine = reference_engine();
+    let cancel = AtomicBool::new(false);
+    let layout = engine.parse_layout(DUEL).unwrap();
     let computed_layout = engine
         .timeline_from_layout(&layout, None, Parallelism::Serial, &cancel)
         .unwrap();
@@ -155,7 +182,7 @@ sides:
         .prepare_session(
             DocumentKind::Layout,
             Path::new("reference.yaml"),
-            layout_yaml,
+            DUEL,
             None,
             None,
         )
@@ -167,10 +194,7 @@ sides:
 
 #[test]
 fn streaming_timeline_builder_inline_pipelined_and_identity_delta_match_byte_for_byte() {
-    use mechcore_frame::{
-        AnnotatedFrameSink, AnnotatedTick, FrameHeader, IdentityDelta, TickAnnotations, TickFrame,
-    };
-    use mechcore_mcfr::Recording;
+    use mechcore_frame::{AnnotatedFrameSink, AnnotatedTick, IdentityDelta, TickAnnotations};
 
     let engine = reference_engine();
     let cancel = AtomicBool::new(false);
@@ -223,18 +247,18 @@ sides:
 
     // 3. Eager on_identity_delta(0, ...) with empty annotations produces valid identical structure
     //    compared against feeding the same frames without deltas.
-    let (_, recording) = engine
-        .simulate_recording(&layout, None, Parallelism::Serial, &cancel)
+    let (header, frames, identities, settlement) = engine
+        .simulate_into(
+            &layout,
+            &mechcore_engine::SimulationOptions::default().with_cancel(&cancel),
+            support::Capture::default(),
+        )
+        .unwrap()
+        .output
         .unwrap();
-    let header = FrameHeader {
-        producer: recording.producer(),
-        game_build: recording.game_build().to_owned(),
-        pack_fingerprint: None,
-        context: recording.context().unwrap(),
-    };
-    let ids = recording.identities();
+    let ids = &identities;
     let feed = |with_delta: bool| -> String {
-        let mut builder = TimelineBuilder::new(engine.rules(), recording.layout().clone());
+        let mut builder = TimelineBuilder::new(engine.rules(), layout.clone());
         builder.on_start(&header).unwrap();
         if with_delta {
             builder
@@ -253,33 +277,25 @@ sides:
                 .unwrap();
         }
         let empty = TickAnnotations::default();
-        for tick in 0..=recording.terminal_tick() {
-            let frame = TickFrame {
-                tick,
-                state: recording.state(tick).unwrap().into_owned(),
-                events: recording.events(tick).unwrap().into_owned(),
-            };
+        for frame in &frames {
             assert!(
                 builder
                     .on_tick(AnnotatedTick {
-                        frame: &frame,
+                        frame,
                         annotations: &empty,
                     })
                     .unwrap()
                     .is_continue()
             );
         }
-        serde_json::to_string(&builder.on_finish(ids, recording.settlement()).unwrap()).unwrap()
+        serde_json::to_string(&builder.on_finish(ids, &settlement).unwrap()).unwrap()
     };
     assert_eq!(feed(false), feed(true));
 }
 
 #[test]
 fn timeline_builder_rejects_mismatched_terminal_formations() {
-    use mechcore_frame::{
-        AnnotatedFrameSink, AnnotatedTick, FrameHeader, TickAnnotations, TickFrame,
-    };
-    use mechcore_mcfr::Recording;
+    use mechcore_frame::{AnnotatedFrameSink, AnnotatedTick, TickAnnotations};
 
     let engine = reference_engine();
     let cancel = AtomicBool::new(false);
@@ -301,56 +317,44 @@ sides:
 ",
         )
         .unwrap();
-    let (_, recording) = engine
-        .simulate_recording(&layout, None, Parallelism::Serial, &cancel)
+    let (header, frames, identities, settlement) = engine
+        .simulate_into(
+            &layout,
+            &mechcore_engine::SimulationOptions::default().with_cancel(&cancel),
+            support::Capture::default(),
+        )
+        .unwrap()
+        .output
         .unwrap();
-    let header = FrameHeader {
-        producer: recording.producer(),
-        game_build: recording.game_build().to_owned(),
-        pack_fingerprint: None,
-        context: recording.context().unwrap(),
-    };
     let empty = TickAnnotations::default();
-    let mut builder = TimelineBuilder::new(engine.rules(), recording.layout().clone());
+    let mut builder = TimelineBuilder::new(engine.rules(), layout.clone());
     builder.on_start(&header).unwrap();
-    for tick in 0..=recording.terminal_tick() {
-        let frame = TickFrame {
-            tick,
-            state: recording.state(tick).unwrap().into_owned(),
-            events: recording.events(tick).unwrap().into_owned(),
-        };
+    for frame in &frames {
         assert!(
             builder
                 .on_tick(AnnotatedTick {
-                    frame: &frame,
+                    frame,
                     annotations: &empty,
                 })
                 .unwrap()
                 .is_continue()
         );
     }
-    let mut bad_settlement = recording.settlement().clone();
+    let mut bad_settlement = settlement.clone();
     bad_settlement.formations.pop();
     assert!(
-        builder
-            .on_finish(recording.identities(), &bad_settlement)
-            .is_err(),
+        builder.on_finish(&identities, &bad_settlement).is_err(),
         "TimelineBuilder::on_finish must reject missing terminal formations"
     );
 
     // Also verify incomplete terminal Identities (missing observed units/formations) fails closed.
-    let mut missing_ids_builder = TimelineBuilder::new(engine.rules(), recording.layout().clone());
+    let mut missing_ids_builder = TimelineBuilder::new(engine.rules(), layout.clone());
     missing_ids_builder.on_start(&header).unwrap();
-    for tick in 0..=recording.terminal_tick() {
-        let frame = TickFrame {
-            tick,
-            state: recording.state(tick).unwrap().into_owned(),
-            events: recording.events(tick).unwrap().into_owned(),
-        };
+    for frame in &frames {
         assert!(
             missing_ids_builder
                 .on_tick(AnnotatedTick {
-                    frame: &frame,
+                    frame,
                     annotations: &empty,
                 })
                 .unwrap()
@@ -359,10 +363,7 @@ sides:
     }
     assert!(
         missing_ids_builder
-            .on_finish(
-                &mechcore_frame::Identities::default(),
-                recording.settlement()
-            )
+            .on_finish(&mechcore_frame::Identities::default(), &settlement)
             .is_err(),
         "TimelineBuilder::on_finish must reject terminal Identities missing observed entities"
     );

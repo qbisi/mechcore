@@ -1,6 +1,6 @@
 //! Streaming observations of a speculative battle at complete logic-tick boundaries.
 use super::*;
-use mechcore_frame::{EventKind, ExpandedEvidence, SettlementEvidence, ShieldState, UnitNumbering};
+use mechcore_frame::{EventKind, ExpandedEvidence, SettlementEvidence, UnitNumbering};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
@@ -589,19 +589,19 @@ impl ObservationPlan {
         let (tick, settled) = if self.until.matches(0, &[], &sim) {
             (0, false)
         } else {
-            let (tick, end) = advance_fight(&mut sim, Some(cancel), |sim, tick, events, _| {
-                let events = &events.events;
-                let terminal = sim.ready_to_finish() || u64::from(tick) == fight_ticks();
-                observer.snapshots(sim, tick, events, terminal);
-                if query_events {
-                    observer.events(&mut self, tick, events);
-                }
-                if !terminal && self.until.matches(tick, events, sim) {
-                    reason = self.until.reason(tick, events, sim);
-                    return Ok(true);
-                }
-                Ok(false)
-            })?;
+            let (tick, end) =
+                advance_fight(&mut sim, Some(cancel), |sim, tick, events, _, terminal| {
+                    let events = &events.events;
+                    observer.snapshots(sim, tick, events, terminal);
+                    if query_events {
+                        observer.events(&mut self, tick, events);
+                    }
+                    if !terminal && self.until.matches(tick, events, sim) {
+                        reason = self.until.reason(tick, events, sim);
+                        return Ok(true);
+                    }
+                    Ok(false)
+                })?;
             (tick, end != "observer")
         };
         if settled {
@@ -713,7 +713,6 @@ struct BattleObserver {
     opening_deaths: BTreeMap<u64, Option<u32>>,
     first: Option<WorldSnapshot>,
     last: Option<WorldSnapshot>,
-    shields: BTreeMap<u64, ShieldState>,
     expanded: ExpandedEvidence,
     identity: bool,
     last_hits: bool,
@@ -795,7 +794,8 @@ impl BattleObserver {
                         .insert(building.building_id, building.life.maximum);
                 }
                 for shield in &s0.shields {
-                    this.shields
+                    this.expanded
+                        .shields
                         .entry(shield.shield_id)
                         .or_insert_with(|| shield.clone());
                 }
@@ -855,7 +855,7 @@ impl BattleObserver {
         terminal: bool,
     ) {
         self.expanded
-            .record_events(tick, events, &sim.manifest, |reference| {
+            .record_events(tick, events, &sim.manifest.missiles, |reference| {
                 canonical(&self.numbering, reference)
             });
         for (&raw_id, actor) in &sim.actors {
@@ -963,9 +963,8 @@ impl BattleObserver {
                 last: self
                     .last
                     .ok_or_else(|| Error::new("missing terminal tick"))?,
-                shields: self.shields,
                 settlement,
-                expanded: self.expanded,
+                expanded: Some(self.expanded),
             })
         } else {
             None

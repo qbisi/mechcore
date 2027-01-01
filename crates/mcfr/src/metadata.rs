@@ -1,6 +1,5 @@
 //! The recording header is available without opening a Parquet member.
 
-#[cfg(feature = "archive")]
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -114,7 +113,6 @@ pub(crate) fn encode_json<T: Serialize>(value: &T) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec(&sorted)?)
 }
 
-#[cfg(feature = "archive")]
 pub(crate) fn decode_json<T: DeserializeOwned + Serialize>(bytes: &[u8], label: &str) -> Result<T> {
     let value: T = serde_json::from_slice(bytes)
         .map_err(|error| Error::invalid(format!("invalid {label}: {error}")))?;

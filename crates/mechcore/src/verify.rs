@@ -185,12 +185,10 @@ fn verify_layout(engine: &Arc<MechEngine>, path: &Path, bytes: &[u8]) -> Result<
 ///
 /// Agreement requires both the result hash and the identity manifest.
 fn verify_recording(engine: &Arc<MechEngine>, path: &Path) -> Result<Report, String> {
-    let recording = engine
-        .open_recording(path)
+    let recording = crate::recording::open(engine, path)
         .map_err(|error| format!("cannot open {}: {}", path.display(), error.reason()))?;
     let never_cancel = std::sync::atomic::AtomicBool::new(false);
-    let comparison = engine
-        .compare_recording(&recording, &never_cancel)
+    let comparison = crate::recording::compare_recording_with(engine, &recording, &never_cancel)
         .map_err(|error| error.reason().to_owned())?;
     Ok(Report {
         schema: SCHEMA,
@@ -247,24 +245,12 @@ fn verify_fight(engine: &Arc<MechEngine>, path: &Path, bytes: &[u8]) -> Result<R
     let expanded = document.outcome.is_expanded();
     let options = mechcore_engine::SimulationOptions::default();
     let fought = if document.asserts.is_empty() {
-        crate::convert::fought(
-            engine,
-            |record| engine.simulate_fight(&layout, record, &options),
-            expanded,
-        )
+        engine.simulate_fight(&layout, &options, expanded)
     } else {
-        engine
-            .simulate_fight(&layout, mechcore_engine::Record::File(&recording), &options)
-            .map_err(Failure::from)
-            .and_then(|_| {
-                if expanded {
-                    engine.recording_fight_expanded(&recording)
-                } else {
-                    engine.recording_fight(&recording)
-                }
-                .map_err(Failure::from)
-            })
-    };
+        crate::recording::simulate_with(engine, &layout, Some(&recording), &options)
+            .and_then(|_| crate::recording::fight(engine, &recording, expanded))
+    }
+    .map_err(Failure::from);
     let simulated = match fought {
         Ok(simulated) => simulated.normalized(),
         Err(refused) => {
@@ -431,17 +417,10 @@ fn checked_recordings(
     let layout = mechcore_document::fight::project(document);
     let (game, simulator) = checked_pair(engine, &layout, game_path, simulator_path)?;
     let read_fight = |reader: &mechcore_mcfr::McfrReader, path: &Path| {
-        let mut fight = if document.outcome.is_expanded() {
-            engine
-                .read_outcome_expanded(reader)
-                .and_then(crate::outcome::Reading::fight_expanded)
-        } else {
-            engine
-                .read_outcome(reader)
-                .and_then(crate::outcome::Reading::fight)
-        }
-        .map_err(|failure| failure.reason().to_owned())?
-        .normalized();
+        let mut fight =
+            crate::recording::read_fight(engine, reader, document.outcome.is_expanded())
+                .map_err(|failure| failure.reason().to_owned())?
+                .normalized();
         fight.map.clone_from(&document.map);
         fight.asserts = answered(engine, &document.asserts, path)?;
         Ok::<_, String>(fight)
@@ -514,12 +493,9 @@ fn verify_match(
     let fights = checked.as_ref().ok().map(|_| {
         let options = mechcore_engine::SimulationOptions::default();
         mechcore_engine::coverage::fights(mode, stated, |layout| {
-            crate::convert::fought(
-                engine,
-                |record| engine.simulate_fight(layout, record, &options),
-                false,
-            )
-            .map_err(|failure| failure.reason().to_owned())
+            engine
+                .simulate_fight(layout, &options, false)
+                .map_err(|failure| failure.reason().to_owned())
         })
     });
     if let Some(fights) = &fights {
@@ -623,9 +599,8 @@ fn checked_pair(
 ) -> Result<(mechcore_mcfr::McfrReader, mechcore_mcfr::McfrReader), PairError> {
     use mechcore_mcfr::Producer;
     let open = |path: &Path, producer: Producer| {
-        let reader = engine
-            .open_recording(path)
-            .map_err(|failure| failure.reason().to_owned())?;
+        let reader =
+            crate::recording::open(engine, path).map_err(|failure| failure.reason().to_owned())?;
         if reader.game_build() != engine.game_build() {
             return Err(format!("{} has the wrong game build", path.display()));
         }
@@ -709,13 +684,13 @@ fn execute(engine: &Arc<MechEngine>, job: Job) -> Result<Value, PairError> {
                 .layout_from_document(kind, &bytes, None)
                 .map_err(|err| err.reason().to_owned())?
                 .layout;
-            engine
-                .simulate_fight(
-                    &layout,
-                    mechcore_engine::Record::File(&output),
-                    &mechcore_engine::SimulationOptions::default(),
-                )
-                .map_err(|e| e.to_string())?;
+            crate::recording::simulate_with(
+                engine,
+                &layout,
+                Some(&output),
+                &mechcore_engine::SimulationOptions::default(),
+            )
+            .map_err(|e| e.to_string())?;
             Ok(serde_json::json!({"valid":true}))
         }
         Job::Compare {

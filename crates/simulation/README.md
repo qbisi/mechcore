@@ -75,9 +75,9 @@ deterministic core kernel, and extensible combat subsystems:
 Public entry points stay stable behind `SimulationCatalog`, `simulate_into`,
 `simulate_into_pipelined`, `simulate_annotated_into`,
 `simulate_annotated_into_pipelined`, `SimulationOptions`, `Parallelism`,
-`ObservationPlan`, `StreamSimulationResult`, and `Error`. Recording
-orchestration (`Record::File`, `Record::Memory`, `compare_recording`) lives in
-`mechcore-engine`.
+`ObservationPlan`, `StreamSimulationResult`, and `Error`. Annotated streams report terminal frames and
+sentry missile launches for live settlement. The CLI composes the engine
+with MCFR writers and archive comparison sinks.
 
 [architecture.md](../../docs/spec/simulation/architecture.md) defines the
 architectural invariants, tick pipeline order, RNG stream contract, and

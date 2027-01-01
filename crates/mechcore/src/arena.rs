@@ -193,7 +193,7 @@ async fn play_round(
     }
 
     let never_cancel = AtomicBool::new(false);
-    game.advance_round(answers, false, &never_cancel)?;
+    game.advance_round(answers, &never_cancel)?;
     Ok(())
 }
 

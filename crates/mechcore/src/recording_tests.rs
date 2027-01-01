@@ -1,17 +1,17 @@
-#![cfg(feature = "archive")]
-//! Cross-crate simulation + MCFR recording, comparison, and streaming archive
-//! orchestration integration tests (`mechcore-simulation` + `mechcore-mcfr` via
-//! `mechcore-engine`).
-
+//! Cross-crate streaming and archive parity.
+use super::{compare_recording_with, fight, open, simulate_with};
 use std::{
     ops::ControlFlow,
     sync::{Arc, Mutex, OnceLock, atomic::AtomicBool},
 };
 
-use mechcore_document::Layout;
-use mechcore_engine::{MechEngine, Record, SimulationOptions};
-use mechcore_frame::{AbortReason, FrameHeader, FrameSink, Identities, Settlement, TickFrame};
-use mechcore_mcfr::{EventKind, HashSink, McfrReader, McfrWriter, Recording, TeeSink};
+use mechcore_document::{Layout, Source};
+use mechcore_engine::{MechEngine, ObservationPlan, SimulationOptions};
+use mechcore_frame::{
+    AbortReason, EventKind, FrameHeader, FrameSink, HashSink, Identities, Settlement, TeeSink,
+    TickFrame,
+};
+use mechcore_mcfr::{McfrReader, McfrWriter};
 use mechcore_simulation::simulate_into_pipelined;
 
 fn engine() -> &'static MechEngine {
@@ -39,9 +39,8 @@ fn parse_layout(yaml: &str) -> Layout {
     engine().parse_layout(yaml.as_bytes()).unwrap()
 }
 
-#[cfg(feature = "archive")]
 #[test]
-fn simulate_file_memory_hash_and_compare_recording_agree() {
+fn simulate_file_hash_and_compare_recording_agree() {
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("fight.mcfr");
     let layout = parse_layout(DUEL_LAYOUT);
@@ -49,15 +48,12 @@ fn simulate_file_memory_hash_and_compare_recording_agree() {
         .with_seed(Some(7))
         .allow_generated_seed();
 
-    let written = engine()
-        .simulate_fight(&layout, Record::File(&output), &options)
-        .unwrap();
+    let written = simulate_with(engine(), &layout, Some(&output), &options).unwrap();
     assert_eq!(written.game_build, engine().rules().build);
     assert_eq!(written.seed, 7);
     assert_eq!(written.seed_source, "external");
     assert_eq!(written.end_reason, "natural_module_drain");
     assert_eq!(written.output.as_deref(), output.to_str());
-    assert!(written.recording.is_none());
     assert!(written.winner.is_some());
     assert!(!written.draw);
     let phases = written.profiling.phases_milliseconds;
@@ -68,14 +64,7 @@ fn simulate_file_memory_hash_and_compare_recording_agree() {
         written.profiling.generation_duration_milliseconds,
     );
 
-    let kept = engine()
-        .simulate_fight(&layout, Record::Memory, &options)
-        .unwrap();
-    assert_eq!(kept.output, None);
-    assert_eq!(kept.hashes, written.hashes);
-    let kept_rec = kept.recording.unwrap();
-
-    let reader = engine().open_recording(&output).unwrap();
+    let reader = open(engine(), &output).unwrap();
     assert_eq!(reader.hashes(), &written.hashes);
     assert_eq!(
         Some(reader.file_size_bytes()),
@@ -85,22 +74,6 @@ fn simulate_file_memory_hash_and_compare_recording_agree() {
         Some(reader.member_sizes_bytes()),
         written.profiling.member_sizes_bytes.as_ref()
     );
-    let written_dyn: &dyn Recording = &reader;
-    assert_eq!(kept_rec.producer(), written_dyn.producer());
-    assert_eq!(kept_rec.layout(), written_dyn.layout());
-    assert_eq!(kept_rec.identities(), written_dyn.identities());
-    assert_eq!(kept_rec.terminal_tick(), written_dyn.terminal_tick());
-    for tick in 0..=written_dyn.terminal_tick() {
-        assert_eq!(
-            kept_rec.state(tick).unwrap(),
-            written_dyn.state(tick).unwrap()
-        );
-        assert_eq!(
-            kept_rec.events(tick).unwrap(),
-            written_dyn.events(tick).unwrap()
-        );
-    }
-
     let event_kinds = (1..=reader.tick_count())
         .flat_map(|tick| reader.events(tick).unwrap().events)
         .map(|event| event.kind())
@@ -109,18 +82,78 @@ fn simulate_file_memory_hash_and_compare_recording_agree() {
     assert!(event_kinds.contains(&EventKind::Damage));
     assert!(event_kinds.contains(&EventKind::ProjectileRemoved));
 
-    let hashed = engine()
-        .simulate_fight(&layout, Record::Hash, &options)
-        .unwrap();
+    let hashed = simulate_with(engine(), &layout, None, &options).unwrap();
     assert_eq!(hashed.hashes, written.hashes);
 
     let cancel = AtomicBool::new(false);
-    let comparison = engine().compare_recording(&reader, &cancel).unwrap();
+    let comparison = compare_recording_with(engine(), &reader, &cancel).unwrap();
     assert!(comparison.equal);
     assert_eq!(comparison.identities_equal, Some(true));
 }
 
-#[cfg(feature = "archive")]
+#[test]
+fn live_and_archived_evidence_project_the_same_fights() {
+    let engine = engine();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("duel.mcfr");
+    let mut layout = parse_layout(DUEL_LAYOUT);
+    layout.seed = Some(7);
+    layout.map = Some(engine.rules().default_physical_map().to_owned());
+    let result =
+        simulate_with(engine, &layout, Some(&path), &SimulationOptions::default()).unwrap();
+    let cancel = AtomicBool::new(false);
+    let observation = ObservationPlan::parse(None, None)
+        .unwrap()
+        .run(engine.simulation_catalog(), &layout, &cancel)
+        .unwrap();
+    let expanded = engine
+        .observed_outcome_expanded(
+            layout.clone(),
+            observation.evidence.unwrap(),
+            observation.tick,
+        )
+        .unwrap();
+    for expanded in [false, true] {
+        assert_eq!(
+            engine
+                .simulate_fight(&layout, &SimulationOptions::default(), expanded)
+                .unwrap(),
+            fight(engine, &path, expanded).unwrap()
+        );
+    }
+    let compact = engine.fight_outcome(layout, &cancel).unwrap();
+    for (live, mut archived) in [
+        (compact, fight(engine, &path, false).unwrap()),
+        (expanded, fight(engine, &path, true).unwrap()),
+    ] {
+        let trajectory = archived.trajectory.take().unwrap();
+        assert_eq!(trajectory.ticks, observation.tick);
+        assert_eq!(trajectory.hash.profile, mechcore_frame::HASH_PROFILE);
+        assert_eq!(trajectory.hash.result, result.hashes.result_hash);
+        assert_eq!(live.source, Source::Simulator);
+        assert_eq!(live, archived);
+    }
+}
+
+#[test]
+fn compact_evidence_cannot_supply_expanded_statistics() {
+    let engine = engine();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("compact.mcfr");
+    let layout = parse_layout(DUEL_LAYOUT);
+    let options = SimulationOptions::default().with_seed(Some(7));
+    simulate_with(engine, &layout, Some(&path), &options).unwrap();
+    let reader = open(engine, &path).unwrap();
+    let compact =
+        mechcore_mcfr::settlement_evidence(&reader, mechcore_mcfr::EvidenceDetail::Compact)
+            .unwrap();
+    let error = engine
+        .observed_outcome_expanded(reader.layout().clone(), compact, reader.terminal_tick())
+        .unwrap_err();
+    assert_eq!(error.kind(), mechcore_engine::ErrorKind::Refused);
+    assert!(error.reason().contains("expanded settlement evidence"));
+}
+
 #[test]
 fn slot_permutation_fails_comparison_even_when_hashes_match() {
     let layout = parse_layout(
@@ -140,14 +173,14 @@ sides:
     let dir = tempfile::tempdir().unwrap();
     let original = dir.path().join("original.mcfr");
     let permuted = dir.path().join("permuted.mcfr");
-    engine()
-        .simulate_fight(
-            &layout,
-            Record::File(&original),
-            &SimulationOptions::default().with_seed(Some(4242)),
-        )
-        .unwrap();
-    let source = engine().open_recording(&original).unwrap();
+    simulate_with(
+        engine(),
+        &layout,
+        Some(&original),
+        &SimulationOptions::default().with_seed(Some(4242)),
+    )
+    .unwrap();
+    let source = open(engine(), &original).unwrap();
     let mut writer = McfrWriter::create_with(
         &permuted,
         source.producer(),
@@ -167,21 +200,18 @@ sides:
     assert_eq!(&hashes, source.hashes());
 
     let cancel = AtomicBool::new(false);
-    let result = engine()
-        .compare_recording(&engine().open_recording(&permuted).unwrap(), &cancel)
-        .unwrap();
+    let result =
+        compare_recording_with(engine(), &open(engine(), &permuted).unwrap(), &cancel).unwrap();
     assert_eq!(result.first_divergence, None);
     assert_eq!(result.identities_equal, Some(false));
     assert!(!result.equal);
 }
 
-#[cfg(feature = "archive")]
 struct EarlyStopSink {
     stop_at: u32,
     aborted: Arc<Mutex<Option<AbortReason>>>,
 }
 
-#[cfg(feature = "archive")]
 impl FrameSink for EarlyStopSink {
     type Output = ();
 
@@ -210,14 +240,12 @@ impl FrameSink for EarlyStopSink {
     }
 }
 
-#[cfg(feature = "archive")]
 struct CancelAtTickSink {
     cancel_at: u32,
     cancel: Arc<AtomicBool>,
     aborted: Arc<Mutex<Option<AbortReason>>>,
 }
 
-#[cfg(feature = "archive")]
 impl FrameSink for CancelAtTickSink {
     type Output = ();
 
@@ -246,7 +274,6 @@ impl FrameSink for CancelAtTickSink {
     }
 }
 
-#[cfg(feature = "archive")]
 #[test]
 fn tee_sink_with_mcfr_writer_matches_and_aborts_cleanly_on_early_stop_or_cancel() {
     let sim = engine().simulation_catalog();

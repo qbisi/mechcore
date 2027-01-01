@@ -20,8 +20,7 @@ use mechcore_document::{
     },
     standalone::{StandaloneBody, StandaloneOpeningSide, StandaloneRound, StandaloneState},
 };
-use mechcore_mcfr::MemoryRecording;
-use mechcore_simulation::{Parallelism, SimulationCatalog};
+use mechcore_simulation::SimulationCatalog;
 use serde_json::{Value, json};
 
 use crate::{
@@ -33,7 +32,6 @@ use crate::{
         rules::{SideDeployer, evaluate_match_result},
         transition,
     },
-    outcome,
     side::Side,
     simulate,
 };
@@ -98,9 +96,6 @@ pub struct AdvanceOptions {
     /// Optional battle seed override for combat rounds (`Some(0)` is rejected as
     /// [`crate::error::ErrorKind::Usage`]). Defaults to `state.seed`.
     pub seed: Option<i32>,
-    /// When `true` on a combat round, simulates once in memory and returns the
-    /// resulting [`MemoryRecording`] alongside settlement.
-    pub capture_recording: bool,
 }
 
 /// Result of statelessly advancing one round from a round-opening
@@ -113,8 +108,6 @@ pub struct StatelessAdvance {
     pub next_state: Option<StandaloneState>,
     /// Settled fight document when combat was simulated (`None` on round 0 or concession).
     pub fight: Option<Fight>,
-    /// In-memory combat recording when `AdvanceOptions::capture_recording` is `true`.
-    pub recording: Option<MemoryRecording>,
     /// Final match result when this round concludes the match.
     pub result: Option<MatchResult>,
     /// Order-sensitivity deployment warnings collected while validating actions.
@@ -736,7 +729,7 @@ impl StateContext {
     /// - On `round == 0`, predicts both sides' round-1 opening states and deals
     ///   the round-1 reinforcement checkpoint.
     /// - On `round >= 1`, validates and projects both sides' deployments, runs
-    ///   battle simulation (capturing a [`MemoryRecording`] when requested),
+    ///   battle simulation,
     ///   settles reactor damage, experience, and standing objects, evaluates
     ///   win/draw limits, and deals the next round's reinforcement offers when
     ///   `reinforce` is enabled.
@@ -784,10 +777,10 @@ impl StateContext {
             return Ok(conceded_advance(round, &opened, blue_conceded, warnings));
         }
 
-        let (fight, recording) = if round > 0 {
+        let fight = if round > 0 {
             self.simulate_advance_round(&opened, &blue_deployed, &red_deployed, options, cancel)?
         } else {
-            (None, None)
+            None
         };
         let [blue_next, red_next] = self.settle_advance_sides(
             round,
@@ -814,7 +807,6 @@ impl StateContext {
                 round,
                 next_state: None,
                 fight,
-                recording,
                 result,
                 warnings,
             });
@@ -832,7 +824,6 @@ impl StateContext {
             round,
             next_state: Some(next_standalone),
             fight,
-            recording,
             result,
             warnings,
         })
@@ -845,7 +836,7 @@ impl StateContext {
         red_deployed: &SideState,
         options: AdvanceOptions,
         cancel: &AtomicBool,
-    ) -> Result<(Option<Fight>, Option<MemoryRecording>)> {
+    ) -> Result<Option<Fight>> {
         let round = self.round();
         let deployed = State {
             blue: blue_deployed.clone(),
@@ -857,14 +848,7 @@ impl StateContext {
             &deployed,
             options.seed.unwrap_or(self.state.seed),
         )?;
-        let (fought, rec) = simulate_round_fight(
-            &self.simulation,
-            layout,
-            round,
-            options.capture_recording,
-            cancel,
-        )?;
-        Ok((Some(fought), rec))
+        simulate_round_fight(&self.simulation, layout, round, cancel).map(Some)
     }
 
     fn settle_advance_sides(
@@ -1092,8 +1076,6 @@ pub struct AdvanceResult {
     pub round: i32,
     /// Settled fight document when a combat round was simulated (`None` on round 0 or concession).
     pub fight: Option<Fight>,
-    /// In-memory combat recording when requested via `capture_recording: true`.
-    pub recording: Option<MemoryRecording>,
     /// Final match result once the match has ended.
     pub result: Option<MatchResult>,
 }
@@ -1322,11 +1304,6 @@ impl MatchGame {
     /// Publishes both sides' validated answers, settles the round, and opens
     /// the next round if ongoing.
     ///
-    /// When `capture_recording` is `true` on a combat round, the fight is
-    /// simulated once with [`mechcore_simulation::Record::Memory`] so both
-    /// settlement [`Fight`] and playback [`MemoryRecording`] come from the same
-    /// deterministic run.
-    ///
     /// # Errors
     ///
     /// Returns [`crate::error::ErrorKind::Cancelled`] if cancelled, or
@@ -1335,7 +1312,6 @@ impl MatchGame {
     pub fn advance_round(
         &mut self,
         answers: TurnActions,
-        capture_recording: bool,
         cancel: &AtomicBool,
     ) -> Result<AdvanceResult> {
         self.publish_answers(answers);
@@ -1345,17 +1321,16 @@ impl MatchGame {
             return Ok(AdvanceResult {
                 round,
                 fight: None,
-                recording: None,
                 result: self.r#match.result.clone(),
             });
         }
 
-        let (fight, recording) = if round > 0 {
-            let (fought, rec) = self.fought_outcome(round, capture_recording, cancel)?;
+        let fight = if round > 0 {
+            let fought = self.fought_outcome(round, cancel)?;
             self.r#match.source = mechcore_document::r#match::Source::Simulator;
-            (Some(fought), rec)
+            Some(fought)
         } else {
-            (None, None)
+            None
         };
 
         let [blue, red] = settle_round_sides(
@@ -1374,7 +1349,6 @@ impl MatchGame {
             return Ok(AdvanceResult {
                 round,
                 fight,
-                recording,
                 result: self.r#match.result.clone(),
             });
         }
@@ -1386,7 +1360,6 @@ impl MatchGame {
         Ok(AdvanceResult {
             round,
             fight,
-            recording,
             result: self.r#match.result.clone(),
         })
     }
@@ -1447,18 +1420,13 @@ impl MatchGame {
         reinforcement::deal_checkpoint(&self.mode, &stated)
     }
 
-    fn fought_outcome(
-        &self,
-        round: i32,
-        capture_recording: bool,
-        cancel: &AtomicBool,
-    ) -> Result<(Fight, Option<MemoryRecording>)> {
+    fn fought_outcome(&self, round: i32, cancel: &AtomicBool) -> Result<Fight> {
         let actions = TurnActions {
             blue: self.committed_actions(Side::Blue),
             red: self.committed_actions(Side::Red),
         };
         let layout = self.fight_layout(&actions).map_err(Error::failed)?;
-        simulate_round_fight(&self.simulation, layout, round, capture_recording, cancel)
+        simulate_round_fight(&self.simulation, layout, round, cancel)
     }
 
     fn fight_layout(&self, actions: &TurnActions) -> std::result::Result<Layout, String> {
@@ -1708,7 +1676,6 @@ fn conceded_advance(
         round,
         next_state: None,
         fight: None,
-        recording: None,
         result: Some(MatchResult {
             round,
             winner,
@@ -1727,9 +1694,8 @@ fn simulate_round_fight(
     simulation: &SimulationCatalog,
     layout: Layout,
     round: i32,
-    capture_recording: bool,
     cancel: &AtomicBool,
-) -> Result<(Fight, Option<MemoryRecording>)> {
+) -> Result<Fight> {
     let map_err = |err: Error| {
         if err.kind() == crate::error::ErrorKind::Cancelled {
             return err;
@@ -1742,23 +1708,7 @@ fn simulate_round_fight(
         }
         out
     };
-    if capture_recording {
-        let (_, recording) = simulate::simulate_recording_with(
-            simulation,
-            &layout,
-            None,
-            Parallelism::Serial,
-            cancel,
-        )
-        .map_err(map_err)?;
-        let fought = outcome::read_with(&simulation.rules, &recording)
-            .and_then(outcome::Reading::fight)
-            .map_err(map_err)?;
-        Ok((fought, Some(recording)))
-    } else {
-        let fought = simulate::fight_outcome_with(simulation, layout, cancel).map_err(map_err)?;
-        Ok((fought, None))
-    }
+    simulate::fight_outcome_with(simulation, layout, cancel).map_err(map_err)
 }
 
 fn settle_round_sides(

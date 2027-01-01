@@ -161,7 +161,6 @@ jobs:
           cargo check -p mechcore-modpack --features archive-memory
           cargo check -p mechcore-modpack --features archive
           cargo check -p mechcore-mcfr
-          cargo check -p mechcore-mcfr --features archive
           cargo check -p mechcore-simulation
           cargo check -p mechcore-engine
           cargo check -p mechcore-engine --features archive

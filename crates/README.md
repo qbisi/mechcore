@@ -15,12 +15,12 @@ that consumer to load a standalone layout.
 | --- | --- | --- |
 | [modpack](modpack/README.md) | none | Load, merge, validate and fingerprint packs. Own the canonical rule tree, static compilation, behavior compiler and shared game math. |
 | [document](document/README.md) | modpack | Define Layout, Fight, State, Action and Match. Own codecs, structural checks, static reference resolution, canonical spelling, structural diffs and Layout validation. |
-| [frame](frame/README.md) | none | Define per-tick frames, identities, annotations, settlement evidence and sink contracts. |
+| [frame](frame/README.md) | none | Define per-tick frames, identities, annotations, settlement evidence, sink contracts and canonical trajectory hashes. |
 | [simulation](simulation/README.md) | modpack, document, frame | Compile combat tables and execute a single Layout. Own live behavior instances, combat timing, cancellation and frame production. |
-| [mcfr](mcfr/README.md) | modpack, document, frame | Encode, hash, read and validate recordings. Extract fight outcomes from combat evidence. |
+| [mcfr](mcfr/README.md) | modpack, document, frame | Encode, read and validate recordings using frame hashes. Recover settlement evidence from recordings. |
 | [mode](mode/README.md) | modpack, document | Own standard 1v1 policy, deployment, dealing, transitions, projection and mode-dependent codecs. |
-| [engine](engine/README.md) | modpack, document, mode, frame, simulation, mcfr | Bind rules and match policy, coordinate deployment, battle, settlement, verification, recording and timeline playback. Provide the public Rust facade. |
-| [mechcore](mechcore/README.md) | engine, modpack, document, mcfr | Handle CLI and RPC transport, file selection, pack management, SQL queries and arena processes. Route gameplay through the engine. |
+| [engine](engine/README.md) | modpack, document, mode, frame, simulation | Bind rules and match policy, coordinate deployment, battle, settlement, verification and timeline playback. Project live and recorded settlement evidence into fights. Provide the public Rust facade. |
+| [mechcore](mechcore/README.md) | engine, modpack, document, frame, mcfr | Handle CLI and RPC transport, file selection, pack management, archive comparison, SQL queries and arena processes. Route gameplay through the engine. |
 
 ### Static rules and battle inputs
 
@@ -76,7 +76,7 @@ end-to-end fixtures living in root [`tests/README.md`](../tests/README.md)):
   `packs/`.
 - **Integration tests (`crates/<crate>/tests/*.rs`)**: Exercise public crate
   boundaries only—cross-crate pipelines (`modpack -> document -> simulation ->
-  mcfr -> engine`), CLI/RPC contracts, and pack-agnostic conformance checks.
+  frame sinks, archive evidence -> engine`), CLI/RPC contracts, and pack-agnostic conformance checks.
   Prefer passing a target `ModPack` at runtime over introducing new
   compile-time pack feature gates.
 - **File layout & anti-bloat discipline**:

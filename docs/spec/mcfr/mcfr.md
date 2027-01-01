@@ -94,7 +94,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 `layout.json` 遵循[规范 JSON 成员通用约定](#规范-json-成员通用约定)，承载该场战斗的规范紧凑起始布局，语义与校验规则完全遵循 [`layout.md`](../document/layout.md)：
 
 - 顶层 `kind` 固定为 `"layout"`；
-- `map` 必填且为解析后的非空物理地图 slug（写入器在源布局省略 `map` 时按目录默认物理地图补齐，内存录制与文件录制保持一致）；
+- `map` 必填且为解析后的非空物理地图 slug（写入器在源布局省略 `map` 时按目录默认物理地图补齐，实时战果与归档回读保持一致）；
 - `seed` 必填且为最终解析得到的非零 `i32`（拒绝缺失或 `0`）；
 - `round` 必填且必须与 `meta.json` 中的 `durable_context.combat_round` 相等；
 - `game_build` 显式写出，标明该布局所依据的构建目录；
@@ -980,7 +980,7 @@ finish(settlement, identities)
 ```
 
 - 写入器在目标文件同目录创建临时成员与 `.zip.part` 文件；在 `finish()` 阶段写出 `meta.json`、`identities.json` 与全部 Parquet Footer 并完成 ZIP 封装后，使用 `McfrReader` 回读校验容器结构、元数据与哈希，最终通过 `persist_noclobber` 原子发布。目标路径创建时必须空闲，拒绝覆盖既有文件。
-- `in_memory` / `finish_in_memory` 执行同等规范化与校验并在内存中返回实现 `Recording` 接口的时间轴；`hash_only` 仅计算并校验哈希而不写盘。
+- 仅需要哈希时使用 `mechcore_frame::HashSink`，与归档写入器共享 `TrajectoryHasher`，无需创建归档。
 - 每次写入前自动按[规范形式](#规范形式)整理 `WorldSnapshot` 并校验对象 ID、列表顺序与字段不变式；任意一次写失败即永久毒化写入器，仅完整成功的 `finish()` 会发布文件。
 
 ### 读取器校验清单

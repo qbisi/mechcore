@@ -762,7 +762,6 @@ fn final_result_verifies_the_last_fight_without_a_next_state() {
     .unwrap();
     game.advance_round(
         mechcore_document::r#match::TurnActions::default(),
-        false,
         &std::sync::atomic::AtomicBool::new(false),
     )
     .unwrap();

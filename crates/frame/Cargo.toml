@@ -10,8 +10,10 @@ default = []
 schema = ["dep:schemars"]
 
 [dependencies]
+blake3.workspace = true
 schemars = { version = "1", optional = true }
 serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

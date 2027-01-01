@@ -18,6 +18,7 @@ use arrow_buffer::{NullBuffer, OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
 use bytes::Bytes;
 use mechcore_document::{CompiledRules, Layout};
+use mechcore_frame::hash::{self, TickHash};
 use parquet::{
     arrow::{
         ArrowWriter, arrow_reader::ParquetRecordBatchReaderBuilder,
@@ -41,7 +42,7 @@ use crate::{
     RecorderKind, Result, ShieldControllerState, ShieldRoundPolicy, ShieldSourceKind, ShieldState,
     SkillMachineState, SkillState, TerrainApplicationState, TerrainEffectClock, TerrainGridState,
     TerrainLogicLifetime, TerrainState, TerrainType, TransitionEvents, Visibility, WeaponState,
-    WorldSnapshot, canonical,
+    WorldSnapshot,
     event_table::{batch_events, event_batch, event_schema},
 };
 
@@ -133,7 +134,7 @@ pub(crate) struct StorageWriter {
     terrain_rows: Vec<(u32, TerrainState)>,
     event_rows: Vec<(u32, u32, Event)>,
     events: Option<ArrowWriter<File>>,
-    tick_hashes: Vec<[u8; canonical::HASH_BYTES]>,
+    tick_hashes: Vec<TickHash>,
 }
 
 impl StorageWriter {
@@ -189,7 +190,7 @@ impl StorageWriter {
         tick: u32,
         state: WorldSnapshot,
         events: &TransitionEvents,
-        tick_hash: [u8; canonical::HASH_BYTES],
+        tick_hash: TickHash,
     ) -> Result<()> {
         self.append_state(tick, state);
         for (ordinal, event) in events.events.iter().cloned().enumerate() {
@@ -483,7 +484,7 @@ fn delta_paths(track: Track) -> &'static [&'static str] {
     }
 }
 
-fn tick_batch(start: usize, tick_hashes: &[[u8; canonical::HASH_BYTES]]) -> Result<RecordBatch> {
+fn tick_batch(start: usize, tick_hashes: &[TickHash]) -> Result<RecordBatch> {
     let start_tick =
         u32::try_from(start).map_err(|_| Error::invalid("tick row offset exceeds u32"))?;
     let tick_count = u32::try_from(tick_hashes.len())
@@ -492,11 +493,8 @@ fn tick_batch(start: usize, tick_hashes: &[[u8; canonical::HASH_BYTES]]) -> Resu
         .checked_add(tick_count)
         .ok_or_else(|| Error::invalid("tick batch range exceeds u32"))?;
     let ticks = UInt32Array::from_iter_values(start_tick..end_tick);
-    let tick_hashes = FixedSizeBinaryArray::try_from_iter(
-        tick_hashes
-            .iter()
-            .map(<[u8; canonical::HASH_BYTES]>::as_slice),
-    )?;
+    let tick_hashes =
+        FixedSizeBinaryArray::try_from_iter(tick_hashes.iter().map(<TickHash>::as_slice))?;
     Ok(RecordBatch::try_new(
         Arc::new(Schema::new(tick_fields())),
         vec![Arc::new(ticks), Arc::new(tick_hashes)],
@@ -1828,7 +1826,7 @@ pub(crate) struct StorageReader {
     pub(crate) layout_json: String,
     pub(crate) identities: Identities,
     member_sizes: BTreeMap<String, u64>,
-    tick_hashes: Vec<[u8; canonical::HASH_BYTES]>,
+    tick_hashes: Vec<TickHash>,
     pub(crate) ticks: Vec<(WorldSnapshot, TransitionEvents)>,
 }
 
@@ -1934,7 +1932,7 @@ impl StorageReader {
         &self.member_sizes
     }
 
-    pub(crate) fn tick_hash(&self, tick: u32) -> Result<[u8; canonical::HASH_BYTES]> {
+    pub(crate) fn tick_hash(&self, tick: u32) -> Result<TickHash> {
         if tick > self.metadata.tick_count {
             return Err(Error::invalid(format!("tick {tick} is out of range")));
         }
@@ -1944,7 +1942,7 @@ impl StorageReader {
             .ok_or_else(|| Error::invalid(format!("tick {tick} is out of range")))
     }
 
-    pub(crate) fn tick_hashes(&self) -> &[[u8; canonical::HASH_BYTES]] {
+    pub(crate) fn tick_hashes(&self) -> &[TickHash] {
         &self.tick_hashes
     }
 
@@ -1974,9 +1972,8 @@ fn state_tick_index(tick: u32, tick_slots: usize) -> Result<usize> {
     Ok(index)
 }
 
-fn read_ticks(member: MemberSlice, meta: &Meta) -> Result<Vec<[u8; canonical::HASH_BYTES]>> {
+fn read_ticks(member: MemberSlice, meta: &Meta) -> Result<Vec<TickHash>> {
     let builder = checked_builder(member, &Schema::new(tick_fields()), "ticks")?;
-    let settlement_bytes = canonical::encode(&meta.settlement)?;
     let tick_count = meta.tick_count;
     let mut tick_hashes_out = Vec::new();
     let mut expected_tick = 0_u32;
@@ -1991,7 +1988,7 @@ fn read_ticks(member: MemberSlice, meta: &Meta) -> Result<Vec<[u8; canonical::HA
                     ticks.value(index)
                 )));
             }
-            let value: [u8; canonical::HASH_BYTES] = tick_hashes
+            let value: TickHash = tick_hashes
                 .value(index)
                 .try_into()
                 .map_err(|_| Error::invalid("tick_hash is not 32 bytes"))?;
@@ -2009,9 +2006,7 @@ fn read_ticks(member: MemberSlice, meta: &Meta) -> Result<Vec<[u8; canonical::HA
             "tick_count metadata is {tick_count} (expecting {expected_rows} rows for 0..={tick_count}), found {expected_tick} tick rows",
         )));
     }
-    if canonical::hex(&canonical::result_hash(&tick_hashes_out, &settlement_bytes))
-        != meta.result_hash
-    {
+    if hash::result_hash(&tick_hashes_out, &meta.settlement)?.result_hash != meta.result_hash {
         return Err(Error::invalid(
             "result_hash metadata is not the hash of the tick_hash column",
         ));
