@@ -330,7 +330,6 @@ fn smoke_fight_is_deterministic_and_consistent_across_apis() {
         .expect("fight_outcome on smoke layout");
     assert_eq!(direct.outcome, from_recording.outcome);
 
-    #[cfg(feature = "timeline")]
     {
         let computed = engine
             .timeline_from_layout(&layout, None, Parallelism::Serial, &cancel)

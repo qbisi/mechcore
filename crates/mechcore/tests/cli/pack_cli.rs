@@ -83,7 +83,7 @@ fn help_and_version_work_without_any_profile() {
         let out = mechcore_with_store(&store).arg(flag).output().unwrap();
         assert!(out.status.success());
         let stdout = String::from_utf8(out.stdout).unwrap();
-        assert!(stdout.starts_with("mechcore "), "{stdout}");
+        assert_eq!(stdout, format!("mechcore {}\n", env!("CARGO_PKG_VERSION")));
     }
 
     // Unknown command prints human-friendly usage on stderr and exits 2.

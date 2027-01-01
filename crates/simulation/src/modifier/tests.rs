@@ -496,7 +496,6 @@ fn highest_life_priority_selects_highest_hp_and_matches_parallel_search() {
         25_000
     );
 
-    #[cfg(feature = "parallel")]
     {
         let mut big = LayoutDraft::new()
             .blue_tech("sniper", &["heavy_lock"])

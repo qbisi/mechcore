@@ -23,7 +23,6 @@ pub mod outcome;
 pub mod side;
 pub mod simulate;
 pub mod state;
-#[cfg(feature = "timeline")]
 pub mod timeline;
 
 pub use document::{DocumentKind, identify, read_file};

@@ -68,8 +68,9 @@ deterministic core kernel, and extensible combat subsystems:
   (`run`), canonical world/entity snapshot builders (`snapshot`), streaming
   observation (`observe`), and experience/statistics accounting (`experience`,
   `statistics`), plus in-process fight kernel tests under `fight/tests/`.
-- **Optional Cargo features** (`default = []`): `parallel` (enables
-  deterministic Rayon worker parallelism without altering combat frames).
+- **Runtime parallelism**: `Parallelism::Serial` is the default.
+  `Parallelism::Adaptive` uses Rayon for eligible batches when workers are
+  available, preserving deterministic combat frames.
 
 Public entry points stay stable behind `SimulationCatalog`, `simulate_into`,
 `simulate_into_pipelined`, `simulate_annotated_into`,

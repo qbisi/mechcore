@@ -4,13 +4,10 @@
 
 use std::path::Path;
 use std::sync::OnceLock;
-#[cfg(feature = "timeline")]
 use std::sync::atomic::AtomicBool;
 
-use mechcore_engine::{DocumentKind, ErrorKind, MechEngine, identify};
-#[cfg(feature = "timeline")]
 use mechcore_engine::{
-    Parallelism,
+    DocumentKind, ErrorKind, MechEngine, Parallelism, identify,
     timeline::{SCHEMA_VERSION, TimelineBuilder, compute_round},
 };
 
@@ -60,7 +57,6 @@ fn reference_pack_catalog_and_document_recognition_work() {
             .kind(),
         ErrorKind::Refused
     );
-    #[cfg(feature = "timeline")]
     assert_eq!(
         engine
             .prepare_session(DocumentKind::Mcfr, Path::new("fight.mcfr"), &[], None, None)
@@ -71,7 +67,6 @@ fn reference_pack_catalog_and_document_recognition_work() {
     );
 }
 
-#[cfg(feature = "timeline")]
 #[test]
 fn reference_pack_layout_simulation_and_timeline_roundtrip() {
     let engine = reference_engine();
@@ -170,7 +165,6 @@ sides:
     assert_eq!(computed.timeline.ticks, timeline.ticks);
 }
 
-#[cfg(feature = "timeline")]
 #[test]
 fn streaming_timeline_builder_inline_pipelined_and_identity_delta_match_byte_for_byte() {
     use mechcore_frame::{
@@ -280,7 +274,6 @@ sides:
     assert_eq!(feed(false), feed(true));
 }
 
-#[cfg(feature = "timeline")]
 #[test]
 fn timeline_builder_rejects_mismatched_terminal_formations() {
     use mechcore_frame::{

@@ -6,22 +6,18 @@ runner built on `mechcore-engine`.
 This binary crate owns
 
 - local `ModPack` store management, declarative profiles (`pack profile`),
-  deterministic `.mpack` bundling, and optional remote static-source fetching
-  behind the `pack-manager` Cargo feature (`pack`),
-- document inspection, formatting (with optional SQLite assertion formatting
-  behind `sql-format`), structural diffing, verification, and static
-  cross-version migration (`format`, `diff`, `verify`, `migrate`),
-- document conversion and combat simulation (`convert`, with multi-threaded
-  execution behind `parallel`),
+  deterministic `.mpack` bundling, and remote static-source fetching (`pack`),
+- document inspection, formatting (including SQLite assertions), structural
+  diffing, verification, and static cross-version migration (`format`, `diff`,
+  `verify`, `migrate`),
+- document conversion and combat simulation (`convert`),
 - SQL querying over MCFR Parquet recordings via an embedded SQLite virtual
-  table layer behind the `query` Cargo feature (`query`), and
-- headless bot evaluation, playback timeline RPC (`timeline`), and 1v1 self-play
-  orchestration over bidirectional JSON-RPC 2.0 behind the `rpc` (and
-  `timeline`) Cargo features (`rpc`, `solve`, `arena`).
+  table layer (`query`), and
+- headless bot evaluation, playback timelines, and 1v1 self-play orchestration
+  over bidirectional JSON-RPC 2.0 (`rpc`, `solve`, `arena`).
 
-All six optional Cargo features (`pack-manager`, `query`, `sql-format`, `rpc`,
-`timeline`, `parallel`) are enabled by default and can be selectively disabled
-with `--no-default-features` for slimmer offline builds.
+Every build includes all commands. Use `--parallel` on `convert` and `rpc` to
+set worker limits at runtime.
 
 [cli.md](../../docs/spec/mechcore/cli.md),
 [rpc.md](../../docs/spec/mechcore/rpc.md),

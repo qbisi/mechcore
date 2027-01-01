@@ -1002,9 +1002,7 @@ impl VelocityObstacle {
     }
 }
 
-#[cfg(feature = "parallel")]
 const RVO_PARALLEL_MIN_MOVABLE: usize = 64;
-#[cfg(feature = "parallel")]
 const RVO_PARALLEL_MIN_LEN: usize = 16;
 
 fn solve_single_agent(
@@ -1059,7 +1057,6 @@ pub(crate) fn solve_agents_into(
         },
     );
     let movable_count = inputs.iter().filter(|agent| !agent.locked).count();
-    #[cfg(feature = "parallel")]
     if parallelism.should_parallelize(movable_count, RVO_PARALLEL_MIN_MOVABLE) {
         use rayon::prelude::*;
         inputs
@@ -1071,8 +1068,6 @@ pub(crate) fn solve_agents_into(
             });
         return;
     }
-    #[cfg(not(feature = "parallel"))]
-    let _ = (parallelism, movable_count);
     for (agent, slot) in inputs.iter().zip(workspace.solutions.iter_mut()) {
         *slot = solve_single_agent(inputs, &tree, agent, inverse_delta_time);
     }

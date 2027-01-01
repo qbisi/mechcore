@@ -6,17 +6,9 @@
 
 mod diff_cli;
 mod pack_cli;
-#[cfg(feature = "query")]
 mod query_cli;
 mod support;
 
-#[cfg(all(
-    feature = "query",
-    feature = "sql-format",
-    feature = "rpc",
-    feature = "timeline",
-    feature = "parallel"
-))]
 mod mechabellum {
     mod arena_cli;
     mod conversion_cli;
