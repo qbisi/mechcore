@@ -109,7 +109,7 @@ mechcore --profile <target> rpc [--parallel <N>]
     }
   }
   ```
-  其中 `pack` 固定且仅包含 4 个身份键（`id`、`version`、`schema_version`、`fingerprint`，不重复携带 `compat_build`、`behavior_machines` 或本地路径；独立 `rpc` 响应与 `solve`/`arena` 反向握手参数共享完全一致的 `protocol`、`version`、`game_build` 与 `pack` 四键结构）。`"assets"` 仅在独立 `mechcore rpc` 服务端开放，`"timeline"` 仅在独立 `mechcore rpc` 服务端启用 `timeline` Cargo feature（默认开启）时声明，`has_assets` 指示当前加载数据包/叠层是否声明了 `assets_manifest`；`solve`/`arena` 宿主对 Bot 会话仍仅开放 `["rules", "convert", "act", "simulate"]`。
+  其中 `pack` 固定且仅包含 4 个身份键（`id`、`version`、`schema_version`、`fingerprint`，不重复携带 `compat_build`、`behavior_machines` 或本地路径；独立 `rpc` 响应与 `solve`/`arena` 反向握手参数共享完全一致的 `protocol`、`version`、`game_build` 与 `pack` 四键结构）。`"assets"` 和 `"timeline"` 仅在独立 `mechcore rpc` 服务端开放，`has_assets` 指示当前加载数据包/叠层是否声明了 `assets_manifest`；`solve`/`arena` 宿主对 Bot 会话仍仅开放 `["rules", "convert", "act", "simulate"]`。
 
 ### `rules`（请求）
 
@@ -324,7 +324,7 @@ mechcore --profile <target> rpc [--parallel <N>]
 
 ### `timeline`（请求）
 
-无状态地执行一次完整战斗模拟并导出符合 [`timeline.md`](../engine/timeline.md) 的纯 `S(0)` 播放时间轴文档（`schema: "mechcore.timeline"`，`schema_version: 3`），供外部回放宿主或调试沙盘直接消费。仅在独立 `mechcore rpc` 服务端启用 `timeline` Cargo feature（默认开启）时提供；不写入 MCFR 录制文件，也不维护任何服务端会话状态。
+无状态地执行一次完整战斗模拟并导出符合 [`timeline.md`](../engine/timeline.md) 的纯 `S(0)` 播放时间轴文档（`schema: "mechcore.timeline"`，`schema_version: 3`），供外部回放宿主或调试沙盘直接消费。仅在独立 `mechcore rpc` 服务端提供；不写入 MCFR 录制文件，也不维护任何服务端会话状态。
 
 - **Params**：
   - `context`（必填）：`{"state": <JSON object>}`、`{"ref": "<string>"}` 或 `{"layout": <JSON object>}`；
@@ -361,7 +361,6 @@ mechcore --profile <target> rpc [--parallel <N>]
   - `warnings`（可选字符串数组）：顺序敏感投影或时间轴构建告警，空时省略；
   - `timeline`：完整 `mechcore.timeline` v3 对象（服务端经流式序列化直出，不构建中间 DOM）。
 - **拒绝与错误**：
-  - 未启用 `timeline` feature 时返回 `-32601`（`usage`）；
   - 缺少 `params`、非法 `view`、`seed: 0`、多态 `context` 歧义、或 `context.layout` 携带 `actions`：返回 `-32602`（`usage`）；
   - 终局状态、`round: 0`、含 `concede` 回合、非法决策、布局编译失败或模拟器遇到未建模机制（附带 `sites`）：返回 `-32001`（`refused`）；
   - 请求被 `$/cancel` 取消：返回 `-32800`（`refused`）。

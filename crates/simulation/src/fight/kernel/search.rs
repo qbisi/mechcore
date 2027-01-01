@@ -1051,7 +1051,6 @@ impl PreparedSearchCache {
         }
     }
 
-    #[cfg(feature = "parallel")]
     #[inline]
     fn insert(&mut self, id: u64, value: PreparedSearchResult) {
         if let Ok(idx) = usize::try_from(id)
@@ -1087,9 +1086,7 @@ enum NearestUpdate {
     Set(Option<FightActorRef>),
 }
 
-#[cfg(feature = "parallel")]
 const PREPARED_SEARCH_MIN_TASKS: usize = 48;
-#[cfg(feature = "parallel")]
 const PREPARED_SEARCH_MIN_LEN: usize = 16;
 
 impl Simulation {
@@ -1117,7 +1114,6 @@ impl Simulation {
     /// Precomputes eligible tick-start prepared searches across workers when
     /// parallelism is enabled. Any team or weapon-frame mismatch falls back to
     /// the serial scorer.
-    #[cfg(feature = "parallel")]
     pub(in crate::fight) fn precompute_prepared_searches(
         &mut self,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
@@ -2376,7 +2372,6 @@ impl Simulation {
 mod cache_tests {
     use super::*;
 
-    #[cfg(feature = "parallel")]
     fn unit_placement(
         team: u32,
         type_name: &str,
@@ -2402,7 +2397,6 @@ mod cache_tests {
         }
     }
 
-    #[cfg(feature = "parallel")]
     fn set_pos(actor: &mut Actor, x: i64, z: i64) {
         let (x_q32, z_q32) = (space_to_q32(x), space_to_q32(z));
         actor.x_q32 = x_q32;
@@ -2413,7 +2407,6 @@ mod cache_tests {
         actor.z = q32_to_space_rounded(z_q32);
     }
 
-    #[cfg(feature = "parallel")]
     #[test]
     fn standalone_searches_use_their_own_rotation_and_window() {
         let catalog = crate::test_support::sandbox_catalog();
@@ -2455,7 +2448,6 @@ mod cache_tests {
         }
     }
 
-    #[cfg(feature = "parallel")]
     #[test]
     fn prepared_search_cache_checks_standalone_child_range() {
         let mut draft = crate::test_support::PackDraft::sandbox();

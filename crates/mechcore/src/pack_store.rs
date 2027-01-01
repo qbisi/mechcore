@@ -1002,42 +1002,33 @@ fn fetch_url_bytes(url: &str, max_bytes: u64) -> Result<Vec<u8>, Failure> {
     }
 
     if url.starts_with("https://") {
-        #[cfg(feature = "pack-manager")]
-        {
-            #[allow(
-                deprecated,
-                reason = "ring avoids aws-lc-rs CMake/C++ build dependency for static musl and Nix builds"
-            )]
-            let _ = rustls::crypto::ring::default_provider().install_default();
-            let config = ureq::Agent::config_builder()
-                .timeout_global(Some(std::time::Duration::from_secs(30)))
-                .build();
-            let agent = ureq::Agent::new_with_config(config);
-            let mut response = agent
-                .get(url)
-                .call()
-                .map_err(|error| Failure::failed(format!("cannot fetch {url}: {error}")))?;
-            let mut reader = response
-                .body_mut()
-                .as_reader()
-                .take(max_bytes.saturating_add(1));
-            let mut bytes = Vec::new();
-            reader.read_to_end(&mut bytes).map_err(|error| {
-                Failure::failed(format!("cannot read response from {url}: {error}"))
-            })?;
-            if bytes.len() as u64 > max_bytes {
-                return Err(Failure::refused(format!(
-                    "{url} exceeds maximum download size ({max_bytes} bytes)"
-                )));
-            }
-            return Ok(bytes);
-        }
-        #[cfg(not(feature = "pack-manager"))]
-        {
+        #[allow(
+            deprecated,
+            reason = "ring avoids aws-lc-rs CMake/C++ build dependency for static musl and Nix builds"
+        )]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let config = ureq::Agent::config_builder()
+            .timeout_global(Some(std::time::Duration::from_secs(30)))
+            .build();
+        let agent = ureq::Agent::new_with_config(config);
+        let mut response = agent
+            .get(url)
+            .call()
+            .map_err(|error| Failure::failed(format!("cannot fetch {url}: {error}")))?;
+        let mut reader = response
+            .body_mut()
+            .as_reader()
+            .take(max_bytes.saturating_add(1));
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).map_err(|error| {
+            Failure::failed(format!("cannot read response from {url}: {error}"))
+        })?;
+        if bytes.len() as u64 > max_bytes {
             return Err(Failure::refused(format!(
-                "fetching remote HTTPS URL {url:?} requires the `pack-manager` Cargo feature"
+                "{url} exceeds maximum download size ({max_bytes} bytes)"
             )));
         }
+        return Ok(bytes);
     }
 
     Err(Failure::usage(format!(

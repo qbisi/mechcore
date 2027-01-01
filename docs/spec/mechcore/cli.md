@@ -23,7 +23,7 @@ mechcore --version
 
 **帮助、版本与选项语法约定。**
 
-- `-h` / `--help` 在任意命令层级均可使用（无需加载数据包），`mechcore help [command [subcommand]]` 提供同等的分层帮助，均写往标准输出并以退出码 `0` 结束；`-V` / `--version` 输出版本号与已启用的 Cargo 构建特性并退出 `0`。
+- `-h` / `--help` 在任意命令层级均可使用（无需加载数据包），`mechcore help [command [subcommand]]` 提供同等的分层帮助，均写往标准输出并以退出码 `0` 结束；`-V` / `--version` 输出 `mechcore <版本号>`并退出 `0`。
 - 长选项同时支持 `--opt value` 与 `--opt=value` 两种写法，并支持 `--` 终结选项解析（其后所有参数均视为位置操作数）。
 
 **声明式数据包配置选项（`--profile`、`MECHCORE_PROFILE` 与激活配置）。** 全局选项 `--profile <target>` 指定要加载的 [ModPack](../modpack/pack.md#声明式-profile-与逻辑引用解析规则) 配置栈，可出现在命令行选项区的任意位置（动词之前或之后）。生效优先级依次为：
@@ -270,7 +270,7 @@ mechcore pack source remove <name> [--format json|yaml|text]
 - **`pack list`**：默认纯离线列出本地 Pack Store 中已安装的完整包与叠层包；传入 `--available` 时查询已登记源的本地缓存索引（仅显式传入 `--refresh` 时联网刷新缓存，可用 `--source <name>` 限定单一源）。
 - **`pack inspect`**：读取本地目录、`.mpack` 归档或本地 Pack Store 引用，执行完整清单校验、规则编译（完整包）与可选资产清单校验，输出 `id`、`version`、`kind`、`compat_build`、`extends`、`capabilities`、`fingerprint`、`has_assets` 与文件计数。
 - **`pack bundle`**：在完整校验后将源目录确定性打包为 `-o <out.mpack>`（未传 `--force` 时拒绝覆盖已有文件），并输出 `fingerprint`、`sha256`、`size_bytes` 与 `file_count`。
-- **`pack add`**：支持本地目录、本地 `.mpack`、直链 URL（`https://` 或测试用 `file://`）或已配置源中的 `<id>[@<version>]`；下载与安装时强制校验可选/索引声明的 `sha256` 与规则 `fingerprint`，多源同名且未传 `--source` 时拒绝，已存在同 `<id>@<version>` 且未传 `--force` 时拒绝；通过校验后原子写入 Pack Store。远程 `https://` 拉取需启用可选 `pack-manager` Cargo 特性。
+- **`pack add`**：支持本地目录、本地 `.mpack`、直链 URL（`https://` 或测试用 `file://`）或已配置源中的 `<id>[@<version>]`；下载与安装时强制校验可选/索引声明的 `sha256` 与规则 `fingerprint`，多源同名且未传 `--source` 时拒绝，已存在同 `<id>@<version>` 且未传 `--force` 时拒绝；通过校验后原子写入 Pack Store。
 - **`pack remove`**：从本地 Pack Store 移除指定包或叠层（省略 `@<version>` 且存在多个版本时拒绝，要求显式指定版本）。
 - **`pack source {add,list,update,remove}`**：维护 `<pack_home>/sources.json` 与 `<pack_home>/cache/sources/<name>.json`；默认不内置任何远程源。
 

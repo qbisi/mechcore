@@ -65,7 +65,6 @@ impl Failure {
         Self::new(Kind::Failed, reason)
     }
 
-    #[cfg(feature = "rpc")]
     pub(crate) const fn kind(&self) -> Kind {
         self.kind
     }
@@ -278,7 +277,6 @@ impl ProfileSpec {
     /// Loads the required [`MechEngine`] together with the resolved
     /// `MECHCORE_PROFILE` path to propagate to child Bot processes in one
     /// profile resolution.
-    #[cfg(feature = "rpc")]
     pub(crate) fn load_required_with_env_path(
         &self,
         command: &str,

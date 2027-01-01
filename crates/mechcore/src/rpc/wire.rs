@@ -1,7 +1,6 @@
 //! JSON-RPC 2.0 over UTF-8 JSON Lines framing and `mechcore.error` mapping.
 
 use serde::{Deserialize, Serialize};
-#[cfg(feature = "timeline")]
 use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
@@ -99,7 +98,6 @@ impl RpcError {
 /// intermediate `serde_json::Value` DOM tree).
 pub(crate) enum RpcOutput {
     Value(Value),
-    #[cfg(feature = "timeline")]
     Raw(Box<RawValue>),
 }
 
@@ -107,7 +105,6 @@ impl Serialize for RpcOutput {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
             Self::Value(val) => val.serialize(serializer),
-            #[cfg(feature = "timeline")]
             Self::Raw(raw) => raw.serialize(serializer),
         }
     }

@@ -1,31 +1,7 @@
-//! Structured human-readable CLI help and version output for `mechcore`.
+//! Structured human-readable CLI help for `mechcore`.
 //!
-//! `-h` / `--help`, `help [command [subcommand]]`, and `-V` / `--version` write
+//! `-h` / `--help` and `help [command [subcommand]]` write
 //! to stdout and exit 0 without requiring an active `ModPack` profile.
-
-/// Returns the formatted version string including enabled build features.
-pub(crate) fn version_line() -> String {
-    let features: Vec<&str> = [
-        (cfg!(feature = "pack-manager"), "pack-manager"),
-        (cfg!(feature = "query"), "query"),
-        (cfg!(feature = "sql-format"), "sql-format"),
-        (cfg!(feature = "rpc"), "rpc"),
-        (cfg!(feature = "timeline"), "timeline"),
-        (cfg!(feature = "parallel"), "parallel"),
-    ]
-    .into_iter()
-    .filter_map(|(enabled, name)| enabled.then_some(name))
-    .collect();
-    if features.is_empty() {
-        format!("mechcore {}", env!("CARGO_PKG_VERSION"))
-    } else {
-        format!(
-            "mechcore {} (features: {})",
-            env!("CARGO_PKG_VERSION"),
-            features.join(", ")
-        )
-    }
-}
 
 /// Renders help for a command path (empty for top-level help).
 ///
@@ -46,7 +22,7 @@ GLOBAL OPTIONS:
                       *.json profile file, pack directory, .mpack archive, or
                       installed <id>[@<version>] [env: MECHCORE_PROFILE]
   -h, --help          Print help (use `<command> --help` for details)
-  -V, --version       Print version and enabled build features
+  -V, --version       Print version
 
 PACK MANAGEMENT (no --profile required):
   pack       Manage local Pack Store, profiles, .mpack archives, and sources
@@ -466,21 +442,5 @@ mod tests {
             );
         }
         assert!(render("mechcore", &["nonexistent"]).is_none());
-        let version = version_line();
-        assert!(version.starts_with("mechcore "));
-        for (enabled, name) in [
-            (cfg!(feature = "pack-manager"), "pack-manager"),
-            (cfg!(feature = "query"), "query"),
-            (cfg!(feature = "sql-format"), "sql-format"),
-            (cfg!(feature = "rpc"), "rpc"),
-            (cfg!(feature = "timeline"), "timeline"),
-            (cfg!(feature = "parallel"), "parallel"),
-        ] {
-            assert_eq!(
-                version.contains(name),
-                enabled,
-                "version_line {version:?} mismatch for feature {name}"
-            );
-        }
     }
 }

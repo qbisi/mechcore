@@ -25,7 +25,6 @@ use serde_json::Value;
 
 #[cfg(feature = "archive")]
 use crate::simulate::SimulationComparison;
-#[cfg(feature = "timeline")]
 use crate::timeline::{self, ComputedRound, PreparedSession, RoundSpec};
 use crate::{
     document::DocumentKind,
@@ -988,7 +987,6 @@ impl MechEngine {
     /// # Errors
     ///
     /// Propagates kind, parse, migration, or empty-session errors.
-    #[cfg(feature = "timeline")]
     pub fn prepare_session(
         &self,
         kind: DocumentKind,
@@ -1013,7 +1011,6 @@ impl MechEngine {
     /// # Errors
     ///
     /// Propagates simulation or timeline assembly errors.
-    #[cfg(feature = "timeline")]
     pub fn compute_round(&self, spec: &RoundSpec) -> Result<ComputedRound> {
         timeline::compute_round(spec)
     }
@@ -1023,7 +1020,6 @@ impl MechEngine {
     /// # Errors
     ///
     /// Propagates cancellation, simulation, or timeline assembly errors.
-    #[cfg(feature = "timeline")]
     pub fn compute_round_cancellable(
         &self,
         spec: &RoundSpec,
@@ -1038,7 +1034,6 @@ impl MechEngine {
     ///
     /// Propagates cancellation, build mismatch, layout validation, or simulation
     /// refusal errors.
-    #[cfg(feature = "timeline")]
     pub fn timeline_from_layout(
         &self,
         layout: &Layout,

@@ -163,15 +163,8 @@ jobs:
           cargo check -p mechcore-mcfr
           cargo check -p mechcore-mcfr --features archive
           cargo check -p mechcore-simulation
-          cargo check -p mechcore-simulation --features parallel
           cargo check -p mechcore-engine
-          cargo check -p mechcore-engine --features timeline
-          cargo clippy -p mechcore --no-default-features --bins -- -D warnings
-          cargo check -p mechcore --no-default-features --bins --profile test
-          cargo check -p mechcore --no-default-features --features query
-          cargo check -p mechcore --no-default-features --features rpc
-          cargo check -p mechcore --no-default-features --features sql-format
-          cargo check -p mechcore --no-default-features --features parallel
+          cargo check -p mechcore-engine --features archive
 
   # Does the release binary still answer what the repository claims: every
   # fixture and every gameless script. A different question from the test

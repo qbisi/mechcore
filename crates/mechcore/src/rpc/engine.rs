@@ -15,12 +15,9 @@ use mechcore_document::{
     standalone::StandaloneState,
 };
 pub(crate) use mechcore_engine::StateContext;
-#[cfg(feature = "timeline")]
 use mechcore_engine::timeline::{Timeline, TimelineView};
 use mechcore_engine::{MechEngine, PreparedCombat, RawActActions};
-use serde::Deserialize;
-#[cfg(feature = "timeline")]
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::{
     sync::{Notify, Semaphore, oneshot},
@@ -864,7 +861,6 @@ pub(crate) fn run_simulate(
     Ok(response)
 }
 
-#[cfg(feature = "timeline")]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TimelineParams {
@@ -877,7 +873,6 @@ struct TimelineParams {
     view: Option<TimelineView>,
 }
 
-#[cfg(feature = "timeline")]
 #[derive(Serialize)]
 struct TimelineRpcResult<'a> {
     pack_fingerprint: &'a str,
@@ -894,7 +889,6 @@ struct TimelineRpcResult<'a> {
 
 /// Executes stateless `timeline` simulation for a `layout` or `state` + `actions` context,
 /// streaming the result directly into a pre-serialized [`serde_json::value::RawValue`].
-#[cfg(feature = "timeline")]
 pub(crate) fn run_timeline(
     engine: &Arc<MechEngine>,
     params: Option<Value>,
@@ -1004,7 +998,6 @@ pub(crate) enum ComputeJob {
         params: Option<Value>,
         refs: Arc<RefStore>,
     },
-    #[cfg(feature = "timeline")]
     Timeline {
         params: Option<Value>,
         refs: Arc<RefStore>,
@@ -1017,7 +1010,6 @@ impl ComputeJob {
             Self::Convert { .. } => "convert",
             Self::Act { .. } => "act",
             Self::Simulate { .. } => "simulate",
-            #[cfg(feature = "timeline")]
             Self::Timeline { .. } => "timeline",
         }
     }
@@ -1036,7 +1028,6 @@ impl ComputeJob {
             Self::Simulate { params, refs } => {
                 run_simulate(engine, params, &refs, cancel, parallelism).map(RpcOutput::Value)
             }
-            #[cfg(feature = "timeline")]
             Self::Timeline { params, refs } => {
                 run_timeline(engine, params, &refs, cancel, parallelism)
             }

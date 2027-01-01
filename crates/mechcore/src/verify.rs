@@ -312,28 +312,20 @@ fn answered(
     if asserts.is_empty() {
         return Ok(Vec::new());
     }
-    #[cfg(feature = "query")]
-    {
-        let mut queries = crate::query::Assertions::new(Some(Arc::clone(engine)));
-        asserts
-            .iter()
-            .map(|assert| {
-                Ok(mechcore_document::fight::Assert {
-                    sql: assert.sql.clone(),
-                    rows: Some(
-                        queries
-                            .rows(recording, &assert.sql)
-                            .map_err(|failure| failure.reason().to_owned())?,
-                    ),
-                })
+    let mut queries = crate::query::Assertions::new(Some(Arc::clone(engine)));
+    asserts
+        .iter()
+        .map(|assert| {
+            Ok(mechcore_document::fight::Assert {
+                sql: assert.sql.clone(),
+                rows: Some(
+                    queries
+                        .rows(recording, &assert.sql)
+                        .map_err(|failure| failure.reason().to_owned())?,
+                ),
             })
-            .collect()
-    }
-    #[cfg(not(feature = "query"))]
-    {
-        let _ = (engine, recording);
-        Err("verifying fight SQL asserts requires the `query` Cargo feature".into())
-    }
+        })
+        .collect()
 }
 
 struct PairError {

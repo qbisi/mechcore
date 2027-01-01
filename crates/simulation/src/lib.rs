@@ -42,7 +42,6 @@ pub enum Parallelism {
 }
 
 impl Parallelism {
-    #[cfg(feature = "parallel")]
     #[inline]
     #[must_use]
     pub(crate) fn should_parallelize(&self, work_items: usize, min_items: usize) -> bool {
@@ -394,7 +393,23 @@ fn generate_seed() -> Result<i32> {
 
 #[cfg(test)]
 mod tests {
-    use super::Error;
+    use super::{Arc, AtomicUsize, Error, Ordering, Parallelism, SimulationOptions};
+
+    #[test]
+    fn parallelism_requires_adaptive_policy_enough_work_and_spare_workers() {
+        let default = SimulationOptions::default();
+        assert!(!default.parallelism.should_parallelize(8, 8));
+
+        let active_jobs = Arc::new(AtomicUsize::new(1));
+        let policy = Parallelism::Adaptive {
+            active_jobs: Arc::clone(&active_jobs),
+            max_threads: 2,
+        };
+        assert!(!policy.should_parallelize(7, 8));
+        assert!(policy.should_parallelize(8, 8));
+        active_jobs.store(2, Ordering::Relaxed);
+        assert!(!policy.should_parallelize(8, 8));
+    }
 
     #[test]
     fn a_reason_keeps_where_it_was_raised_under_a_prefix() {

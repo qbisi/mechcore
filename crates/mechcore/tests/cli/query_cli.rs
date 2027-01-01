@@ -1,6 +1,6 @@
 use crate::support;
 
-use std::{fs, path::Path, path::PathBuf, process::Command};
+use std::{fs, path::Path, path::PathBuf};
 
 use mechcore_document::CompiledRules;
 use mechcore_mcfr::McfrReader;
@@ -53,9 +53,7 @@ fn build_recording_with_seed(directory: &Path, seed: u32) -> PathBuf {
         )
         .unwrap();
     }
-    let pack = support::reference_pack();
-    let command = Command::new(env!("CARGO_BIN_EXE_mechcore"))
-        .env("MECHCORE_PROFILE", pack)
+    let command = support::mechcore_ref_cmd()
         .args(["convert", "--to", "mcfr"])
         .arg(&layout)
         .args(["--seed", &seed.to_string()])
@@ -83,7 +81,7 @@ fn queries_in(
     recordings: &[&std::ffi::OsStr],
     arguments: &[&str],
 ) -> (i32, serde_json::Value) {
-    let command = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+    let command = support::mechcore_ref_cmd()
         .env("MECHCORE_QUERY_CACHE", cache)
         .arg("query")
         .args(recordings)

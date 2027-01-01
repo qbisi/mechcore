@@ -29,13 +29,12 @@ This crate owns
   (`state`),
 - cancellable battle simulation, recording comparison, and settlement outcome
   extraction (`simulate`, `outcome`), and
-- optional HTML-free playback `Timeline` v3 projection (`timeline`, gated by
-  the `timeline` Cargo feature; projects live simulation `AnnotatedTick`
-  streams directly from `S(0)` `Layout` inputs via `AnnotatedFrameSink`, with
-  all optional capabilities—`archive`, `parallel`, and `timeline`—
-  opt-in under `default = []`, and domain types under `assets`, `pack_profile`,
-  `mode`, `rules`, and `timeline` exposed through their submodules rather than
-  flattened at the crate root).
+- HTML-free playback `Timeline` v3 projection from live simulation
+  `AnnotatedTick` streams via `AnnotatedFrameSink`.
+
+Timeline projection is always available. Simulation defaults to
+`Parallelism::Serial` and callers can select `Parallelism::Adaptive` at runtime.
+The only optional feature is `archive`, disabled by default.
 
 [engine.md](../../docs/spec/engine/engine.md) holds the facade interface contract,
 and [timeline.md](../../docs/spec/engine/timeline.md) holds the `Timeline` output

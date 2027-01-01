@@ -41,7 +41,7 @@
 | `state` | `StateContext`、`ActActions`、`RawActActions`、`ActResult`、`PreparedFight`、`PreparedCombat`、`AdvanceOptions`、`StatelessAdvance`、`MatchGame`、`MatchOptions`、`AdvanceResult` | 单回合无状态部署上下文（单边校验委托 `SideDeployer`，支持类型化与原始 JSON 动作步进/战前准备）、无状态跨回合战斗结算推进（`StateContext::advance` / `MechEngine::advance`）与整场对局开局发牌/推进 |
 | `simulate` | `ObservationOutput`、`ObservationPlan`、`SimulationOptions`、`SimulationResult`、`SimulationComparison`、`Parallelism`、`Record` | 全路径支持协作式取消（`&AtomicBool`）的战斗模拟选项与输出类型；模拟、录制比对与观测计划执行统一经由 `MechEngine` 门面调用 |
 | `outcome` | `Reading` | 委托 `mechcore-mcfr::outcome` 从 MCFR 录制或结算证据提取紧凑/展开态 `Fight` 战果并映射统一 `Error`（入口经由 `MechEngine` 门面调用） |
-| `timeline` | `Timeline`、`TimelineView`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`compute_round`、`compute_round_cancellable` | （受 `timeline` Cargo feature 控制）将布局或可回放文档（`layout`、`fight`、`match`）的每回合战斗经由 `AnnotatedFrameSink` 直投为纯 `S(0)` `Timeline` v3 并支持视图裁剪（门面入口位于 `MechEngine`） |
+| `timeline` | `Timeline`、`TimelineView`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`compute_round`、`compute_round_cancellable` | 将布局或可回放文档（`layout`、`fight`、`match`）的每回合战斗经由 `AnnotatedFrameSink` 直投为纯 `S(0)` `Timeline` v3 并支持视图裁剪（门面入口位于 `MechEngine`） |
 | `error` | `Error`、`ErrorKind`、`Result<T>` | 统一可判定错误分类、模拟器拒绝位置（`sites`）与结构化详情（`details`） |
 
 ---
@@ -65,9 +65,9 @@
   - 文档与投影：`parse_layout`、`parse_fight`、`fight_to_json`、`project_match`、`require_build`；
   - 模拟与战果：`simulate_fight`、`fight_outcome`、`simulate_recording`、`compare_recording`（`archive`）、`simulate_observed`、`open_recording`（`archive`）、`recording_fight`（`archive`）、`recording_fight_expanded`（`archive`）、`read_outcome`、`read_outcome_expanded`、`observed_outcome`、`observed_outcome_expanded`；
   - 状态与对局：`state_context`、`state_context_from_json`、`state_context_from_yaml`、`advance`、`new_match`、`load_match_file`、`reopen_match`；
-  - 时间轴（`timeline` feature）：`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_layout`（`timeline::compute_round` 与 `timeline::compute_round_cancellable` 亦因 `RoundSpec` 内嵌 `Arc<SimulationCatalog>` 可直接按回合规格调用）。
+  - 时间轴：`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_layout`（`timeline::compute_round` 与 `timeline::compute_round_cancellable` 亦因 `RoundSpec` 内嵌 `Arc<SimulationCatalog>` 可直接按回合规格调用）。
 
-所有可选 Cargo feature（`archive`、`parallel`、`timeline`）默认关闭（`default = []`），由上层宿主按需显式启用；所有需要 `ModPack` 上下文的操作统一经由 `MechEngine` 实例访问，不保留依赖线程局部状态的顶层过渡自由函数。
+唯一的可选 Cargo feature `archive` 默认关闭。时间轴始终可用，单场模拟默认串行，宿主可在运行时选择 `Parallelism::Adaptive`。所有需要 `ModPack` 上下文的操作统一经由 `MechEngine` 实例访问，不保留依赖线程局部状态的顶层过渡自由函数。
 
 ---
 
@@ -155,9 +155,9 @@
 
 ---
 
-## 时间轴输出（`timeline`，受 `timeline` Cargo feature 控制）
+## 时间轴输出（`timeline`）
 
-`timeline` 模块将任意可回放输入投影为前端无关的纯数据 `Timeline`（`schema: "mechcore.timeline"`，完整字段契约、实体轨道、攻击周期、实时编队经验/战损统计与 15 类事件流见 [`timeline.md`](timeline.md)）。不需要回放渲染的外部宿主可关闭 `timeline` feature 以裁剪依赖。
+`timeline` 模块将任意可回放输入投影为前端无关的纯数据 `Timeline`（`schema: "mechcore.timeline"`，完整字段契约、实体轨道、攻击周期、实时编队经验/战损统计与 15 类事件流见 [`timeline.md`](timeline.md)）。
 
 - **`TimelineView` 与 `Timeline::apply_view(view)`**：
   - `TimelineView::Playback`（默认）：保留全部实体轨道（包括 `Unit.buffs` 的 `BuffSpan` 区间），同时就地省略 `events` 中的高频逐跳 `buff_applied` / `buff_removed` 事件；

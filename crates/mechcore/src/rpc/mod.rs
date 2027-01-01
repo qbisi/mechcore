@@ -17,16 +17,7 @@ use wire::{
     IncomingMessage, ParsedFrame, RequestId, RpcError, ok_response, ok_response_ref, parse_line,
 };
 
-pub(crate) const fn supported_methods() -> &'static [&'static str] {
-    #[cfg(feature = "timeline")]
-    {
-        &["rules", "assets", "convert", "act", "simulate", "timeline"]
-    }
-    #[cfg(not(feature = "timeline"))]
-    {
-        &["rules", "assets", "convert", "act", "simulate"]
-    }
-}
+const SUPPORTED_METHODS: &[&str] = &["rules", "assets", "convert", "act", "simulate", "timeline"];
 
 /// Minimal pack identity shared by standalone RPC `initialize` results and
 /// `arena`/`solve` reverse `initialize` handshake params.
@@ -326,7 +317,7 @@ async fn handle_item(
                     "pack": rpc_pack_identity(engine),
                     "parallel": parallel,
                     "capabilities": {
-                        "methods": supported_methods(),
+                        "methods": SUPPORTED_METHODS,
                         "has_assets": engine.has_assets(),
                     }
                 });
@@ -353,7 +344,6 @@ async fn handle_item(
                     params,
                     refs: Arc::clone(empty_refs),
                 },
-                #[cfg(feature = "timeline")]
                 "timeline" => ComputeJob::Timeline {
                     params,
                     refs: Arc::clone(empty_refs),

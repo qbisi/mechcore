@@ -183,7 +183,6 @@ impl Simulation {
         self.update_shield_recovery(step);
         self.update_squad_links()?;
         self.step_terrains(&mut events)?;
-        #[cfg(feature = "parallel")]
         self.precompute_prepared_searches(&target_search_order);
         // Count every side that deployed units even if every unit was converted,
         // so its towers tear down when wiped out.

@@ -1,4 +1,3 @@
-#[cfg(feature = "rpc")]
 mod arena;
 mod cli;
 mod convert;
@@ -10,13 +9,9 @@ mod kind;
 mod migrate;
 mod pack_cmd;
 mod pack_store;
-#[cfg(feature = "query")]
 mod query;
-#[cfg(feature = "rpc")]
 mod rpc;
-#[cfg(feature = "rpc")]
 mod side;
-#[cfg(feature = "rpc")]
 mod solve;
 mod verify;
 
@@ -78,7 +73,7 @@ fn main() -> ExitCode {
     let mut rest = Args::new(arguments);
 
     if rest.is_version_only() {
-        println!("{}", help::version_line());
+        println!("mechcore {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
 
@@ -112,60 +107,12 @@ fn dispatch(command: &str, arguments: Args, profile: &ProfileSpec) -> Option<Out
         "verify" => verify::run(arguments, profile),
         "convert" => convert::run(arguments, profile),
         "diff" => diff::run(arguments, profile),
-        "query" => {
-            #[cfg(feature = "query")]
-            {
-                query::run(arguments, profile)
-            }
-            #[cfg(not(feature = "query"))]
-            {
-                let _ = (arguments, profile);
-                Err(cli::Failure::refused(
-                    "`query` requires the `query` Cargo feature",
-                ))
-            }
-        }
+        "query" => query::run(arguments, profile),
         "format" => format::run(arguments, profile),
         "migrate" => migrate::run(arguments, profile),
-        "arena" => {
-            #[cfg(feature = "rpc")]
-            {
-                arena::run(arguments, profile)
-            }
-            #[cfg(not(feature = "rpc"))]
-            {
-                let _ = (arguments, profile);
-                Err(cli::Failure::refused(
-                    "`arena` requires the `rpc` Cargo feature",
-                ))
-            }
-        }
-        "rpc" => {
-            #[cfg(feature = "rpc")]
-            {
-                rpc::run(arguments, profile)
-            }
-            #[cfg(not(feature = "rpc"))]
-            {
-                let _ = (arguments, profile);
-                Err(cli::Failure::refused(
-                    "`rpc` requires the `rpc` Cargo feature",
-                ))
-            }
-        }
-        "solve" => {
-            #[cfg(feature = "rpc")]
-            {
-                solve::run(arguments, profile)
-            }
-            #[cfg(not(feature = "rpc"))]
-            {
-                let _ = (arguments, profile);
-                Err(cli::Failure::refused(
-                    "`solve` requires the `rpc` Cargo feature",
-                ))
-            }
-        }
+        "arena" => arena::run(arguments, profile),
+        "rpc" => rpc::run(arguments, profile),
+        "solve" => solve::run(arguments, profile),
         _ => return None,
     })
 }
