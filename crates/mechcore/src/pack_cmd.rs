@@ -1,16 +1,16 @@
-//! `mechcore pack` namespace: local Pack Store, `.mpack` bundling/inspection,
+//! `mechcore pack` namespace: local Pack Store, `.zip` inspection,
 //! and static source registry management.
 
 use std::fmt::Write as _;
 use std::path::Path;
 
-use mechcore_engine::{MechEngine, PackInfo, bundle_pack_dir, inspect_pack};
+use mechcore_engine::{MechEngine, PackInfo, inspect_pack};
 use mechcore_modpack::{
     PROFILE_SCHEMA_VERSION, PackKind, PackProfile, ProfileOrigin, StoredProfile,
     pack_profile::{
         clear_active_profile, list_profiles, normalize_stored_entry, read_active_profile,
-        remove_profile, resolve_pack_profile, resolve_pack_target, resolve_profile_target_in,
-        resolve_stored_profile, save_profile, set_active_profile, store_root,
+        remove_profile, resolve_pack_profile, resolve_pack_target, save_profile,
+        set_active_profile, store_root,
     },
 };
 use serde::Serialize;
@@ -51,24 +51,6 @@ struct PackInspectOutput {
     has_data: bool,
     has_compat: bool,
     has_assets: bool,
-    file_count: usize,
-}
-
-#[derive(Serialize)]
-struct PackBundleOutput {
-    schema: &'static str,
-    output: String,
-    id: String,
-    version: String,
-    kind: PackKind,
-    compat_build: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    extends: Option<String>,
-    capabilities: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    fingerprint: Option<String>,
-    sha256: String,
-    size_bytes: u64,
     file_count: usize,
 }
 
@@ -152,21 +134,48 @@ struct PackProfileRemoveOutput {
     cleared_active: bool,
 }
 
-pub(crate) fn run(mut args: Args) -> Outcome {
+pub(crate) fn run(mut args: Args, profile: &crate::cli::ProfileSpec) -> Outcome {
     let verb =
-        args.operand("a pack subcommand: profile, list, inspect, bundle, add, remove, or source")?;
+        args.operand("a pack subcommand: profile, list, inspect, add, update, remove, or source")?;
     match verb.as_str() {
-        "profile" => run_profile(args),
+        "profile" => run_profile(args, profile),
         "list" => run_list(args),
         "inspect" => run_inspect(args),
-        "bundle" => run_bundle(args),
         "add" => run_add(args),
+        "update" => run_update(args, profile),
         "remove" => run_remove(args),
         "source" => run_source(args),
         other => Err(Failure::usage(format!(
-            "pack has no verb {other:?}; expected profile, list, inspect, bundle, add, remove, or source"
+            "pack has no verb {other:?}; expected profile, list, inspect, add, update, remove, or source"
         ))),
     }
+}
+
+fn run_update(mut args: Args, profile: &crate::cli::ProfileSpec) -> Outcome {
+    let format = args.format()?;
+    let target = if args.is_empty() {
+        None
+    } else {
+        Some(args.operand("a profile or github: reference")?)
+    };
+    args.finish()?;
+    let mut resolved = profile.target(target.as_deref())?;
+    let inputs = if let Some(raw) = target.as_deref().filter(|s| s.starts_with("github:")) {
+        crate::github::single(&store_root()?, raw, true, None)?.1
+    } else {
+        crate::github::profile(&mut resolved, true)?
+    };
+    if format == Format::Text {
+        for (name, pin) in inputs {
+            println!("{name} {}", pin.rev);
+        }
+    } else {
+        emit(
+            &serde_json::json!({"schema":"mechcore.pack-update","inputs":inputs}),
+            format,
+        )?;
+    }
+    Ok(Verdict::Yes)
 }
 
 fn run_list(mut args: Args) -> Outcome {
@@ -218,7 +227,7 @@ fn run_list(mut args: Args) -> Outcome {
 fn run_inspect(mut args: Args) -> Outcome {
     let format = args.format()?;
     let overlay = args.flag("--overlay")?;
-    let target = args.operand("a pack directory, .mpack archive, or installed pack reference")?;
+    let target = args.operand("a pack directory, .zip archive, or installed pack reference")?;
     args.finish()?;
 
     let kind_hint = if overlay {
@@ -226,7 +235,11 @@ fn run_inspect(mut args: Args) -> Outcome {
     } else {
         PackKind::Pack
     };
-    let resolved = resolve_pack_target(&target, kind_hint)?;
+    let resolved = if target.starts_with("github:") {
+        crate::github::single(&store_root()?, &target, false, None)?.0
+    } else {
+        resolve_pack_target(&target, kind_hint)?
+    };
     let report = inspect_pack(&resolved).map_err(Failure::refused)?;
     let out = PackInspectOutput {
         schema: "mechcore.pack-inspect",
@@ -259,60 +272,12 @@ fn run_inspect(mut args: Args) -> Outcome {
     Ok(Verdict::Yes)
 }
 
-fn run_bundle(mut args: Args) -> Outcome {
-    let format = args.format()?;
-    let force = args.flag("--force")?;
-    let output_flag = match (args.value("-o")?, args.value("--output")?) {
-        (Some(_), Some(_)) => {
-            return Err(Failure::usage("specify only one of -o or --output"));
-        }
-        (Some(path), None) | (None, Some(path)) => path,
-        (None, None) => {
-            return Err(Failure::usage(
-                "pack bundle requires -o <out.mpack> (or --output <out.mpack>)",
-            ));
-        }
-    };
-    let dir = args.path("a pack directory")?;
-    args.finish()?;
-
-    let report = bundle_pack_dir(&dir, Path::new(&output_flag), force).map_err(Failure::refused)?;
-    let out = PackBundleOutput {
-        schema: "mechcore.pack-bundle",
-        output: report.output.display().to_string(),
-        id: report.id,
-        version: report.version,
-        kind: report.kind,
-        compat_build: report.compat_build,
-        extends: report.extends,
-        capabilities: report.capabilities,
-        fingerprint: report.fingerprint,
-        sha256: report.sha256,
-        size_bytes: report.size_bytes,
-        file_count: report.file_count,
-    };
-    if format == Format::Text {
-        println!(
-            "bundled {}@{} -> {} ({} bytes, sha256={}, fingerprint={})",
-            out.id,
-            out.version,
-            out.output,
-            out.size_bytes,
-            out.sha256,
-            out.fingerprint.as_deref().unwrap_or("-")
-        );
-    } else {
-        emit(&out, format)?;
-    }
-    Ok(Verdict::Yes)
-}
-
 fn run_add(mut args: Args) -> Outcome {
     let format = args.format()?;
     let force = args.flag("--force")?;
     let source = args.value("--source")?;
     let sha256 = args.value("--sha256")?;
-    let target = args.operand("a pack directory, .mpack archive, URL, or <id>[@<version>]")?;
+    let target = args.operand("a pack directory, .zip archive, URL, or <id>[@<version>]")?;
     args.finish()?;
 
     let store = store_root()?;
@@ -494,13 +459,13 @@ fn format_available_text(packs: &[AvailablePack]) -> String {
     out
 }
 
-fn run_profile(mut args: Args) -> Outcome {
+fn run_profile(mut args: Args, profile: &crate::cli::ProfileSpec) -> Outcome {
     let verb = args.operand("a pack profile subcommand: set, list, show, use, or remove")?;
     let store = store_root()?;
     match verb.as_str() {
         "set" => run_profile_set(args, &store),
         "list" => run_profile_list(args, &store),
-        "show" => run_profile_show(args, &store),
+        "show" => run_profile_show(args, profile),
         "use" => run_profile_use(args, &store),
         "remove" => run_profile_remove(args, &store),
         other => Err(Failure::usage(format!(
@@ -532,7 +497,7 @@ fn run_profile_set(mut args: Args, store: &Path) -> Outcome {
 
     // Fail-closed validation: resolve and compile the full pack stack before
     // persisting the profile into the store.
-    let resolved = resolve_pack_profile(
+    let mut resolved = resolve_pack_profile(
         Some(store),
         None,
         &spec,
@@ -540,6 +505,7 @@ fn run_profile_set(mut args: Args, store: &Path) -> Outcome {
             target: name.clone(),
         },
     )?;
+    crate::github::profile(&mut resolved, false)?;
     let engine = MechEngine::load_resolved_profile(&resolved)?;
     let pack_info = engine.pack_info();
     let has_assets = engine.has_assets();
@@ -590,7 +556,7 @@ fn run_profile_list(mut args: Args, store: &Path) -> Outcome {
     Ok(Verdict::Yes)
 }
 
-fn run_profile_show(mut args: Args, store: &Path) -> Outcome {
+fn run_profile_show(mut args: Args, profile: &crate::cli::ProfileSpec) -> Outcome {
     let format = args.format()?;
     let target = if args.is_empty() {
         None
@@ -599,16 +565,8 @@ fn run_profile_show(mut args: Args, store: &Path) -> Outcome {
     };
     args.finish()?;
 
-    let resolved = if let Some(t) = target {
-        resolve_profile_target_in(Some(store), &t)?
-    } else {
-        let active_name = read_active_profile(store)?.ok_or_else(|| {
-            Failure::usage(
-                "no active profile is set; pass <name|file> or run `mechcore pack profile use <name>`",
-            )
-        })?;
-        resolve_stored_profile(store, &active_name)?
-    };
+    let mut resolved = profile.target(target.as_deref())?;
+    crate::github::profile(&mut resolved, false)?;
     let engine = MechEngine::load_resolved_profile(&resolved)?;
     let pack_info = engine.pack_info();
     let has_assets = engine.has_assets();

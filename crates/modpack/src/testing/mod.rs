@@ -419,7 +419,7 @@ state emerging_visible {
     }
 
     /// Writes this pack as a canonical `ModPack` v2 directory tree under `dir`
-    /// (for directory-loader, overlay, `.mpack`, and CLI boundary tests).
+    /// (for directory-loader, overlay, `.zip`, and CLI boundary tests).
     ///
     /// # Errors
     ///
@@ -1683,6 +1683,30 @@ on_choose = _choose
             ),
         ]),
     }
+}
+
+/// Write fixture directory trees under ZIP prefixes for loader tests.
+///
+/// # Panics
+/// Panics on invalid fixture paths or I/O errors.
+pub fn write_test_zip(path: &Path, roots: &[(&str, &Path)]) {
+    let mut writer = zip::ZipWriter::new(fs::File::create(path).unwrap());
+    for &(prefix, root) in roots {
+        let mut files = Vec::new();
+        crate::pack_archive::collect_pack_files(root, root, &mut files).unwrap();
+        for (rel, file) in files {
+            let name = if prefix.is_empty() {
+                rel
+            } else {
+                format!("{prefix}/{rel}")
+            };
+            writer
+                .start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            std::io::copy(&mut fs::File::open(file).unwrap(), &mut writer).unwrap();
+        }
+    }
+    writer.finish().unwrap();
 }
 
 #[cfg(test)]

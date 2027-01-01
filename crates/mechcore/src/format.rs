@@ -17,7 +17,7 @@ pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
     let expanded = arguments.flag("--expanded")?;
     let path = arguments.path("a document to format")?;
     arguments.finish()?;
-    let resolved = profile.resolve_required("format")?;
+    let resolved = profile.resolve_required()?;
     let (kind, bytes) = Kind::read(&path)?;
     kind.require("format")?;
     let engine = ProfileSpec::load_engine(&resolved)?;

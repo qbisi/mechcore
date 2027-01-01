@@ -91,7 +91,7 @@ pub enum ProfileOrigin {
     StoreNamed { name: String, path: PathBuf },
     /// Standalone declarative profile JSON file on disk.
     File { path: PathBuf },
-    /// Direct single-pack shorthand (directory, `.mpack`, or installed pack ref).
+    /// Direct single-pack shorthand (directory, `.zip`, or installed pack ref).
     DirectPack { target: String },
 }
 
@@ -315,13 +315,13 @@ pub fn installed_versions_for_id(id_dir: &Path) -> Result<Vec<String>, ProfileEr
 /// rather than a logical Pack Store reference.
 #[must_use]
 pub fn is_explicit_path(raw: &str) -> bool {
-    let path = Path::new(raw);
+    let (path, _) = crate::split_zip_path(Path::new(raw));
     raw.contains('/')
         || raw.contains('\\')
         || raw.starts_with('.')
-        || path.extension().is_some_and(|ext| {
-            ext.eq_ignore_ascii_case("mpack") || ext.eq_ignore_ascii_case("json")
-        })
+        || path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("json"))
         || path.exists()
 }
 
@@ -385,13 +385,13 @@ pub fn resolve_pack_target(raw: &str, kind: PackKind) -> Result<PathBuf, Profile
 /// cannot be hijacked by unrelated files in the caller's working directory.
 #[must_use]
 fn is_explicit_pack_entry(raw: &str) -> bool {
-    let path = Path::new(raw);
+    let (path, _) = crate::split_zip_path(Path::new(raw));
     raw.contains('/')
         || raw.contains('\\')
         || raw.starts_with('.')
         || path
             .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("mpack"))
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
 }
 
 /// Resolves a pack or overlay entry from inside a [`PackProfile`] using an
@@ -418,6 +418,10 @@ pub fn resolve_pack_entry_in(
         )));
     }
     let path = Path::new(raw);
+    // Remote references stay symbolic until the host resolves its lock file.
+    if raw.starts_with("github:") {
+        return Ok(path.to_path_buf());
+    }
     if is_explicit_pack_entry(raw) {
         if path.is_relative()
             && let Some(base_dir) = relative_to
@@ -450,6 +454,9 @@ pub fn normalize_stored_entry(raw: &str, kind: PackKind) -> Result<String, Profi
             "{} target must not be empty",
             kind.label()
         )));
+    }
+    if trimmed.starts_with("github:") {
+        return Ok(trimmed.to_owned());
     }
     if is_explicit_path(trimmed) {
         let path = Path::new(trimmed);
@@ -698,7 +705,7 @@ pub fn remove_profile(store: &Path, name: &str) -> Result<RemovedProfile, Profil
 ///
 /// Accepts:
 /// 1. A declarative profile JSON file path (e.g. `./dev.profile.json`),
-/// 2. A direct pack path (directory or `.mpack` archive),
+/// 2. A direct pack path (directory or `.zip` archive),
 /// 3. A named profile in `<pack_home>/profiles/<name>.json`, or
 /// 4. An installed base pack `<id>[@<version>]` in `<pack_home>/packs/`.
 ///
@@ -726,10 +733,11 @@ pub fn resolve_profile_target_in(
     }
 
     let as_path = Path::new(trimmed);
-    let looks_like_json = as_path
+    let looks_like_json = crate::split_zip_path(as_path)
+        .0
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
-    if looks_like_json {
+    if looks_like_json && !trimmed.starts_with("github:") {
         let profile = read_profile_file(as_path)?;
         return resolve_pack_profile(
             store,
@@ -741,7 +749,7 @@ pub fn resolve_profile_target_in(
         );
     }
 
-    if is_explicit_path(trimmed) {
+    if trimmed.starts_with("github:") || is_explicit_path(trimmed) {
         return Ok(ResolvedProfile {
             origin: ProfileOrigin::DirectPack {
                 target: trimmed.to_owned(),

@@ -9,15 +9,16 @@ repository = "https://github.com/qbisi/mechcore"
 [dependencies]
 blake3.workspace = true
 mechcore-document.workspace = true
-mechcore-engine = { workspace = true, default-features = false, features = ["archive"] }
+mechcore-engine.workspace = true
 mechcore-frame.workspace = true
 mechcore-mcfr.workspace = true
-mechcore-modpack = { workspace = true, features = ["archive"] }
+mechcore-modpack.workspace = true
 rayon.workspace = true
 rusqlite = { version = "0.40.2", features = ["bundled", "hooks", "functions"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+sha2.workspace = true
 syntaqlite = { version = "0.12.1", default-features = false, features = ["sqlite", "fmt"] }
 tempfile.workspace = true
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "process", "rt", "sync", "time"] }
@@ -33,7 +34,7 @@ mimalloc = "0.1.52"
 [dev-dependencies]
 mechcore-document = { workspace = true, features = ["test-support"] }
 mechcore-mode = { workspace = true, features = ["test-support"] }
-mechcore-modpack = { workspace = true, features = ["archive", "test-support"] }
+mechcore-modpack = { workspace = true, features = ["test-support"] }
 mechcore-simulation = { workspace = true, features = ["test-support"] }
 
 [lints]

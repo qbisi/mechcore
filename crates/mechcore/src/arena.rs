@@ -46,7 +46,7 @@ pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
     let timeout = (!duration.is_zero()).then_some(duration);
     let open = parse_open_args(&verb, args)?;
 
-    let (engine, env_profile) = profile.load_required_with_env_path("arena")?;
+    let (engine, env_profile) = profile.load_required_with_env_path()?;
     let mut game = open_game(&engine, open)?;
     let log = log_path.as_deref().map(WireLog::open).transpose()?;
 

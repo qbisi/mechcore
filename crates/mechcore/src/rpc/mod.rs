@@ -188,7 +188,7 @@ pub(crate) fn run(mut args: Args, profile: &ProfileSpec) -> Outcome {
         .unwrap_or_else(|| std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN))
         .get();
     args.finish()?;
-    let engine = profile.load_required("rpc")?;
+    let engine = profile.load_required()?;
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

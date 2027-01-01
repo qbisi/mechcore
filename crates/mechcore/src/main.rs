@@ -4,6 +4,7 @@ mod convert;
 mod diff;
 mod difference;
 mod format;
+mod github;
 mod help;
 mod kind;
 mod migrate;
@@ -102,7 +103,7 @@ fn main() -> ExitCode {
 
 fn dispatch(command: &str, arguments: Args, profile: &ProfileSpec) -> Option<Outcome> {
     Some(match command {
-        "pack" => pack_cmd::run(arguments),
+        "pack" => pack_cmd::run(arguments, profile),
         "verify" => verify::run(arguments, profile),
         "convert" => convert::run(arguments, profile),
         "diff" => diff::run(arguments, profile),

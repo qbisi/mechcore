@@ -4,7 +4,7 @@
 
 本契约定义 `mechcore-engine`（`crates/engine`）作为 `mechcore` 规则、模拟、结算与时间轴投影的统一 Rust 库门面接口：
 
-- 显式 `ModPack` 数据包加载与实例门面（`MechEngine`、`PackInfo`），覆盖运行时外部目录、`.mpack` 归档与 RFC 7396 overlay 叠加（数据包规范见 [`pack.md`](../modpack/pack.md)）；
+- 显式 `ModPack` 数据包加载与实例门面（`MechEngine`、`PackInfo`），覆盖运行时外部目录、`.zip` 归档与 RFC 7396 overlay 叠加（数据包规范见 [`pack.md`](../modpack/pack.md)）；
 - 单版本静态规则树查询与无损 `PackRules` v2 JSON 导出，以及按需只读视觉/本地化资产加载与文件字节读取（`MechEngine`）；
 - 基于内容的文档类型识别、流式文件读取与对局布局投影（`document`）；
 - 无状态部署决策校验与状态转移（`StateContext`）、跨回合无状态推进（`advance`），以及内存内 1v1 整场回合推进（`MatchGame`）（`state`）；
@@ -51,7 +51,7 @@
 `MechEngine` 统一编译单份不可变静态规则 `Arc<CompiledRules>`，并以此共享构造 `Arc<SimulationCatalog>` 与单模式时复用的 `StandardMode`（独立 `Layout`/`Fight` 入口不依赖模式即可运行），是所有上层宿主（`mechcore` CLI、外部 Rust 集成方）的统一入口：
 
 - **构造与叠加**：
-  - `MechEngine::load_pack(path)`：从磁盘 `ModPack` 目录或 `.mpack` 归档（见 [`pack.md`](../modpack/pack.md)）加载并编译；
+  - `MechEngine::load_pack(path)`：从磁盘 `ModPack` 目录或 `.zip` 归档（见 [`pack.md`](../modpack/pack.md)）加载并编译；
   - `MechEngine::load_pack_with_overlays(path, overlays)` / `MechEngine::load_resolved_profile(&ResolvedProfile)`：在基础数据包之上按序应用零个或多个 RFC 7396 JSON Merge Patch overlay（或已解析的 `ResolvedProfile`）后编译；
   - `MechEngine::from_pack(pack)` / `MechEngine::from_pack_json(manifest, rules, aliases)` / `MechEngine::from_pack_json_with_compat(manifest, rules, native_ids, aliases)`：从已加载内存 `ModPack` 或纯 `ModPack` v2 规范 JSON 字符串（含可选 `native_ids` 与 `aliases` 兼容表，用于嵌入式宿主、RPC 与测试环境）构建引擎；
   - `MechEngine::from_simulation_catalog(Arc<SimulationCatalog>)`：包装外部预编译目录。
@@ -59,7 +59,7 @@
   - `rules()` / `simulation_catalog()` / `mode()` / `try_mode()` / `game_build()` / `default_map_id()` / `pack_info() -> PackInfo`（返回 `id`、`version`、`schema_version`、`compat_build`、内容指纹 `fingerprint` 及可选 `behavior_machines`；RPC 握手层在此基础上投影为 4 键身份 `{id, version, schema_version, fingerprint}`，见 [`rpc.md#initialize请求`](../mechcore/rpc.md#initialize请求)）；
   - `require_build(build: Option<&str>) -> Result<String>`：校验声明构建号；`None` 默认取当前加载规则包的 `compat_build`，传入空字符串或与当前包不匹配的版本按 `Refused` 拒绝；
   - `export_catalog_json(build: Option<&str>) -> Result<serde_json::Value>`：校验可选 `build` 后导出与 [`rpc.md` 的 `rules` 方法](../mechcore/rpc.md#rules请求) 同构的无损 `PackRules` v2 JSON（含 `schema_version: 2`、`build` 及全部静态规则实体配置；不含展示文案，多语言本地化与视觉资源统一由 `assets` 接口提供）；
-  - `has_assets()` / `load_assets()` / `export_assets_json()` / `read_asset_bytes(pack_id, rel_path)` / `with_loaded_assets(LoadedAssets)`：按需只读加载、叠层合并、重定基校验并导出当前 `ModPack` 的 `assets/manifest.yaml` 与 `assets/i18n/`（无宿主绝对路径泄漏；纯仿真加载不触发资产文件 I/O，也不影响 `fingerprint`）；`read_asset_bytes(pack_id, rel_path) -> Result<Vec<u8>>` 按声明白名单与防逃逸规则从缓存资产（目录、磁盘 `.mpack` 或内存 `.mpack`，复用已索引归档句柄）读取单个已声明资产文件的原始字节，当前包未声明资产、路径非法/未声明或读取失败时按 `Refused` 拒绝；
+  - `has_assets()` / `load_assets()` / `export_assets_json()` / `read_asset_bytes(pack_id, rel_path)` / `with_loaded_assets(LoadedAssets)`：按需只读加载、叠层合并、重定基校验并导出当前 `ModPack` 的 `assets/manifest.yaml` 与 `assets/i18n/`（无宿主绝对路径泄漏；纯仿真加载不触发资产文件 I/O，也不影响 `fingerprint`）；`read_asset_bytes(pack_id, rel_path) -> Result<Vec<u8>>` 按声明白名单与防逃逸规则从缓存资产（目录、磁盘 `.zip` 或内存 `.zip`，复用已索引归档句柄）读取单个已声明资产文件的原始字节，当前包未声明资产、路径非法/未声明或读取失败时按 `Refused` 拒绝；
   - `scope(f)`：在当前线程为 `mechcore-document` 的 serde 与辅助调用绑定该数据包的 RAII 作用域（Rayon 并行模拟工作线程一律显式传递 `&SimulationCatalog`，不依赖线程局部状态）。
 - **门面方法**：
   - 文档与投影：`parse_layout`、`parse_fight`、`fight_to_json`、`project_match`、`require_build`；
@@ -67,7 +67,7 @@
   - 状态与对局：`state_context`、`state_context_from_json`、`state_context_from_yaml`、`advance`、`new_match`、`load_match_file`、`reopen_match`；
   - 时间轴：`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_layout`（`timeline::compute_round` 与 `timeline::compute_round_cancellable` 亦因 `RoundSpec` 内嵌 `Arc<SimulationCatalog>` 可直接按回合规格调用）。
 
-可选 Cargo feature `archive` 默认关闭，仅启用 ModPack 归档支持。两种配置均不依赖 `mechcore-mcfr`。时间轴始终可用，单场模拟默认串行，宿主可在运行时选择 `Parallelism::Adaptive`。所有需要 `ModPack` 上下文的操作统一经由 `MechEngine` 实例访问，不保留依赖线程局部状态的顶层过渡自由函数。
+引擎无 Cargo feature，始终支持目录与 ZIP 数据包，不依赖 `mechcore-mcfr`。时间轴始终可用，单场模拟默认串行，宿主可在运行时选择 `Parallelism::Adaptive`。所有需要 `ModPack` 上下文的操作统一经由 `MechEngine` 实例访问，不保留依赖线程局部状态的顶层过渡自由函数。
 
 ---
 

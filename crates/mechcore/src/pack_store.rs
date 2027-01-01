@@ -1,4 +1,4 @@
-//! Local `ModPack` store, static source index management, and `.mpack`
+//! Local `ModPack` store, static source index management, and `.zip`
 //! installation/resolution (`docs/spec/modpack/pack.md`).
 
 use std::collections::BTreeSet;
@@ -14,7 +14,7 @@ use mechcore_modpack::{
         bucket_dir, cmp_versions, installed_versions_for_id, is_explicit_path, is_valid_identifier,
         parse_pack_ref, read_sorted_subdirs, validate_pack_id, validate_version_segment,
     },
-    sha256_bytes, sha256_file,
+    split_zip_path,
 };
 use serde::{Deserialize, Serialize};
 
@@ -28,7 +28,7 @@ pub(crate) const INDEX_SCHEMA_VERSION: u32 = 1;
 
 const INSTALL_META_FILE: &str = ".mechcore-install.json";
 const MAX_INDEX_BYTES: u64 = 16 * 1024 * 1024;
-const MAX_DOWNLOAD_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
+pub(crate) const MAX_DOWNLOAD_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
 
 /// One configured remote pack source (`sources.json`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -354,7 +354,7 @@ pub(crate) fn source_remove(store: &Path, name: &str) -> Result<SourceEntry, Fai
 }
 
 /// Installs a pack or overlay into `store` from a local directory, local
-/// `.mpack` archive, direct URL (`https://` or `file://`), or configured source
+/// `.zip` archive, direct URL (`https://` or `file://`), or configured source
 /// logical reference (`<id>[@<version>]`).
 pub(crate) fn install_pack(
     store: &Path,
@@ -365,6 +365,15 @@ pub(crate) fn install_pack(
 ) -> Result<InstalledPack, Failure> {
     if let Some(hex) = expected_sha256 {
         validate_sha256_hex("--sha256", hex)?;
+    }
+
+    if target.starts_with("github:") {
+        if source_name.is_some() {
+            return Err(Failure::usage("--source cannot be used with github:"));
+        }
+        let (local, _) = crate::github::single(store, target, false, expected_sha256)?;
+        let (file, dir) = split_zip_path(&local);
+        return install_from_archive_file(store, file, dir, target, expected_sha256, None, force);
     }
 
     if is_remote_url(target) {
@@ -382,7 +391,7 @@ pub(crate) fn install_pack(
                 "--source only applies when installing by logical <id>[@<version>], not by local path",
             ));
         }
-        let path = Path::new(target);
+        let (path, subdir) = split_zip_path(Path::new(target));
         if !path.exists() {
             return Err(Failure::failed(format!(
                 "pack path {} does not exist",
@@ -390,9 +399,12 @@ pub(crate) fn install_pack(
             )));
         }
         if path.is_dir() {
+            if subdir.is_some() {
+                return Err(Failure::usage("ZIP selector requires a file"));
+            }
             if expected_sha256.is_some() {
                 return Err(Failure::usage(
-                    "--sha256 applies to .mpack archives or URLs, not directories",
+                    "--sha256 applies to .zip archives or URLs, not directories",
                 ));
             }
             return install_from_dir(store, path, force);
@@ -400,7 +412,8 @@ pub(crate) fn install_pack(
         return install_from_archive_file(
             store,
             path,
-            &format!("file:{}", path.display()),
+            subdir,
+            &format!("file:{target}"),
             expected_sha256,
             None,
             force,
@@ -512,17 +525,11 @@ fn install_from_url(
     expected_fingerprint: Option<&str>,
     force: bool,
 ) -> Result<InstalledPack, Failure> {
+    let (url, subdir) = url
+        .split_once('#')
+        .map_or((url, None), |(file, dir)| (file, Some(dir)));
     validate_remote_url(url)?;
     let bytes = fetch_url_bytes(url, MAX_DOWNLOAD_ARCHIVE_BYTES)?;
-    let actual_sha256 = sha256_bytes(&bytes);
-    if let Some(expected) = expected_sha256
-        && !actual_sha256.eq_ignore_ascii_case(expected)
-    {
-        return Err(Failure::refused(format!(
-            "sha256 mismatch for {url}: expected {expected}, got {actual_sha256}"
-        )));
-    }
-
     fs::create_dir_all(store)
         .map_err(|error| format_io_failure("cannot create Pack Store", &error))?;
     let mut temp_archive = tempfile::NamedTempFile::new_in(store)
@@ -535,8 +542,9 @@ fn install_from_url(
     install_from_archive_file(
         store,
         temp_archive.path(),
+        subdir,
         source_label,
-        Some(&actual_sha256),
+        expected_sha256,
         expected_fingerprint,
         force,
     )
@@ -545,12 +553,18 @@ fn install_from_url(
 fn install_from_archive_file(
     store: &Path,
     archive_path: &Path,
+    subdir: Option<&str>,
     source_label: &str,
     expected_sha256: Option<&str>,
     expected_fingerprint: Option<&str>,
     force: bool,
 ) -> Result<InstalledPack, Failure> {
-    let actual_sha256 = sha256_file(archive_path).map_err(Failure::failed)?;
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    fs::File::open(archive_path)
+        .and_then(|mut file| std::io::copy(&mut file, &mut digest))
+        .map_err(|error| format_io_failure("cannot hash ZIP", &error))?;
+    let actual_sha256 = format!("{:x}", digest.finalize());
     if let Some(expected) = expected_sha256
         && !actual_sha256.eq_ignore_ascii_case(expected)
     {
@@ -566,7 +580,7 @@ fn install_from_archive_file(
         .prefix(".stage-")
         .tempdir_in(store)
         .map_err(|error| format_io_failure("cannot create staging dir in Pack Store", &error))?;
-    extract_archive_to_dir(archive_path, staging.path()).map_err(Failure::refused)?;
+    extract_archive_to_dir(archive_path, subdir, staging.path()).map_err(Failure::refused)?;
     let inspection = inspect_pack(staging.path()).map_err(Failure::refused)?;
 
     if let Some(expected_fp) = expected_fingerprint {
@@ -984,7 +998,7 @@ fn parse_and_validate_index(text: &str, source_name: &str) -> Result<PackIndex, 
     Ok(index)
 }
 
-fn fetch_url_bytes(url: &str, max_bytes: u64) -> Result<Vec<u8>, Failure> {
+pub(crate) fn fetch_url_bytes(url: &str, max_bytes: u64) -> Result<Vec<u8>, Failure> {
     if let Some(file_path) = url.strip_prefix("file://") {
         let path = Path::new(file_path);
         let file = fs::File::open(path)
@@ -1013,6 +1027,7 @@ fn fetch_url_bytes(url: &str, max_bytes: u64) -> Result<Vec<u8>, Failure> {
         let agent = ureq::Agent::new_with_config(config);
         let mut response = agent
             .get(url)
+            .header("User-Agent", "mechcore")
             .call()
             .map_err(|error| Failure::failed(format!("cannot fetch {url}: {error}")))?;
         let mut reader = response

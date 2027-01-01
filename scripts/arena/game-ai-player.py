@@ -11,7 +11,7 @@ standard library.
 Its random seed comes from `--seed`, independently of the match's player
 seed; when omitted, Python initializes it from system randomness. Static unit,
 blueprint, and commander-skill metadata is fetched directly from the host's
-merged `rules` JSON-RPC endpoint so named profiles, `.mpack` archives, and
+merged `rules` JSON-RPC endpoint so named profiles, `.zip` archives, and
 overlays always stay aligned with the engine.
 
 This bot is a lightweight rule-driven reference opponent over the JSON-RPC

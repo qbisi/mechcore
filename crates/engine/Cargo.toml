@@ -4,12 +4,6 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
-[features]
-default = []
-archive = [
-    "mechcore-modpack/archive",
-]
-
 [dependencies]
 blake3.workspace = true
 mechcore-document.workspace = true

@@ -967,7 +967,6 @@ fn multiple_modes_never_implicitly_select_a_primary_mode() {
     );
 }
 
-#[cfg(feature = "archive")]
 #[test]
 fn bad_behavior_template_still_fails_closed_at_load_and_compile() {
     let tmp = tempfile::tempdir().unwrap();
@@ -987,9 +986,8 @@ fn bad_behavior_template_still_fails_closed_at_load_and_compile() {
     );
 }
 
-#[cfg(feature = "archive")]
 #[test]
-fn standalone_json_dir_mpack_and_pure_modes_overlay_are_equivalent() {
+fn standalone_json_dir_zip_and_pure_modes_overlay_are_equivalent() {
     let tmp = tempfile::tempdir().unwrap();
     let dir_base = ModPack::load(sandbox_dir()).unwrap();
     let rules_json = serde_json::to_string(dir_base.rules.as_ref()).unwrap();
@@ -997,18 +995,18 @@ fn standalone_json_dir_mpack_and_pure_modes_overlay_are_equivalent() {
     assert_eq!(dir_base.rules, json_base.rules);
     assert_eq!(dir_base.fingerprint, json_base.fingerprint);
 
-    let base_mpack = tmp.path().join("base.mpack");
-    crate::pack_archive::bundle_pack_dir(sandbox_dir(), &base_mpack, true).unwrap();
-    let mpack_base = ModPack::load(&base_mpack).unwrap();
-    assert_eq!(mpack_base.rules, dir_base.rules);
-    assert_eq!(mpack_base.fingerprint, dir_base.fingerprint);
+    let base_zip = tmp.path().join("base.zip");
+    crate::testing::write_test_zip(&base_zip, &[("", sandbox_dir())]);
+    let zip_base = ModPack::load(&base_zip).unwrap();
+    assert_eq!(zip_base.rules, dir_base.rules);
+    assert_eq!(zip_base.fingerprint, dir_base.fingerprint);
 
-    let base_bytes = fs::read(&base_mpack).unwrap();
-    let mem_base = ModPack::load_mpack_bytes(&base_bytes, &[]).unwrap();
+    let base_bytes = crate::ZipSource::from(fs::read(&base_zip).unwrap());
+    let mem_base = ModPack::load_zip_bytes(&base_bytes, &[]).unwrap();
     assert_eq!(mem_base.rules, dir_base.rules);
     assert_eq!(mem_base.fingerprint, dir_base.fingerprint);
 
-    // Pure modes/ overlay (no rules/ directory): directory vs .mpack vs in-memory .mpack vs rules_file.
+    // Pure modes/ overlay (no rules/ directory): directory vs .zip vs in-memory .zip vs rules_file.
     let patched_econ = "def configure(mode):\n    mode.economy.set_technology_repeat_step(200)\n    mode.economy.set_reinforce_decline(85)\n    mode.economy.set_round_supply(first = 200, increase = 200, max = 4000)\n";
     let mode_ov_dir = write_overlay(
         tmp.path(),
@@ -1019,8 +1017,8 @@ fn standalone_json_dir_mpack_and_pure_modes_overlay_are_equivalent() {
     let insp = crate::pack_archive::inspect_pack(&mode_ov_dir).unwrap();
     assert!(insp.has_data);
 
-    let mode_ov_mpack = tmp.path().join("pure_mode_ov.mpack");
-    crate::pack_archive::bundle_pack_dir(&mode_ov_dir, &mode_ov_mpack, true).unwrap();
+    let mode_ov_zip = tmp.path().join("pure_mode_ov.zip");
+    crate::testing::write_test_zip(&mode_ov_zip, &[("", &mode_ov_dir)]);
     let patch_json = serde_json::json!({
         "modes": {
             "standard_1v1": {
@@ -1039,12 +1037,12 @@ fn standalone_json_dir_mpack_and_pure_modes_overlay_are_equivalent() {
     );
 
     let from_dir_ov = ModPack::load_with_overlays(sandbox_dir(), &[&mode_ov_dir]).unwrap();
-    let from_mpack_ov = ModPack::load_with_overlays(&base_mpack, &[&mode_ov_mpack]).unwrap();
-    let ov_bytes = fs::read(&mode_ov_mpack).unwrap();
-    let from_mem_ov = ModPack::load_mpack_bytes(&base_bytes, &[ov_bytes.as_slice()]).unwrap();
+    let from_zip_ov = ModPack::load_with_overlays(&base_zip, &[&mode_ov_zip]).unwrap();
+    let ov_bytes = fs::read(&mode_ov_zip).unwrap();
+    let from_mem_ov = ModPack::load_zip_bytes(&base_bytes, &[ov_bytes.into()]).unwrap();
     let from_file_ov = ModPack::load_with_overlays(sandbox_dir(), &[&file_ov_dir]).unwrap();
 
-    for variant in [&from_mpack_ov, &from_mem_ov, &from_file_ov] {
+    for variant in [&from_zip_ov, &from_mem_ov, &from_file_ov] {
         assert_eq!(variant.rules, from_dir_ov.rules);
         assert_eq!(variant.fingerprint, from_dir_ov.fingerprint);
     }
@@ -1052,7 +1050,14 @@ fn standalone_json_dir_mpack_and_pure_modes_overlay_are_equivalent() {
         from_dir_ov.rules.modes["standard_1v1"].scripts["economy.star"],
         patched_econ
     );
+}
 
+#[test]
+fn zip_overlays_reject_obsolete_or_case_mismatched_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base_zip = tmp.path().join("base.zip");
+    crate::testing::write_test_zip(&base_zip, &[("", sandbox_dir())]);
+    let base_bytes = crate::ZipSource::from(fs::read(base_zip).unwrap());
     // Archives with uppercase `.YAML` or legacy `.json`/`.yaml` entity/mode filenames must fail closed
     // rather than silently colliding or being ignored.
     for (entry_path, body, token) in [
@@ -1093,7 +1098,7 @@ fn standalone_json_dir_mpack_and_pure_modes_overlay_are_equivalent() {
             std::io::Write::write_all(&mut zip, body.as_bytes()).unwrap();
             zip.finish().unwrap();
         }
-        let err = ModPack::load_mpack_bytes(&base_bytes, &[buf.as_slice()]).unwrap_err();
+        let err = ModPack::load_zip_bytes(&base_bytes, &[buf.into()]).unwrap_err();
         assert!(err.contains(token), "case {entry_path}: got {err}");
     }
 }

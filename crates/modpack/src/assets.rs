@@ -3,7 +3,7 @@
 //! `mechcore-document` owns only container-level invariants—manifest schema
 //! version, RFC 7396 overlay merging, per-layer source-pack path rebasing,
 //! asset-directory containment safety, and uniform file reading across
-//! directory packs and `.mpack` archives. Client-specific rendering/VFX/HUD
+//! directory packs and `.zip` archives. Client-specific rendering/VFX/HUD
 //! schemas live in the opaque `visuals` JSON object and are owned by host
 //! clients.
 //!
@@ -14,7 +14,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(feature = "archive-memory")]
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -24,7 +23,6 @@ use crate::pack::{
     PackKind, PackManifest, PackSource, load_overlay_manifest, merge_json_patch,
     path_to_forward_slashes, validate_relative_path,
 };
-#[cfg(feature = "archive-memory")]
 use crate::pack_archive::PackArchive;
 
 /// Current supported `assets/manifest.yaml` schema version.
@@ -135,7 +133,7 @@ pub struct AssetLayerInput<'a> {
 }
 
 /// Backing storage for one pack layer so [`LoadedAssets::read_file`] works
-/// uniformly across directory packs and `.mpack` archives without re-cloning
+/// uniformly across directory packs and `.zip` archives without re-cloning
 /// or re-indexing archives on every file read.
 #[derive(Clone)]
 enum AssetBacking {
@@ -143,7 +141,6 @@ enum AssetBacking {
         pack_root: PathBuf,
         manifest_dir: PathBuf,
     },
-    #[cfg(feature = "archive-memory")]
     Archive {
         path: PathBuf,
         archive: Arc<Mutex<PackArchive>>,
@@ -161,7 +158,6 @@ impl fmt::Debug for AssetBacking {
                 .field("pack_root", pack_root)
                 .field("manifest_dir", manifest_dir)
                 .finish(),
-            #[cfg(feature = "archive-memory")]
             Self::Archive { path, .. } => formatter
                 .debug_struct("Archive")
                 .field("path", path)
@@ -171,7 +167,7 @@ impl fmt::Debug for AssetBacking {
 }
 
 /// Validated, RFC 7396-merged `assets/manifest.yaml` and `assets/i18n/` tables
-/// loaded from a `ModPack` stack (directory, `.mpack`, or in-memory JSON).
+/// loaded from a `ModPack` stack (directory, `.zip`, or in-memory JSON).
 #[derive(Clone, Debug)]
 pub struct LoadedAssets {
     pub manifest: AssetsManifest,
@@ -182,7 +178,7 @@ pub struct LoadedAssets {
 
 impl LoadedAssets {
     /// Loads and validates `assets/` from a single base `ModPack` directory or
-    /// `.mpack` archive. Returns `Ok(None)` if `assets_manifest` is omitted.
+    /// `.zip` archive. Returns `Ok(None)` if `assets_manifest` is omitted.
     ///
     /// # Errors
     ///
@@ -193,7 +189,7 @@ impl LoadedAssets {
     }
 
     /// Loads, RFC 7396-merges, rebases, and validates `assets/` across a base
-    /// `ModPack` (directory or `.mpack`) and ordered overlays.
+    /// `ModPack` (directory or `.zip`) and ordered overlays.
     ///
     /// # Errors
     ///
@@ -213,25 +209,17 @@ impl LoadedAssets {
     }
 
     /// Loads, RFC 7396-merges, rebases, and validates `assets/` from in-memory
-    /// `.mpack` byte slices without filesystem access.
+    /// `.zip` byte slices without filesystem access.
     ///
     /// # Errors
     ///
     /// Returns an error if any archive, manifest, i18n file, or declared asset
     /// file fails validation.
-    #[cfg(feature = "archive-memory")]
-    pub fn load_mpack_bytes(
-        base_bytes: &[u8],
-        overlay_bytes: &[&[u8]],
+    pub fn load_zip_bytes(
+        base: &crate::ZipSource,
+        overlays: &[crate::ZipSource],
     ) -> Result<Option<Self>, String> {
-        let base_source = PackSource::from_mpack_bytes("base.mpack", base_bytes.to_vec())?;
-        let mut overlay_sources = Vec::with_capacity(overlay_bytes.len());
-        for (idx, bytes) in overlay_bytes.iter().enumerate() {
-            overlay_sources.push(PackSource::from_mpack_bytes(
-                format!("overlay-{idx}.mpack"),
-                (*bytes).to_vec(),
-            )?);
-        }
+        let (base_source, overlay_sources) = PackSource::zip_sources(base, overlays)?;
         let layers = collect_pack_layers(base_source, overlay_sources)?;
         Self::load_from_pack_layers(layers)
     }
@@ -269,7 +257,6 @@ impl LoadedAssets {
                     manifest_dir: pack_root.join(&manifest_dir),
                     pack_root,
                 },
-                #[cfg(feature = "archive-memory")]
                 PackSource::Archive(archive) => AssetBacking::Archive {
                     path: archive.path().to_path_buf(),
                     archive: Arc::new(Mutex::new(*archive)),
@@ -355,7 +342,7 @@ impl LoadedAssets {
     }
 
     /// Safely reads the raw bytes of a declared asset file `(pack_id, rel_path)`
-    /// from its declaring pack (directory, disk `.mpack`, or in-memory `.mpack`).
+    /// from its declaring pack (directory, disk `.zip`, or in-memory `.zip`).
     ///
     /// Enforces path validation, manifest allowlisting (`i18n` or `files`),
     /// canonical asset-directory containment, and [`MAX_ASSET_FILE_BYTES`].
@@ -421,7 +408,6 @@ impl LoadedAssets {
                     format!("cannot read asset {clean_path:?} in pack {pack_id:?}: {error}")
                 })
             }
-            #[cfg(feature = "archive-memory")]
             AssetBacking::Archive { path, archive } => {
                 let mut guard = archive
                     .lock()
@@ -433,8 +419,7 @@ impl LoadedAssets {
 }
 
 /// Validates a single pack or overlay source's optional `assets_manifest`
-/// without requiring a base pack (used by `.mpack` bundling and inspection).
-#[cfg(feature = "archive")]
+/// without requiring a base pack (used by inspection).
 pub(crate) fn validate_single_source_assets(
     source: &mut PackSource,
     pack_manifest: &PackManifest,
@@ -825,7 +810,6 @@ fn resolve_contained_file(
                 .map_err(|error| format!("{field}: cannot rebase path: {error}"))?;
             Ok(rel_from_root.to_path_buf())
         }
-        #[cfg(feature = "archive-memory")]
         PackSource::Archive(archive) => {
             if !archive.has_file(&joined) {
                 return Err(format!(
@@ -954,15 +938,14 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "archive")]
     #[test]
-    fn reads_binary_asset_files_from_disk_and_in_memory_mpack_archives() {
+    fn reads_binary_asset_files_from_disk_and_in_memory_zip_archives() {
         let tmp = tempfile::tempdir().unwrap();
         let overlay = tmp.path().join("skin");
         fs::create_dir_all(overlay.join("assets/icons")).unwrap();
         fs::write(
             overlay.join("pack.yaml"),
-            "schema_version: 2\nkind: overlay\nid: mpack-skin\nversion: \"1.0.0\"\nextends: reference\nassets_manifest: assets/manifest.yaml\n",
+            "schema_version: 2\nkind: overlay\nid: zip-skin\nversion: \"1.0.0\"\nextends: reference\nassets_manifest: assets/manifest.yaml\n",
         )
         .unwrap();
         let png = b"\x89PNG\r\n\x1a\nfake-png-payload";
@@ -973,38 +956,38 @@ mod tests {
         )
         .unwrap();
 
-        let base_mpack = tmp.path().join("reference.mpack");
-        let ov_mpack = tmp.path().join("skin.mpack");
-        crate::pack_archive::bundle_pack_dir(reference_pack_dir(), &base_mpack, false).unwrap();
-        crate::pack_archive::bundle_pack_dir(&overlay, &ov_mpack, false).unwrap();
+        let base_zip = tmp.path().join("reference.zip");
+        let ov_zip = tmp.path().join("skin.zip");
+        crate::testing::write_test_zip(&base_zip, &[("", reference_pack_dir())]);
+        crate::testing::write_test_zip(&ov_zip, &[("", &overlay)]);
 
-        // 1. Disk .mpack archive read_file (repeated reads reuse indexed archive handle).
-        let from_disk = LoadedAssets::load_with_overlays(&base_mpack, &[&ov_mpack])
+        // 1. Disk .zip archive read_file (repeated reads reuse indexed archive handle).
+        let from_disk = LoadedAssets::load_with_overlays(&base_zip, &[&ov_zip])
             .unwrap()
             .unwrap();
         assert_eq!(
             from_disk
-                .read_file("mpack-skin", "assets/icons/sniper.png")
+                .read_file("zip-skin", "assets/icons/sniper.png")
                 .unwrap(),
             png
         );
         assert_eq!(
             from_disk
-                .read_file("mpack-skin", "assets/icons/sniper.png")
+                .read_file("zip-skin", "assets/icons/sniper.png")
                 .unwrap(),
             png
         );
-        assert!(from_disk.read_file("mpack-skin", "pack.yaml").is_err());
+        assert!(from_disk.read_file("zip-skin", "pack.yaml").is_err());
 
-        // 2. In-memory .mpack bytes read_file path.
-        let base_bytes = fs::read(&base_mpack).unwrap();
-        let ov_bytes = fs::read(&ov_mpack).unwrap();
-        let from_mem = LoadedAssets::load_mpack_bytes(&base_bytes, &[&ov_bytes])
+        // 2. In-memory .zip bytes read_file path.
+        let base_bytes = fs::read(&base_zip).unwrap();
+        let ov_bytes = fs::read(&ov_zip).unwrap();
+        let from_mem = LoadedAssets::load_zip_bytes(&base_bytes.into(), &[ov_bytes.into()])
             .unwrap()
             .unwrap();
         assert_eq!(
             from_mem
-                .read_file("mpack-skin", "assets/icons/sniper.png")
+                .read_file("zip-skin", "assets/icons/sniper.png")
                 .unwrap(),
             png
         );

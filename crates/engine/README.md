@@ -4,7 +4,7 @@ Stateless Rust facade over `mechcore`'s rules, match policy, simulation,
 settlement, coverage, and timeline projection layers.
 
 The `mechcore` CLI and external Rust hosts use this crate via `MechEngine`
-(explicitly constructed from a `ModPack` directory, `.mpack` archives, overlays,
+(explicitly constructed from a `ModPack` directory, `.zip` archives, overlays,
 or JSON strings). `MechEngine::from_pack` compiles static rules once into a
 shared `Arc<CompiledRules>`, validates each declared mode once, builds
 `SimulationCatalog` from that shared `Arc`, and retains the unique `StandardMode` when available
@@ -13,11 +13,10 @@ packs.
 
 This crate owns
 
-- active pack metadata (`pack_info`), pack inspection/bundling (`inspect_pack`,
-  `bundle_pack_dir` behind `archive`), declarative `ModPack` profile resolution
+- active pack metadata (`pack_info`), pack inspection (`inspect_pack`), declarative `ModPack` profile resolution
   (`pack_profile`, `load_resolved_profile`), static `ModPack` v2 rules export
   (`export_catalog_json`), and opt-in `ModPack` asset loading, JSON export, and
-  uniform directory/`.mpack` file byte reading (`has_assets`, `load_assets`,
+  uniform directory/`.zip` file byte reading (`has_assets`, `load_assets`,
   `export_assets_json`, `read_asset_bytes`, `with_loaded_assets`),
 - content-based document recognition and file reading (`document`), plus
   static `Layout`/`Fight` parsing and match projection (`engine`),
@@ -36,8 +35,8 @@ This crate owns
 
 Timeline projection is always available. Simulation defaults to
 `Parallelism::Serial` and callers can select `Parallelism::Adaptive` at runtime.
-The optional `archive` feature enables only ModPack archive support. Neither
-configuration depends on MCFR. Use `fight_outcome` for settlement alone,
+Directory and ZIP loading are always available. The engine has no Cargo
+features and does not depend on MCFR. Use `fight_outcome` for settlement alone,
 `simulate_fight` for a trajectory-bearing fight, `simulate_settlement` for
 a run summary together with hashes and settlement evidence, and `simulate_into` or
 `simulate_annotated_into` for custom consumers. Round advancement returns

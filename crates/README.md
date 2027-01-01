@@ -90,7 +90,7 @@ end-to-end fixtures living in root [`tests/README.md`](../tests/README.md)):
   - Keep test functions concise; avoid bypassing `clippy::too_many_lines` on
     multi-scenario test functions.
 - **Focused feature gates**: Keep `#[cfg(feature = "...")]` strictly on tests
-  that require an optional crate capability such as `archive` so default
+  that require an optional crate capability so default
   `cargo test` exercises all core logic.
 - **Fast, isolated setups**: Share read-only catalog/pack/recording fixtures
   through `OnceLock`, inject small thresholds under `#[cfg(test)]` to reach

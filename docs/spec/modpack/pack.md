@@ -31,7 +31,7 @@
 一个完整的 `ModPack` v2 支持三种等价载体：
 
 1. **目录形态**（开发、本地加载与版本控制默认形态）；
-2. **单文件归档形态（`.mpack`）**（发布、CLI 安装与浏览器拖放导入形态，标准 ZIP 归档）；
+2. **单文件归档形态（`.zip`）**（发布、CLI 安装与浏览器拖放导入形态，标准 ZIP 归档）；
 3. **单 JSON 形态**（合并后的规则树 JSON，或含清单、规则与可选资产清单载荷的内存包，用于 WebAssembly、测试与 RPC 传输）。
 
 目录形态约定如下（作者源文件统一采用受限 YAML 1.2 `.yaml` 与行为模板 `.fsm`，禁止混留或回退读取遗留 `.json` 源文件）：
@@ -74,15 +74,18 @@
 
 当包仅通过单一合并规范 JSON 提供规则时，可在 `pack.yaml` 中使用 `rules_file` 指向该单 JSON 文件，替代 `rules_dir` 目录树；`rules_dir` 与 `rules_file` 互斥，完整包未显式声明时默认读取 `rules/` 目录。
 
-### 单文件归档形态（`.mpack`）
+### 单文件归档形态（`.zip`）
 
-`.mpack` 是标准 ZIP 归档，内部路径布局与目录形态完全一致（归档根目录直接包含 `pack.yaml`、`rules/` 或 `rules_file`，以及可选的 `compat/` 与 `assets/`，禁止在顶层额外包裹一层目录，亦禁止存在遗留 `pack.json`）。目录、磁盘 `.mpack` 与内存 `.mpack` 共用同一套受限 YAML 1.2 与 `.fsm` 解析及路径校验逻辑。
+使用标准 ZIP。包根目录须包含 `pack.yaml`，禁止遗留 `pack.json`。目录、磁盘 ZIP 与内存 ZIP 共用同一套 YAML、FSM 解析与路径校验逻辑。
 
-加载与解压 `.mpack` 须遵循以下 fail-closed 安全与确定性约束：
+- 磁盘路径用 `repo.zip#packs/example`，内存加载用 `ZipSource { bytes, subdir }`。基础包和每个 overlay 可分别指定目录。
+- 先按 ZIP 根目录解析。目标下没有清单且所有条目共享唯一顶层目录时，再去掉这一层（例如 GitHub 的 `mechpacks-master/`）解析。省略选择器时同样适用，不递归搜索清单。
+- 选择器只接受以正斜杠分隔的相对目录，禁止空段、`.`、`..`、反斜杠、冒号、`#` 与 NUL。路径检查、条目数和声明解压总量限制覆盖整个 ZIP，文件计数、读取与安装只针对选中目录。
+
+加载与解压 `.zip` 须遵循以下 fail-closed 安全与确定性约束：
 
 - **路径安全**：归档内全部条目须使用正斜杠相对路径，禁止绝对路径、反斜杠、`..` 父目录穿越、NUL 字节、重复规范路径与符号链接（symlink）；
 - **资源上限**：强制限制最大条目数（`4096`）、单份配置条目解压体积（`32 MiB`）与整包解压总字节数（`128 MiB`），按实际读取解压字节数计数而非轻信 ZIP 头字段；
-- **确定性打包**：由 `mechcore pack bundle` 生成的 `.mpack` 按文件路径字典序写入、固定 DOS 时间戳（`1980-01-01 00:00:00`），且打包前强制通过完整清单、规则编译（完整包）及可选 `assets/` 校验。
 
 ### 受限 YAML 1.2 作者源格式契约
 
@@ -121,6 +124,8 @@
 ├── packs/<id>/<version>/          # 已安装完整包（目录形态 + .mechcore-install.json 元数据）
 ├── overlays/<id>/<version>/       # 已安装叠层包（目录形态 + .mechcore-install.json 元数据）
 ├── profiles/<name>.json           # 声明式组合配置（1 个基础包 + 0..N 个有序叠层）
+├── packs.lock                     # GitHub 输入的版本锁
+├── cache/github/<sha256>.zip      # 按归档内容缓存的只读快照
 ├── active-profile                 # 可选默认激活的命名 profile 名称（由 `pack profile use` 维护）
 ├── sources.json                   # 已登记远程源清单（默认空数组，零内置商业源）
 └── cache/sources/<name>.json      # 显式刷新缓存的静态源索引快照
@@ -128,7 +133,7 @@
 
 ### 声明式 Profile 与逻辑引用解析规则
 
-命令行 `--profile <target>`、环境变量 `MECHCORE_PROFILE` 与 `<pack_home>/active-profile` 按顺序生效（`--profile` > `MECHCORE_PROFILE` > `active-profile`），统一承载「1 个基础包 + 0..N 个有序叠层」的配置栈。Profile JSON 文件格式如下：
+命令行 `--profile <target>`、环境变量 `MECHCORE_PROFILE` 与 `<pack_home>/active-profile` 按顺序生效（`--profile` > `MECHCORE_PROFILE` > `active-profile` > CLI 默认值），统一承载「1 个基础包 + 0..N 个有序叠层」的配置栈。Profile JSON 文件格式如下：
 
 ```json
 {
@@ -140,10 +145,19 @@
 
 `<target>` 按以下规则无歧义解析：
 
+- 若以 `github:` 开头，由 CLI 按下述版本锁解析（Profile 的 `base` 与每个 `overlays` 条目也适用），保存命名 Profile 时保留原始引用。
 - 若 `<target>` 为 `.json` 文件路径，则读取为声明式 Profile JSON（文件内显式相对路径相对该 `.json` 所在目录解析，逻辑引用从 Pack Store 解析）；
-- 否则若 `<target>` 含路径分隔符（`/` 或 `\`）、以 `.` 开头、以 `.mpack` 结尾或本地文件系统已存在对应文件/目录，则作为单包路径直接加载（等价于 `{base: <target>, overlays: []}`）；
+- 否则若 `<target>` 含路径分隔符（`/` 或 `\`）、以 `.` 开头、以 `.zip` 结尾（可附加 `#子目录`）或本地文件系统已存在对应文件/目录，则作为单包路径直接加载（等价于 `{base: <target>, overlays: []}`）；
 - 否则先在 `<pack_home>/profiles/<target>.json` 中查找同名声明式 Profile；若不存在，再按 `<id>` 或 `<id>@<version>` 在 `<pack_home>/packs/` 中查找已安装基础包（省略 `@<version>` 时按分段版本号选取最新已安装版本）；
-- 未命中时严格 fail-closed 报错（退出码 `2`），**绝不隐式联网下载，也绝不回退扫描当前工作目录**。
+- 本地逻辑引用未命中时返回用法错误（退出码 `2`），不会尝试远程解析。
+
+### GitHub 分支与版本锁
+
+CLI 使用 `github:owner/repo[/branch][#subdir]`。省略分支时跟踪仓库默认分支。分支可含斜杠，路径段支持 ASCII 字母、数字、点、下划线和连字符。省略目录时从 ZIP 根目录加载。需要数据包且无其他配置时使用 [CLI 默认 GitHub 引用](../../../crates/mechcore/default-profile)。网络与锁管理仅在 CLI 实现，底层引擎读取已解析的本地 ZIP。
+
+`<pack_home>/packs.lock` 是版本为 `1` 的 JSON 对象（`version` 和 `inputs`）。`inputs` 以去掉 `#subdir` 的 GitHub 引用为键，每项记录完整提交 `rev` 和 ZIP 字节的 `sha256`。同一输入下的所有子目录共享快照。省略分支与显式指定分支是两个独立输入。
+
+首次解析查询分支头，按提交下载 ZIP。后续读取校验缓存，缺失时只按锁中的提交补取并校验 SHA-256。锁损坏或摘要不符均报错。显式执行 `pack update` 才重新查询已锁定的分支。更新 Profile 时先验证完整组合，再原子替换锁文件。已安装的数据包副本与分支锁独立。
 
 ### 静态源配置与索引格式
 
@@ -151,7 +165,7 @@
 
 - **源配置 `sources.json`**：`{"schema_version": 1, "sources": [{"name": "<name>", "url": "<url>"}]}`，也支持通过环境变量 `MECHCORE_PACK_SOURCES="name=url,..."` 注入临时只读源；
 - **静态索引 `index.json`**：顶层包含 `schema_version`（`1`）、可选 `generated_at` 与 `packs` 数组；每条记录声明 `id`、`version`、`kind`（默认 `"pack"`）、可选 `compat_build` / `extends`、`capabilities`、`url`、`sha256`（64 位小写十六进制）、可选 `fingerprint`（完整包为 64 位小写十六进制 `blake3` 摘要）与可选 `size_bytes`；
-- **双重校验与多源消歧**：从源安装 `.mpack` 时强制校验下载字节的 `sha256` 与解压编译后的规则 `fingerprint`（若索引声明）；多个源同时提供同一 `<id>[@<version>]` 且未指定 `--source <name>` 时 fail-closed 拒绝。
+- **双重校验与多源消歧**：从源安装 `.zip` 时强制校验下载字节的 `sha256` 与解压编译后的规则 `fingerprint`（若索引声明）；多个源同时提供同一 `<id>[@<version>]` 且未指定 `--source <name>` 时 fail-closed 拒绝。
 
 ---
 
@@ -159,7 +173,7 @@
 
 ### 清单文件 `pack.yaml`
 
-`pack.yaml` 采用严格校验（`deny_unknown_fields`），未知字段一律拒绝（目录或 `.mpack` 根目录若存在遗留 `pack.json` 或与 `pack.yaml` 共存，一律 fail-closed 拒绝）：
+`pack.yaml` 采用严格校验（`deny_unknown_fields`），未知字段一律拒绝（目录或 `.zip` 根目录若存在遗留 `pack.json` 或与 `pack.yaml` 共存，一律 fail-closed 拒绝）：
 
 | 字段 | 类型 | 要求 | 说明 |
 | --- | --- | --- | --- |
@@ -244,7 +258,7 @@ assets_manifest: assets/manifest.yaml
   - **护盾拦截与地形裁剪**：下落中的地形效果可被任一方的护盾拦截；拦截后不生成地形，若声明 `buff: BuffSpec`，则以拦截点为中心对范围内未受己方护盾保护的单位施加该效果，来源保留为施放技能。正常落地时按 5 米网格裁去护盾覆盖区域。
 - **塔建筑托管设施行动与升级**：`rules/tactics/facilities.json` 已废弃并由加载器显式拒绝；设施行动（`actions`）与设施升级（`upgrades`）直接定义在对应 `kind: "tower"` 建筑文件内（详见 [`unit.md`](unit.md#1-基地能量塔kind-tower)），编译期按全局唯一 `slug` 派生索引，确保单一真源。
 - **自动导出命名阵营修正（`side_modifiers`）**：引擎在规则校验与目录编译期直接从 `perks`、单位 `variants`、`structures.*.upgrades` 与 `structures.*.actions` 中所有具备战斗存在（`effects` 非空或绑定副武器）的条目自动导出命名阵营修正表（独立加载合并规则树可重建同一张表），并强制校验跨表战斗修正 slug 全局唯一（重名歧义一律 fail-closed 拒绝）；空 `effects[]` 且无副武器的纯经济实体不进入战斗修正表，在 `layout` 中引用时按纯经济项显式拒绝。
-- **`modes/<mode>/mode.star`** 是模式目录的唯一 Starlark 入口。模式目录仅包含 `mode.star` 与可选同目录辅助模块 `<slug>.star`，不再包含任何 `.yaml`/`.json` 业务文件（残留旧 `mode.yaml`、`economy.yaml`、`opening.yaml`、`reinforcements.yaml` 或旧模式删除标记 `modes/<slug>.yaml` 时加载器显式报错）。可用 `load("economy.star", ...)` 引用同目录的 `<slug>.star`。合并规则树与 `rules` RPC 在 `modes.<mode>.scripts` 按文件名保存完整 UTF-8 源文（不附加初始化结果或运行时 IR），源码参与规则指纹；磁盘目录、`.mpack` 归档与合并 JSON 使用同一份合并源码。空白文件、非法文件名与缺失入口在规则加载时拒绝。
+- **`modes/<mode>/mode.star`** 是模式目录的唯一 Starlark 入口。模式目录仅包含 `mode.star` 与可选同目录辅助模块 `<slug>.star`，不再包含任何 `.yaml`/`.json` 业务文件（残留旧 `mode.yaml`、`economy.yaml`、`opening.yaml`、`reinforcements.yaml` 或旧模式删除标记 `modes/<slug>.yaml` 时加载器显式报错）。可用 `load("economy.star", ...)` 引用同目录的 `<slug>.star`。合并规则树与 `rules` RPC 在 `modes.<mode>.scripts` 按文件名保存完整 UTF-8 源文（不附加初始化结果或运行时 IR），源码参与规则指纹；磁盘目录、`.zip` 归档与合并 JSON 使用同一份合并源码。空白文件、非法文件名与缺失入口在规则加载时拒绝。
   - **叠层合并与删除语义**：叠层按 `modes.<mode>.scripts.<file>.star` 同名整文件替换，可只覆盖单个辅助模块（如仅替换 `economy.star` 或 `pool.star`）；叠层中若某辅助脚本 `modes/<mode>/<file>.star` 内容修剪空白后为 `delete`（JSON 叠层中对应值为 `null`），则从合并脚本集移除该文件；叠层中若顶层文件 `modes/<mode>.star` 内容修剪空白后为 `delete`（JSON 叠层中 `modes.<mode>: null`），则删除整个模式（同叠层同时出现 `modes/<mode>.star` 与 `modes/<mode>/` 目录时冲突拒绝）。
   - **模块图与沙盒求值**：`mechcore-mode` 独占 Starlark 依赖，只从合并后的源码表加载模块。缺失引用、循环、超过 32 层的依赖链、入口不可达的模块及求值错误均导致模式编译失败。模块求值后冻结并跨对局共享。每次求值使用独立环境，设置一百万 tick 和 16 MiB Starlark 堆预算，这两项不等同于进程资源上限。
   - **静态声明与初始化（`initialize(mode)`）**：入口定义 `initialize(mode)`，构造模式时在独立事务草稿上执行一次并返回 `None`（失败丢弃草稿、不发布半成品，运行期不重复注册）。`mode` 提供四个子命名空间，作者可自由组织表、常量与循环生成声明：
@@ -286,7 +300,7 @@ assets_manifest: assets/manifest.yaml
 
 ## 视觉与本地化资产清单（`assets/`）
 
-`assets/` 为宿主客户端提供本地化文本、二进制/静态文件索引与可选视觉配置。`mechcore-modpack` 只负责**薄容器级契约**：校验清单顶层 Schema 版本、跨叠层执行 RFC 7396 合并、将每个相对路径重定基（rebase）至其声明源包（`AssetRef { pack_id, path }`）、强制路径防逃逸与存在性校验，以及统一从目录包或 `.mpack` 归档读取声明文件字节。具体的渲染管线、VFX 预设、骨骼绑定与 HUD 排版协议由客户端宿主演进。
+`assets/` 为宿主客户端提供本地化文本、二进制/静态文件索引与可选视觉配置。`mechcore-modpack` 只负责**薄容器级契约**：校验清单顶层 Schema 版本、跨叠层执行 RFC 7396 合并、将每个相对路径重定基（rebase）至其声明源包（`AssetRef { pack_id, path }`）、强制路径防逃逸与存在性校验，以及统一从目录包或 `.zip` 归档读取声明文件字节。具体的渲染管线、VFX 预设、骨骼绑定与 HUD 排版协议由客户端宿主演进。
 
 ### 清单文件 `assets/manifest.yaml`
 
@@ -317,14 +331,14 @@ assets_manifest: assets/manifest.yaml
    - 其他同为对象时按键递归合并，补丁值为显式 `null` 表示删除目标键（支持单单位、单技能槽、单科技或可选字段移除；叠层实体目录下的单文件允许内容为单独 `null` 作为墓碑删除）；
    - 补丁为数组或标量时整体替换目标值；
    - 若叠层包提供 `compat/native_ids.yaml` 或 `compat/aliases.yaml`，同样按 RFC 7396 合并后再执行编译。
-3. **资产与本地化清单合并**：按基础包 → 叠层包顺序对 `assets/manifest.yaml` 与同 `locale` 的 `i18n` 执行 RFC 7396 合并，所有相对资源路径重定基至其声明源包 `(pack_id, normalized_rel_path)` 并校验存在性（目录与 `.mpack` 归档均生效）与防逃逸安全。
+3. **资产与本地化清单合并**：按基础包 → 叠层包顺序对 `assets/manifest.yaml` 与同 `locale` 的 `i18n` 执行 RFC 7396 合并，所有相对资源路径重定基至其声明源包 `(pack_id, normalized_rel_path)` 并校验存在性（目录与 `.zip` 归档均生效）与防逃逸安全。
 4. **最终校验与编译**：全部叠层合并完毕后执行严格 Schema 反序列化、跨表 slug 引用完整性检查与量化编译；任一非法字段、悬空引用、无效数值或不支持的能力均立即 fail-closed 拒绝。
 
 ---
 
 ## 内容指纹与版本匹配
 
-- **内容指纹（`fingerprint`）**：将完成叠层合并后的规范规则树与 `compat/native_ids.yaml`（若存在）按字典键序确定性序列化为 JSON 字节，计算 32 字节 `blake3` 摘要并编码为 64 位小写十六进制字符串。纯资产叠层、`compat/aliases.yaml`、YAML 注释、排版空白以及 `.mpack` 归档条目顺序均不影响指纹。
+- **内容指纹（`fingerprint`）**：将完成叠层合并后的规范规则树与 `compat/native_ids.yaml`（若存在）按字典键序确定性序列化为 JSON 字节，计算 32 字节 `blake3` 摘要并编码为 64 位小写十六进制字符串。纯资产叠层、`compat/aliases.yaml`、YAML 注释、排版空白以及 `.zip` 归档条目顺序均不影响指纹。
 - **文档构建匹配**：`layout`、`fight`、`state`、`match` 与 MCFR 中的 `game_build` / `build` 字段与当前加载包的 `compat_build`（缺省为 `version`）匹配；未声明构建标识的文档默认归属当前已加载包的 `compat_build`。
 
 ---

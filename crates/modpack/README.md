@@ -9,17 +9,16 @@ This crate owns
 - restricted YAML 1.2 source reader built directly on `yaml-rust2`'s
   `Parser::next_token` event stream (`yaml`) enforcing L1-C scalar typing,
   duplicate-key rejection, and fail-closed diagnostics without `YamlLoader`,
-- runtime `ModPack` loading from directories, in-memory JSON, and optional
-  `.mpack` ZIP archives behind the `archive-memory` (pure
-  in-memory ZIP) and `archive` (disk inspection, bundling, extraction, and
-  SHA-256) Cargo features (`pack`, `pack_archive`),
+- runtime `ModPack` loading from directories, in-memory JSON, and ZIP files
+  on disk or in memory (`pack`, `pack_archive`). Use `repo.zip#packs/name`
+  or `ZipSource.subdir` to select a pack under a GitHub archive root,
 - raw `modes/<mode>/*.star` source assembly, per-file overlay replacement,
   `delete` tombstones, fingerprinting, and mode-agnostic `ModeSlugInventory`
   ID resolution (zero mode business schemas). Only `mechcore-mode` loads
   imports and executes Starlark,
 - declarative `PackProfile` storage and resolution (`pack_profile`),
 - thin `assets/` manifest validation, source-pack path rebasing, RFC 7396
-  overlay merging, and uniform directory/`.mpack` file byte reading (`assets`),
+  overlay merging, and uniform directory/`.zip` file byte reading (`assets`),
 - zero-ID `ModPack` v2 rule schemas, flattened declarative weapon syntax
   (`main_weapon`, `technologies.<id>.weapon`, `variants.<id>.weapon`, explicit
   `skill_slots`) with compile-time expansion (`skills`, `skills_wire`),
@@ -48,8 +47,8 @@ This crate owns
 ## Boundaries
 
 - **Pure pack layer with minimal dependencies**: depends only on `blake3`,
-  `serde`, `serde_json`, `yaml-rust2` (`default-features = false`), and optional
-  archive crates (`zip`, `sha2`, `tempfile`) — no `yaml_serde`, XML, document
+  `serde`, `serde_json`, `yaml-rust2` (`default-features = false`), and
+  `zip` — no `yaml_serde`, XML, document
   formats, combat simulation, CLI, or database dependencies.
 - **No embedded game packs or hardcoded version pins**: static rules data is
   always injected at runtime via `ModPack` (`packs/<id>/rules/` and optional

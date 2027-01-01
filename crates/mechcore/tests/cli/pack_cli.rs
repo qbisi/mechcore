@@ -1,5 +1,5 @@
 //! Integration tests for `--profile` / `MECHCORE_PROFILE` / `pack profile`,
-//! standardized `--help` / `--version`, Pack Store, and strict missing-profile rejection.
+//! standardized `--help` / `--version`, Pack Store, and locked GitHub inputs.
 
 use std::{
     fs,
@@ -62,6 +62,7 @@ fn help_and_version_work_without_any_profile() {
         vec!["convert", "--help"],
         vec!["pack", "--help"],
         vec!["pack", "profile", "-h"],
+        vec!["pack", "update", "-h"],
         vec!["arena", "new", "--help"],
         vec!["--profile", "nonexistent", "convert", "--help"],
     ] {
@@ -98,38 +99,81 @@ fn help_and_version_work_without_any_profile() {
     assert!(stderr.contains("USAGE:"), "{stderr}");
 }
 
-#[test]
-fn profile_dependent_commands_refuse_missing_profile_without_cwd_fallback() {
-    let tmp = TempDir::new().unwrap();
-    let store = tmp.path().join("empty-store");
-    let layout = tmp.path().join("ref.yaml");
-    fs::write(&layout, REFERENCE_LAYOUT).unwrap();
+fn seed_default_snapshot(store: &Path) {
+    let dir = store.join("cache/github");
+    fs::create_dir_all(&dir).unwrap();
+    let zip = dir.join("fixture.zip");
+    mechcore_modpack::testing::write_test_zip(
+        &zip,
+        &[("mechcore-master/packs/mechabellum", &reference_pack())],
+    );
+    let sha = format!(
+        "{:x}",
+        <sha2::Sha256 as sha2::Digest>::digest(fs::read(&zip).unwrap())
+    );
+    fs::rename(zip, dir.join(format!("{sha}.zip"))).unwrap();
+    fs::write(
+        store.join("packs.lock"),
+        json!({"version":1,"inputs":{"github:qbisi/mechcore":{"sha256":sha,"rev":"a".repeat(40)}}})
+            .to_string(),
+    )
+    .unwrap();
+}
 
+#[test]
+fn default_github_profile_uses_locked_zip_and_preserves_symbolic_references() {
+    let tmp = TempDir::new().unwrap();
+    let store = tmp.path();
+    seed_default_snapshot(store);
+    let raw = "github:qbisi/mechcore#packs/mechabellum";
+    let lock = fs::read(store.join("packs.lock")).unwrap();
+    let layout = store.join("ref.yaml");
+    fs::write(&layout, REFERENCE_LAYOUT).unwrap();
+    let profile = store.join("profile.json");
+    fs::write(
+        &profile,
+        json!({"schema_version":1,"base":raw,"overlays":[]}).to_string(),
+    )
+    .unwrap();
     for args in [
         vec!["verify", layout.to_str().unwrap()],
-        vec!["format", layout.to_str().unwrap()],
-        vec!["migrate", layout.to_str().unwrap()],
-        vec!["convert", layout.to_str().unwrap(), "--to", "fight"],
-        vec!["diff", layout.to_str().unwrap(), layout.to_str().unwrap()],
-        vec!["rpc"],
+        vec!["pack", "inspect", raw],
+        vec!["pack", "add", raw],
+        vec!["pack", "profile", "show"],
+        vec!["pack", "profile", "set", "locked", "--base", raw],
+        vec!["--profile", "locked", "verify", layout.to_str().unwrap()],
+        vec![
+            "--profile",
+            profile.to_str().unwrap(),
+            "verify",
+            layout.to_str().unwrap(),
+        ],
     ] {
-        let out = mechcore_with_store(&store).args(&args).output().unwrap();
-        assert_eq!(
-            out.status.code(),
-            Some(2),
-            "expected usage exit 2 for {args:?}, got stdout={} stderr={}",
-            String::from_utf8_lossy(&out.stdout),
+        let out = mechcore_with_store(store).args(&args).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?} {}",
             String::from_utf8_lossy(&out.stderr)
         );
-        let err: Value = serde_json::from_slice(&out.stderr).unwrap();
-        assert_eq!(err["kind"], "usage");
-        assert!(
-            err["reason"]
-                .as_str()
-                .is_some_and(|r| r.contains("--profile") && r.contains("MECHCORE_PROFILE")),
-            "unexpected reason for {args:?}: {err}"
-        );
     }
+    let saved: Value =
+        serde_json::from_slice(&fs::read(store.join("profiles/locked.json")).unwrap()).unwrap();
+    assert_eq!(saved["base"], raw);
+    assert_eq!(fs::read(store.join("packs.lock")).unwrap(), lock);
+    fs::write(store.join("packs.lock"), "{}").unwrap();
+    let invalid = mechcore_with_store(store)
+        .arg("verify")
+        .arg(&layout)
+        .output()
+        .unwrap();
+    assert_eq!(invalid.status.code(), Some(3));
+    let explicit = mechcore_with_store(store)
+        .env("MECHCORE_PROFILE", reference_pack())
+        .arg("verify")
+        .arg(&layout)
+        .output()
+        .unwrap();
+    assert!(explicit.status.success());
 }
 
 #[test]
@@ -419,11 +463,11 @@ for line in sys.stdin:
 
 #[test]
 #[allow(clippy::too_many_lines)]
-fn pack_bundle_inspect_store_sources_and_profiles_work_end_to_end() {
+fn pack_zip_inspect_store_sources_and_profiles_work_end_to_end() {
     let tmp = TempDir::new().unwrap();
     let store = tmp.path().join("store");
     let ref_dir = reference_pack();
-    let mpack_path = tmp.path().join("reference-1.0.0.mpack");
+    let zip_path = tmp.path().join("reference-1.0.0.zip");
     let layout_path = tmp.path().join("ref.yaml");
     fs::write(&layout_path, REFERENCE_LAYOUT).unwrap();
 
@@ -437,31 +481,23 @@ fn pack_bundle_inspect_store_sources_and_profiles_work_end_to_end() {
     let missing_err: Value = serde_json::from_slice(&missing.stderr).unwrap();
     assert_eq!(missing_err["kind"], "usage");
 
-    // 2. Bundle reference pack directory -> .mpack and inspect it.
-    let bundle_out = mechcore_with_store(&store)
-        .args(["pack", "bundle"])
-        .arg(&ref_dir)
-        .arg("-o")
-        .arg(&mpack_path)
-        .output()
-        .unwrap();
-    assert!(
-        bundle_out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&bundle_out.stderr)
+    // 2. Inspect a pack inside a GitHub-style repository ZIP.
+    mechcore_modpack::testing::write_test_zip(
+        &zip_path,
+        &[
+            ("mechpacks-main/packs/sandbox", &ref_dir),
+            ("mechpacks-main/tests/unrelated", &ref_dir),
+        ],
     );
-    let bundle_json: Value = serde_json::from_slice(&bundle_out.stdout).unwrap();
-    assert_eq!(bundle_json["schema"], "mechcore.pack-bundle");
-    assert_eq!(bundle_json["id"], "reference");
-    assert_eq!(bundle_json["version"], "1.0.0");
-    let sha256 = bundle_json["sha256"].as_str().unwrap().to_owned();
-    let fingerprint = bundle_json["fingerprint"].as_str().unwrap().to_owned();
-    assert_eq!(sha256.len(), 64);
-    assert_eq!(fingerprint.len(), 64);
-
+    let bytes = fs::read(&zip_path).unwrap();
+    let sha256 = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&bytes));
+    let fingerprint = mechcore_modpack::ModPack::load(&ref_dir)
+        .unwrap()
+        .fingerprint;
+    let zip_path = format!("{}#packs/sandbox", zip_path.display());
     let inspect_out = mechcore_with_store(&store)
         .args(["pack", "inspect"])
-        .arg(&mpack_path)
+        .arg(&zip_path)
         .output()
         .unwrap();
     assert!(
@@ -473,10 +509,10 @@ fn pack_bundle_inspect_store_sources_and_profiles_work_end_to_end() {
     assert_eq!(inspect_json["fingerprint"], fingerprint);
     assert_eq!(inspect_json["has_assets"], true);
 
-    // 3. Direct `--profile <file.mpack>` verify works without installing into store.
+    // 3. Direct `--profile <file.zip>` verify works without installing into store.
     let direct_verify = mechcore_with_store(&store)
         .arg("--profile")
-        .arg(&mpack_path)
+        .arg(&zip_path)
         .arg("verify")
         .arg(&layout_path)
         .output()
@@ -491,13 +527,13 @@ fn pack_bundle_inspect_store_sources_and_profiles_work_end_to_end() {
     let bad_sha = "0".repeat(64);
     let bad_install = mechcore_with_store(&store)
         .args(["pack", "add", "--sha256", &bad_sha])
-        .arg(&mpack_path)
+        .arg(&zip_path)
         .output()
         .unwrap();
     assert_eq!(bad_install.status.code(), Some(3));
 
     // 5. Static source registry (`file://.../index.json`): add, list, available, install.
-    let mpack_url = format!("file://{}", mpack_path.display());
+    let zip_url = format!("file://{zip_path}");
     let index_path = tmp.path().join("index.json");
     fs::write(
         &index_path,
@@ -511,9 +547,9 @@ fn pack_bundle_inspect_store_sources_and_profiles_work_end_to_end() {
                 "kind": "pack",
                 "capabilities": ["builtin_v2"],
                 "fingerprint": fingerprint,
-                "url": mpack_url,
+                "url": zip_url,
                 "sha256": sha256,
-                "size_bytes": bundle_json["size_bytes"]
+                "size_bytes": bytes.len()
             }]
         }))
         .unwrap(),
@@ -589,7 +625,7 @@ fn pack_bundle_inspect_store_sources_and_profiles_work_end_to_end() {
         String::from_utf8_lossy(&logical_verify.stderr)
     );
 
-    // 7. Bundle & install a pure asset-only overlay .mpack.
+    // 7. Install a pure asset-only overlay .zip.
     let asset_overlay_dir = tmp.path().join("hd_skin");
     fs::create_dir_all(asset_overlay_dir.join("assets/i18n")).unwrap();
     fs::write(
@@ -607,18 +643,11 @@ fn pack_bundle_inspect_store_sources_and_profiles_work_end_to_end() {
         "units:\n  sniper:\n    name: Eagle Eye\n",
     )
     .unwrap();
-    let overlay_mpack = tmp.path().join("hd-skin-1.0.0.mpack");
-    let ov_bundle = mechcore_with_store(&store)
-        .args(["pack", "bundle"])
-        .arg(&asset_overlay_dir)
-        .arg("-o")
-        .arg(&overlay_mpack)
-        .output()
-        .unwrap();
-    assert!(ov_bundle.status.success());
+    let overlay_zip = tmp.path().join("hd-skin-1.0.0.zip");
+    mechcore_modpack::testing::write_test_zip(&overlay_zip, &[("", &asset_overlay_dir)]);
     let ov_install = mechcore_with_store(&store)
         .args(["pack", "add"])
-        .arg(&overlay_mpack)
+        .arg(&overlay_zip)
         .output()
         .unwrap();
     assert!(ov_install.status.success());
@@ -735,13 +764,14 @@ fn pack_bundle_inspect_store_sources_and_profiles_work_end_to_end() {
     let rm_prof_json: Value = serde_json::from_slice(&rm_prof.stdout).unwrap();
     assert_eq!(rm_prof_json["cleared_active"], true);
 
-    // After removal, verify without --profile refuses again (exit 2).
+    // Clearing the active profile restores the locked CLI default.
+    seed_default_snapshot(&store);
     let after_clear = mechcore_with_store(&store)
         .arg("verify")
         .arg(&layout_path)
         .output()
         .unwrap();
-    assert_eq!(after_clear.status.code(), Some(2));
+    assert!(after_clear.status.success());
 
     // 9. `pack list` & `pack remove` clean up base pack, overlay, and source.
     let list_out = mechcore_with_store(&store)

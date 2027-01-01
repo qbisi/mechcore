@@ -1,12 +1,13 @@
 # mechcore
 
-Offline simulator CLI, SQL query engine, JSON-RPC bot harness, and local arena
+Simulator CLI, SQL query engine, JSON-RPC bot harness, and local arena
 runner built on `mechcore-engine`.
 
 This binary crate owns
 
 - local `ModPack` store management, declarative profiles (`pack profile`),
-  deterministic `.mpack` bundling, and remote static-source fetching (`pack`),
+  ZIP subdirectory selection (`repo.zip#packs/name`), GitHub input locking
+  (`github:owner/repo[/branch]#packs/name`) and static source fetching (`pack`),
 - document inspection, formatting (including SQLite assertions), structural
   diffing, verification, and static cross-version migration (`format`, `diff`,
   `verify`, `migrate`),
@@ -17,6 +18,12 @@ This binary crate owns
   table layer (`query`), and
 - headless bot evaluation, playback timelines, and 1v1 self-play orchestration
   over bidirectional JSON-RPC 2.0 (`rpc`, `solve`, `arena`).
+
+When a command needs a pack and no profile is configured, the CLI uses
+`github:qbisi/mechcore#packs/mechabellum` (see [default-profile](default-profile)).
+The first load downloads a ZIP and records the commit and SHA-256 in
+`<pack_home>/packs.lock`. Subsequent loads use the cache offline.
+Run `mechcore pack update` to update the effective profile.
 
 Every build includes all commands. Use `--parallel` on `convert` and `rpc` to
 set worker limits at runtime.
@@ -31,7 +38,7 @@ contracts.
 ## Boundaries
 
 - **Facade-driven execution**: combat simulation, match policy, match
-  migration, coverage, and pack validation/bundling route through
+  migration, coverage, and pack validation route through
   `mechcore-engine`, while pure format/diff helpers and archive operations use
   `mechcore-document` and `mechcore-mcfr` directly without duplicating kernel
   logic in CLI handlers.

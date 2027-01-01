@@ -71,7 +71,7 @@ pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
         Some(arguments.path("the file to write")?)
     };
     arguments.finish()?;
-    let resolved = profile.resolve_required("convert")?;
+    let resolved = profile.resolve_required()?;
     let request = Request {
         input,
         to,

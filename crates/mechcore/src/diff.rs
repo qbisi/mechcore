@@ -84,7 +84,7 @@ pub(crate) fn diff(
             "--fields and --tick select the groups of a recording; a document has none",
         ));
     }
-    let engine = profile.load_required("diff")?;
+    let engine = profile.load_required()?;
     let (schema, differences) = engine.scope(
         || -> Result<(&'static str, Vec<FieldDifference>), Failure> {
             if kind == Kind::Fight {

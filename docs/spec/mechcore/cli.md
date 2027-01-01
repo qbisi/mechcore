@@ -31,17 +31,18 @@ mechcore --version
 1. 命令行 `--profile <target>`；
 2. 环境变量 `MECHCORE_PROFILE`；
 3. 本地 Pack Store 中通过 `mechcore pack profile use <name>` 设定的默认激活配置（`<pack_home>/active-profile`）。
+4. 需要数据包时使用 [CLI 默认 GitHub 引用](../../../crates/mechcore/default-profile)。
 
-`<target>` 统一接受：声明式 Profile JSON 文件（含 `base` 与有序 `overlays`）、Pack Store 中已保存的命名 Profile、本地数据包目录、`.mpack` 归档，或已安装的逻辑基础包引用 `<id>[@<version>]`。
+`<target>` 统一接受：声明式 Profile JSON 文件（含 `base` 与有序 `overlays`）、Pack Store 中已保存的命名 Profile、本地数据包目录、`github:owner/repo[/branch][#subdir]`、ZIP 归档（可用 `repo.zip#packs/example` 选择子目录），或已安装的逻辑基础包引用 `<id>[@<version>]`。
 
-- **依赖目录的命令严格要求有效配置**：`verify`、`convert`、`format`、`migrate`、`arena`、`rpc`、`solve`，以及比较 YAML（`layout` / `fight`）时的 `diff`，必须能按上述优先级解析出有效配置；缺省或本地 Pack Store 未命中时不隐式扫描当前工作目录也不隐式联网下载，直接返回 `usage` 错误（退出码 `2`）。
+- **依赖目录的命令严格要求有效配置**：`verify`、`convert`、`format`、`migrate`、`arena`、`rpc`、`solve`，以及比较 YAML（`layout` / `fight`）时的 `diff`，必须能按上述优先级解析出有效配置；仅 GitHub 引用（含默认值）首次解析或缺少缓存时需要联网。显式指定无效的配置时直接报错，不回退到默认值。
 - **包管理与自包含 MCFR 命令可免配置运行**：`pack` 命名空间与仅操作 `.mcfr` 录制档案的 `diff`、`query` 在未配置 Profile 时照常运行；若已配置 Profile，`diff` / `query` 也会绑定该配置加载录制。
 - **子进程透传**：`arena` 与 `solve` 会自动向启动的 Bot 子进程环境注入解析后的 `MECHCORE_PROFILE` 路径（保留完整基础包与叠层组合）。
 - **其他环境变量**：`MECHCORE_PACK_HOME` 覆写本地 Pack Store 根目录，`MECHCORE_PACK_SOURCES` 注入临时只读源（`name=url,...`），`MECHCORE_QUERY_CACHE` 指定 `query` 的 SQLite 缓存目录。
 
 四条规则决定命令属于哪一种形态及其语义：
 
-**只有状态生命周期跨越单次操作的功能才设立命名空间。** `arena` 命名空间负责管理双方 Bot 进程及内存中的整场对局；`pack` 命名空间负责管理本地 Pack Store、打包 `.mpack` 与配置静态包源。
+**只有状态生命周期跨越单次操作的功能才设立命名空间。** `arena` 命名空间负责管理双方 Bot 进程及内存中的整场对局；`pack` 命名空间负责管理本地 Pack Store、读取 ZIP 与配置静态包源。
 
 **面向文件的操作均为顶层动词，且同一动词对其接受的所有文档类型保持统一语义。** 文档类型始终依据内容本身识别，绝不依据参数标志或文件扩展名猜测；若向某个动词传入其不支持的类型，命令必须拒绝并在原因中指明该类型。各类型的识别方式及动词支持矩阵见[文档类型与动词](#文档类型与动词)。
 
@@ -254,8 +255,8 @@ mechcore pack profile use (<name> | --clear) [--format json|yaml|text]
 mechcore pack profile remove <name> [--format json|yaml|text]
 mechcore pack list [--available] [--source <name>] [--refresh] [--format json|yaml|text]
 mechcore pack inspect <path|id[@ver]> [--overlay] [--format json|yaml|text]
-mechcore pack bundle <dir> (-o | --output) <out.mpack> [--force] [--format json|yaml|text]
-mechcore pack add <dir|.mpack|url|id[@ver]> [--source <name>] [--sha256 <hex>] [--force] [--format json|yaml|text]
+mechcore pack update [profile|github:owner/repo[/branch][#subdir]] [--format json|yaml|text]
+mechcore pack add <dir|file.zip[#subdir]|github:owner/repo[/branch][#subdir]|url[#subdir]|id[@ver]> [--source <name>] [--sha256 <hex>] [--force] [--format json|yaml|text]
 mechcore pack remove <id[@ver]> [--overlay] [--format json|yaml|text]
 mechcore pack source add <name> <url> [--no-fetch] [--format json|yaml|text]
 mechcore pack source list [--format json|yaml|text]
@@ -263,14 +264,16 @@ mechcore pack source update [<name>] [--format json|yaml|text]
 mechcore pack source remove <name> [--format json|yaml|text]
 ```
 
-管理本地 [ModPack](../modpack/pack.md#本地包库pack-store与静态源索引) 包库、声明式 Profile 组合、打包 `.mpack` 归档与维护静态源索引，无需传入全局 `--profile`。
+管理本地 [ModPack](../modpack/pack.md#本地包库pack-store与静态源索引) 包库、声明式 Profile 组合、读取 ZIP 归档与维护静态源索引，无需传入全局 `--profile`。
 
 - **`pack profile {set,list,show,use,remove}`**：管理 `<pack_home>/profiles/<name>.json` 与默认激活标记 `<pack_home>/active-profile`。`set` 在落盘前完整解析并编译基础包与全部叠层（fail-closed），显式文件系统路径规范化为绝对路径以确保任意工作目录可用，逻辑 `<id>[@<version>]` 引用原样保留；`show` 解析并打印合成后的 `pack_info`（含 `schema_version`、`compat_build`、`fingerprint`、`behavior_machines`、`has_assets`）与实际路径；`use <name>` / `use --clear` 设定或清除默认激活配置；`remove` 删除命名配置（若当前激活该配置则同步清除激活标记）。
 
 - **`pack list`**：默认纯离线列出本地 Pack Store 中已安装的完整包与叠层包；传入 `--available` 时查询已登记源的本地缓存索引（仅显式传入 `--refresh` 时联网刷新缓存，可用 `--source <name>` 限定单一源）。
-- **`pack inspect`**：读取本地目录、`.mpack` 归档或本地 Pack Store 引用，执行完整清单校验、规则编译（完整包）与可选资产清单校验，输出 `id`、`version`、`kind`、`compat_build`、`extends`、`capabilities`、`fingerprint`、`has_assets` 与文件计数。
-- **`pack bundle`**：在完整校验后将源目录确定性打包为 `-o <out.mpack>`（未传 `--force` 时拒绝覆盖已有文件），并输出 `fingerprint`、`sha256`、`size_bytes` 与 `file_count`。
-- **`pack add`**：支持本地目录、本地 `.mpack`、直链 URL（`https://` 或测试用 `file://`）或已配置源中的 `<id>[@<version>]`；下载与安装时强制校验可选/索引声明的 `sha256` 与规则 `fingerprint`，多源同名且未传 `--source` 时拒绝，已存在同 `<id>@<version>` 且未传 `--force` 时拒绝；通过校验后原子写入 Pack Store。
+
+- `pack update` 更新当前有效 Profile 的所有 GitHub 输入，也可传入指定 Profile 或 GitHub 引用。更新结果以仓库和分支为键列出 `rev` 与 ZIP 的 `sha256`。更新前验证新快照，失败时保留原锁。没有 GitHub 输入时报用法错误。更新不改写 `pack add` 安装的本地副本。
+- `pack inspect`、`pack add` 与 Profile 共用 ZIP 子目录规则。例如 `mechcore pack add 'github:owner/repo/stable#packs/example'` 安装锁定的包副本。直接使用 HTTPS ZIP URL 时 `#` 片段只用于本地选择，不参与分支锁定。
+- **`pack inspect`**：读取 GitHub 引用、本地目录、`.zip` 归档或本地 Pack Store 引用，执行完整清单校验、规则编译（完整包）与可选资产清单校验，输出 `id`、`version`、`kind`、`compat_build`、`extends`、`capabilities`、`fingerprint`、`has_assets` 与文件计数。
+- **`pack add`**：支持 GitHub 引用、本地目录、本地 `.zip`、直链 URL（`https://` 或测试用 `file://`）或已配置源中的 `<id>[@<version>]`；下载与安装时强制校验可选/索引声明的 `sha256` 与规则 `fingerprint`，多源同名且未传 `--source` 时拒绝，已存在同 `<id>@<version>` 且未传 `--force` 时拒绝；通过校验后原子写入 Pack Store。
 - **`pack remove`**：从本地 Pack Store 移除指定包或叠层（省略 `@<version>` 且存在多个版本时拒绝，要求显式指定版本）。
 - **`pack source {add,list,update,remove}`**：维护 `<pack_home>/sources.json` 与 `<pack_home>/cache/sources/<name>.json`；默认不内置任何远程源。
 

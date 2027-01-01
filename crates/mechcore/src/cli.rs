@@ -255,17 +255,25 @@ impl ProfileSpec {
     }
 
     /// Resolves the effective profile according to precedence:
-    /// `--profile` > `MECHCORE_PROFILE` > `<pack_home>/active-profile`.
-    pub(crate) fn resolve(&self) -> Result<Option<ResolvedProfile>, Failure> {
-        resolve_effective_profile(self.cli_profile.as_deref()).map_err(Failure::from)
+    /// `--profile` > `MECHCORE_PROFILE` > `<pack_home>/active-profile` > CLI default.
+    pub(crate) fn target(&self, override_target: Option<&str>) -> Result<ResolvedProfile, Failure> {
+        if override_target.is_some() && self.cli_profile.is_some() {
+            return Err(Failure::usage("choose a target or --profile, not both"));
+        }
+        if let Some(profile) =
+            resolve_effective_profile(override_target.or(self.cli_profile.as_deref()))?
+        {
+            return Ok(profile);
+        }
+        Ok(mechcore_modpack::pack_profile::resolve_profile_target(
+            crate::github::DEFAULT_PROFILE,
+        )?)
     }
 
-    pub(crate) fn resolve_required(&self, command: &str) -> Result<ResolvedProfile, Failure> {
-        self.resolve()?.ok_or_else(|| {
-            Failure::usage(format!(
-                "{command} requires a ModPack profile: pass --profile <path|name|id[@ver]>, set MECHCORE_PROFILE, or activate one with `mechcore pack profile use <name>`"
-            ))
-        })
+    pub(crate) fn resolve_required(&self) -> Result<ResolvedProfile, Failure> {
+        let mut profile = self.target(None)?;
+        crate::github::profile(&mut profile, false)?;
+        Ok(profile)
     }
 
     pub(crate) fn load_engine(resolved: &ResolvedProfile) -> Result<Arc<MechEngine>, Failure> {
@@ -279,9 +287,8 @@ impl ProfileSpec {
     /// profile resolution.
     pub(crate) fn load_required_with_env_path(
         &self,
-        command: &str,
     ) -> Result<(Arc<MechEngine>, PathBuf), Failure> {
-        let resolved = self.resolve_required(command)?;
+        let resolved = self.resolve_required()?;
         let env_path = resolved.env_value();
         let engine = Self::load_engine(&resolved)?;
         Ok((engine, env_path))
@@ -291,10 +298,9 @@ impl ProfileSpec {
     ///
     /// # Errors
     ///
-    /// Returns [`Kind::Usage`] when no profile is configured or found in Pack
-    /// Store, or propagates pack-loading refusals.
-    pub(crate) fn load_required(&self, command: &str) -> Result<Arc<MechEngine>, Failure> {
-        let resolved = self.resolve_required(command)?;
+    /// Propagates resolution and pack-loading failures.
+    pub(crate) fn load_required(&self) -> Result<Arc<MechEngine>, Failure> {
+        let resolved = self.resolve_required()?;
         Self::load_engine(&resolved)
     }
 
@@ -305,9 +311,10 @@ impl ProfileSpec {
     ///
     /// Propagates resolution or pack-loading errors when a profile is configured.
     pub(crate) fn load_optional(&self) -> Result<Option<Arc<MechEngine>>, Failure> {
-        let Some(resolved) = self.resolve()? else {
+        let Some(mut resolved) = resolve_effective_profile(self.cli_profile.as_deref())? else {
             return Ok(None);
         };
+        crate::github::profile(&mut resolved, false)?;
         let engine = MechEngine::load_resolved_profile(&resolved)?;
         Ok(Some(Arc::new(engine)))
     }

@@ -445,15 +445,14 @@ fn templates_reject_missing_cross_category_cyclic_and_nested_inheritance() {
     );
 }
 
-#[cfg(feature = "archive")]
 #[test]
-fn template_packs_roundtrip_identically_through_mpack_archive() {
+fn template_packs_roundtrip_identically_through_zip_archive() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = minimal_dir_with_templates(tmp.path());
     let from_dir = ModPack::load(&dir).unwrap();
-    let mpack = tmp.path().join("templated.mpack");
-    crate::pack_archive::bundle_pack_dir(&dir, &mpack, true).unwrap();
-    let from_mpack = ModPack::load(&mpack).unwrap();
-    assert_eq!(from_dir.rules, from_mpack.rules);
-    assert_eq!(from_dir.fingerprint, from_mpack.fingerprint);
+    let zip = tmp.path().join("templated.zip");
+    crate::testing::write_test_zip(&zip, &[("", &dir)]);
+    let from_zip = ModPack::load(&zip).unwrap();
+    assert_eq!(from_dir.rules, from_zip.rules);
+    assert_eq!(from_dir.fingerprint, from_zip.fingerprint);
 }
