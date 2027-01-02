@@ -11,7 +11,7 @@ use std::{path::Path, sync::atomic::AtomicBool};
 mod tests;
 
 pub struct PerkBattle {
-    source: CombatPack,
+    source: std::sync::Arc<CombatPack>,
     engine: MechEngine,
 }
 
@@ -87,8 +87,13 @@ impl PerkBattle {
     /// # Errors
     /// Returns a source or simulator compilation error.
     pub fn load(paths: &[impl AsRef<Path>]) -> Result<Self, Error> {
-        let source = CombatPack::load(paths).map_err(Error::refused)?;
-        let engine = MechEngine::from_pack(&source.pack)?;
+        let pack = mechcore_modpack::ModPack::load_closure(paths).map_err(Error::refused)?;
+        let engine = MechEngine::from_pack(&pack)?;
+        let source = engine
+            .rules()
+            .combat
+            .clone()
+            .ok_or_else(|| Error::refused("expected scoped rules"))?;
         Ok(Self { source, engine })
     }
 
@@ -237,9 +242,7 @@ impl PerkBattle {
                             return Err(format!("missing {scope} on {slot}"));
                         }
                     } else {
-                        let kind = if self
-                            .source
-                            .pack
+                        let kind = if rules
                             .rules
                             .units
                             .get(scope)

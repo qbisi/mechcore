@@ -216,6 +216,7 @@ impl StaticNames {
 /// Mode-agnostic: compiles cleanly for packs with zero, one, or multiple modes
 /// without choosing a mode or holding a back-reference to [`ModPack`].
 pub struct CompiledRules {
+    pub combat: Option<Arc<crate::perks::CombatPack>>,
     pub rules: Arc<PackRules>,
     pub native_ids: Option<Arc<NativeIds>>,
     pub ids: Arc<ResolvedIds>,
@@ -699,6 +700,7 @@ impl CompiledRules {
             resolved_locomotions,
             tower_cards,
             skill_presentations,
+            combat: None,
             rules_json_cache: OnceLock::new(),
         })
     }
@@ -710,6 +712,13 @@ impl CompiledRules {
     ///
     /// Returns an error if serialization fails.
     pub fn export_json(&self) -> Result<serde_json::Value, String> {
+        if let Some(combat) = &self.combat {
+            let mut value = combat.catalog.expanded().clone();
+            if let Some(build) = &self.compat_build {
+                value["build"] = serde_json::Value::String(build.clone());
+            }
+            return Ok(value);
+        }
         if let Some(cached) = self.rules_json_cache.get() {
             return Ok(cached.clone());
         }

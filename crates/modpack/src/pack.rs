@@ -461,6 +461,42 @@ impl ModPack {
         Ok(pack)
     }
 
+    fn scoped(root: &Value) -> bool {
+        root.pointer("/templates/perks").is_some()
+            || ["units", "structures", "perks", "equipments"]
+                .iter()
+                .any(|category| {
+                    root[*category].as_object().is_some_and(|entities| {
+                        entities.values().any(|entity| {
+                            entity.get("perks").is_some()
+                                || entity.get("scope").is_some()
+                                || entity.get("mode_data").is_some()
+                        })
+                    })
+                })
+    }
+
+    fn from_catalog(
+        catalog: crate::perks::PerkCatalog,
+        packages: Vec<PackManifest>,
+        build: Option<String>,
+        native_ids: Option<Arc<NativeIds>>,
+        assets: bool,
+    ) -> Result<Self, String> {
+        let manifest = packages.last().ok_or("empty closure")?.clone();
+        let (combat, rules) = crate::perks::CombatPack::compile(catalog, native_ids.as_deref())?;
+        let mut pack = Self::finalize(manifest, packages, build, rules, native_ids, assets)?;
+        let mut hash = blake3::Hasher::new();
+        hash.update(combat.catalog.fingerprint().as_bytes());
+        hash.update(pack.fingerprint.as_bytes());
+        pack.fingerprint = hash.finalize().to_hex().to_string();
+        let compiled =
+            Arc::get_mut(&mut pack.compiled).ok_or("shared rules during initialization")?;
+        compiled.fingerprint.clone_from(&pack.fingerprint);
+        compiled.combat = Some(Arc::new(combat));
+        Ok(pack)
+    }
+
     fn assemble_sources(sources: Vec<PackSource>) -> Result<Self, String> {
         let SourceRules {
             mut root,
@@ -469,6 +505,15 @@ impl ModPack {
             native_ids,
             has_assets,
         } = SourceRules::read(sources)?;
+        if Self::scoped(&root) {
+            return Self::from_catalog(
+                crate::perks::PerkCatalog::compile(root)?,
+                manifests,
+                compat_build,
+                native_ids,
+                has_assets,
+            );
+        }
         expand_rules_templates(&mut root)?;
         let rules: PackRules = serde_json::from_value(root)
             .map_err(|error| format!("invalid assembled pack rules: {error}"))?;
@@ -508,6 +553,47 @@ impl ModPack {
         rules_json: &str,
         native_ids_json: Option<&str>,
     ) -> Result<Self, String> {
+        let native_ids: Option<Arc<NativeIds>> = match native_ids_json {
+            Some(text) => {
+                Some(Arc::new(serde_json::from_str(text).map_err(|error| {
+                    format!("invalid native_ids JSON: {error}")
+                })?))
+            }
+            None => None,
+        };
+        let mut root: Value = serde_json::from_str(rules_json)
+            .map_err(|e| format!("invalid ModPack rules JSON: {e}"))?;
+        if Self::scoped(&root) {
+            let build = root
+                .as_object_mut()
+                .ok_or("expected rules")?
+                .remove("build")
+                .map(serde_json::from_value::<String>)
+                .transpose()
+                .map_err(|e| e.to_string())?;
+            let manifest = if let Some(text) = manifest_json {
+                let manifest = PackManifest::from_json(text)?;
+                if build.is_some() && build != manifest.compat_build {
+                    return Err("rules build does not match manifest compat_build".into());
+                }
+                manifest
+            } else {
+                PackManifest {
+                    schema_version: PACK_SCHEMA_VERSION,
+                    id: "inline".to_owned(),
+                    compat_build: build,
+                    dependencies: BTreeMap::new(),
+                }
+            };
+            let compat = manifest.compat_build.clone();
+            return Self::from_catalog(
+                crate::perks::PerkCatalog::reload(root)?,
+                vec![manifest],
+                compat,
+                native_ids,
+                false,
+            );
+        }
         let (manifest, compat_build, rules) = if let Some(text) = manifest_json {
             let manifest = PackManifest::from_json(text)?;
             let mut rules_val: Value = serde_json::from_str(rules_json)
@@ -538,14 +624,6 @@ impl ModPack {
                 dependencies: BTreeMap::new(),
             };
             (manifest, rules_build, rules)
-        };
-        let native_ids: Option<Arc<NativeIds>> = match native_ids_json {
-            Some(text) => {
-                Some(Arc::new(serde_json::from_str(text).map_err(|error| {
-                    format!("invalid native_ids JSON: {error}")
-                })?))
-            }
-            None => None,
         };
         let packages = vec![manifest.clone()];
         Self::finalize(manifest, packages, compat_build, rules, native_ids, false)
@@ -627,6 +705,11 @@ impl ModPack {
     pub fn try_compiled_rules(&self) -> Result<Arc<CompiledRules>, String> {
         if self.compiled_cache_matches() {
             return Ok(Arc::clone(&self.compiled));
+        }
+        if self.compiled.combat.is_some() {
+            return Err(
+                "rebuild scoped rules from their catalog before changing static tables".into(),
+            );
         }
         let behaviors = BehaviorSet::from_rules(&self.rules)?;
         let compiled_behaviors = Arc::new(behaviors.compile_for_rules(&self.rules)?);
