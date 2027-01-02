@@ -917,7 +917,30 @@ fn validate_battle_skill_positions(
     map: &Standard1v1Map,
     red: bool,
 ) -> Result<(), String> {
-    let battlefield = map.side_territory(red).bound;
+    validate_tactic_geometry(
+        side_name,
+        type_name,
+        positions,
+        spec,
+        map.side_territory(red).bound,
+        map.enemy_towers_local(red),
+        map.enemy_tower_protection_range(red),
+    )
+}
+
+/// Check projected points using the same geometry as a compiled layout.
+/// # Errors
+/// Returns an error for invalid point counts, paths, bounds or tower exclusions.
+pub fn validate_tactic_geometry(
+    side_name: &str,
+    type_name: &str,
+    positions: &[Position],
+    spec: BattleSkillSpec,
+    battlefield: Rect,
+    enemy_towers: &[(i64, i64)],
+    protection: i64,
+) -> Result<(), String> {
+    validate_battle_skill_position_count(type_name, positions.len(), spec)?;
     validate_battle_skill_path_for_shape(type_name, spec.shape, positions)
         .map_err(|reason| format!("side {side_name} {reason}"))?;
     if let BattleSkillShape::Line { length, .. } = spec.shape
@@ -964,9 +987,8 @@ fn validate_battle_skill_positions(
     }
 
     if let Some(radius) = spec.tower_exclusion_radius {
-        let minimum_distance = map.enemy_tower_protection_range(red) + radius;
+        let minimum_distance = protection + radius;
         let minimum_distance_q32 = minimum_distance << 32;
-        let enemy_towers = map.enemy_towers_local(red);
         for &position in positions {
             let x = i64::from(position.x);
             let y = i64::from(position.y);

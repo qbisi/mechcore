@@ -26,8 +26,17 @@ economy, scenarios, opening setup and reinforcement tables.
   Run `cargo run -p mechcore-mode --example mode_state -- <pack> <mode> <request>`
   with a YAML or JSON mapping containing an optional `header`, a `state` and
   optional `openings` entries with `round` and mode-defined `options`.
-  The example compares uninterrupted and restored continuations. It does
-  not run combat or apply deployment decisions.
+  The example compares uninterrupted and restored continuations. An optional
+  `actions` document applies to the last opening. An optional `outcome` invokes
+  settlement with caller-supplied data. The example does not run combat.
+- `mode.action` registers typed decisions and their handlers during initialization.
+  `ModeCatalog::actions` exposes descriptions only. `canonical_action` checks
+  syntax, `apply_action` validates a single step and `apply_actions` checks both
+  complete sequences from independent copies of the same snapshot. Shared
+  writes from both seats require a mode-defined `merge_shared` hook.
+  `normalize_actions` validates the original and replays movement shortcuts,
+  retaining the original steps on any mismatch. `settle_round` returns
+  `RoundTransition::Opened` or `RoundTransition::Finished`.
 - `private_state` owns the standard reinforcement wire format shared by match
   openings and standalone checkpoints. Only snapshots carry player choices.
 - `codec`, `normalize` and `migrate` apply mode-dependent document semantics.

@@ -46,11 +46,11 @@ Rust 提供类型、范围、字段路径及未消费字段检查等通用辅助
 
 `open_round(ctx, state)` 接收上一轮已结算的模式数据。`ctx.board` 保留已结算棋盘，回合号前进一轮。`ctx.options` 传递模式约定的开局输入。脚本返回 `{state, blue, red}`，其中 `state` 是三个位置的完整模式数据，`blue` 和 `red` 是各自的棋盘字段变更。允许更新 `supply`、`perks`、`units`、`next_index` 和 `tactics`，分配器不能回退。双方与新断点一起通过校验后才发布。错误或资源超限丢弃本次调用的全部变更。
 
-开启回合时，`ctx.draw(words, bound)` 从四字非全零断点取一个 `[0, bound)` 下标，返回下标和新断点。`ctx.land(red, bounds, occupied, width, depth)` 在本方局部坐标中寻找默认落位，区域用左下角和宽深表示，占用矩形用中心和宽深表示。按世界坐标网格搜索，返回局部中心坐标，无法落位时报错。读写和校验入口不提供这两个操作。
+开启回合或执行动作时，`ctx.draw(words, bound)` 从四字非全零断点取一个 `[0, bound)` 下标，返回下标和新断点。`ctx.land(red, bounds, occupied, width, depth)` 在本方局部坐标中寻找默认落位，区域用左下角和宽深表示，占用矩形用中心和宽深表示。按世界坐标网格搜索，返回局部中心坐标，无法落位时报错。读写和校验入口不提供这两个操作。
 
 ## 动作注册
 
-`ctx.action(name, fields = ..., apply = ..., normalize = ...)` 在初始化上下文中注册动作。`name` 是模式内唯一的动作名，`type` 由宿主保留。`apply` 接收该步事务上下文和已解码的操作数。声明可供只读反射，反射结果不包含可执行函数。未声明 `normalize` 的动作中断移动连续段。
+`mode.action(name, fields = ..., apply = ..., normalize = ...)` 在初始化上下文中注册动作。`name` 是模式内唯一的动作名，`type` 由宿主保留。`apply` 接收该步事务上下文和已解码的操作数。声明可供只读反射，反射结果不包含可执行函数。未声明 `normalize` 的动作中断移动连续段。
 
 ### 动作字段声明
 
@@ -63,12 +63,13 @@ Rust 提供类型、范围、字段路径及未消费字段检查等通用辅助
 | `list_of(T)` | 保序的同类型列表 |
 | `one_of(fields)` | 映射恰好包含一个已声明的键，按该键对应的类型读取值 |
 
-通用 Starlark 标准库提供 `index` 和 `position`。Standard 自行定义 `skill_target`。下例展示类型及注册时使用的字段映射。
+初始化参数 `mode.types` 提供上述声明构造器、`index`、`position` 和 `consecutive_move`。Standard 自行定义 `skill_target`。下例展示类型及注册时使用的字段映射。
 
 ```python
-# 通用标准库
-index = integer(min = 0)
-position = record({"x": integer(), "y": integer()})
+t = mode.types
+index, position = t.index, t.position
+string, boolean = t.string, t.boolean
+one_of, list_of, optional = t.one_of, t.list_of, t.optional
 
 # Standard
 skill_target = one_of({
@@ -91,24 +92,39 @@ Rust 按声明检查缺失、未知字段、类型和范围，错误定位到阵
 动作注册只开放 `consecutive_move` 一种序列消冗策略。Standard 的声明如下，`move_fields` 沿用上节定义。
 
 ```python
-ctx.action(
+mode.action(
     "move_unit",
     fields = move_fields,
     apply = move_unit,
-    normalize = consecutive_move(),
+    normalize = t.consecutive_move(),
 )
 ```
 
 `consecutive_move()` 默认读取 `index` 和 `position`。可用 `consecutive_move(unit = "formation", position = "destination")` 指向其他字段名。注册时检查两者分别为必填的编队索引和位置类型。脚本不能直接重写动作序列。
 
-完整重放与等价回退见[动作规范化](../document/action.md#2-连续同区移动消冗)。
+只读入口 `movement_region(ctx, position)` 返回地图上的区域名称。宿主从每步执行前的编队读取起点，与目标位置分别求区域。缺少入口、查找失败或区域不同均中断连续段。完整重放与等价回退见[动作规范化](../document/action.md#2-连续同区移动消冗)。
 
 ## 执行上下文与失败
 
 宿主向动作处理函数提供本方可见状态、只读目录和受约束的[底层操作](mode.md#决策与原语)。访问越权、目标无效、空间冲突或脚本拒绝时撤销当前事务。宿主保留阵营和原动作下标，字段错误还原为文档路径。脚本异常或资源超限不能当作合法空动作。
 
-回合开启和结算可使用模式持久化的随机流并提交新的断点。结算读取按阵营组织的战果，返回模式状态变化及终止结果。校验、反射和格式转换只有只读能力。所有上下文均仅在本次调用内有效。
+`apply(ctx, args)` 只读访问 `ctx.side`、`ctx.board[ctx.side]`、`ctx.player`、`ctx.shared`、回合与静态目录。对方棋盘和对方私有状态不可见。`args` 不包含分派字段 `type`。处理函数返回映射，可包含以下键，缺省保留原值。
 
-## 待决问题
+| 键 | 含义 |
+| --- | --- |
+| `player` | 本方完整模式数据 |
+| `shared` | 本方提议的完整共享模式数据 |
+| `board` | 本方需要替换的棋盘字段，可更新余额、持有、编队、建筑、装置、分配器和战术条目 |
 
-- 动作与结算的状态操作原语、结算回调的具体签名及错误值如何表示？
+宿主逐步校验。已消耗的实例索引不能再次分配。`ctx.area(deployment, points, bounds, enemies)` 按技能部署定义投影并校验区域，`bounds` 为本方坐标下的最小和最大角点四元组，`enemies` 为敌方固定塔的本地坐标列表。它可以在读档时复核已投影点列。
+
+双方从相同断点独立执行。可选入口 `finish_actions(ctx)` 对每方执行序列末校验，空序列也要检查，成功返回 `None`。仅一方修改共享数据时使用该提案。若两方均修改，必须由 `merge_shared(base, blue, red)` 读取原值及两份提案并返回完整共享数据。合并后再次校验双方和共享状态，失败丢弃全部变更。
+
+## 结算与终局
+
+`settle_round(ctx, state)` 读取完整模式状态与 `ctx.options` 中按阵营组织的战果。无需战斗的决策可以传 `None`。返回值必须恰有一个分支。
+
+- `{"state": ...}` 提供结算后的完整模式数据。宿主验证后原子开启下一回合，对外只发布已完成开局的断点。
+- `{"result": ...}` 返回本轮终局。`round` 必须等于当前回合，`winner` 取 `blue`、`red` 或 `draw`。其余字段由模式解释。终局不再执行开局。
+
+所有上下文均仅在本次调用内有效。序列末校验、状态校验与反射不能推进持久随机流。
