@@ -16,6 +16,25 @@ fn main() -> Result<(), String> {
     if source != reloaded || source.fingerprint() != reloaded.fingerprint() {
         return Err("catalog changed across JSON reload".into());
     }
+    let pack = mechcore_modpack::ModPack::load_closure(&paths)?;
+    let compiled = pack.try_compiled_rules()?;
+    let rules = compiled.export_json()?;
+    let native = pack
+        .native_ids
+        .as_deref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let inline = mechcore_modpack::ModPack::from_json_with_compat(
+        None,
+        &rules.to_string(),
+        native.as_deref(),
+    )?;
+    if pack.fingerprint != inline.fingerprint
+        || rules != inline.try_compiled_rules()?.export_json()?
+    {
+        return Err("pack changed across expanded JSON reload".into());
+    }
     eprintln!(
         "{} perks, {} equipment, catalog {}",
         source.perks().count(),

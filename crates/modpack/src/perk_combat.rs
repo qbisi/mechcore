@@ -1,31 +1,23 @@
 //! Lower the expanded catalog to the static tables consumed by the simulator.
 //! No mode callback or deployment economy participates in this compilation.
-use super::{
-    CatalogBindings, CombatEffect, Identity, NativeSpace, Object, PerkCatalog, Value, pack,
-};
-use crate::{ModPack, PackRules};
+use super::{CatalogBindings, CombatEffect, Identity, NativeSpace, Object, PerkCatalog, Value};
+use crate::{NativeIds, PackRules};
 use serde_json::json;
-use std::{collections::BTreeMap, path::Path};
+use std::collections::BTreeMap;
 
+#[derive(Debug, PartialEq)]
 pub struct CombatPack {
     pub catalog: PerkCatalog,
     pub bindings: CatalogBindings,
-    pub pack: ModPack,
     levels: BTreeMap<(String, String), usize>,
 }
 
 impl CombatPack {
-    /// Compile one dependency closure for both deployment and combat.
-    /// # Errors
-    /// Rejects invalid sources and effects unsupported by the static backend.
-    pub fn load(paths: &[impl AsRef<Path>]) -> Result<Self, String> {
-        let sources = paths
-            .iter()
-            .map(|p| pack::PackSource::open(p.as_ref()))
-            .collect::<Result<_, _>>()?;
-        let src = pack::SourceRules::read(sources)?;
-        let catalog = PerkCatalog::compile(src.root)?;
-        let bindings = catalog.bind(src.native_ids.as_deref())?;
+    pub(crate) fn compile(
+        catalog: PerkCatalog,
+        native: Option<&NativeIds>,
+    ) -> Result<(Self, PackRules), String> {
+        let bindings = catalog.bind(native)?;
         let mut root = catalog.expanded().clone();
         root["modes"] = json!({});
         let mut levels = BTreeMap::new();
@@ -81,19 +73,20 @@ impl CombatPack {
         let rules: PackRules =
             serde_json::from_value(root).map_err(|e| format!("combat tables: {e}"))?;
         rules.validate()?;
-        let pack = ModPack::finalize(
-            src.manifests.last().ok_or("empty closure")?.clone(),
-            src.manifests,
-            src.compat_build,
+        Ok((
+            Self {
+                catalog,
+                bindings,
+                levels,
+            },
             rules,
-            src.native_ids,
-            false,
-        )?;
-        Ok(Self {
-            catalog,
-            bindings,
-            pack,
-            levels,
+        ))
+    }
+
+    #[must_use]
+    pub fn tower_perk(&self, scope: &str, level: usize) -> Option<&str> {
+        self.levels.iter().find_map(|((owner, name), &index)| {
+            (owner == scope && level == index).then_some(name.as_str())
         })
     }
 
