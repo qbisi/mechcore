@@ -966,35 +966,6 @@ impl PackRules {
             tactic.validate(&self.units, &format!("tactic {slug}"))?;
         }
 
-        // Enforce unique canonical card identities across flat ordinary card
-        // namespaces (`perks` with `supply`, `equipments` with `card`,
-        // `tactics` with `card`). Variants use `<unit>.<variant>` and cannot
-        // collide with flat slugs.
-        let mut ordinary_flat_slugs: BTreeMap<&str, &str> = BTreeMap::new();
-        for (slug, perk) in &self.perks {
-            if perk.supply.is_some() {
-                ordinary_flat_slugs.insert(slug.as_str(), "perk");
-            }
-        }
-        for (slug, equip) in &self.equipments {
-            if equip.card.is_some()
-                && let Some(prev) = ordinary_flat_slugs.insert(slug.as_str(), "equipment")
-            {
-                return Err(format!(
-                    "duplicate ordinary card identity {slug:?} across {prev} and equipment"
-                ));
-            }
-        }
-        for (slug, tactic) in &self.tactics {
-            if tactic.card.is_some()
-                && let Some(prev) = ordinary_flat_slugs.insert(slug.as_str(), "tactic")
-            {
-                return Err(format!(
-                    "duplicate ordinary card identity {slug:?} across {prev} and tactic"
-                ));
-            }
-        }
-
         for (map_slug, map) in &self.maps {
             self.validate_map(map_slug, map)?;
         }

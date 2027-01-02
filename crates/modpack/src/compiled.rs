@@ -196,17 +196,6 @@ impl StaticNames {
                 .ok_or_else(|| format!("missing resolved id for equipment {name:?}"))?;
             equipment.insert(id, name.clone());
         }
-        let mut card_names = BTreeMap::new();
-        for (id, name) in officers
-            .names
-            .iter()
-            .chain(&commander_skills.names)
-            .chain(&equipment.names)
-        {
-            if card_names.insert(name.clone(), *id).is_some() {
-                return Err(format!("{name} names two reinforcement cards"));
-            }
-        }
         Ok(Self {
             officers,
             perks,

@@ -153,6 +153,21 @@ impl OrdinaryCatalogBuilder {
     /// opening perks carrying `supply`, or duplicate canonical/native card
     /// identities across categories.
     pub fn from_rules(rules: &CompiledRules) -> Result<Self, String> {
+        // The flat match codec resolves offers by name alone, including
+        // non-purchasable officers. Combat and typed cards do not use it.
+        let names = &rules.names;
+        let mut seen = BTreeSet::new();
+        for name in names
+            .officers
+            .names
+            .values()
+            .chain(names.commander_skills.names.values())
+            .chain(names.equipment.names.values())
+        {
+            if !seen.insert(name) {
+                return Err(format!("{name} names two reinforcement cards"));
+            }
+        }
         Self::from_pack_rules(&rules.rules, &rules.ids)
     }
 
