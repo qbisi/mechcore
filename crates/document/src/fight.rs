@@ -1225,6 +1225,34 @@ pub fn project(fight: &Fight) -> Layout {
 }
 
 impl Fight {
+    /// Return settlement in the input layout's ordinal space, including
+    /// opponent summon references. Equal standing entries retain their order.
+    /// # Errors
+    /// Rejects unrelated placements or invalid team bindings.
+    pub fn outcome_for(&self, layout: &Layout) -> Result<FightOutcome, String> {
+        fn inverse(source: &Side, expected: &Side) -> Result<Vec<usize>, String> {
+            let mut normalized = source.clone();
+            let map = crate::layout::normalize_side(&mut normalized);
+            if &normalized != expected {
+                return Err("fight does not match deployment".into());
+            }
+            let mut inverse = vec![0; map.len()];
+            for (old, new) in map.into_iter().enumerate() {
+                inverse[new] = old;
+            }
+            Ok(inverse)
+        }
+        let fight = self.clone().normalized();
+        let blue = layout.blue()?;
+        let red = layout.red()?;
+        let b = inverse(blue, fight.blue()?)?;
+        let r = inverse(red, fight.red()?)?;
+        let mut result = fight.outcome;
+        normalize_outcome_side(blue, &mut result.blue, &b, &r);
+        normalize_outcome_side(red, &mut result.red, &r, &b);
+        Ok(result)
+    }
+
     /// Rewrites a fight into its canonical normal form, preserving expanded
     /// `outcome` statistics when present.
     #[must_use]
@@ -2660,6 +2688,12 @@ outcome:
 ";
         let fight = parse_yaml(text.as_bytes()).unwrap();
         let written = canonical_yaml(fight.clone()).unwrap();
+        let mut layout = super::project(&fight);
+        let result = fight.clone().normalized().outcome_for(&layout).unwrap();
+        assert_eq!(result.blue.shields[0].ordinal, Some(1));
+        assert_eq!(result.blue.oils[0].ordinal, 3);
+        layout.blue_mut().unwrap().tactics.pop();
+        assert!(fight.outcome_for(&layout).is_err());
         // `standing (-150)` moves to ordinal 0, `standing (150)` to 1,
         // `release shield_airdrop` from ordinal 1 -> 2, and `sticky_oil_bomb`
         // from ordinal 3 -> 3. Unchanged `exp: 12` and `retained: true` are

@@ -404,44 +404,57 @@ fn stray_shields(
     recorded: &SideState,
     leaves: &mut [Leaf],
 ) {
-    for slot in &recorded.battle_skills {
-        let mut possible: Vec<Position> = state
-            .battle_skills
-            .iter()
-            .filter(|held| held.index == slot.index && held.id == slot.id)
-            .flat_map(|held| &held.standing)
-            .filter_map(shield_center)
-            .collect();
-        for action in actions {
-            if let Action::ReleaseCommanderSkill {
-                index,
-                id,
-                target: SkillTarget::Area(points),
-            } = action
-                && *index == slot.index
-                && *id == slot.id
-                && mode.rules.is_standing_shield_skill(*id)
-            {
-                possible.extend(points.iter().copied());
-            }
+    // Slot identity matters only to resolve replacement. Once released, a
+    // shield belongs to its side, and each origin can justify one survivor.
+    let mut possible: Vec<_> = state
+        .battle_skills
+        .iter()
+        .flat_map(|slot| {
+            slot.standing
+                .iter()
+                .filter_map(shield_center)
+                .map(move |center| (slot.id, center))
+        })
+        .collect();
+    let mut last = BTreeMap::new();
+    for action in actions {
+        if let Action::ReleaseCommanderSkill {
+            index,
+            id,
+            target: SkillTarget::Area(points),
+        } = action
+        {
+            last.insert(index, (*id, points));
         }
-        if slot
+    }
+    for (id, points) in last.into_values() {
+        if mode.rules.is_standing_shield_skill(id) {
+            possible.extend(points.iter().map(|&center| (id, center)));
+        }
+    }
+    for slot in &recorded.battle_skills {
+        if !slot
             .standing
             .iter()
             .filter_map(shield_center)
-            .all(|center| possible.contains(&center))
+            .all(|center| consume_shield(&mut possible, slot.id, center))
         {
-            continue;
+            for leaf in leaves
+                .iter_mut()
+                .filter(|leaf| leaf.0 == "battle_skills.standing")
+            {
+                leaf.1 = Class::Unequal;
+            }
         }
-        let path = format!("battle_skills[{}].standing", slot.index);
-        for leaf in leaves.iter_mut().filter(|leaf| leaf.0 == path) {
-            leaf.1 = Class::Unequal;
-            let possible: Vec<Standing> = possible
-                .iter()
-                .map(|&position| Standing::Shield { position })
-                .collect();
-            leaf.2 = Some(format!("at most {}", render(&to_value(&possible))));
-        }
+    }
+}
+
+fn consume_shield(possible: &mut Vec<(i32, Position)>, id: i32, center: Position) -> bool {
+    if let Some(i) = possible.iter().position(|entry| *entry == (id, center)) {
+        possible.swap_remove(i);
+        true
+    } else {
+        false
     }
 }
 
@@ -496,6 +509,18 @@ fn side_leaves(mode: &StandardMode, state: &SideState) -> BTreeMap<String, Strin
         for (key, value) in &fields {
             walk(key.as_str().unwrap_or_default(), value, &mut leaves);
         }
+    }
+    // Compare the complete multiset independent of the legacy panel slot.
+    leaves.retain(|key, _| group(key) != "battle_skills.standing");
+    let mut objects = Vec::new();
+    for slot in &state.battle_skills {
+        for item in &slot.standing {
+            objects.push((slot.id, render(&to_value(item))));
+        }
+    }
+    if !objects.is_empty() {
+        objects.sort();
+        leaves.insert("battle_skills.standing".into(), render(&to_value(&objects)));
     }
     leaves
 }
@@ -556,6 +581,16 @@ fn render(value: &Value) -> String {
 #[cfg(test)]
 mod pure_tests {
     use super::*;
+
+    #[test]
+    fn surviving_shields_need_distinct_origins() {
+        let p = Position { x: 1, y: 2 };
+        let mut sources = vec![(3, p), (3, p)];
+        assert!(!consume_shield(&mut sources, 4, p));
+        assert!(consume_shield(&mut sources, 3, p));
+        assert!(consume_shield(&mut sources, 3, p));
+        assert!(!consume_shield(&mut sources, 3, p));
+    }
 
     #[test]
     fn only_equal_rounds_pass_verification() {

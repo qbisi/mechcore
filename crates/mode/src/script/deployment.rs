@@ -12,6 +12,30 @@ pub enum RoundTransition {
 }
 
 impl ModeCatalog {
+    /// Resolve the scenario to a physical map before projecting a deployment.
+    /// # Errors
+    /// Rejects incomplete choices and malformed bindings. None skips combat.
+    pub fn battle_map(&self, deployed: &ModeSnapshot) -> Result<Option<String>> {
+        self.check_deployment(deployed)?;
+        for side in SIDES {
+            self.finish_sequence(deployed, side)?;
+        }
+        let ctx = ContextData {
+            board: &deployed.board,
+            header: None,
+            expanded: false,
+        };
+        let binding = self.state_call("battle_map", &ctx, &deployed.state, &Json::Null)?;
+        if binding.is_null() {
+            return Ok(None);
+        }
+        binding
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(|s| Some(s.to_owned()))
+            .context("expected physical map")
+    }
+
     /// Apply the mode's outcome and open the next round atomically if play continues.
     /// # Errors
     /// Refuses incomplete decisions, malformed outcomes and invalid continuations.
@@ -29,7 +53,9 @@ impl ModeCatalog {
         let mut response = self.state_call("settle_round", &ctx, &deployed.state, outcome)?;
         let data = response
             .as_object_mut()
-            .filter(|m| m.len() == 1)
+            .filter(|m| {
+                m.len() == 1 || (m.len() == 2 && m.contains_key("state") && m.contains_key("board"))
+            })
             .context("expected one settlement branch")?;
         if let Some(result) = data.remove("result") {
             ensure!(
@@ -45,16 +71,17 @@ impl ModeCatalog {
             board: deployed.board.clone(),
         };
         let next = i32::try_from(round + 1)?;
-        Ok(RoundTransition::Opened(self.open_round(
+        Ok(RoundTransition::Opened(self.open_with_changes(
             &settled,
             next,
             &Json::Null,
+            data.get("board"),
         )?))
     }
 
     fn check_deployment(&self, snapshot: &ModeSnapshot) -> Result<()> {
         ensure!(
-            snapshot.board["kind"] == "state",
+            snapshot.board["kind"] == "state" && snapshot.board["mode"] == self.slug,
             "expected deployment snapshot"
         );
         self.validate_snapshot(

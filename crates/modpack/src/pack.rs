@@ -594,7 +594,7 @@ impl ModPack {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn finalize(
+    pub(crate) fn finalize(
         manifest: PackManifest,
         packages: Vec<PackManifest>,
         compat_build: Option<String>,
@@ -1234,8 +1234,8 @@ fn load_behavior_sources(
 
 pub(crate) struct SourceRules {
     pub(crate) root: Value,
-    manifests: Vec<PackManifest>,
-    compat_build: Option<String>,
+    pub(crate) manifests: Vec<PackManifest>,
+    pub(crate) compat_build: Option<String>,
     pub(crate) native_ids: Option<Arc<NativeIds>>,
     pub(crate) aliases: AliasesCatalog,
     has_assets: bool,

@@ -11,6 +11,15 @@ dependency closure, or JSON strings). `MechEngine::from_pack` /
 binds the requested mode (or default `standard` when present) so standalone
 `Layout`/`Fight` simulation works even when no mode is bound.
 
+For a scoped catalog, `perk_battle::PerkBattle` compiles static combat
+tables once. `simulate` accepts a standalone scoped Layout without loading
+a mode. `advance` projects a completed `ModeSnapshot` when the mode requests
+combat and settles it from a single simulation. The report includes trajectory
+ticks and hash plus compact and expanded outcomes in deployment ordinal order.
+Run `cargo run --release -p mechcore-engine --example perk_battle -- <pack> <request>`
+with a Layout or a mapping containing `state` and optional `header`, first-round
+`opening` options and `actions`. The example checks checkpoint determinism.
+
 This crate owns
 
 - active pack metadata (`pack_info`), pack inspection (`inspect_pack`),

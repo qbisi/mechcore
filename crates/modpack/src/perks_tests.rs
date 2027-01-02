@@ -236,3 +236,24 @@ fn card_order_and_variant_group_pins_are_independent() {
     pins.tactics.insert("shot".into(), 42);
     assert!(c.bind(Some(&pins), AliasesCatalog::default()).is_err());
 }
+
+#[test]
+fn cumulative_tower_effects_lower_to_deltas_independent_of_name_order() {
+    let base = json!({"name":"base","duration":9});
+    let mut raw = fixture();
+    let table = &mut raw["templates"]["structures"]["base"]["perks"];
+    table["first"] = json!({"template":"upgrade","params":{"life":15,"loss":"brief","time":1}});
+    let catalog = PerkCatalog::compile(raw.clone()).unwrap();
+    let (levels, indices) = super::combat::tower_levels(&catalog, "a", &base).unwrap();
+    assert_eq!(indices["upgrade"], 1);
+    assert_eq!(indices["first"], 2);
+    assert_eq!(levels[2]["life_add"], 5);
+    assert_eq!(levels[2]["loss_buff"], "brief");
+    assert_eq!(levels[1]["loss_duration"], 2.5);
+    raw["templates"]["perks"]["upgrade"]["effects"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    let invalid = PerkCatalog::compile(raw).unwrap();
+    assert!(super::combat::tower_levels(&invalid, "a", &base).is_err());
+}
