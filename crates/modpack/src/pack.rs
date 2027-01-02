@@ -1311,6 +1311,30 @@ fn load_behavior_sources(
     Ok(templates)
 }
 
+pub(crate) fn catalog_source(paths: &[impl AsRef<Path>]) -> Result<Value, String> {
+    let mut assembler = ClosureRulesAssembler::default();
+    let mut templates = BTreeMap::new();
+    for path in paths {
+        let mut source = PackSource::open(path.as_ref())?;
+        let manifest = PackManifest::from_source(&mut source)?;
+        assembler.absorb(
+            &manifest.id,
+            read_pack_contribution(&mut source, &manifest.id)?,
+        )?;
+        insert_owned_map(
+            "perk template",
+            &mut templates,
+            &manifest.id,
+            load_optional_templates_dir(&mut source, Path::new("rules/entities/perks"))?,
+        )?;
+    }
+    let mut root = assembler.finish()?;
+    if !templates.is_empty() {
+        root["templates"]["perks"] = owned_to_object(templates);
+    }
+    Ok(root)
+}
+
 fn load_optional_templates_dir(
     source: &mut PackSource,
     category_dir: &Path,
@@ -1467,7 +1491,7 @@ pub(crate) fn read_pack_contribution(
 
 const TEMPLATE_CATEGORIES: [&str; 2] = ["maps", "structures"];
 
-fn apply_template_overrides(target: &mut Value, overrides: Value) {
+pub(crate) fn apply_template_overrides(target: &mut Value, overrides: Value) {
     match (target, overrides) {
         (Value::Object(target_map), Value::Object(override_map)) => {
             for (key, value) in override_map {

@@ -18,6 +18,7 @@ mod maps_templates_tests;
 pub(crate) mod pack;
 pub(crate) mod pack_archive;
 pub mod pack_rules;
+pub mod perks;
 pub mod random;
 pub mod reactor_damage;
 pub mod skills;
