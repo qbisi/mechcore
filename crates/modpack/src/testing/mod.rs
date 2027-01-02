@@ -1700,6 +1700,36 @@ pub fn write_test_zip(path: &Path, roots: &[(&str, &Path)]) {
     writer.finish().unwrap();
 }
 
+/// Minimal expanded rules for scoped battle and deployment tests.
+/// # Panics
+/// Panics if the in-memory fixture cannot be built.
+#[must_use]
+pub fn scoped_rules() -> serde_json::Value {
+    use serde_json::Value;
+    let pack = crate::testing::TestPackBuilder::minimal().build();
+    let mut root = pack.compiled_rules().export_json().unwrap();
+    root["perks"] = serde_json::json!({"policy":{"scope":"global","mode_data":{"limit":3}}});
+    for unit in root["units"].as_object_mut().unwrap().values_mut() {
+        let fields = unit.as_object_mut().unwrap();
+        fields.remove("technologies");
+        fields.remove("variants");
+    }
+    for tower in root["structures"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+        .filter(|s| s["kind"] == "tower")
+    {
+        let fields = tower.as_object_mut().unwrap();
+        for key in ["levels", "actions", "upgrades"] {
+            fields.remove(key);
+        }
+        tower["destroyed_buff"]["name"] = Value::from("tower_loss_lv0");
+        tower["destroyed_buff"]["duration"] = Value::from(9);
+    }
+    root
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

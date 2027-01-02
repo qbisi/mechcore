@@ -353,27 +353,7 @@ fn rejects_obsolete_files_and_inline_behavior_machines() {
 
 #[test]
 fn scoped_catalog_reload_preserves_policy_and_changes_fingerprint() {
-    let pack = crate::testing::TestPackBuilder::minimal().build();
-    let mut root = pack.compiled_rules().export_json().unwrap();
-    root["perks"] = serde_json::json!({"policy":{"scope":"global","mode_data":{"limit":3}}});
-    for unit in root["units"].as_object_mut().unwrap().values_mut() {
-        let fields = unit.as_object_mut().unwrap();
-        fields.remove("technologies");
-        fields.remove("variants");
-    }
-    for tower in root["structures"]
-        .as_object_mut()
-        .unwrap()
-        .values_mut()
-        .filter(|s| s["kind"] == "tower")
-    {
-        let fields = tower.as_object_mut().unwrap();
-        for key in ["levels", "actions", "upgrades"] {
-            fields.remove(key);
-        }
-        tower["destroyed_buff"]["name"] = Value::from("tower_loss_lv0");
-        tower["destroyed_buff"]["duration"] = Value::from(9);
-    }
+    let mut root = crate::testing::scoped_rules();
     let load = |doc: &Value| ModPack::from_json(None, &doc.to_string());
     let original = load(&root).unwrap();
     let exported = original.compiled_rules().export_json().unwrap();

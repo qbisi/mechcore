@@ -12,6 +12,7 @@
 //! resolves their names against the active pack and [`compile()`] turns a
 //! layout into a plan a scene can install.
 
+pub mod battle;
 mod board;
 pub mod catalog;
 pub mod compile;

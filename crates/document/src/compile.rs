@@ -141,8 +141,7 @@ pub fn compile(value: &Value) -> Result<Plan, String> {
     }
     let stated_build = value.get("game_build").and_then(Value::as_str);
     crate::compiled_catalog::require_current_build(stated_build)?;
-    let layout: Layout = serde_json::from_value(value.clone())
-        .map_err(|error| format!("invalid layout: {error}"))?;
+    let layout = crate::battle::parse_layout_value(value.clone())?;
     compile_layout(layout)
 }
 

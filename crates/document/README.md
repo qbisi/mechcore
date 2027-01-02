@@ -4,6 +4,8 @@ Core document formats, structural codecs, static layout/fight compiler, and buil
 
 This crate owns
 
+- public `battle` slot and perk codecs shared by Layout and Fight, separate
+  from the internal MCFR v2 placement representation,
 - static `Layout` and `Fight` codecs, canonical serialization, content
   identification, structural diffing, static layout compilation (`compile`,
   `territory`, `skill_effects`)

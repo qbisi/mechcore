@@ -1,86 +1,15 @@
 //! Combat-only projection of scoped perks. The static path never initializes a mode.
 use crate::{Error, MechEngine};
+use mechcore_document::battle::filter_side;
 use mechcore_document::{FightOutcome, Layout, scope_rules};
 use mechcore_mode::{ModeCatalog, ModeSnapshot, RoundTransition};
-use mechcore_modpack::perks::{CombatEffect, CombatPack, PerkCatalog};
+use mechcore_modpack::perks::CombatPack;
 use serde_json::{Value, json};
 use std::{path::Path, sync::atomic::AtomicBool};
-
-#[cfg(test)]
-#[path = "perk_battle_tests.rs"]
-mod tests;
 
 pub struct PerkBattle {
     source: std::sync::Arc<CombatPack>,
     engine: MechEngine,
-}
-
-fn combat(effects: &[CombatEffect], project: bool, name: &str) -> Result<bool, String> {
-    if !project {
-        if effects.is_empty() {
-            return Err(format!("mode-only definition {name}"));
-        }
-        for e in effects {
-            if let CombatEffect::Deferred(reason) = e {
-                return Err(format!("deferred {name}: {reason}"));
-            }
-        }
-    }
-    Ok(!effects.is_empty())
-}
-
-fn filter_side(catalog: &PerkCatalog, side: &mut Value, project: bool) -> Result<Value, String> {
-    let obj = side.as_object_mut().ok_or("expected combat side")?;
-    let mut groups = json!({});
-    if let Some(raw) = obj.remove("perks") {
-        for (scope, items) in raw.as_object().ok_or("expected scoped perks")? {
-            let mut kept = Vec::new();
-            if !catalog.perks().any(|(s, _, _)| s == scope) {
-                return Err(format!("unknown scope {scope}"));
-            }
-            for item in items.as_array().ok_or("expected perk list")? {
-                let name = item.as_str().ok_or("invalid perk")?;
-                let def = catalog
-                    .perk(scope, name)
-                    .ok_or_else(|| format!("unknown perk {scope}.{name}"))?;
-                if combat(&def.effects, project, name)? {
-                    kept.push(name);
-                }
-            }
-            if !kept.is_empty() {
-                groups[scope] = json!(kept);
-            }
-        }
-    }
-    if let Some(items) = obj.get_mut("units") {
-        let units = items.as_array_mut().ok_or("expected units")?;
-        if project {
-            units.retain(|u| u["recovered"] != true);
-        }
-        for u in units {
-            let fields = u.as_object_mut().ok_or("expected formation")?;
-            if project {
-                fields.remove("value");
-                fields.remove("recovered");
-            }
-            if let Some(raw) = fields.remove("equipments") {
-                let mut worn = Vec::new();
-                for item in raw.as_array().ok_or("expected equipment list")? {
-                    let name = item.as_str().ok_or("invalid equipment")?;
-                    let def = catalog
-                        .equipment(name)
-                        .ok_or_else(|| format!("unknown equipment {name}"))?;
-                    if combat(&def.effects, project, name)? {
-                        worn.push(name);
-                    }
-                }
-                if !worn.is_empty() {
-                    fields.insert("equipments".into(), json!(worn));
-                }
-            }
-        }
-    }
-    Ok(groups)
 }
 
 impl PerkBattle {
@@ -183,91 +112,11 @@ impl PerkBattle {
     /// Compile a standalone scoped Layout into the simulator's static placement tables.
     /// # Errors
     /// Rejects invalid placements, legacy fields and unsupported activations.
-    pub fn compile(&self, mut doc: Value) -> Result<Layout, String> {
+    pub fn compile(&self, doc: Value) -> Result<Layout, String> {
         let rules = self.engine.rules();
-        if doc.get("structure_levels").is_some() {
-            return Err("unexpected structure_levels".into());
-        }
-        let slug = doc
-            .get("map")
-            .map_or(Ok(rules.default_physical_map()), |m| {
-                m.as_str().ok_or("invalid map")
-            })?;
-        let map = rules.map(slug).ok_or("unknown physical map")?;
-        let mut levels = json!({});
-        if doc["kind"] != "layout" || doc.get("sides").is_some() {
-            return Err("expected layout with top-level slots".into());
-        }
-        let mut sides = json!({});
-        for slot in map.slots.keys() {
-            sides[slot] = doc
-                .as_object_mut()
-                .and_then(|obj| obj.remove(slot))
-                .ok_or_else(|| format!("missing slot {slot}"))?;
-            let side = &mut sides[slot];
-            if side.is_object() && side.get("team").is_none() {
-                side["team"] = json!(slot);
-            }
-            if ["modifiers", "techs", "variants"]
-                .iter()
-                .any(|k| side.get(k).is_some())
-            {
-                return Err("expected scoped perks".into());
-            }
-            let groups = filter_side(&self.source.catalog, side, false)?;
-            if side.get("units").is_none() {
-                side["units"] = json!([]);
-            }
-            for (scope, items) in groups.as_object().ok_or("expected groups")? {
-                if scope == "global" {
-                    side["modifiers"] = items.clone();
-                    continue;
-                }
-                for item in items.as_array().ok_or("expected list")? {
-                    let name = item.as_str().ok_or("invalid perk")?;
-                    if let Some(level) = self.source.tower_level(scope, name) {
-                        let mut found = false;
-                        for s in map
-                            .structures
-                            .iter()
-                            .filter(|s| s.slot == *slot && s.structure_type == *scope)
-                        {
-                            if levels.get(&s.id).is_some() {
-                                return Err(format!("multiple fortifications for {scope}"));
-                            }
-                            levels[&s.id] = json!(level);
-                            found = true;
-                        }
-                        if !found {
-                            return Err(format!("missing {scope} on {slot}"));
-                        }
-                    } else {
-                        let kind = if rules
-                            .rules
-                            .units
-                            .get(scope)
-                            .is_some_and(|u| u.technologies.contains_key(name))
-                        {
-                            "techs"
-                        } else {
-                            "variants"
-                        };
-                        let group = &mut side[kind][scope];
-                        if group.is_null() {
-                            *group = json!([]);
-                        }
-                        group
-                            .as_array_mut()
-                            .ok_or("invalid group")?
-                            .push(item.clone());
-                    }
-                }
-            }
-        }
-        doc["sides"] = sides;
-        doc["structure_levels"] = levels;
-        let layout: Layout = mechcore_document::scope_rules(rules, || serde_json::from_value(doc))
-            .map_err(|e| e.to_string())?;
+        let layout = mechcore_document::scope_rules(rules, || {
+            mechcore_document::battle::parse_layout_value(doc)
+        })?;
         mechcore_document::compile_layout_with(rules, layout.clone())?;
         Ok(layout)
     }
