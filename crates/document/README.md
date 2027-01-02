@@ -11,20 +11,13 @@ This crate owns
   `territory`, `skill_effects`)
   backed by shared `Arc<mechcore_modpack::CompiledRules>` with no mode
   selection required,
-- structural schemas and codecs for `state`, `action`, and `match` (`match`,
-  `standalone`, `names`, `spelling`, `diff`) using passive
-  `ModeReferenceTable` name spelling while keeping omitted vs explicit empty or
-  zero values intact and leaving policy validation/derivation outside
-  deserialization. Separate shared `mode_state` and unreserved player fields
-  as opaque input for Mode. Resolved pool, offers and choice are runtime-only
-  fields. Use the Mode codecs to persist a complete checkpoint,
+- YAML stream framing (`match`) and static battle names (`names`),
 - pure static re-exports and adapters over `mechcore-modpack` (`catalog`,
   `random`, `reactor_damage`, `targets`, `compiled_catalog` thread-local
   scoping and `*_with` static entry points).
 
-Standard-match policy (`economy`, `opening`, `reinforcement`, `landing`,
-`mobility`, `transition`, `rules`, `project`, `normalize`)
-lives in [mechcore-mode](../mode/README.md).
+[mechcore-mode](../mode/README.md) binds scripted policy and owns state,
+action and match semantics, including checkpoint inheritance.
 
 [layout.md](../../docs/spec/document/layout.md),
 [fight.md](../../docs/spec/document/fight.md),

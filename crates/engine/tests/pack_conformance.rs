@@ -268,12 +268,18 @@ fn smoke_fight_is_deterministic_and_consistent_across_apis() {
     let bound = mechcore_document::territory::resolve_1v1_physical(engine.rules(), None, None)
         .expect("default physical map must bind 1v1");
     let [blue_slot, red_slot] = &bound.slots;
-    let layout_yaml = format!(
-        "kind: layout\nseed: 42\nround: 1\nsides:\n  {blue_slot}:\n    team: blue\n    units:\n    - {{name: {unit_slug}, index: 0, position: {{x: {x}, y: {y}}}}}\n  {red_slot}:\n    team: red\n    units:\n    - {{name: {unit_slug}, index: 0, position: {{x: {x}, y: {y}}}}}\n"
-    );
-
+    let side = |team: &str| serde_json::json!({"team":team,"units":[{"name":unit_slug,"index":0,"position":{"x":x,"y":y}}]});
+    let mut document = serde_json::json!({"kind":"layout","seed":42,"round":1});
+    let slots = if engine.rules().combat.is_some() {
+        &mut document
+    } else {
+        // Static test catalogs store placements in the internal table format.
+        &mut document["sides"]
+    };
+    slots[blue_slot] = side("blue");
+    slots[red_slot] = side("red");
     let layout = engine
-        .parse_layout(layout_yaml.as_bytes())
+        .parse_layout(document.to_string().as_bytes())
         .expect("parse pack-agnostic smoke layout");
 
     let simulate = || {

@@ -137,7 +137,7 @@ fn check_input(
     bytes: &[u8],
 ) -> Result<Report, String> {
     match kind {
-        Kind::Match if engine.rules().combat.is_some() => {
+        Kind::Match => {
             let game = engine.read_stream(bytes).map_err(|e| e.to_string())?;
             let detail = engine
                 .verify_stream(&game, &std::sync::atomic::AtomicBool::new(false))
@@ -150,13 +150,6 @@ fn check_input(
                 error: None,
                 detail,
             })
-        }
-        Kind::Match => {
-            let stated = engine
-                .stated_match(bytes)
-                .map_err(|err| err.reason().to_owned())?
-                .ok_or("the document names itself a match and holds no match stream")?;
-            verify_match(engine, path, &stated)
         }
         Kind::Mcfr => verify_recording(engine, path),
         Kind::Fight => verify_fight(engine, path, bytes),
@@ -468,107 +461,8 @@ fn checked_recordings(
     Ok(recorded)
 }
 
-/// Checks opening layouts and every reinforcement draw using seeded setup,
-/// then measures how much of each next opening the transition predicts, and
-/// fights the rounds in order, holding each result to the next opening.
-/// Choices must name predicted offers; the source replay authenticates them.
-///
-/// A match verifies only when every leaf outside the fight is predicted and
-/// agrees: a field no rule predicts yet fails it as surely as a wrong one.
-fn verify_match(
-    engine: &Arc<MechEngine>,
-    path: &Path,
-    stated: &mechcore_document::r#match::Stated,
-) -> Result<Report, String> {
-    let mode = engine.mode().map_err(|err| err.reason().to_owned())?;
-    mode.rules.require_build(Some(&stated.build))?;
-    let checked = mechcore_engine::mode::opening::verify(mode, stated).and_then(|opening| {
-        mechcore_engine::mode::reinforcement::verify(mode, stated, &opening)
-            .map(|reinforcements| (opening, reinforcements))
-    });
-    let coverage = mechcore_engine::coverage::measure(
-        mode,
-        stated,
-        match &checked {
-            Ok((_, reinforcements)) => Ok(reinforcements),
-            Err(error) => Err(error.as_str()),
-        },
-    );
-    // Every round, projected from where it opens and from where it deploys,
-    // has to be a layout the compiler takes: a match is what fights are run
-    // from, so a round that cannot become one is not a match this build reads.
-    let projected = checked
-        .as_ref()
-        .ok()
-        .map(|_| mechcore_engine::mode::project::every_round(mode, stated));
-    // Every round's fight, each from the position the match states for it,
-    // so a round that does not agree does not keep the rounds after it from
-    // being fought.
-    let fights = checked.as_ref().ok().map(|_| {
-        let options = mechcore_engine::SimulationOptions::default();
-        mechcore_engine::coverage::fights(mode, stated, |layout| {
-            engine
-                .simulate_fight(layout, &options, false)
-                .map_err(|failure| failure.reason().to_owned())
-        })
-    });
-    let error = match &checked {
-        Err(error) => Some(error.clone()),
-        Ok(_) if matches!(projected, Some(Err(_))) => projected.clone().and_then(Result::err),
-        Ok(_) if !coverage.complete() => Some(format!(
-            "transitions are not fully predicted: {} leaves unequal, {} unimplemented",
-            coverage.total.unequal, coverage.total.unimplemented
-        )),
-        Ok(_) => fights.as_ref().and_then(|fights| {
-            use mechcore_engine::coverage::Fought;
-            fights.first_stop().map(|stopped| match stopped {
-                Fought::Equal { .. } => {
-                    unreachable!("a passing round does not stop a match")
-                }
-                Fought::NotProjected { round, reason } => {
-                    format!("round {round} is not fought: {reason}")
-                }
-                Fought::Unsupported { round, reason } => {
-                    format!("the simulator does not fight round {round}: {reason}")
-                }
-                Fought::Differs { round, differences } => format!(
-                    "round {round}'s fight is not what the match says it decided: {}",
-                    differences
-                        .iter()
-                        .map(|difference| format!("{} {}", difference.side, difference.path))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-            })
-        }),
-    };
-    let found = checked.as_ref().ok();
-    Ok(Report {
-        schema: SCHEMA,
-        valid: error.is_none(),
-        kind: "match",
-        path: path.display().to_string(),
-        error,
-        detail: engine.scope(|| {
-            serde_json::json!({
-                "seed": stated.seed,
-                "openings": 2,
-                "map_id": stated.map_id,
-                "prediction": found.map(|(opening, _)| opening),
-                "reinforcement_rounds": found.map(|(_, checked)| checked.rounds.len()),
-                "reinforcement_offers_checked": found.map(|(_, checked)| checked.offers_checked),
-                "projected_layouts": projected.and_then(Result::ok),
-                "reinforcements": found.map(|(_, checked)| &checked.rounds),
-                "coverage": coverage,
-                "fights": fights,
-            })
-        }),
-    })
-}
-
 const SCHEMA: &str = "mechcore.verify-result";
 
-/// What checking one file found.
 #[derive(Serialize)]
 pub(crate) struct Report {
     schema: &'static str,

@@ -7,7 +7,7 @@
 - 显式 `ModPack` v3 数据包加载与实例门面（`MechEngine`、`PackInfo`），覆盖运行时外部目录、`.zip` 归档与依赖闭包加载（数据包规范见 [`pack.md`](../modpack/pack.md)）；
 - 单版本静态规则树查询与无损 `PackRules` v2 JSON 导出，以及按需只读视觉/本地化资产加载与文件字节读取（`MechEngine`）；
 - 基于内容的文档类型识别、流式文件读取与对局布局投影（`document`）；
-- 无状态部署决策校验与状态转移（`StateContext`）、跨回合无状态推进（`advance`），以及内存内 1v1 整场回合推进（`MatchGame`）（`state`）；
+- 断点决策、单回合结算与整场推进（`session`）；
 - 可取消的战斗模拟与战果提取（`simulate`、`outcome`）；
 - 不依赖 HTML 模板或前端视觉资产的回放时间轴（`Timeline`）会话准备与单回合计算（`timeline`）；
 - 统一结构化错误分类（`error`）。
@@ -36,9 +36,9 @@
 | 根模块（`engine`） | `MechEngine`、`PackInfo` | 持有共享 `Arc<CompiledRules>` 之上构造的 `Arc<SimulationCatalog>` 与按需绑定的模式实例：`load_pack`、`load_pack_with_mode`、`load_closure`、`load_closure_with_mode`、`from_pack`、`from_pack_with_mode`、`from_pack_json`、`from_pack_json_with_compat`、`from_simulation_catalog`，并将静态规则导出、资产读取、文档解析、模式编排、战斗模拟、战果提取与时间轴计算绑定到显式注入的数据包闭包 |
 | `document` | `DocumentKind`、`identify`、`read_file` | 纯数据包无关的文档内容识别（委托 `mechcore-document::identify`）与流式文件读取 |
 | `assets` / `graph` | 子模块重导出（`mechcore_modpack::{assets, graph}`） | `ModPack` 视觉/本地化资产清单与纯逻辑依赖图解析，保持在子模块命名空间下不向根模块平铺 |
-| `mode` / `rules` / `coverage` | `mode::*`、`rules::*`、`coverage` | 绑定[模式](../mode/mode.md)，提供注册目录、状态转换、战斗投影和跨回合覆盖率诊断 |
+| `mode` | `ModeCatalog`、`ModeSnapshot`、`MatchStream` | 绑定[模式](../mode/mode.md)，提供注册目录、状态转换与对局流编解码 |
 | 席位 | `SlotId` | 由地图验证的席位名，用于部署、求解、动作定位与战果关联。朝向来自地图，阵营由模式推导 |
-| `state` | `StateContext`、`ActActions`、`RawActActions`、`ActResult`、`PreparedFight`、`PreparedCombat`、`AdvanceOptions`、`StatelessAdvance`、`MatchGame`、`MatchOptions`、`AdvanceResult` | 单回合无状态部署上下文（单席位校验委托模式，支持类型化与原始 JSON 动作步进/战前准备）、无状态跨回合战斗结算推进（`StateContext::advance` / `MechEngine::advance`）与整场对局开局发牌/推进 |
+| `session` | `Decision`、`MatchRound`、`RoundTransition` | 校验席位提交、投影与结算，恢复并核验对局 |
 | `simulate` | `ObservationOutput`、`ObservationPlan`、`SimulationOptions`、`StreamSimulationResult`、`Parallelism` | 可取消战斗模拟、帧流输出和观测计划 |
 | 战果投影 | `MechEngine::project_fight` | 将实时模拟或归档提供的 `SettlementEvidence` 投影为紧凑或展开态 `Fight` |
 | `timeline` | `Timeline`、`TimelineView`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`compute_round`、`compute_round_cancellable` | 将布局或可回放文档（`layout`、`fight`、`match`）的每回合战斗经由 `AnnotatedFrameSink` 直投为纯 `S(0)` `Timeline` v3 并支持视图裁剪（门面入口位于 `MechEngine`） |
@@ -56,15 +56,15 @@
   - `MechEngine::from_pack(pack)` / `MechEngine::from_pack_with_mode(pack, mode)` / `MechEngine::from_pack_json(manifest, rules)` / `MechEngine::from_pack_json_with_compat(manifest, rules, native_ids)`：从已加载内存 `ModPack` 或纯 `PackRules` v2 规范 JSON 字符串（含可选 `native_ids` 兼容表，用于嵌入式宿主、RPC 与测试环境）构建引擎；
   - `MechEngine::from_simulation_catalog(Arc<SimulationCatalog>)`：包装外部预编译目录。
 - **元数据、规则与资产查询**：
-  - `rules()` / `simulation_catalog()` / `mode()` / `try_mode()` / `compat_build()` / `game_build()` / `default_map()` / `pack_info() -> PackInfo`（返回 `id`、`rules_schema_version`、`compat_build: Option<String>`、内容指纹 `fingerprint` 及可选 `behavior_machines`；RPC 握手层在此基础上投影为 3 键身份 `{id, rules_schema_version, fingerprint}`，见 [`rpc.md#initialize请求`](../mechcore/rpc.md#initialize请求)）；
+  - `rules()` / `simulation_catalog()` / `script_catalog()` / `compat_build()` / `game_build()` / `default_map_id()` / `pack_info() -> PackInfo`（返回 `id`、`rules_schema_version`、`compat_build: Option<String>`、内容指纹 `fingerprint` 及可选 `behavior_machines`；RPC 握手层在此基础上投影为 3 键身份 `{id, rules_schema_version, fingerprint}`，见 [`rpc.md#initialize请求`](../mechcore/rpc.md#initialize请求)）；
   - `require_build(build: Option<&str>) -> Result<Option<String>>`：校验声明构建号；`None` 返回当前加载规则包的 `compat_build`，传入空字符串或与当前包不匹配的版本按 `Refused` 拒绝；
   - `export_catalog_json(build: Option<&str>) -> Result<serde_json::Value>`：校验可选 `build` 后导出与 [`rpc.md` 的 `rules` 方法](../mechcore/rpc.md#rules请求) 同构的无损 `PackRules` v2 JSON（含 `schema_version: 2`、可选 `build` 及全部静态规则实体配置；不含展示文案，多语言本地化与视觉资源统一由 `assets` 接口提供）；
   - `has_assets()` / `load_assets()` / `export_assets_json()` / `read_asset_bytes(pack_id, rel_path)` / `with_loaded_assets(LoadedAssets)`：按需只读加载、闭包组合、重定基校验并导出当前 `ModPack` 闭包的 `assets/manifest.yaml` 与 `assets/i18n/`（无宿主绝对路径泄漏；纯仿真加载不触发资产文件 I/O，也不影响 `fingerprint`）；`read_asset_bytes(pack_id, rel_path) -> Result<Vec<u8>>` 按声明白名单与防逃逸规则从缓存资产（目录、磁盘 `.zip` 或内存 `.zip`，复用已索引归档句柄）读取单个已声明资产文件的原始字节，当前包未声明资产、路径非法/未声明或读取失败时按 `Refused` 拒绝；
   - `scope(f)`：在当前线程为 `mechcore-document` 的 serde 与辅助调用绑定该数据包的 RAII 作用域（Rayon 并行模拟工作线程一律显式传递 `&SimulationCatalog`，不依赖线程局部状态）。
 - **门面方法**：
-  - 文档与投影：`parse_layout`、`parse_fight`、`fight_to_json`、`project_match`、`require_build`；
+  - 文档与投影：`parse_layout`、`parse_fight`、`fight_to_json`、`project_match_layout_bytes`、`require_build`；
   - 模拟与战果包括 `simulate_settlement`、`simulate_into`、`simulate_annotated_into`、`simulate_fight`、`fight_outcome`、`project_fight`、`simulate_observed`、`observed_outcome` 和 `observed_outcome_expanded`。
-  - 状态与对局：`state_context`、`state_context_from_json`、`state_context_from_yaml`、`advance`、`new_match`、`load_match_file`、`reopen_match`；
+  - 状态与对局包括 `checkpoint`、`encode_checkpoint`、`decision`、`deploy`、`resolve`、`start_stream`、`read_stream`、`resume_stream`、`play`、`verify_stream`。
   - 时间轴：`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_layout`（`timeline::compute_round` 与 `timeline::compute_round_cancellable` 亦因 `RoundSpec` 内嵌 `Arc<SimulationCatalog>` 可直接按回合规格调用）。
 
 引擎无 Cargo feature，始终支持目录与 ZIP 数据包，不依赖 `mechcore-mcfr`。时间轴始终可用，单场模拟默认串行，宿主可在运行时选择 `Parallelism::Adaptive`。所有需要 `ModPack` 上下文的操作统一经由 `MechEngine` 实例访问，不保留依赖线程局部状态的顶层过渡自由函数。
@@ -91,32 +91,19 @@
   - 若 `path` 为目录，按 `Usage` 拒绝；
   - 若为 `DocumentKind::Mcfr`，仅校验前 4 字节魔数并返回空 `Vec<u8>`，避免把大体积录制档案读入内存（调用方直接用 `McfrReader::open(path)` 打开）；
   - 其余类型返回完整文件字节；I/O 失败返回 `Failed`，内容不合法返回 `Refused`。
-- `MechEngine::project_match(&self, opening, actions, round, map, seed) -> Result<Deployment>`：委托当前绑定的模式实例将一回合开局状态与双边决策投影为规范战斗布局（`Layout`）与部署后状态（`State`）；未绑定单一模式或任一决策/站位违规按 `Refused` 拒绝。
+- `MechEngine::project_match_layout_bytes(bytes, round)` 按对局流中的提交投影指定回合的战斗布局。没有可投影的部署时拒绝。
 
 ---
 
-## 状态转移与对局推进（`state`）
+## 状态转移与对局推进（`session`）
 
-### 1. 无状态部署上下文（`StateContext`）
+`checkpoint` 和 `encode_checkpoint` 在独立 State 与 `ModeSnapshot` 之间转换。引擎校验构建和地图，模式解释共享及席位数据。`decision` 从断点创建只读决策上下文。`problem` 组合当前状态和历史，`Decision::submit` 独立验证一个席位的完整提交并返回停止标志。`act` 支持部分动作试算，`layout` 投影可战斗的部署。
 
-`MechEngine` 绑定一份静态战斗目录，按需绑定 `ModeCatalog`。`state_context`、`state_context_from_json` 和 `state_context_from_yaml` 读取独立状态，返回可共享的不可变 `StateContext`。模式解析共享与席位 `mode_state`，引擎校验构建、地图、席位和棋盘。每个试算分支从同一断点独立执行。
+`deploy` 从共同开局处理所有提交。`resolve` 根据[模式生命周期](../mode/mode.md#回合与结算)按需模拟，将战果交回模式，返回下一开局或终局。没有战斗的回合仍须结算。
 
-| 操作 | 输入与返回 | 校验边界 |
-| --- | --- | --- |
-| 单席位步进与提交 | 席位、动作序列、取消标志 → 候选状态和已解析动作 | 步进允许前缀。提交另做模式末检，返回是否停止收集，支持 Bot 单方校验 |
-| `act` / `act_raw` | 按席位提供的已解析动作或 JSON → 更新后的独立状态及收集状态 | 省略的席位不动，显式空列表要末检。按模式顺序处理，合并共享提案后整体校验 |
-| `project_layout` / `prepare_combat_raw` | 完整决策、可选种子、取消标志 → 布局或免战 | 战前准备同时返回已解析动作、部署态与有效种子。免战不代表终局 |
-| `MechEngine::advance` / `StateContext::advance` | 回合开局态、完整决策、`AdvanceOptions`、取消标志 → `StatelessAdvance` | 按[模式生命周期](../mode/mode.md#回合与结算)校验、投影、按需模拟和结算。返回回合号、可选 Fight，以及下一开局态或终局结果之一 |
+`start_stream` 由模式选择地图、校验选项并创建第零回合。`read_stream` 解析已有对局，`resume_stream` 保留指定开局及此前历史，从断点继续随机流。`play` 成功后一次性提交动作及下一断点或终局。取消或失败保持原对局不变。
 
-动作结构错误、非对象 JSON 或显式零战斗种子返回 `Usage`。版本和规则不符、对终局决策、从部署中间态跨回合推进均返回 `Refused`。错误携带 `slot`、适用时的 `action_index` 及模式诊断。取消返回 `Cancelled`，模拟或结算执行失败返回 `Failed` 并保留底层定位。失败不发布部分变更。
-
-### 2. 整场 1v1 对局推进（`MatchGame`）
-
-- `new_match(seed, map, options)` 将种子、物理地图和模式选项交给模式初始化。`load_match_file` 和 `reopen_match` 从文档和目标回合恢复，保留此前历史和目标开局，移除该回合起的动作、后续回合与原终局。未知地图、非法选项、缺失或已终局的检查点返回 `Refused`。
-- `round`、`over`、`standalone_opening` 与 `problem_json` 提供当前回合、模式判终、独立断点和含已完成历史的求解问题。`set_player_names` 只更新席位展示信息，`match_document` 只读访问内存对局，`canonical_yaml` 导出完整规范对局。
-- `advance_round` 复用上述无状态推进，成功后一次性提交动作、可选战果及下一断点或终局。取消与失败保持历史和随机流不变。宿主不解释经济配置、选牌、核心生命或具体动作名称。
-
----
+`verify_stream` 重算已提交回合，逐一比对存在的后继断点与终局，允许流在合法段落边界截断。核验结果包含 `rounds`、`battles` 和 `result`，回合计数包括第零回合和末尾尚未提交的开局。
 
 ## 战斗模拟与战果提取（`simulate`、`outcome`）
 
@@ -151,7 +138,7 @@
   - 只接受与当前规则包匹配的文档和构建标识，不能自动改写身份、补给或动作；
   - 对 `Match` 自动排除无完整决策的尾部开局回合与模式判定免战的回合，并为每个可玩回合生成稳定的 `blake3` 内容缓存键（`RoundSpec.key`）；无任何可玩回合时按 `Refused` 拒绝。
 - `MechEngine::compute_round(spec: &RoundSpec) -> Result<ComputedRound>` / `MechEngine::compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Result<ComputedRound>`（亦提供模块自由函数 `timeline::compute_round` / `timeline::compute_round_cancellable`）：按需运行单回合可取消模拟（经由 [`AnnotatedFrameSink`](../mcfr/stream.md) 流式驱动 `TimelineBuilder`）并组装纯 `S(0)` `Timeline` v3 与非致命降级告警（`warnings`，如幸存者归因失败回退团队总分）。
-- `MechEngine::timeline_from_layout(layout: &Layout, seed: Option<i32>, parallelism: Parallelism, cancel: &AtomicBool) -> Result<ComputedRound>`：直接从独立 `Layout`（或经 `StateContext::prepare_combat_raw` 投影得到的战斗 `Layout`）运行单回合可取消注解模拟并构建 `ComputedRound`（与 `compute_round_cancellable` 共享同一 `S(0)` 布局模拟与时间轴投影管线，不含跨回合部署差分与离线 `.mcfr` 回放入口）。
+- `MechEngine::timeline_from_layout(layout: &Layout, seed: Option<i32>, parallelism: Parallelism, cancel: &AtomicBool) -> Result<ComputedRound>`：直接从独立 `Layout`（或经 `Decision::layout` 投影得到的战斗 `Layout`）运行单回合可取消注解模拟并构建 `ComputedRound`（与 `compute_round_cancellable` 共享同一 `S(0)` 布局模拟与时间轴投影管线，不含跨回合部署差分与离线 `.mcfr` 回放入口）。
 - **无视觉资产与展示文案内嵌约定**：
   - `Timeline` 仅输出自 `S(0)` 起与战斗事实同源的逻辑轨道与 `ModPack` 语义键（如 `units[].kind`、`units[].skills[].skill_key`、`deployments[].key`、`custom_states[].machine`），不承载战前部署差分、商店经济、前端图标表、视觉样式参数、展示名称或效果说明文案；多语言文案与视觉素材统一由上层宿主按语义键从 [`ModPack` 资产与本地化清单](../modpack/pack.md#视觉与本地化资产清单assets)关联。
 
@@ -172,5 +159,5 @@
 
 ## 待决问题
 
-1. **孤立布局的直接动作编辑原语**：`StateContext` 基于包含经济字段的 `StandaloneState` 校验 模式注册的决策；对于无经济约束的试验场自由摆盘编辑，是在 `mechcore-engine` 中补充独立于经济的 `Layout` 编辑校验接口，还是由上层构造大额补给的沙盒 `StandaloneState` 复用 `StateContext` / `SideDeployer`。
+1. 是否需要独立于模式经济的自由摆盘编辑接口？
 2. **JSON-RPC 线路层暴露 `advance`**：无状态跨回合推进已在 `mechcore-engine` 库层导出，是否在 [`rpc.md`](../mechcore/rpc.md#待决问题) 中同步新增对应的 `advance` RPC 方法。

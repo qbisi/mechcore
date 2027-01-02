@@ -183,6 +183,7 @@ fn pending(opening: ModeSnapshot) -> MatchRound {
 pub struct Decision {
     engine: MechEngine,
     state: ModeSnapshot,
+    round: i32,
 }
 
 impl Decision {
@@ -199,10 +200,7 @@ impl Decision {
 
     #[must_use]
     pub fn round(&self) -> i32 {
-        self.state.board()["round"]
-            .as_i64()
-            .and_then(|r| i32::try_from(r).ok())
-            .expect("validated round")
+        self.round
     }
 
     /// # Errors
@@ -358,7 +356,12 @@ impl MechEngine {
         {
             return Err(refused("expected playable round opening"));
         }
+        let round = state.board()["round"]
+            .as_i64()
+            .and_then(|v| i32::try_from(v).ok())
+            .ok_or_else(|| refused("invalid decision round"))?;
         Ok(Decision {
+            round,
             engine: self.clone(),
             state,
         })

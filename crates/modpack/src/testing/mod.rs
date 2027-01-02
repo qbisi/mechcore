@@ -1610,76 +1610,19 @@ fn default_main_slot(
     }
 }
 
-/// Neutral fixture ordinary-pool helper script (`pool.star`).
-/// A sandbox can drop or replace any of these entities.
-#[must_use]
-pub fn test_pool_script(single: &[&str], limited: &[&str]) -> String {
-    format!(
-        r"def configure_catalog(catalog):
-    for card in {single:?}:
-        if catalog.contains(card):
-            catalog.override_repeatable(card, False)
-
-def refresh(catalog, pool, players, rng, round):
-    pass
-
-def eligible_cards(catalog, cards, round, previous):
-    return [c for c in cards if round <= 10 or c not in {limited:?}]
-
-def on_choose(catalog, pool, card):
-    if not catalog.repeatable(card):
-        pool.remove(card)
-"
-    )
-}
-
 fn default_mode() -> ModeRulesSpec {
-    let mode_star = r#"load("pool.star", _init_pool = "configure_catalog", _refresh = "refresh", _eligible = "eligible_cards", _choose = "on_choose")
-
-def initialize(mode):
-    mode.economy.set_technology_repeat_step(200)
-    mode.economy.set_reinforce_decline(50)
-    mode.economy.set_round_supply(first = 200, increase = 200, max = 4000)
-
-    mode.opening.set_default_scenario("arena_default")
-    mode.opening.set_scenario_defaults(
-        slots = ["south", "north"],
-        structure_groups = ["group_1"],
-        centers = [(0, -160), (0, -160)],
-        core_hp = [4000],
-        max_round = 40,
-    )
-    mode.opening.add_scenario("arena_default", map = "arena_default")
-    mode.opening.add_structure_group("group_1", [("defensive_wall", 140, 105)])
-    mode.opening.add_starter("starter_a", ["melee", "ranged"], core_hp_delta = 0)
-
-    mode.reinforcements.set_counts(ordinary = 1, unit = 1)
-    mode.reinforcements.add_unit_card("melee", 1, 1, 2, 100)
-    mode.reinforcements.set_unit_decline_supply(2, 50)
-    mode.reinforcements.add_unit_pool("pool_1", [2])
-    mode.reinforcements.set_weights(2, [100, 0, 0, 0])
-
-    _init_pool(mode.catalog)
-
-refresh = _refresh
-eligible_cards = _eligible
-on_choose = _choose
-"#;
     ModeRulesSpec {
-        scripts: BTreeMap::from([
-            ("mode.star".into(), mode_star.into()),
-            (
-                "pool.star".into(),
-                test_pool_script(&["tactical_officer"], &["tactical_officer"]),
-            ),
-        ]),
+        scripts: BTreeMap::from([(
+            "mode.star".into(),
+            "def initialize(mode):\n    pass\n".into(),
+        )]),
     }
 }
 
-/// Write fixture directory trees under ZIP prefixes for loader tests.
-///
+/// Neutral fixture ordinary-pool helper script (`pool.star`).
+/// Write a test archive containing the given package roots.
 /// # Panics
-/// Panics on invalid fixture paths or I/O errors.
+/// Panics on filesystem or archive errors.
 pub fn write_test_zip(path: &Path, roots: &[(&str, &Path)]) {
     let mut writer = zip::ZipWriter::new(fs::File::create(path).unwrap());
     for &(prefix, root) in roots {

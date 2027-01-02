@@ -10,13 +10,12 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use mechcore_document::{Layout, r#match::Stated};
+use mechcore_document::Layout;
 use mechcore_simulation::SimulationCatalog;
 
 use crate::{
     document::DocumentKind,
     error::{Error, Result},
-    mode::{StandardMode, opening, project, reinforcement},
     simulate::{Parallelism, SimulationOptions},
     timeline::{Timeline, TimelineBuilder},
 };
@@ -89,35 +88,27 @@ pub(crate) fn prepare_session_with(
         DocumentKind::Layout => prepare_layout_session(simulation, title, &file_hash, bytes, seed),
         DocumentKind::Fight => prepare_fight_session(simulation, title, &file_hash, bytes),
         DocumentKind::Match => {
-            if engine.rules().combat.is_some() {
-                let game = engine.read_stream(bytes)?;
-                let specs = engine
-                    .stream_layouts(&game, round_filter)?
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, layout)| RoundSpec {
-                        round: layout.round,
-                        key: spec_key("match", &file_hash, i, layout.round, None),
-                        simulation: Arc::clone(simulation),
-                        seed: layout.seed,
-                        layout: Box::new(layout),
-                        seed_source_override: Some("match"),
-                        allow_generated_seed: false,
-                    })
-                    .collect();
-                return Ok(PreparedSession {
-                    title,
-                    producer: "simulator",
-                    single_round: round_filter.is_some(),
-                    specs,
-                });
-            }
-            let mode = engine.mode()?;
-            let stated = mode
-                .stated_match(bytes)
-                .map_err(Error::refused)?
-                .ok_or_else(|| Error::refused("the document holds no match"))?;
-            prepare_match_session(simulation, mode, title, &file_hash, &stated, round_filter)
+            let game = engine.read_stream(bytes)?;
+            let specs = engine
+                .stream_layouts(&game, round_filter)?
+                .into_iter()
+                .enumerate()
+                .map(|(i, layout)| RoundSpec {
+                    round: layout.round,
+                    key: spec_key("match", &file_hash, i, layout.round, None),
+                    simulation: Arc::clone(simulation),
+                    seed: layout.seed,
+                    layout: Box::new(layout),
+                    seed_source_override: Some("match"),
+                    allow_generated_seed: false,
+                })
+                .collect();
+            Ok(PreparedSession {
+                title,
+                producer: "simulator",
+                single_round: round_filter.is_some(),
+                specs,
+            })
         }
         DocumentKind::Mcfr => Err(Error::refused(
             "cannot build a playback timeline from an mcfr recording; simulate from layout, fight, or match",
@@ -179,87 +170,6 @@ fn prepare_fight_session(
             seed_source_override: None,
             allow_generated_seed: false,
         }],
-    })
-}
-
-fn prepare_match_session(
-    simulation: &Arc<SimulationCatalog>,
-    mode: &StandardMode,
-    title: String,
-    file_hash: &str,
-    stated: &Stated,
-    round_filter: Option<i32>,
-) -> Result<PreparedSession> {
-    mode.rules
-        .check_document_build(&stated.build)
-        .map_err(Error::refused)?;
-    opening::verify(mode, stated)
-        .and_then(|opening| reinforcement::verify(mode, stated, &opening))
-        .map_err(Error::refused)?;
-
-    let mut specs = Vec::new();
-    let mut matched_unplayable_round = false;
-
-    for (turn_index, turn) in stated.turns.iter().enumerate() {
-        let is_trailing_opening = turn_index + 1 == stated.turns.len() && !stated.ends_on_actions;
-        let conceded = turn
-            .actions
-            .blue
-            .iter()
-            .chain(&turn.actions.red)
-            .any(|action| matches!(action, mechcore_document::r#match::Action::Concede));
-        if is_trailing_opening || conceded {
-            if round_filter == Some(turn.round) {
-                matched_unplayable_round = true;
-            }
-            continue;
-        }
-
-        let deployment = project::deployment(
-            mode,
-            &turn.state,
-            &turn.actions,
-            turn.round,
-            stated.map_id,
-            stated.seed,
-        )
-        .map_err(Error::refused)?;
-
-        if round_filter.is_some_and(|target| target != turn.round) {
-            continue;
-        }
-        specs.push(RoundSpec {
-            round: turn.round,
-            key: spec_key("match", file_hash, turn_index, turn.round, None),
-            simulation: Arc::clone(simulation),
-            layout: Box::new(deployment.layout),
-            seed: Some(stated.seed),
-            seed_source_override: Some("match"),
-            allow_generated_seed: false,
-        });
-    }
-
-    if specs.is_empty() {
-        if let Some(target) = round_filter {
-            return Err(Error::refused(if matched_unplayable_round {
-                format!("round {target} holds no completed deployment to convert")
-            } else {
-                format!(
-                    "this match holds no round {target}; it holds {} of them",
-                    stated.turns.len()
-                )
-            }));
-        }
-        return Err(Error::refused(
-            "this match holds no completed deployment to play",
-        ));
-    }
-
-    Ok(PreparedSession {
-        title,
-        producer: "simulator",
-        single_round: round_filter.is_some(),
-        specs,
     })
 }
 

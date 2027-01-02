@@ -93,8 +93,8 @@ fn write_mode_ext_pack(
         let mut text = fs::read_to_string(entry.path()).unwrap();
         if name == "economy.star" {
             text = text.replace(
-                "set_reinforce_decline(50)",
-                &format!("set_reinforce_decline({decline_supply})"),
+                "register('decline', 50)",
+                &format!("register('decline', {decline_supply})"),
             );
         }
         fs::write(dir.join("modes").join(mode_slug).join(name), text).unwrap();
@@ -278,7 +278,10 @@ fn mode_isolation_keeps_standard_identical_when_survival_and_units_are_installed
     assert_eq!(rt_default.engine.pack_info().fingerprint, base_fp);
     assert_eq!(rt_default.engine.rules().units.len(), base_unit_count);
     assert!(!rt_default.engine.rules().units.contains_key("hover_tank"));
-    assert_eq!(rt_default.engine.mode().unwrap().mode_slug, "standard");
+    assert_eq!(
+        rt_default.engine.script_catalog().unwrap().slug(),
+        "standard"
+    );
     drop(rt_default);
 
     let rt_survival = resolve_runtime_in(
@@ -292,14 +295,17 @@ fn mode_isolation_keeps_standard_identical_when_survival_and_units_are_installed
     )
     .unwrap()
     .unwrap();
-    assert_eq!(rt_survival.engine.mode().unwrap().mode_slug, "survival");
+    assert_eq!(
+        rt_survival.engine.script_catalog().unwrap().slug(),
+        "survival"
+    );
     assert_eq!(
         rt_survival
             .engine
-            .mode()
+            .script_catalog()
             .unwrap()
-            .economy
-            .reinforce_decline(),
+            .registrations()
+            .unwrap()["decline"],
         90
     );
     assert!(rt_survival.engine.rules().units.contains_key("hover_tank"));
@@ -781,7 +787,7 @@ fn ephemeral_pack_and_override_input_zero_lock_zero_fetch_and_diamond_rewrite() 
     )
     .unwrap()
     .unwrap();
-    assert_eq!(rt.engine.mode().unwrap().mode_slug, "survival");
+    assert_eq!(rt.engine.script_catalog().unwrap().slug(), "survival");
     assert!(rt.engine.rules().units.contains_key("override_unit"));
     assert!(!empty_home.exists());
     drop(rt);
@@ -1073,7 +1079,7 @@ fn ephemeral_github_reuses_locked_rev_and_fetches_new_source_without_mutating_ho
     let rt_base = resolve_runtime_in(&home, &PackSelection::default(), true, &mut no_net)
         .unwrap()
         .unwrap();
-    let mode_err = rt_base.engine.mode().unwrap_err();
+    let mode_err = rt_base.engine.script_catalog().unwrap_err();
     assert!(
         mode_err.to_string().contains("standard") && mode_err.to_string().contains("custom_only")
     );

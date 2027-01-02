@@ -15,8 +15,6 @@ use std::sync::OnceLock;
 
 use mechcore_modpack::CompiledRules;
 
-use crate::names::ModeReferenceTable;
-
 pub use mechcore_modpack::compiled::{
     CompiledSideModifier, ConstructionCatalogEntry, ContraptionCatalogEntry, TowerCardCatalog,
     TowerCardChoiceEntry, UnitCatalogEntry, UnitTimelineProfile,
@@ -64,7 +62,6 @@ pub fn check_current_document_build(doc_build: &str) -> Result<(), String> {
 
 struct ActiveScope {
     rules: Arc<CompiledRules>,
-    mode_refs: Option<Arc<ModeReferenceTable>>,
 }
 
 thread_local! {
@@ -81,29 +78,15 @@ impl Drop for ActiveScopeGuard {
     }
 }
 
-/// Executes `f` with static `rules` and an optional passive
-/// [`ModeReferenceTable`] bound for structural document parsing and writing.
-///
-/// Nested scopes are supported and always restore on return or unwind.
-pub fn scope_document<R>(
-    rules: &Arc<CompiledRules>,
-    mode_refs: Option<&Arc<ModeReferenceTable>>,
-    f: impl FnOnce() -> R,
-) -> R {
+/// Bind immutable rules for the duration of a codec call. Nested scopes restore on unwind.
+pub fn scope_rules<R>(rules: &Arc<CompiledRules>, f: impl FnOnce() -> R) -> R {
     ACTIVE_SCOPES.with(|stack| {
         stack.borrow_mut().push(ActiveScope {
             rules: Arc::clone(rules),
-            mode_refs: mode_refs.cloned(),
         });
     });
     let _guard = ActiveScopeGuard;
     f()
-}
-
-/// Executes `f` with static `rules` bound as the active thread-local rules for
-/// pure document parsing, serialization, and layout/fight compilation.
-pub fn scope_rules<R>(rules: &Arc<CompiledRules>, f: impl FnOnce() -> R) -> R {
-    scope_document(rules, None, f)
 }
 
 /// Returns the currently scoped static [`CompiledRules`] on this thread.
@@ -115,32 +98,8 @@ pub fn active_rules() -> Result<Arc<CompiledRules>, String> {
     ACTIVE_SCOPES
         .with(|stack| stack.borrow().last().map(|scope| Arc::clone(&scope.rules)))
         .ok_or_else(|| {
-            "no active ModPack rules scoped: pass CompiledRules or wrap in scope_rules / scope_document"
-                .to_owned()
+            "no active ModPack rules scoped: pass CompiledRules or wrap in scope_rules".to_owned()
         })
-}
-
-/// Returns the currently scoped passive [`ModeReferenceTable`] on this thread.
-///
-/// # Errors
-///
-/// Returns an error if no document scope is active or the active scope carries
-/// no mode reference table (e.g. a pure static `scope_rules` or a pack without
-/// a single unambiguous mode).
-pub fn active_mode_refs() -> Result<Arc<ModeReferenceTable>, String> {
-    ACTIVE_SCOPES.with(|stack| match stack.borrow().last() {
-        Some(ActiveScope {
-            mode_refs: Some(refs),
-            ..
-        }) => Ok(Arc::clone(refs)),
-        Some(ActiveScope {
-            mode_refs: None, ..
-        }) => Err(
-            "active document scope carries no mode reference table: pass ModeReferenceTable via scope_document"
-                .to_owned(),
-        ),
-        None => Err("no active document scope: wrap in scope_document".to_owned()),
-    })
 }
 
 /// Runs `f` with a shared reference to the currently scoped [`CompiledRules`].
@@ -166,18 +125,6 @@ pub(crate) fn try_with_active_rules<R>(
     f(&rules)
 }
 
-/// Fallible helper over [`active_mode_refs`].
-///
-/// # Errors
-///
-/// Returns an error if no mode reference table is scoped or if `f` returns an error.
-pub(crate) fn try_with_active_mode_refs<R>(
-    f: impl FnOnce(&ModeReferenceTable) -> Result<R, String>,
-) -> Result<R, String> {
-    let refs = active_mode_refs()?;
-    f(&refs)
-}
-
 /// RAII guard restoring the previous thread-local scope on drop.
 #[cfg(any(test, feature = "test-support"))]
 pub struct TestScopeGuard(ActiveScopeGuard);
@@ -190,7 +137,6 @@ pub fn enter_rules_scope(rules: &Arc<CompiledRules>) -> TestScopeGuard {
     ACTIVE_SCOPES.with(|stack| {
         stack.borrow_mut().push(ActiveScope {
             rules: Arc::clone(rules),
-            mode_refs: None,
         });
     });
     TestScopeGuard(ActiveScopeGuard)
@@ -522,25 +468,20 @@ sides:
         rules_b.units.insert("vanguard".to_owned(), trooper);
         rules_b.modes.clear();
         let pack_b = CompiledRules::from_rules(Arc::new(rules_b), None).unwrap();
-        let refs_a = Arc::new(ModeReferenceTable::default());
 
-        scope_document(&pack_a, Some(&refs_a), || {
+        scope_rules(&pack_a, || {
             assert!(crate::catalog::is_known_unit_name("trooper"));
             assert!(!crate::catalog::is_known_unit_name("vanguard"));
-            assert!(active_mode_refs().is_ok());
 
             scope_rules(&pack_b, || {
                 assert!(crate::catalog::is_known_unit_name("vanguard"));
                 assert!(!crate::catalog::is_known_unit_name("trooper"));
                 assert_eq!(this_build(), "2.0.0");
-                // Must NOT inherit outer mode_refs across a pure static rules scope.
-                assert!(active_mode_refs().is_err());
             });
 
             assert!(crate::catalog::is_known_unit_name("trooper"));
             assert!(!crate::catalog::is_known_unit_name("vanguard"));
             assert_eq!(this_build(), "1.0.0");
-            assert!(active_mode_refs().is_ok());
 
             let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 scope_rules(&pack_b, || {

@@ -1,16 +1,9 @@
 # mechcore-mode
 
-Standard 1v1 match policy. A `StandardMode` binds a declared mode to the
-shared `Arc<CompiledRules>` and owns mode-specific IDs, name references,
-economy, scenarios, opening setup and reinforcement tables.
+Starlark host for pack-defined match policy. The host freezes modules,
+validates registrations and applies decisions transactionally. Pack scripts
+own economy, opening offers, reinforcement pools and outcome policy.
 
-- `config` and `script` own all mode static declaration types, transactional
-  `ModeDraft` validation, deterministic `ModeSlugInventory` ID binding, and
-  passive `ModeReferenceTable` assembly. `script` compiles the pack-local
-  `mode.star` import graph, freezes each module once per mode, and runs
-  `initialize(mode)` (`mode.{economy,opening,reinforcements,catalog}`) in an
-  isolated evaluator on a private draft. A failed initialization never
-  publishes partial state.
 - `ModeCatalog` compiles an expanded `PerkCatalog` and its bindings with the
   pack-local Starlark entry point. `initialize(mode)` reads frozen `mode.rules`
   and publishes named snapshots through `mode.register(name, data)`. Policy
@@ -46,26 +39,10 @@ economy, scenarios, opening setup and reinforcement tables.
   `ctx.slot`. A terminal winner is a slot list, empty for a draw. The continuing settlement branch may return a `board` mapping
   with one patch per side alongside `state`. The host checks both patches before
   running opening grants and validates the completed snapshot atomically.
-- `private_state` owns the standard reinforcement wire format shared by match
-  openings and standalone checkpoints. Only snapshots carry player choices.
-- `codec` and `normalize` apply mode-dependent document semantics.
-  Preserve omitted values, compact and expanded representations, and the
-  distinction between round openings and deployment snapshots.
-- `opening`, `reinforcement`, `economy` and `ledger` own deterministic dealing,
-  investment, prices and income. `reinforcement::catalog` builds and freezes
-  the mode's sole static ordinary card candidate catalog (`OrdinaryCatalog` /
-  `OrdinaryCatalogBuilder`) by auto-discovering supply/card-bearing perks,
-  unit variants (auto-grouped by owning unit in native group/card ID order),
-  equipments, and tactics, deriving tiers (`1..=4`) from effective supply, and
-  sharing effective costs, repeatability, and variant groups across opening,
-  dealing, economy, offer display, and pool validation. Preserve draw order
-  when resuming a checkpoint. `reinforcement::policy` binds the ordinary pool
-  hooks to draft membership, player investments and the native draw stream.
-  Only refresh can consume RNG. Eligibility follows card identity during
-  weighted draws. Restore previous offers without replaying the refresh.
-  Unit offers, weights and refunds remain in the standard driver.
-- `maps`, `rules`, `landing`, `mobility`, `transition` and `project` validate
-  deployment, project the battle layout and apply the supplied outcome.
+- `read_match` and `write_match` map YAML segments to a `MatchStream` with a
+  header, ordered openings, optional submissions and a terminal result.
+  Restore the recorded random state before continuing. `decision_policy`
+  supplies the mode's opening checks and adjudication choices.
 
 ## Boundaries
 

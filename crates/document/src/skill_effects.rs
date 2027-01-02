@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::compiled_catalog::try_with_active_rules;
 use crate::layout::Position;
-use crate::r#match::{PanelSkill, SkillTarget};
+
 use crate::random::GrRandom;
 use mechcore_modpack::fixed::q32_to_f64_rounded;
 
@@ -79,39 +79,6 @@ fn world_to_local_expanded((east_q32, north_q32): (i64, i64), team: u32) -> Expa
         x: q32_to_f64_rounded(local_east),
         y: q32_to_f64_rounded(local_north),
     }
-}
-
-/// Expands all expandable combat `battle_skills[].release` entries on one side
-/// into `sub_effects` in owning-side local coordinates, consuming `GrRandom::team_stream(round, team)`
-/// strictly in ascending `release.order`.
-///
-/// # Errors
-///
-/// Returns an error if `round < 1` when combat releases exist, if target positions
-/// are invalid for the skill, or if native scheduling fails.
-pub fn expand_side_releases(
-    round: i32,
-    team: u32,
-    skills: &[PanelSkill],
-) -> Result<Vec<Option<Vec<ExpandedSubEffect>>>, String> {
-    let mut ordered: Vec<(i32, usize, i32, &[Position])> = Vec::new();
-    for (slot_idx, skill) in skills.iter().enumerate() {
-        let Some(release) = &skill.release else {
-            continue;
-        };
-        let Some(order) = release.order else {
-            continue;
-        };
-        if let SkillTarget::Area(positions) = &release.target {
-            ordered.push((order, slot_idx, skill.id, positions.as_slice()));
-        }
-    }
-    ordered.sort_by_key(|(order, slot_idx, _, _)| (*order, *slot_idx));
-    let releases: Vec<(usize, i32, &[Position])> = ordered
-        .into_iter()
-        .map(|(_, slot_idx, id, positions)| (slot_idx, id, positions))
-        .collect();
-    expand_ordered_releases(round, team, skills.len(), &releases)
 }
 
 /// Expands all expandable `tactics` release entries on one `layout` / `fight` side
@@ -255,20 +222,29 @@ pub fn validate_sub_effects(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::r#match::Release;
+
     use crate::{enter_rules_scope, test_mechabellum_rules};
 
-    fn panel_area(index: i32, id: i32, order: Option<i32>, positions: Vec<Position>) -> PanelSkill {
-        PanelSkill {
-            index,
-            id,
-            cooldown: 0,
-            standing: Vec::new(),
-            release: Some(Release {
-                order,
-                target: SkillTarget::Area(positions),
-            }),
-        }
+    fn panel_area(
+        index: i32,
+        id: i32,
+        order: Option<i32>,
+        positions: Vec<Position>,
+    ) -> (i32, i32, Vec<Position>) {
+        (order.unwrap_or(index), id, positions)
+    }
+    fn expand_side_releases(
+        round: i32,
+        team: u32,
+        skills: &[(i32, i32, Vec<Position>)],
+    ) -> Result<Vec<Option<Vec<ExpandedSubEffect>>>, String> {
+        let mut sorted = skills.iter().enumerate().collect::<Vec<_>>();
+        sorted.sort_by_key(|(_, s)| s.0);
+        let entries = sorted
+            .into_iter()
+            .map(|(i, (_, id, pos))| (i, *id, pos.as_slice()))
+            .collect::<Vec<_>>();
+        expand_ordered_releases(round, team, skills.len(), &entries)
     }
 
     #[test]
