@@ -35,15 +35,15 @@ def open_round(ctx,state):
     if ctx.options == "bad":
         return {"state":state,"blue":{},"green":{}}
     if ctx.options == "blocked":
-        ctx.land(False,[0,0,10,10],[[5,5,10,10]],10,10)
-    x,y = ctx.land(False,[0,0,20,10],[[5,5,10,10]],10,10)
+        ctx.land("blue",[0,0,10,10],[[5,5,10,10]],10,10)
+    x,y = ctx.land("blue",[0,0,20,10],[[5,5,10,10]],10,10)
     new = {"shared":{"words":words,"cap":state["shared"]["cap"]},
            "blue":{"item":pick,"position":[x,y],"picks":again,"initial":initial},"red":state["red"]}
     return {"state":new,"blue":{"supply":ctx.catalog["settings"]["credits"]},"red":ctx.options if type(ctx.options)=="dict" else {}}
 "#;
 
 fn snapshot() -> Json {
-    json!({"kind":"state","round":3,"mode":"sandbox","map_id":1,"seed":4,
+    json!({"kind":"state","round":3,"mode":"sandbox","map":"field","seed":4,
         "mode_state":{"cap":5,"words":[u64::MAX,2,3,4]},"blue":{"mode_state":{"spent":0}},"red":{}})
 }
 
@@ -58,7 +58,7 @@ fn explicit_inheritance_preserves_standalone_and_segment_identity() {
     let mode = compile(MODE).unwrap();
     let header = mode
         .decode_state(
-            json!({"kind":"match","mode":"sandbox","map_id":1,"seed":4,
+            json!({"kind":"match","mode":"sandbox","map":"field","seed":4,
         "mode_state":{"cap":5},"blue":{"name":"display"},"red":{}}),
             None,
         )
@@ -142,7 +142,7 @@ fn rejected_openings_publish_neither_draws_nor_partial_changes() {
 fn read_only_hooks_cannot_draw_or_discard_state() {
     for expr in [
         "ctx.draw(state['shared']['words'], 2)",
-        "ctx.land(False,[0,0,10,10],[],10,10)",
+        "ctx.land(\"blue\",[0,0,10,10],[],10,10)",
         "state['red'].update({'x':1})",
     ] {
         let source = MODE.replace(
@@ -196,6 +196,11 @@ fn malformed_envelopes_fail_before_publication() {
     let mode = compile(MODE).unwrap();
     for (key, value) in [
         ("round", json!(-1)),
+        ("map", json!("")),
+        ("map", json!(1)),
+        ("map_id", json!(1)),
+        ("slots", json!({})),
+        ("green", json!({})),
         ("blue", Json::Null),
         ("blue", json!({"structures":[]})),
         (

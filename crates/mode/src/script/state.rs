@@ -111,13 +111,15 @@ fn primitives(builder: &mut GlobalsBuilder) {
         Ok(serde_json::to_value(projected)?)
     }
     fn land(
-        red: bool,
+        slot: &str,
         bounds: UnpackListOrTuple<i32>,
         occupied: UnpackListOrTuple<UnpackListOrTuple<i32>>,
         width: i32,
         depth: i32,
     ) -> anyhow::Result<(i32, i32)> {
         use crate::landing::{Rect, nearest_landing};
+        ensure!(SIDES.contains(&slot), "unknown landing slot");
+        let red = slot == "red";
         let world = |rect: Rect| if red { rect.turned() } else { rect };
         let [x, y, w, h]: [i32; 4] = bounds
             .items
@@ -253,7 +255,7 @@ fn check_envelope(board: &Json) -> Result<()> {
         ensure!(
             matches!(
                 key.as_str(),
-                "kind" | "build" | "seed" | "mode" | "map_id" | "blue" | "red"
+                "kind" | "build" | "seed" | "mode" | "map" | "blue" | "red"
             ) || (header && key == "source")
                 || (!header && key == "round"),
             "unknown document field {key}"
@@ -390,7 +392,7 @@ impl ModeCatalog {
                         ("rules", heap.alloc(rules).to_value()),
                         ("options", heap.alloc(options).to_value()),
                     ];
-                    for key in ["round", "seed", "map_id"] {
+                    for key in ["round", "seed", "map"] {
                         fields.push((key, heap.alloc(&ctx.board[key]).to_value()));
                     }
                     for (name, value) in PRIMITIVES.iter() {
@@ -445,7 +447,7 @@ impl ModeCatalog {
                         h.board["kind"] == "match" && h.board["mode"] == self.slug,
                         "expected matching header"
                     );
-                    for k in ["mode", "map_id", "seed", "build"] {
+                    for k in ["mode", "map", "seed", "build"] {
                         ensure!(board.get(k).is_none(), "match_round redeclares {k}");
                         if let Some(v) = h.board.get(k) {
                             board[k] = v.clone();
@@ -462,7 +464,10 @@ impl ModeCatalog {
                 .is_some_and(|v| v != 0 && i32::try_from(v).is_ok()),
             "invalid seed"
         );
-        ensure!(board["map_id"].as_i64().is_some(), "invalid map_id");
+        ensure!(
+            board["map"].as_str().is_some_and(|name| !name.is_empty()),
+            "invalid map"
+        );
         let ctx = ContextData {
             board: &board,
             header,
@@ -491,7 +496,7 @@ impl ModeCatalog {
         let data = self.state_call("encode_state", &ctx, &snapshot.state, &Json::Null)?;
         let mut doc = join(snapshot.board.clone(), &data)?;
         if header.is_some() {
-            for key in ["mode", "map_id", "seed", "build"] {
+            for key in ["mode", "map", "seed", "build"] {
                 doc.as_object_mut().context("invalid envelope")?.remove(key);
             }
         }

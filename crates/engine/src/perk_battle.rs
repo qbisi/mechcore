@@ -114,18 +114,23 @@ impl PerkBattle {
             .rules()
             .map(&slug)
             .ok_or("unknown physical map")?;
-        let (blue, red) = map.resolve_1v1_slot_slugs(None)?;
+        if state.board()["map"] != slug
+            || map.slots.len() != 2
+            || !["blue", "red"].iter().all(|s| map.slots.contains_key(*s))
+        {
+            return Err("deployment map or slots do not match".into());
+        }
         let board = state.board();
-        let mut layout = json!({"kind":"layout","round":board["round"],"map":slug,"sides":{}});
+        let mut layout = json!({"kind":"layout","round":board["round"],"map":slug});
         for (key, target) in [("build", "game_build"), ("seed", "seed")] {
             if let Some(v) = board.get(key) {
                 layout[target] = v.clone();
             }
         }
-        for (slot, team) in [(blue, "blue"), (red, "red")] {
-            let mut side = json!({"team":team});
+        for slot in ["blue", "red"] {
+            let mut side = json!({});
             for key in ["units", "tactics", "constructions", "contraptions", "perks"] {
-                if let Some(v) = board[team].get(key) {
+                if let Some(v) = board[slot].get(key) {
                     side[key] = v.clone();
                 }
             }
@@ -136,7 +141,7 @@ impl PerkBattle {
             side.as_object_mut()
                 .ok_or("invalid side")?
                 .retain(|_, v| !v.as_array().is_some_and(Vec::is_empty));
-            layout["sides"][slot] = side;
+            layout[slot] = side;
         }
         Ok(Some(layout))
     }
@@ -185,11 +190,19 @@ impl PerkBattle {
             })?;
         let map = rules.map(slug).ok_or("unknown physical map")?;
         let mut levels = json!({});
-        for (slot, side) in doc
-            .get_mut("sides")
-            .and_then(Value::as_object_mut)
-            .ok_or("expected layout sides")?
-        {
+        if doc["kind"] != "layout" || doc.get("sides").is_some() {
+            return Err("expected layout with top-level slots".into());
+        }
+        let mut sides = json!({});
+        for slot in map.slots.keys() {
+            sides[slot] = doc
+                .as_object_mut()
+                .and_then(|obj| obj.remove(slot))
+                .ok_or_else(|| format!("missing slot {slot}"))?;
+            let side = &mut sides[slot];
+            if side.is_object() && side.get("team").is_none() {
+                side["team"] = json!(slot);
+            }
             if ["modifiers", "techs", "variants"]
                 .iter()
                 .any(|k| side.get(k).is_some())
@@ -248,6 +261,7 @@ impl PerkBattle {
                 }
             }
         }
+        doc["sides"] = sides;
         doc["structure_levels"] = levels;
         let layout: Layout = mechcore_document::scope_rules(rules, || serde_json::from_value(doc))
             .map_err(|e| e.to_string())?;

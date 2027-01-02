@@ -40,7 +40,8 @@ economy, scenarios, opening setup and reinforcement tables.
   retaining the original steps on any mismatch. `settle_round` returns
   `RoundTransition::Opened` or `RoundTransition::Finished`. The read-only
   `battle_map(ctx, state)` hook returns a physical map or `None` for a transition
-  without combat. The continuing settlement branch may return a `board` mapping
+  without combat. Scripts read the physical `ctx.map` and decisions receive
+  `ctx.slot`. A terminal winner is a slot list, empty for a draw. The continuing settlement branch may return a `board` mapping
   with one patch per side alongside `state`. The host checks both patches before
   running opening grants and validates the completed snapshot atomically.
 - `private_state` owns the standard reinforcement wire format shared by match
