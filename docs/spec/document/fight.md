@@ -2,7 +2,7 @@
 
 ## 范围
 
-战斗文档（`kind: fight`）在单场战斗所起步的[布局](layout.md)旁独立记录本次战斗的结局（`outcome`），完整包含纯净起始布局（`map` 和包含阵营 `perks` 的 `sides`）、本次战斗使用的随机种子 `seed`、根级按队伍组织的 `outcome` 结局段（`blue` / `red`）、可选的录制 SQL 断言（`asserts`）以及可选的轨迹哈希钉住（`ticks` 与 `hash`）。任何模拟后端以该 `seed` 执行其起始布局，都必须得出与文档一致的 `outcome`。
+战斗文档（`kind: fight`）在单场战斗所起步的[布局](layout.md)旁独立记录本次战斗的结局（`outcome`），完整包含纯净起始布局（`map` 和含 `perks` 的顶层席位）、本次战斗使用的随机种子 `seed`、根级按席位组织的 `outcome` 结局段（`blue` / `red`）、可选的录制 SQL 断言（`asserts`）以及可选的轨迹哈希钉住（`ticks` 与 `hash`）。任何模拟后端以该 `seed` 执行其起始布局，都必须得出与文档一致的 `outcome`。
 
 ```yaml
 kind: fight
@@ -10,23 +10,20 @@ source: game
 map: training_base
 seed: 4242
 round: 3
-sides:
-  north:
-    team: red
-    units:
-    - {name: arclight, index: 0, position: {x: 0, y: -100}}
-    tactics:
-    - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}]}
-  south:
-    team: blue
-    perks:
-      marksman: [extended_range]
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 5, y: -95}}
-    tactics:
-    - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
+blue:
+  perks:
+    marksman: [extended_range]
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 5, y: -95}}
+  tactics:
+  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -100}}
+  tactics:
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}]}
 outcome:
   blue:
     core_damage: 0
@@ -48,7 +45,7 @@ outcome:
 
 战斗文档对应[对局文档](match.md#1-回合间演进与覆盖率分类)中的一次战斗（`fight` 类迁移字段）。输入棋盘由 [`layout.md`](layout.md) 规定，轨迹内容哈希由 [`mcfr.md`](../mcfr/mcfr.md#内容哈希) 定义。
 
-战斗文档将“纯净起始布局”与“战斗结局 `outcome`”严格解耦：`map` 与 `sides` 直接复用 [`layout.md`](layout.md) 的布局结构，不夹带任何结果字段；全部战后结果统一收口于根级按队伍组织的 `outcome`（`blue` / `red`）。它不记录每帧的演化过程，逐帧状态保存在 MCFR 录制文件中，本文档通过 `hash` 锚定该轨迹。至于战前核心血量存量与整局胜负判定，则归属 `state`/`match`，战斗文档不承载战前 `reactor_core`。无论 `source` 为何值，一份结构合法的战斗文档都是有效文档；但 `source: simulator` 仅代表模拟器自身的计算产物，**永远不可作为权威回归钉住（pin）夹具**（权威基准哈希须来源于 `source: game` 真实参考执行）。
+战斗文档将“纯净起始布局”与“战斗结局 `outcome`”严格解耦：`map` 与各顶层席位（含 `team` 缺省和展开规则） 直接复用 [`layout.md`](layout.md) 的布局结构，不夹带任何结果字段；全部战后结果统一收口于根级按席位组织的 `outcome`（`blue` / `red`）。它不记录每帧的演化过程，逐帧状态保存在 MCFR 录制文件中，本文档通过 `hash` 锚定该轨迹。至于战前核心血量存量与整局胜负判定，则归属 `state`/`match`，战斗文档不承载战前 `reactor_core`。无论 `source` 为何值，一份结构合法的战斗文档都是有效文档；但 `source: simulator` 仅代表模拟器自身的计算产物，**永远不可作为权威回归钉住（pin）夹具**（权威基准哈希须来源于 `source: game` 真实参考执行）。
 
 ---
 
@@ -60,9 +57,9 @@ outcome:
 layout = project(fight)
 ```
 
-- **投影规则**：剥离根级 `source`、`outcome`、`asserts`、`ticks`、`hash`；其余字段（`game_build`、`map`、`seed`、`round`、`sides`）原样保留即得对应的布局文档。规范形式下战斗文档的投影结果仍是规范形式的布局文档。
+- **投影规则**：剥离根级 `source`、`outcome`、`asserts`、`ticks`、`hash`；其余字段（`game_build`、`map`、`seed`、`round`、各席位）原样保留即得对应的布局文档。规范形式下战斗文档的投影结果仍是规范形式的布局文档。
 - **输入与结局展开形态**：
-  - 输入侧：`sides.<slot>.tactics` 支持 [`layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded`](layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded) 所定义的随机落点释放技能 `sub_effects` 展开（通过 `mechcore convert --to fight --expanded` 或 `mechcore format --expanded` 导出）；
+  - 输入侧：`<slot>.tactics` 支持 [`layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded`](layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded) 所定义的随机落点释放技能 `sub_effects` 展开（通过 `mechcore convert --to fight --expanded` 或 `mechcore format --expanded` 导出）；
   - 结局侧：`convert --to fight --expanded` 与 `rpc simulate` 同时输出[展开战果](#展开战果expanded)（全量编队与实体生命/伤害/击杀/得分/阵亡帧统计、`summons`/`towers`/`constructions` 及全量护盾/拦截器/导弹/油田明细）；`mechcore format --expanded <fight>` 规范化并保留既有展开 `outcome`（不自动运行战斗补全紧凑 `outcome`），而无参数 `mechcore format <fight>` 会将展开 `sub_effects` 与展开 `outcome` 一并收缩为紧凑规范形式。
 - **双向严格校验**：若 `project(fight)` 无法通过布局合法性校验，则整份战斗文档无论 `outcome` 为何一律拒绝；反过来，`kind: layout` 文档若夹带 `outcome` 或任何战斗结果字段，直接按布局未知字段拒绝（仅凭顶层 `kind` 即可在解析前区隔两类文档）。
 - **`seed` 必填语义**：在 `layout` 中 `seed` 为可选默认参数，但在 `fight` 中 **`seed` 必填**——因为每一份战斗结局都是特定种子下的结果。
@@ -72,14 +69,14 @@ layout = project(fight)
 
 ## 根级字段
 
-除沿用自布局的根级字段（`game_build`、`map`、`seed`、`round`、`sides`，其中 `seed` 必填）外，战斗文档额外定义以下根级字段：
+除沿用自布局的根级字段（`game_build`、`map`、`seed`、`round`、各席位，其中 `seed` 必填）外，战斗文档额外定义以下根级字段：
 
 | 字段 | 要求 | 说明 |
 | --- | --- | --- |
 | `kind` | 必填常量 | 固定写作 `fight`（区别于 `layout`）。 |
 | `seed` | 必填 `i32` | 本场战斗实际使用的非零随机种子。 |
 | `source` | 必填枚举 | 执行并产出本结果的一方：`game` 或 `simulator`。 |
-| `outcome` | 必填对象 | 本场战斗的双方结局（`blue` / `red`），见[结局段（`outcome`）](#结局段outcome)。 |
+| `outcome` | 必填对象 | 本场战斗的各席位结局，见[结局段（`outcome`）](#结局段outcome)。 |
 | `asserts` | 可选列表 | 对本次战斗录制的 SQL 断言及真机回答行（无断言时省略）。 |
 | `ticks` | 可选正整数 | 本场战斗的逻辑总帧数（对应 MCFR 录制的 `tick_count`，须 `>= 1`）。 |
 | `hash` | 可选字符串 | `<profile>:<result>` 形式的轨迹内容哈希，由 MCFR 中的 `hash_profile` 与 64 个小写十六进制字符组成的 `result_hash` 拼接而成。 |
@@ -101,7 +98,7 @@ layout = project(fight)
 
 战斗只输出本次的 `core_damage` 等观测值。如何记账、更新回合与判胜归模式。`ordinal` 引用本方完整 `tactics` 列表，包括滞留条目，不使用模式面板槽位或仅含本回合释放的下标。
 
-`outcome` 包含 `blue` 与 `red` 两个阵营结局对象，每个对象按以下结构组织：
+`outcome` 直接以布局席位名为键，键集必须完全相同。对象索引及战术序号均在所属席位内解释。标准地图包含 `blue` 与 `red` 两个席位结局对象，每个对象按以下结构组织：
 
 | 字段 | 要求 | 说明 |
 | --- | --- | --- |
@@ -210,7 +207,7 @@ asserts:
 
 战斗文档处于规范形式，当且仅当其投影 `project(fight)` 处于布局规范形式，`outcome` 按对应模式（紧凑或展开）的归一化与排序规则整理完成（当任意一方 `tactics` 因规范化发生重排时，同步重映射本方 `shields`/`summons`/`oils` 的 `ordinal` 以及对侧 `missiles[].target.summon` 的 `ordinal`），且满足以下顺序与省略规则：
 
-- **根级字段顺序**：`kind` → `source` → `game_build`（与当前加载 `ModPack` 的 `compat_build` 不同时写入，见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）→ `map` → `seed` → `round` → `sides` → `outcome` → `asserts` → `ticks` → `hash`；
+- **根级字段顺序**：`kind` → `source` → `game_build`（与当前加载 `ModPack` 的 `compat_build` 不同时写入，见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）→ `map` → `seed` → `round` → 按名称升序的席位 → `outcome` → `asserts` → `ticks` → `hash`；
 - **`outcome` 阵营内字段顺序**：`core_damage`（恒显式写出，含 `0`）→（仅展开形态：`score` → `dynamic_score` → `turned_score`）→ `units` →（仅展开形态：`summons` → `towers` → `constructions`）→ `shields` → `interceptors` → `missiles` → `oils`；空列表省略；
 - **紧凑形态下的稀疏省略**：`units` 省略经验未增长的编队；`shields` / `interceptors` / `missiles` 省略 `retained: true` 的条目；`oils` 省略 7 点完整无裁切留存的条目（展开形态则上述实体全部稠密写出）；
 - **格式化折叠与保留**：无参数 `mechcore format` 将展开的 `sub_effects` 与展开 `outcome` 一并收缩为紧凑规范形式；`mechcore format --expanded` 保留既有展开 `outcome` 并同步重算确定性展开字段；`mechcore verify` 对紧凑文档校验紧凑结局，对展开文档校验全部展开战果字段。
@@ -223,7 +220,7 @@ asserts:
 
 | 排除内容 | 排除原因 |
 | --- | --- |
-| `winner` | 单场战斗可能平局；胜负由各阵营核心剩余血量与 `core_damage` 决定 |
+| `winner` | 对局胜负由模式结算并写入 Match 的 `result` |
 | 战前起始 `reactor_core` | 战斗文档与布局专注于单回合战斗演算与 `core_damage` 结算，不独立判定对局终结；核心血量归属 `state` 与 `match` |
 | 录制文件中的逐帧状态流 | 战斗文档只表征结局；过程路径由录制文件与 `hash` 承载 |
 | 外部诊断探针（sidecar probes） | 存放于 MCFR 之外的旁路目录，用于解释机制调试过程而非战斗规则输出，不进入哈希 |

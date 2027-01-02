@@ -16,7 +16,7 @@
 - [`action.md`](action.md)：定义模式注册动作的文档表示与序列规范化；
 - [`fight.md`](fight.md)：在 `layout` 之上叠加战斗结果与内容哈希钉住（pin）契约。
 
-读取与校验遵循严格拒绝（fail-closed）原则：未知字段、缺失或非 `layout` 的 `kind`、未录入当前加载 `ModPack`（`rules/`）的实体名称、以及与当前规则包 `compat_build` 不匹配的 `game_build` 在严格校验路径一律报错拒绝（历史构建迁移见 [`migrate.md`](../mechcore/migrate.md)）。
+读取与校验遵循严格拒绝（fail-closed）原则：未知字段、缺失或非 `layout` 的 `kind`、未录入当前加载 `ModPack`（`rules/`）的实体名称、以及与当前规则包 `compat_build` 不匹配的 `game_build` 在严格校验路径一律报错拒绝。
 
 ### 表达边界与未覆盖范围
 
@@ -33,11 +33,11 @@
 | 字段 | 要求 | 说明 |
 | --- | --- | --- |
 | `kind` | 必填常量 | 固定写作 `layout`。仅作为文档根节点判别符（子树不得重复）；读取器最先解析该字段，缺失或指向其他类型时直接拒绝。 |
-| `game_build` | 可选字符串 | 文档所依据的规则包兼容构建版本。缺省时默认取当前加载 `ModPack` 的 `compat_build`（见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）；写入规范形式时若与当前包一致则省略；严格读取仅接受与当前加载包一致的构建标识，不匹配或空字符串严格拒绝（历史版本通过 [`mechcore migrate`](../mechcore/migrate.md) 迁移）。 |
+| `game_build` | 可选字符串 | 文档所依据的规则包兼容构建版本。缺省时默认取当前加载 `ModPack` 的 `compat_build`（见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）；写入规范形式时若与当前包一致则省略；严格读取仅接受与当前加载包一致的构建标识，不匹配或空字符串严格拒绝。 |
 | `map` | 可选字符串 | 规则包 `rules/maps/<slug>.yaml` 定义的物理地图 slug，禁止为空字符串；缺省时由 `MapRegistry` 按物理地图规则解析默认物理地图（标准规则包为 `training_base`），不依赖是否加载模式。 |
 | `seed` | 可选 `i32` | 战斗默认随机种子，禁止为 `0`。 |
 | `round` | 必填整数 | 回合号，须 `>= 1`，用于参与战斗随机流派生与回合上下文记录。 |
-| `sides` | 必填映射 | 物理地图席位名到阵营战斗数据的映射。固定建筑由地图绑定到席位 |
+| `<slot>` | 每席位必填 | 地图声明的席位名直接作为根键，值为该席位的战斗数据。固定建筑由地图绑定 |
 
 完整规范 YAML 示例：
 
@@ -46,37 +46,34 @@ kind: layout
 map: training_base
 seed: 12345
 round: 3
-sides:
-  north:
-    team: red
-    perks:
-      research_center: [fortification]
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -100}}
-  south:
-    team: blue
-    perks:
-      energy_tower: [fortification_ii]
-      global: [attack_enhancement, enhanced_range, high_mobility]
-      marksman: [extended_range, quick_reload, range_enhancement]
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650, equipments: [laser_sights]}
-    - {name: arclight, index: 1, position: {x: -310, y: 20}, travelling: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -105}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 5, y: -95}}
-    - {name: shield, index: 3, position: {x: 100, y: -150}}
-    tactics:
-    - {name: shield_airdrop, standing: {position: {x: -285, y: -22}}}
-    - {name: mobile_beacon, positions: [{x: -100, y: -150}, {x: 0, y: -100}, {x: 100, y: -50}]}
+blue:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [attack_enhancement, enhanced_range, high_mobility]
+    marksman: [extended_range, quick_reload, range_enhancement]
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650, equipments: [laser_sights]}
+  - {name: arclight, index: 1, position: {x: -310, y: 20}, travelling: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -105}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 5, y: -95}}
+  - {name: shield, index: 3, position: {x: 100, y: -150}}
+  tactics:
+  - {name: shield_airdrop, standing: {position: {x: -285, y: -22}}}
+  - {name: mobile_beacon, positions: [{x: -100, y: -150}, {x: 0, y: -100}, {x: 100, y: -50}]}
+red:
+  perks:
+    research_center: [fortification]
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -100}}
 ```
 
 席位按键字典序输出。空集合及默认值省略。
 
 ### 种子与地图
 
-- **`map`**：选择当前 `ModPack` 的 `rules/maps/` 中定义的物理地图 slug；缺省时使用物理默认地图，空字符串或未知 slug 直接拒绝。所选地图决定了席位区域、具名固定建筑实例与中立晶体障碍（纯物理地图无需模式即可独立编译与模拟）。`state` / `match` 中的场景 `map_id` 在投影层映射到对应物理 `map` 与场景席位 `[blue_slot, red_slot]`。
+- **`map`**：选择当前 `ModPack` 的 `rules/maps/` 中定义的物理地图 slug；缺省时使用物理默认地图，空字符串或未知 slug 直接拒绝。所选地图决定了席位区域、具名固定建筑实例与中立晶体障碍（纯物理地图无需模式即可独立编译与模拟）。从 State 投影时保持物理地图和席位名不变。
 - **`seed`**：可选有符号 32 位整数（`i32`）。**明确拒绝 `0`**——`0` 通常代表请求系统随机生成种子，若允许写入文档则同一文件将不再对应唯一确定场景；缺省 `seed` 本身即表达“由执行器生成非零种子”。
 - **`seed` 的调用点覆盖优先级**：`seed` 本质上是战斗参数而非状态属性，布局只为其提供默认值，实际执行时由调用点决定最终取值：
   - `convert --to mcfr` 按「命令行 `--seed` → `layout.seed` → 生成非零随机种子」顺序解析（`--seed 0` 同样拒绝，自动生成也不得取 `0`）；
@@ -95,7 +92,7 @@ sides:
 
 ## 坐标系与部署空间规则
 
-布局使用自包含的二维 `(x, y)` 部署平面坐标系（布局中的 `y` 为平面南北纵轴，**不是**三维仿真世界坐标的垂直高度轴）。每个坐标均表示在**所属阵营局部坐标系**下的位置：
+布局使用自包含的二维 `(x, y)` 部署平面坐标系（布局中的 `y` 为平面南北纵轴，**不是**三维仿真世界坐标的垂直高度轴）。每个坐标均表示在**所属席位局部坐标系**下的位置：
 
 - 战场中心为 `(0, 0)`；
 - `+y` 始终从己方指向对手方向；
@@ -104,20 +101,20 @@ sides:
 
 Schema 中所有坐标对均写作单个 `{x, y}` 映射（`x`、`y` 为精确有符号 `i32` 整数；拒绝 `10.0` 等小数形式）。
 
-### 阵营变换与世界坐标映射
+### 席位变换与世界坐标映射
 
-编译器在向原生或模拟内核提交前，按以下规则将阵营局部坐标映射至棋盘基准坐标（即蓝方坐标系）：
+编译器在向原生或模拟内核提交前，按以下规则将席位局部坐标映射至棋盘基准坐标（标准地图上为蓝方坐标系）：
 
 ```text
-blue: native(x, y) = local( x,  y)
-red:  native(x, y) = local(-x, -y)
+facing north: native(x, y) = local( x,  y)
+facing south: native(x, y) = local(-x, -y)
 ```
 
-进入模拟器内核或 MCFR 录制后，该二维平面映射到左手 Y 轴朝上的三维世界水平轴：`layout.x -> world.x`、`layout.y -> world.z`（世界 `y` 为垂直高度）。这一变换独立应用于所有单位、建筑、装置的 `position`、`recordPosition`，所有战场技能释放坐标 `positions`，所有滞留护盾 `position` 与滞留油田 `control_points`；对于红方的滞留油田 `grid_rows`，编译与导入边界同步将其行列方向各做 180° 翻转。**180° 阵营变换不会改变单位自身的 `rotated` 布尔值。**
+进入模拟器内核或 MCFR 录制后，该二维平面映射到左手 Y 轴朝上的三维世界水平轴：`layout.x -> world.x`、`layout.y -> world.z`（世界 `y` 为垂直高度）。这一变换独立应用于所有单位、建筑、装置的 `position`、`recordPosition`，所有战场技能释放坐标 `positions`，所有滞留护盾 `position` 与滞留油田 `control_points`；对于红方的滞留油田 `grid_rows`，编译与导入边界同步将其行列方向各做 180° 翻转。**180° 席位变换不会改变单位自身的 `rotated` 布尔值。**
 
 ### 部署矩形区域
 
-在所属阵营局部坐标系下，地图（全图边界为 `x ∈ [-360, 360], y ∈ [-310, 310]`，尺寸 `720 × 620`）划分出三个互不重叠的部署矩形：
+在所属席位局部坐标系下，地图（全图边界为 `x ∈ [-360, 360], y ∈ [-310, 310]`，尺寸 `720 × 620`）划分出三个互不重叠的部署矩形：
 
 | 部署区域 | 局部 `x` 范围 | 局部 `y` 范围 | 适用对象与规则 |
 | --- | --- | --- | --- |
@@ -160,14 +157,17 @@ red:  native(x, y) = local(-x, -y)
 
 ---
 
-## 席位与阵营持有关系（`sides`）
+## 席位与阵营持有关系
 
-`sides` 以所选物理地图 `slots` 的席位 slug 为键；每个席位独立持有 `team`（`blue` / `red`，决定敌我关系）、`perks`、`units`、`constructions`、`contraptions` 与 `tactics`。当前标准 1v1 执行器要求 `sides` 恰好包含一个 `team: blue` 席位（朝向 `north`）与一个 `team: red` 席位（朝向 `south`），且键名均属于所选物理地图的已声明席位；非法席位名、缺失或重复阵营、以及多席位组合均在编译与执行绑定处 fail-closed 拒绝。
+物理地图的每个席位在根级恰好出现一次。拒绝未知、重复、缺失席位和额外包装层。席位独立持有 `perks`、`units`、`constructions`、`contraptions` 和 `tactics`。`team` 决定战斗敌我关系，省略时等于席位名。紧凑输出仅省略同名阵营，展开输出总是写出 `team`。显式空值或无法解析的阵营无效。独立读取只依赖地图与布局。
 
-每个席位的 `team` 与 `units` 为必填（可执行战斗布局每侧至少包含 1 支有效编队）；其余所有可选字段在缺省时均取下表基准值：
+标准 1v1 执行器要求恰有两个席位，一个属于 `blue` 且朝北，一个属于 `red` 且朝南。方向取自地图的 `facing`。阵营重复、多席位或方向不匹配在执行绑定时拒绝。
+
+每个席位的 `units` 为必填（可执行战斗布局每侧至少包含 1 支有效编队）；其余所有可选字段在缺省时均取下表基准值：
 
 | 层级 | 字段 | 缺省默认值 |
 | --- | --- | --- |
+| 席位级 | `team` | 席位名 |
 | 席位级 | `perks` | `{}` |
 | 席位级 | `units`、`constructions`、`contraptions`、`tactics` | `[]` |
 | 编队级 | `index` | **无默认值（必填）** |
@@ -216,11 +216,11 @@ units:
 
 ### 编队（`units`）
 
-`units` 列表列出本阵营在战前依然存活在棋盘上的所有编队，每项包含：
+`units` 列表列出本席位在战前依然存活在棋盘上的所有编队，每项包含：
 
 - **`name`**：33 种单位蛇形英文名之一。
 - **`index`**：必填非负整数，为单位获分配的终身唯一身份编号（一经出售或摧毁永不复用，允许存在空洞缺号）；在 `units` 中须随声明顺序严格单调递增。
-- **`position`**：所属阵营局部坐标系中的精确整数中心 `{x, y}`。
+- **`position`**：所属席位局部坐标系中的精确整数中心 `{x, y}`。
 - **`source`**：`legacy`（默认省略）、`delivered` 或 `joined`。
 - **`recordPosition` / `recordRotated`**：仅限 `source: legacy` 编队声明的可选回合开局位姿，分别缺省等于当前 `position` 与 `rotated`（规范形式在相等时省略）；`delivered` 与 `joined` 禁止携带。两者共同构成该遗留编队的战前准备期成员坐标，须整体满足部署区域与 `10 × 10` 网格对齐校验，但不作为当前占位参与部署碰撞检查；开战时防御炮台按此准备位姿对其评分定角，正式交战则使用当前 `position` 与 `rotated`。从对局起止状态投影时，若遗留编队未移动/未转向则省略。
 - **`level`**：可选等级，范围 `1..=max_level`（标准 1v1 单位为 `1..=9`），缺省为 `1`。
@@ -233,7 +233,7 @@ units:
 
 `constructions` 描述棋盘上静止的建筑（缺省 `[]`），每条须含 `name`、`index` 与 `position`。`index` 由 `ConstructionManager` 按释放顺序分配，生命周期内恒定且永不复用（已出售或摧毁的建筑留下永久空号；测试模式快照里的 `10000` 偏移量会在读取时自动剥离），须为非负整数且在列表内**严格单调递增**。建筑与装置使用彼此独立的索引分配器，因此同号在两边可独立存在。
 
-注意一段长墙（`defensive_wall`）在 MCFR 中可能对应多行建筑实体（由 `index` 与 `FightConstruction.GetConstructionChildIndex` 联合区分）；布局中的 `index` 是阵营内全局稳定的部署对象编号，而非 MCFR 里的单行 `building_id`。
+注意一段长墙（`defensive_wall`）在 MCFR 中可能对应多行建筑实体（由 `index` 与 `FightConstruction.GetConstructionChildIndex` 联合区分）；布局中的 `index` 是席位内全局稳定的部署对象编号，而非 MCFR 里的单行 `building_id`。
 
 ### 装置（`contraptions`）
 
@@ -265,9 +265,9 @@ tactics:
 
 滞留条目对应跨回合存活的场地对象，不记录来源槽位，在开战前直接重建而非作为本回合释放，既不占用技能库存也不占用释放顺序。仅护盾类（`effect.category == "shield"`）与跨回合线式油污类（`deployment.shape.type == "line"`、`effect.category == "terrain"`、`effect.kind == "oil"` 且 `effect.rounds == 2`）战场技能允许携带 `standing`（支持同一规则包中多个护盾或油污技能并存并各自保留真实 `name` 独立校验与恢复；标准 1v1 中对应 `shield_airdrop` 与 `sticky_oil_bomb`；其他任何技能出现 `standing` 即按名拒绝）：
 
-- **滞留护盾（如 `shield_airdrop`）**：写作 `standing: {position: {x, y}}`。空投护盾在被击破前可跨多回合持续存在（回合间自动恢复满能量），同一阵营可同时持有多个（每座盾一条）。它通过技能途径而非装置途径创建，没有装置 `index`，只需中心落在全图范围 `x ∈ [-360, 360], y ∈ [-310, 310]` 内即可（圆盘可探出部署半区）。同一回合新释放的护盾技能记为释放条目而非滞留条目。
+- **滞留护盾（如 `shield_airdrop`）**：写作 `standing: {position: {x, y}}`。空投护盾在被击破前可跨多回合持续存在（回合间自动恢复满能量），同一席位可同时持有多个（每座盾一条）。它通过技能途径而非装置途径创建，没有装置 `index`，只需中心落在全图范围 `x ∈ [-360, 360], y ∈ [-310, 310]` 内即可（圆盘可探出部署半区）。同一回合新释放的护盾技能记为释放条目而非滞留条目。
 - **滞留油田（如 `sticky_oil_bomb`）**：写作 `standing: {control_points: [p0, p1], grid_rows}`，按原始释放次序每发一条（跨回合油田限定 `deployment.shape.type == "line"`、`effect.category == "terrain"`、`effect.kind == "oil"` 且 `effect.rounds == 2`，其他地形或 `effect.rounds == 1` 绝不会跨回合遗留）：
-  - `control_points`：恰好两个阵营局部整数点 `[起点, 终点]`，两者确定直线路径；须满足该源技能 `deployment.shape.length` 的固定长度截断规则（如 `sticky_oil_bomb` 为 105 米），且经该技能半径外扩后必须与全图 `[-360, 360] × [-310, 310]` 有交叠（含边缘相切）。原生 `FixedMath` 的线式散射函数据此精确展开出下标 `0..count` 共 `count` 个定点油斑圆心（如 `sticky_oil_bomb` 为 `0..=6` 共 7 个；由于步长与定点数开方精度原因，中间与末点均会落在带小数的 Q32.32 定点值上，无法以整数位置表达，必须由控制点重算恢复）。
+  - `control_points`：恰好两个席位局部整数点 `[起点, 终点]`，两者确定直线路径；须满足该源技能 `deployment.shape.length` 的固定长度截断规则（如 `sticky_oil_bomb` 为 105 米），且经该技能半径外扩后必须与全图 `[-360, 360] × [-310, 310]` 有交叠（含边缘相切）。原生 `FixedMath` 的线式散射函数据此精确展开出下标 `0..count` 共 `count` 个定点油斑圆心（如 `sticky_oil_bomb` 为 `0..=6` 共 7 个；由于步长与定点数开方精度原因，中间与末点均会落在带小数的 Q32.32 定点值上，无法以整数位置表达，必须由控制点重算恢复）。
   - `grid_rows`：可选映射，键为存活圆点下标 `0..count`。若省略或为空映射 `{}`，表示全部 `count` 个完整圆形均完整存活；若非空，则其键集合即为**存活圆点全集**（缺席键代表该油斑已被提前清除或完全消除）：映射值若为空列表 `[]` 表示该圆完整未受裁切，否则必须匹配由源技能半径按 5 米格推导出的 `N × N` 圆格位掩码尺寸（如 30 米半径对应恰好 12 个 `0..=4095` 无符号整数，至少 1 个活跃格，禁止越界高位），构成被护盾裁切后的占格位掩码——第 `i` 项对应局部 `+x` 方向的列 `i`，低 `N` 位对应局部 `+y` 方向的行格（红方整体按局部系翻转 180°）。
   - 由于跨回合油田总寿命限定为 2 回合，跨回合进入下一战时必然仅剩 1 回合且单场战斗过程本身不消耗剩余回合数，因此滞留条目不设剩余回合字段（执行器与模拟器重建时固定按 `elapsed_rounds = 1`、剩余 1 回合恢复）；存活圆点集合已由 `grid_rows` 的键集唯一表达，也不再另设独立存活下标列表。
 
@@ -290,7 +290,7 @@ tactics:
 
 | 字段 / 集合 | 规范顺序与省略条件 |
 | --- | --- |
-| 根级与席位字段序 | 根级 `kind`、`game_build`、`map`、`seed`、`round`、`sides`。席位 `team`、`perks`、`units`、`constructions`、`contraptions`、`tactics` |
+| 根级与席位字段序 | 根级 `kind`、`game_build`、`map`、`seed`、`round`、按名称升序的席位。席位 `team`、`perks`、`units`、`constructions`、`contraptions`、`tactics` |
 | `units`、`constructions`、`contraptions` | 按 `index` 升序 |
 | `perks` | 分组、名称按字典序，保留重复项。装备保持穿戴顺序 |
 | `tactics` | **所有滞留条目排在最前**，先按 `name` 升序（`shield_airdrop` 先于 `sticky_oil_bomb`），同类内部护盾按 `(x, y)` 升序、油田按 `control_points` 升序；**其后接本回合释放条目且严格保持原有释放顺序（绝不重排）** |
@@ -314,7 +314,7 @@ tactics:
 | 排除字段 / 概念 | 排除原因 |
 | --- | --- |
 | `mode_state`、席位级 `structures`、实例级 `perks`、`structure_levels`、`modifiers`、`techs`、`variants`、`recovered` | 布局只保存阵营强化、穿戴装备及存活棋盘 |
-| `map_id` | 布局绑定物理地图 slug（`map`）；模式场景变体 `map_id` 归属 `state`/`match`。 |
+| `map_id`、`slots`、`sides` | 使用物理地图 `map` 和顶层席位键。 |
 | `reactor_core`、`supply` 与商店额度 | 属于经济与跨回合决胜资源（归属 `state`），与单场战斗棋盘无关；合成回放仅在内部按需填充临时 `supply`。 |
 | 独立于 `tactics` 的滞留物列表 | 游戏将滞留护盾与油田保存在面板技能槽的 `rangeItems` 内，归入 `tactics[].standing` 更忠实于真实结构。 |
 | 油田等地形材质名称 | 材质类型唯一取决于留下它的 `tactics[].name`。 |

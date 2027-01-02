@@ -2,7 +2,7 @@
 
 ## 范围
 
-规则包（`ModPack`）是 `mechcore` 引擎在运行时加载的完整数据单元，封装一场对局与战斗仿真所需的全部静态规则配置（世界常量、单位、建筑、装置、战术项、地图与对局模式）、可选跨版本兼容映射（`compat/`），以及可选前端视觉与本地化资产清单（`assets/`）。
+规则包（`ModPack`）是 `mechcore` 引擎在运行时加载的完整数据单元，封装一场对局与战斗仿真所需的全部静态规则配置（世界常量、单位、建筑、装置、战术项、地图与对局模式）、可选原生身份映射（`compat/`），以及可选前端视觉与本地化资产清单（`assets/`）。
 
 引入 `ModPack` v3 的核心边界：
 
@@ -24,7 +24,6 @@
 - [`architecture.md`](../simulation/architecture.md)：定义仿真单帧推进序、三通道属性求值、确定性不变量与保真边界；
 - [`layout.md`](../document/layout.md)、[`state.md`](../document/state.md)、[`match.md`](../document/match.md)、[`fight.md`](../document/fight.md)、[`action.md`](../document/action.md)：定义消费 `ModPack` 实体名称与规则的文档格式；
 - [`timeline.md`](../engine/timeline.md)：定义前端回放时间轴如何以语义键关联本规范中的 `assets/` 视觉与本地化清单；
-- [`migrate.md`](../mechcore/migrate.md)：定义 `compat/aliases.yaml` 驱动的历史文档迁移规则。
 
 ---
 
@@ -65,8 +64,8 @@
 │       ├── mode.md                   # 可选，模式规则文档
 │       └── <slug>.star               # 可选，同模式辅助模块
 ├── compat/                           # 可选（原创包与参考包完全省略）
-│   ├── native_ids.yaml               # 可选：原生数字 ID 与回放/编排兼容映射表
-│   └── aliases.yaml                  # 可选：历史实体 slug 重命名映射表
+│   └── native_ids.yaml               # 可选：原生数字 ID 与回放/编排兼容映射表
+
 └── assets/                           # 可选：前端视觉与本地化资产（仿真内核与指纹忽略）
     ├── manifest.yaml                 # 固定发现的视觉/动作/VFX/文件语义绑定清单
     ├── i18n/                         # 多语言展示名称与效果说明
@@ -227,6 +226,8 @@ dependencies:
 | `structure_order` | `string[]` | 可选（非空时须为 `structures` 键的精确排列）：显式声明地图级注册与原生映射顺序，消除对 JSON 键排序的依赖；省略时按 `(slot.facing, x, y)` 空间顺序确定性排列。 |
 | `crystals` | `{ x, y, radius, collider_priority, life, strength }[]` | 可选（默认 `[]`）：中立地图晶体列表，按地图表顺序排布；`x`、`y` 与 `radius` 均为整米整数（`radius >= 0`），`collider_priority` 取值 `1..=16`。 |
 
+地图或其模板的 `slots` 是席位名的唯一来源。席位名遵循 slug 规则，与朝向、玩家名称和战斗阵营独立。加载时拒绝与各文档固定根键或宿主保留键冲突的名称，包含 `kind`、`build`、`game_build`、`source`、`map`、`map_id`、`mode`、`mode_state`、`seed`、`round`、`winner`、`outcome`、`asserts`、`ticks`、`hash`、`slots`、`sides`、`shared`、`team`、`draw`。文档以地图为准校验根键，不能把未知字段当作自定义席位。增加地图席位不改变执行器的 [1v1 限制](../document/layout.md#表达边界与未覆盖范围)。
+
 地图编译时在模板展开后按 `(slot, type)` 统计固定建筑。若建筑定义声明 `singleton: true`，同一席位出现两座或更多同型建筑即拒绝。不同席位互不影响，未放置该类型也不违反单例约束。实例 ID、位置和 `structure_order` 仍由地图维护。
 
 ### 实体目录（`rules/entities/`）与模式目录（`modes/<mode>/`）
@@ -254,11 +255,10 @@ dependencies:
 
 ### 兼容映射表（`compat/`）与零 ID 确定性合成
 
-`compat/` 目录完全可选。下列数字 ID 和历史别名的分类仅用于兼容边界。一个外部分类不构成独立的 Perk 命名空间。解析后按作用域和名称绑定，保留既有数字身份，禁止从同名字符串猜测映射。
+`compat/` 目录完全可选。下列数字 ID的分类仅用于兼容边界。一个外部分类不构成独立的 Perk 命名空间。解析后按作用域和名称绑定，保留既有数字身份，禁止从同名字符串猜测映射。
 
 - **未提供 `compat/native_ids.yaml`（推荐用于全部原创与参考包）**：编译器对每个实体命名空间（`units`、`structures`、`contraptions`、`buffs`、`technologies`、`variants`、`equipments`、`perks`、`tactics`、`facility_actions`、`facility_upgrades`、`maps`、`starters`、`unit_cards`、`unit_round_pools`）按规范身份字典升序确定性分配正整数 ID（Perk 使用 `(scope, name)`，装备使用独立的 `name` 键）。其中卡片/特长/改型/起始编组/装备/战场技能/单位卡共享互不冲突的合成空间，产兵科技、产兵改型、产兵装备与 `gate_production` 槽位的产兵源 ID 亦自动去重防冲突，确保任意无 `compat/` 的规则包均拥有跨平台完全一致的运行时标识与排序。
 - **提供 `compat/native_ids.yaml`（用于与历史录制/回放格式保持字节级兼容的规则包）**：按命名空间显式覆写对应 `slug -> integer` 映射（含 `variants.<unit>.<variant>`、`perks.<slug>`、`structures.{towers,fortifications}`、`buffs`、`skill_production_sources`、`facility_upgrade_officers`、`opening_groups.{variant_groups,structure_groups}` [其中 `variant_groups` 按所属单位 `slug` 绑定原生互斥组编号并保留历史编号空洞，未固定单位按字典序在最大固定编号之后确定性合成] 及可选 `legacy.{level_four_powers_extra,recovery_powers_extra}` 历史兼容项；所有固定 ID 须为正整数且共享空间内互不重复），使 MCFR 内容哈希、回放编解码与发牌随机流与既有基线 100% 一致。
-- **`compat/aliases.yaml`**：声明历史 `slug` 重命名映射（键采用分类名：`units`、`technologies`、`variants`、`equipments`、`perks`、`tactics`、`structures`、`contraptions`、`facility_upgrades`、`facility_actions`、`starters`），供 `mechcore migrate` 迁移旧文档。
 
 ---
 
@@ -295,7 +295,7 @@ dependencies:
    - 闭包内至多声明一种有效 `compat_build`（不同非空值冲突拒绝；省略时从依赖继承）。
 2. **规则与兼容表无歧义组合**：
    - 闭包内至多一包提供 `rules/world.yaml`（且最终规则闭包必须包含完整 `world.yaml`）；
-   - `units`、`structures`、`contraptions`、`equipments`、`perks`、`tactics`、`behaviors`、`maps`、模板、模式以及 `compat/native_ids.yaml` 与 `compat/aliases.yaml` 条目按各自命名空间检测重复，任何重复键均附带冲突包 ID 与路径 fail-closed 拒绝；
+   - `units`、`structures`、`contraptions`、`equipments`、`perks`、`tactics`、`behaviors`、`maps`、模板、模式以及 `compat/native_ids.yaml` 条目按各自命名空间检测重复，任何重复键均附带冲突包 ID 与路径 fail-closed 拒绝；
    - 共享依赖只装配一次，不以拓扑顺序作为覆盖优先级，不支持墓碑删除（`delete`/`null` 补丁）或跨包覆盖原版实体。
 3. **资产闭包组合**：仅当入口包的传递依赖闭包引用到某包（含纯资产包）时，其 `assets/manifest.yaml` 才参与组合；`files`、`i18n` 与 `visuals` 按叶键无歧义组合并保留各自 `AssetRef { pack_id, path }`。
 4. **最终校验与编译**：闭包收集完毕后执行严格 Schema 反序列化、跨表 slug 引用完整性检查与量化编译；任一非法字段、悬空引用或无效数值均立即 fail-closed 拒绝。
@@ -304,7 +304,7 @@ dependencies:
 
 ## 内容指纹与版本匹配
 
-- **内容指纹（`fingerprint`）**：将依赖闭包组合后的规范规则树与 `compat/native_ids.yaml`（若存在）按字典键序确定性序列化为 JSON 字节，计算 32 字节 `blake3` 摘要并编码为 64 位小写十六进制字符串。纯资产包、`compat/aliases.yaml`、YAML 注释、排版空白以及 `.zip` 归档条目顺序均不影响指纹；模式入口名变化会改变规则树中的 `modes` 键并反映在指纹中。
+- **内容指纹（`fingerprint`）**：将依赖闭包组合后的规范规则树与 `compat/native_ids.yaml`（若存在）按字典键序确定性序列化为 JSON 字节，计算 32 字节 `blake3` 摘要并编码为 64 位小写十六进制字符串。纯资产包、YAML 注释、排版空白以及 `.zip` 归档条目顺序均不影响指纹；模式入口名变化会改变规则树中的 `modes` 键并反映在指纹中。
 - **文档构建匹配**：`layout`、`fight`、`state`、`match` 与 MCFR 中的 `game_build` / `build` 字段与当前加载闭包的 `compat_build` 匹配；未声明构建标识的文档默认归属当前已加载闭包的 `compat_build`（若闭包未声明 `compat_build`，显式非空构建号拒绝，写出 MCFR 须要求有效 `compat_build`）。
 
 ---
