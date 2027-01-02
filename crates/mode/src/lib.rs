@@ -16,7 +16,7 @@ pub mod project;
 pub mod reinforcement;
 pub mod rules;
 mod script;
-pub use script::catalog::ModeCatalog;
+pub use script::catalog::{ModeCatalog, ModeSnapshot};
 pub mod transition;
 
 #[cfg(test)]

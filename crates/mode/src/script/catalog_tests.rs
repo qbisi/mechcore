@@ -1,7 +1,7 @@
 use super::{ModeCatalog, PerkCatalog};
 use serde_json::json;
 
-fn compile(source: &str) -> anyhow::Result<ModeCatalog> {
+pub(super) fn compile(source: &str) -> anyhow::Result<ModeCatalog> {
     let rules = PerkCatalog::compile(json!({
         "templates":{"perks":{"local":{"scope":"owner","mode_data":{"amount":2}}}},
         "units":{"bot":{"perks":{"x":{"template":"local","supply":0}}}},

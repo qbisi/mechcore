@@ -11,9 +11,12 @@ use starlark::values::{Value, none::NoneType, structs::AllocStruct};
 use starlark::values::{dict::DictRef, list::ListRef, tuple::TupleRef};
 use std::cell::{Cell, RefCell};
 
+#[path = "state.rs"]
+mod state;
 #[cfg(test)]
 #[path = "catalog_tests.rs"]
 mod tests;
+pub use state::ModeSnapshot;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -94,9 +97,15 @@ static API: LazyLock<Globals> = LazyLock::new(|| GlobalsBuilder::new().with(regi
 
 fn rules_view(catalog: &PerkCatalog, bindings: &CatalogBindings) -> Result<Json> {
     let root = catalog.expanded();
-    let mut rules =
-        json!({"perks":{},"equipments":{},"units":{},"structures":{},"tactics":{},"maps":{}});
-    for category in ["units", "structures", "tactics", "maps", "equipments"] {
+    let mut rules = json!({"perks":{},"equipments":{},"units":{},"structures":{},"tactics":{},"maps":{},"contraptions":{}});
+    for category in [
+        "units",
+        "structures",
+        "tactics",
+        "maps",
+        "equipments",
+        "contraptions",
+    ] {
         if let Some(entries) = root[category].as_object() {
             for (name, item) in entries {
                 let mut item = item.clone();
@@ -122,6 +131,7 @@ fn rules_view(catalog: &PerkCatalog, bindings: &CatalogBindings) -> Result<Json>
         raw["owner"] = json!(def.owner);
         rules["perks"][scope][name] = raw;
     }
+    rules["mode_pins"] = json!(bindings.mode_pins);
     rules["variant_groups"] = json!(bindings.variant_groups);
     for (id, identity) in bindings.pins(NativeSpace::Card) {
         let entry = match identity {
@@ -141,6 +151,7 @@ fn rules_view(catalog: &PerkCatalog, bindings: &CatalogBindings) -> Result<Json>
 /// Initialized script with a private, immutable catalog. No game state is retained.
 #[derive(Debug, Clone)]
 pub struct ModeCatalog {
+    slug: String,
     script: Script,
     frozen: FrozenModule,
 }
@@ -178,6 +189,7 @@ impl ModeCatalog {
         )?;
         let registrations = serde_json::to_value(tx.data.into_inner())?;
         let frozen = Module::with_temp_heap(|module| {
+            module.set("rules", module.frozen_heap().alloc(&rules).to_value());
             module.set(
                 "catalog",
                 module.frozen_heap().alloc(&registrations).to_value(),
@@ -186,7 +198,11 @@ impl ModeCatalog {
                 .freeze()
                 .map_err(|e| anyhow::anyhow!("freeze catalog: {e:?}"))
         })?;
-        Ok(Self { script, frozen })
+        Ok(Self {
+            script,
+            frozen,
+            slug: slug.to_owned(),
+        })
     }
 
     /// Inspect a copy of all registered data.

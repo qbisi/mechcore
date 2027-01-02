@@ -60,7 +60,7 @@ impl Rect {
     }
 
     /// The same rectangle in a frame turned half a turn.
-    const fn turned(self) -> Self {
+    pub(crate) const fn turned(self) -> Self {
         Self {
             min: (-self.max.0, -self.max.1),
             max: (-self.min.0, -self.min.1),
@@ -274,6 +274,15 @@ pub fn landing_on_map(
         .map(world)
         .collect();
 
+    nearest_landing(bound, &taken, size, red)
+}
+
+pub(crate) fn nearest_landing(
+    bound: Rect,
+    taken: &[Rect],
+    size: (i64, i64),
+    red: bool,
+) -> Option<Position> {
     // The region's centre, with the formation's corner aligned to the grid.
     let centre = (
         i64::midpoint(bound.min.0, bound.max.0),

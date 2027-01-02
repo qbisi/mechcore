@@ -16,7 +16,7 @@
 
 ### 静态数据注册与查询
 
-`mode.rules` 是只读映射。`perks[scope][name]` 提供展开后的字段及由声明位置推导的 `owner`，独立声明的 `owner` 为 `None`。`equipments[name]` 独立查找。`units`、`structures`、`tactics` 和 `maps` 按名称查找。实体的 Perk 集中按作用域提供。缺省价格用键缺失表示。可选的 `card_id` 和 `variant_groups` 提供兼容表固定的编号与分组顺序，不决定获取资格。
+`mode.rules` 是只读映射。`perks[scope][name]` 提供展开后的字段及由声明位置推导的 `owner`，独立声明的 `owner` 为 `None`。`equipments[name]` 独立查找。`units`、`structures`、`tactics` 和 `maps` 按名称查找。实体的 Perk 集中按作用域提供。缺省价格用键缺失表示。可选的 `card_id`、`variant_groups` 和 `mode_pins` 提供兼容表固定的编号与分组顺序，不决定获取资格。
 
 - `mode.register(name, data)` 在初始化期间以唯一的 slug 注册静态数据快照，成功返回 `None`。接受字符串键映射、列表、元组、布尔、有限数值、字符串和 `None`，元组按列表保存。修改传入对象不会修改已注册的快照。名称重复、非法值或超限导致初始化失败，所有注册一起撤销。
 - `query(catalog, request)` 是可选的模式只读查询入口。`catalog` 保存已冻结的注册项，`request` 是调用方提供的只读数据。输入结构和结果由模式定义。查询不能重新注册、写入目录或使用对局随机流。缺失入口、脚本错误和非法结果均返回错误。
@@ -37,6 +37,16 @@ Rust 解析文档外层和通用字段，将根级、蓝方和红方的 `mode_st
 动作、求解、比较和哈希均使用完整逻辑状态。紧凑输出只省略在相同上下文下可精确恢复的值。恢复部署快照不得重置已消耗的额度。读写和校验不执行动作、不发放资源、不重新抽牌、不推进随机流。在同一文档上下文下，紧凑与展开两种输出均须满足 `decode_state(ctx, encode_state(ctx, state)) == state`。
 
 Rust 提供类型、范围、字段路径及未消费字段检查等通用辅助能力。模式定义私有字段和语义约束，逐层拒绝未知字段，错误路径使用原文档位置，如 `blue.mode_state.shop.buys_remaining`。解码时检查原始字段，禁止先丢弃未知字段再校验。
+
+### 上下文与回合开启
+
+`ctx.board` 是剥离三处 `mode_state` 后的只读棋盘。`ctx.rules` 和 `ctx.catalog` 分别提供展开规则和模式已注册的数据。`ctx.round` 在头部为 `None`，回合段与独立断点使用整数。`ctx.header` 只在段内提供已解析的三个模式数据映射。`ctx.fields(mapping, allowed, path)` 拒绝不在允许集合中的键，`ctx.integer(value, path, low, high)` 校验闭区间内的有符号 32 位整数并返回原值。两者出错时保留传入的字段路径。
+
+`ctx.seeded(seed)` 返回从正整数种子初始化的四个无符号 64 位字。`ctx.seeded_indices(seed, bounds)` 从种子建立独立临时流，依次按正上界抽取从零开始的下标，返回下标列表和临时流末态。两者均不读取或修改持久断点。
+
+`open_round(ctx, state)` 接收上一轮已结算的模式数据。`ctx.board` 保留已结算棋盘，回合号前进一轮。`ctx.options` 传递模式约定的开局输入。脚本返回 `{state, blue, red}`，其中 `state` 是三个位置的完整模式数据，`blue` 和 `red` 是各自的棋盘字段变更。允许更新 `supply`、`perks`、`units`、`next_index` 和 `tactics`，分配器不能回退。双方与新断点一起通过校验后才发布。错误或资源超限丢弃本次调用的全部变更。
+
+开启回合时，`ctx.draw(words, bound)` 从四字非全零断点取一个 `[0, bound)` 下标，返回下标和新断点。`ctx.land(red, bounds, occupied, width, depth)` 在本方局部坐标中寻找默认落位，区域用左下角和宽深表示，占用矩形用中心和宽深表示。按世界坐标网格搜索，返回局部中心坐标，无法落位时报错。读写和校验入口不提供这两个操作。
 
 ## 动作注册
 
@@ -101,4 +111,4 @@ ctx.action(
 
 ## 待决问题
 
-- 状态操作原语、随机流、回合开启与结算回调的具体签名及错误值如何表示？
+- 动作与结算的状态操作原语、结算回调的具体签名及错误值如何表示？

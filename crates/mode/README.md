@@ -17,7 +17,17 @@ economy, scenarios, opening setup and reinforcement tables.
   belongs to scripts. `query(catalog, request)` is read-only. Run
   `cargo run -p mechcore-mode --example mode_catalog -- <pack> <mode> [JSON]`
   to inspect all registrations or run a query against a catalog-enabled mode.
-  This interface does not simulate a match or advance random streams.
+  Queries do not advance random streams.
+- `ModeCatalog::decode_state` and `encode_state` exchange a `ModeSnapshot`
+  with separate board and mode data. Decode a header once and supply it to
+  segment calls. The script explicitly resolves inherited fields. Encoding
+  rechecks identity by decoding in the same context. `open_round` advances
+  one round from a settled snapshot and publishes changes only after validation.
+  Run `cargo run -p mechcore-mode --example mode_state -- <pack> <mode> <request>`
+  with a YAML or JSON mapping containing an optional `header`, a `state` and
+  optional `openings` entries with `round` and mode-defined `options`.
+  The example compares uninterrupted and restored continuations. It does
+  not run combat or apply deployment decisions.
 - `private_state` owns the standard reinforcement wire format shared by match
   openings and standalone checkpoints. Only snapshots carry player choices.
 - `codec`, `normalize` and `migrate` apply mode-dependent document semantics.
