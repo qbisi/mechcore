@@ -13,8 +13,11 @@ use std::{
     path::Path,
 };
 
+#[path = "perk_bindings.rs"]
+mod bindings;
 #[path = "perk_effects.rs"]
 mod effects;
+pub use bindings::{CatalogBindings, Identity, NativeSpace};
 #[path = "perk_templates.rs"]
 mod templates;
 use effects::Target;
@@ -217,7 +220,21 @@ impl PerkCatalog {
     /// # Errors
     /// Rejects source, template, identity or effect errors.
     pub fn load_closure(paths: &[impl AsRef<Path>]) -> Result<Self, String> {
-        Self::compile(pack::catalog_source(paths)?)
+        Self::load_bound(paths).map(|(catalog, _)| catalog)
+    }
+
+    /// Load the catalog and its separate native identity and migration tables.
+    /// # Errors
+    /// Rejects ambiguous or missing binding targets and invalid closures.
+    pub fn load_bound(paths: &[impl AsRef<Path>]) -> Result<(Self, CatalogBindings), String> {
+        let sources = paths
+            .iter()
+            .map(|p| pack::PackSource::open(p.as_ref()))
+            .collect::<Result<_, _>>()?;
+        let source = pack::SourceRules::read(sources)?;
+        let catalog = Self::compile(source.root)?;
+        let bindings = catalog.bind(source.native_ids.as_deref(), source.aliases)?;
+        Ok((catalog, bindings))
     }
 
     /// Compile an assembled source rule tree.

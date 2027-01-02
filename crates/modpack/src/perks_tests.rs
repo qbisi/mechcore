@@ -163,3 +163,45 @@ fn incompatible_and_obsolete_effects_fail_closed() {
         assert!(PerkCatalog::compile(json!({"equipments":{"e":bad}})).is_err());
     }
 }
+
+#[test]
+fn pins_keep_equipment_facilities_and_officers_distinct() {
+    use super::{Identity, NativeSpace};
+    use crate::pack_rules::{AliasesCatalog, NativeIds};
+    let c = PerkCatalog::compile(fixture()).unwrap();
+    let mut pins = NativeIds::default();
+    pins.equipments.insert("free".into(), 4);
+    pins.facility_upgrades.insert("free".into(), 4);
+    pins.facility_upgrade_officers.insert("free".into(), 9);
+    let ids = c.bind(Some(&pins), AliasesCatalog::default()).unwrap();
+    assert_eq!(
+        ids.native(NativeSpace::Card, 4),
+        Some(&Identity::Equipment("free".into()))
+    );
+    assert_eq!(
+        ids.native(NativeSpace::FacilityUpgrade, 4),
+        ids.native(NativeSpace::Card, 9)
+    );
+    assert_ne!(ids.ordinal("a", "upgrade"), ids.ordinal("b", "upgrade"));
+    pins.facility_upgrade_officers.insert("free".into(), 4);
+    assert!(c.bind(Some(&pins), AliasesCatalog::default()).is_err());
+    let mut aliases = AliasesCatalog::default();
+    aliases.equipments.insert("old".into(), "missing".into());
+    assert!(c.bind(None, aliases).is_err());
+}
+
+#[test]
+fn gate_production_pin_requires_a_producing_weapon() {
+    use crate::pack_rules::{AliasesCatalog, NativeIds};
+    let c = PerkCatalog::compile(fixture()).unwrap();
+    let mut pins = NativeIds::default();
+    pins.skill_production_sources
+        .entry("a".into())
+        .or_default()
+        .insert("upgrade".into(), 7);
+    assert!(
+        c.bind(Some(&pins), AliasesCatalog::default())
+            .unwrap_err()
+            .contains("production weapon")
+    );
+}

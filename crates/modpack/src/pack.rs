@@ -463,102 +463,23 @@ impl ModPack {
         Ok(pack)
     }
 
-    #[allow(clippy::too_many_lines)]
-    fn assemble_sources(mut sources: Vec<PackSource>) -> Result<Self, String> {
-        let mut manifests = Vec::with_capacity(sources.len());
-        let mut seen_ids = BTreeSet::new();
-        let mut resolved_compat_build: Option<(String, String)> = None;
-        let mut has_assets = false;
-
-        for source in &mut sources {
-            let manifest = PackManifest::from_source(source)?;
-            if !seen_ids.insert(manifest.id.clone()) {
-                return Err(format!(
-                    "duplicate pack id {:?} in closure (each dependency must be assembled once)",
-                    manifest.id
-                ));
-            }
-            if let Some(build) = &manifest.compat_build {
-                match &resolved_compat_build {
-                    None => resolved_compat_build = Some((build.clone(), manifest.id.clone())),
-                    Some((existing, existing_pack)) if existing != build => {
-                        return Err(format!(
-                            "conflicting compat_build in closure: pack {existing_pack:?} declares {existing:?}, but pack {:?} declares {build:?}",
-                            manifest.id
-                        ));
-                    }
-                    Some(_) => {}
-                }
-            }
-            if source.has_file(Path::new("assets/manifest.json")) {
-                return Err(format!(
-                    "{}: obsolete `assets/manifest.json` is not supported; migrate to `assets/manifest.yaml`",
-                    source.path().display()
-                ));
-            }
-            if source.has_file(Path::new("assets/manifest.yaml")) {
-                has_assets = true;
-            }
-            manifests.push(manifest);
-        }
-
-        let mut assembler = ClosureRulesAssembler::default();
-        let mut native_ids_map: Option<Value> = None;
-        let mut native_ids_owners = BTreeMap::new();
-        let mut aliases_map: Option<Value> = None;
-        let mut aliases_owners = BTreeMap::new();
-
-        for (mut source, manifest) in sources.into_iter().zip(&manifests) {
-            let contribution = read_pack_contribution(&mut source, &manifest.id)?;
-            assembler.absorb(&manifest.id, contribution)?;
-
-            if let Some(val) = load_optional_compat_value(&mut source, "native_ids")? {
-                let target = native_ids_map.get_or_insert_with(|| Value::Object(Map::new()));
-                merge_disjoint_json_objects(
-                    target,
-                    val,
-                    &manifest.id,
-                    "compat/native_ids.yaml",
-                    &mut native_ids_owners,
-                )?;
-            }
-            if let Some(val) = load_optional_compat_value(&mut source, "aliases")? {
-                let target = aliases_map.get_or_insert_with(|| Value::Object(Map::new()));
-                merge_disjoint_json_objects(
-                    target,
-                    val,
-                    &manifest.id,
-                    "compat/aliases.yaml",
-                    &mut aliases_owners,
-                )?;
-            }
-        }
-
-        let mut merged_rules = assembler.finish()?;
-        expand_rules_templates(&mut merged_rules)?;
-        let rules: PackRules = serde_json::from_value(merged_rules)
+    fn assemble_sources(sources: Vec<PackSource>) -> Result<Self, String> {
+        let SourceRules {
+            mut root,
+            manifests,
+            compat_build,
+            native_ids,
+            aliases,
+            has_assets,
+        } = SourceRules::read(sources)?;
+        expand_rules_templates(&mut root)?;
+        let rules: PackRules = serde_json::from_value(root)
             .map_err(|error| format!("invalid assembled pack rules: {error}"))?;
         rules.validate()?;
-
-        let native_ids: Option<Arc<NativeIds>> = match native_ids_map {
-            Some(value) => {
-                let parsed: NativeIds = serde_json::from_value(value)
-                    .map_err(|error| format!("invalid compat/native_ids.yaml: {error}"))?;
-                Some(Arc::new(parsed))
-            }
-            None => None,
-        };
-        let aliases: AliasesCatalog = match aliases_map {
-            Some(value) => serde_json::from_value(value)
-                .map_err(|error| format!("invalid compat/aliases.yaml: {error}"))?,
-            None => AliasesCatalog::default(),
-        };
-
         let entry_manifest = manifests
             .last()
             .expect("non-empty closure has an entry pack")
             .clone();
-        let compat_build = resolved_compat_build.map(|(b, _)| b);
 
         Self::finalize(
             entry_manifest,
@@ -1311,28 +1232,120 @@ fn load_behavior_sources(
     Ok(templates)
 }
 
-pub(crate) fn catalog_source(paths: &[impl AsRef<Path>]) -> Result<Value, String> {
-    let mut assembler = ClosureRulesAssembler::default();
-    let mut templates = BTreeMap::new();
-    for path in paths {
-        let mut source = PackSource::open(path.as_ref())?;
-        let manifest = PackManifest::from_source(&mut source)?;
-        assembler.absorb(
-            &manifest.id,
-            read_pack_contribution(&mut source, &manifest.id)?,
-        )?;
-        insert_owned_map(
-            "perk template",
-            &mut templates,
-            &manifest.id,
-            load_optional_templates_dir(&mut source, Path::new("rules/entities/perks"))?,
-        )?;
+pub(crate) struct SourceRules {
+    pub(crate) root: Value,
+    manifests: Vec<PackManifest>,
+    compat_build: Option<String>,
+    pub(crate) native_ids: Option<Arc<NativeIds>>,
+    pub(crate) aliases: AliasesCatalog,
+    has_assets: bool,
+}
+
+impl SourceRules {
+    pub(crate) fn read(mut sources: Vec<PackSource>) -> Result<Self, String> {
+        let mut manifests = Vec::with_capacity(sources.len());
+        let mut seen_ids = BTreeSet::new();
+        let mut resolved_compat_build: Option<(String, String)> = None;
+        let mut has_assets = false;
+
+        for source in &mut sources {
+            let manifest = PackManifest::from_source(source)?;
+            if !seen_ids.insert(manifest.id.clone()) {
+                return Err(format!(
+                    "duplicate pack id {:?} in closure (each dependency must be assembled once)",
+                    manifest.id
+                ));
+            }
+            if let Some(build) = &manifest.compat_build {
+                match &resolved_compat_build {
+                    None => resolved_compat_build = Some((build.clone(), manifest.id.clone())),
+                    Some((existing, existing_pack)) if existing != build => {
+                        return Err(format!(
+                            "conflicting compat_build in closure: pack {existing_pack:?} declares {existing:?}, but pack {:?} declares {build:?}",
+                            manifest.id
+                        ));
+                    }
+                    Some(_) => {}
+                }
+            }
+            if source.has_file(Path::new("assets/manifest.json")) {
+                return Err(format!(
+                    "{}: obsolete `assets/manifest.json` is not supported; migrate to `assets/manifest.yaml`",
+                    source.path().display()
+                ));
+            }
+            if source.has_file(Path::new("assets/manifest.yaml")) {
+                has_assets = true;
+            }
+            manifests.push(manifest);
+        }
+
+        let mut assembler = ClosureRulesAssembler::default();
+        let mut templates = BTreeMap::new();
+        let mut native_ids_map: Option<Value> = None;
+        let mut native_ids_owners = BTreeMap::new();
+        let mut aliases_map: Option<Value> = None;
+        let mut aliases_owners = BTreeMap::new();
+
+        for (mut source, manifest) in sources.into_iter().zip(&manifests) {
+            let contribution = read_pack_contribution(&mut source, &manifest.id)?;
+            assembler.absorb(&manifest.id, contribution)?;
+            insert_owned_map(
+                "perk template",
+                &mut templates,
+                &manifest.id,
+                load_optional_templates_dir(&mut source, Path::new("rules/entities/perks"))?,
+            )?;
+
+            if let Some(val) = load_optional_compat_value(&mut source, "native_ids")? {
+                let target = native_ids_map.get_or_insert_with(|| Value::Object(Map::new()));
+                merge_disjoint_json_objects(
+                    target,
+                    val,
+                    &manifest.id,
+                    "compat/native_ids.yaml",
+                    &mut native_ids_owners,
+                )?;
+            }
+            if let Some(val) = load_optional_compat_value(&mut source, "aliases")? {
+                let target = aliases_map.get_or_insert_with(|| Value::Object(Map::new()));
+                merge_disjoint_json_objects(
+                    target,
+                    val,
+                    &manifest.id,
+                    "compat/aliases.yaml",
+                    &mut aliases_owners,
+                )?;
+            }
+        }
+
+        let mut root = assembler.finish()?;
+        if !templates.is_empty() {
+            root["templates"]["perks"] = owned_to_object(templates);
+        }
+        let native_ids: Option<Arc<NativeIds>> = match native_ids_map {
+            Some(value) => {
+                let parsed: NativeIds = serde_json::from_value(value)
+                    .map_err(|error| format!("invalid compat/native_ids.yaml: {error}"))?;
+                Some(Arc::new(parsed))
+            }
+            None => None,
+        };
+        let aliases: AliasesCatalog = match aliases_map {
+            Some(value) => serde_json::from_value(value)
+                .map_err(|error| format!("invalid compat/aliases.yaml: {error}"))?,
+            None => AliasesCatalog::default(),
+        };
+
+        Ok(Self {
+            root,
+            manifests,
+            compat_build: resolved_compat_build.map(|(b, _)| b),
+            native_ids,
+            aliases,
+            has_assets,
+        })
     }
-    let mut root = assembler.finish()?;
-    if !templates.is_empty() {
-        root["templates"]["perks"] = owned_to_object(templates);
-    }
-    Ok(root)
 }
 
 fn load_optional_templates_dir(
