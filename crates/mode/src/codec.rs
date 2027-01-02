@@ -11,10 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use mechcore_document::layout::{TOWER_COUNT, UnitSource};
 use mechcore_document::r#match::{
     Action, Match, MatchFormat, MatchSegmentsJson, MatchSide, Offers, RawHeaderSide,
-    RawMatchStream, RawOpeningStateSide, Segments, SideState, SkillTarget, State, Stated,
-    StatedOpening, StatedSide, Turn, parse_raw_match_stream_from_segments, parse_raw_round_state,
-    read_from_stated, segment_values_with_mode_state, segments, segments_to_json,
-    validate_raw_match_result, write_values,
+    RawMatchStream, RawOpeningStateSide, Segments, SideState, SkillTarget, Stated, StatedOpening,
+    StatedSide, Turn, parse_raw_match_stream_from_segments, read_from_stated,
+    segment_values_with_mode_state, segments, segments_to_json, validate_raw_match_result,
+    write_values,
 };
 use mechcore_document::standalone::{
     DEFAULT_SEED, RawStandaloneBody, SideJsonOpts, StandaloneBody, StandaloneOpening,
@@ -239,18 +239,20 @@ pub(crate) fn stated_from_segments(
 /// # Errors
 ///
 /// Propagates parsing or pool compaction errors.
+#[cfg(test)]
 pub(crate) fn read_round_state(
     mode: &StandardMode,
     value: YamlValue,
     seed: i32,
     reinforce: bool,
-) -> Result<State, String> {
+) -> Result<mechcore_document::r#match::State, String> {
     let round = value
         .get("round")
         .and_then(YamlValue::as_i64)
         .and_then(|n| i32::try_from(n).ok())
         .ok_or("missing round")?;
-    let (mut state, private) = mode.scope(|| parse_raw_round_state(value))?;
+    let (mut state, private) =
+        mode.scope(|| mechcore_document::r#match::parse_raw_round_state(value))?;
     PrivateState::new(mode, seed, reinforce).decode(
         private,
         round,

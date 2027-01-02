@@ -505,7 +505,7 @@ fn mech_engine_handles_in_memory_pack_assets_cleanly() {
     let manifest_json = serde_json::to_string(&pack.manifest).unwrap();
     let catalog_json = serde_json::to_string(pack.rules.as_ref()).unwrap();
     let inline_engine =
-        MechEngine::from_pack_json(Some(&manifest_json), &catalog_json, None).expect("inline");
+        MechEngine::from_pack_json(Some(&manifest_json), &catalog_json).expect("inline");
     assert!(!inline_engine.has_assets());
     assert!(inline_engine.load_assets().expect("inline none").is_none());
     assert!(

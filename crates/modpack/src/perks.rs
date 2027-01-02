@@ -226,7 +226,7 @@ impl PerkCatalog {
         Self::load_bound(paths).map(|(catalog, _)| catalog)
     }
 
-    /// Load the catalog and its separate native identity and migration tables.
+    /// Load the catalog and its separate native identity.
     /// # Errors
     /// Rejects ambiguous or missing binding targets and invalid closures.
     pub fn load_bound(paths: &[impl AsRef<Path>]) -> Result<(Self, CatalogBindings), String> {
@@ -236,7 +236,7 @@ impl PerkCatalog {
             .collect::<Result<_, _>>()?;
         let source = pack::SourceRules::read(sources)?;
         let catalog = Self::compile(source.root)?;
-        let bindings = catalog.bind(source.native_ids.as_deref(), source.aliases)?;
+        let bindings = catalog.bind(source.native_ids.as_deref())?;
         Ok((catalog, bindings))
     }
 

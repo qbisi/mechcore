@@ -32,7 +32,6 @@ use super::codec::{
     parse_standalone_json_value, parse_standalone_yaml_bytes, read_match, read_match_with_segments,
     standalone_from_match_round, standalone_is_round_opening, standalone_to_json_value,
 };
-use super::migrate::{adapt_match_all_rounds, migrate_match_turn_with_report};
 use super::opening;
 use super::project;
 use super::reinforcement;
@@ -727,80 +726,6 @@ fn settlement_and_result_evaluation_match_expected_state() {
         entry,
         BattleSkillEntry::Standing(StandingBattleSkill { type_name, .. }) if type_name == "shield_drop"
     )));
-}
-
-#[test]
-fn mode_migration_top_up_and_adapt_all_rounds() {
-    let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
-    pack.aliases
-        .units
-        .insert("old_sniper".to_owned(), "sniper".to_owned());
-    let rules = pack.try_compiled_rules().unwrap();
-    let mode = Arc::new(StandardMode::from_compiled_rules(rules).unwrap());
-
-    let old_match = br"kind: match
-build: 0.9.0
-source: simulator
-reinforce: false
-max_round: 10
-map_id: 1
-seed: 7
-blue:
-  name: blue
-  tech_loadout:
-    old_sniper: [long_barrel, dropped_old_tech]
-red:
-  name: red
-  tech_loadout: full
----
-kind: state
-round: 1
-random_state: [1, 2, 3, 4]
-blue:
-  random_state: [1, 2, 3, 4]
-  reactor_core: 2000
-  supply: 40
-  unlocked_units: [old_sniper]
-  tower_strengthen_levels: [0, 0]
-  next_index: {unit: 1, contraption: 0}
-  officers: []
-  units:
-  - {name: old_sniper, index: 0, value: 100, position: {x: 0, y: -120}}
-red:
-  random_state: [5, 6, 7, 8]
-  reactor_core: 2000
-  supply: 400
-  unlocked_units: [trooper]
-  tower_strengthen_levels: [0, 0]
-  next_index: {unit: 1, contraption: 0}
-  officers: []
-  units:
-  - {name: trooper, index: 0, value: 100, position: {x: 5, y: -120}}
----
-kind: action
-round: 1
-blue:
-- {type: buy_unit, name: old_sniper, position: {x: 60, y: -120}}
-red: []
-";
-    let (migrated, report) = migrate_match_turn_with_report(&mode, old_match, Some(1)).unwrap();
-    assert_eq!(report.supply_top_up.blue, 60);
-    assert_eq!(migrated.game.turns[0].state.blue.supply, 100);
-    assert_eq!(report.dropped_techs.len(), 1);
-    let yaml = migrated
-        .canonical_yaml_with(&mode, MatchFormat::Compact)
-        .unwrap();
-    assert_eq!(
-        read_match(&mode, yaml.as_bytes()).unwrap().unwrap().turns[0]
-            .state
-            .blue
-            .supply,
-        100
-    );
-
-    let adapted = adapt_match_all_rounds(&mode, old_match).unwrap();
-    assert_eq!(adapted.turns.len(), 1);
-    assert_eq!(adapted.turns[0].state.blue.supply, 100);
 }
 
 #[test]

@@ -10,12 +10,7 @@ pub(super) fn compile(source: &str) -> anyhow::Result<ModeCatalog> {
         "modes":{"sandbox":{"scripts":{"mode.star":source}}}
     }))
     .map_err(anyhow::Error::msg)?;
-    let bindings = rules
-        .bind(
-            None,
-            mechcore_modpack::pack_rules::AliasesCatalog::default(),
-        )
-        .map_err(anyhow::Error::msg)?;
+    let bindings = rules.bind(None).map_err(anyhow::Error::msg)?;
     ModeCatalog::compile(&rules, &bindings, "sandbox")
 }
 

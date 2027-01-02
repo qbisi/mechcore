@@ -1,9 +1,6 @@
 //! External namespaces remain distinct even when two names or numbers coincide.
 use super::{CombatEffect, PerkCatalog};
-use crate::{
-    pack_rules::{AliasesCatalog, NativeIds},
-    skills::SkillDelivery,
-};
+use crate::{pack_rules::NativeIds, skills::SkillDelivery};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -17,7 +14,6 @@ pub enum NativeSpace {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct CatalogBindings {
-    pub aliases: AliasesCatalog,
     /// Native order for mode-defined tables, separate from perk identities.
     pub mode_pins: BTreeMap<String, BTreeMap<String, i32>>,
     /// Optional native group pins. Mode scripts determine actual membership.
@@ -74,14 +70,8 @@ impl PerkCatalog {
     /// Bind pinned external IDs without introducing card categories into perk lookup.
     /// # Errors
     /// Rejects unknown targets and duplicate numbers within an external namespace.
-    pub fn bind(
-        &self,
-        native: Option<&NativeIds>,
-        aliases: AliasesCatalog,
-    ) -> Result<CatalogBindings, String> {
-        self.check_aliases(&aliases)?;
+    pub fn bind(&self, native: Option<&NativeIds>) -> Result<CatalogBindings, String> {
         let mut result = CatalogBindings {
-            aliases,
             variant_groups: BTreeMap::new(),
             mode_pins: BTreeMap::new(),
             ids: BTreeMap::new(),
@@ -193,26 +183,6 @@ impl PerkCatalog {
                 return Err(format!("unknown tactic {name} in compat"));
             }
             result.insert(NativeSpace::Card, id, Identity::Tactic(name.clone()))?;
-        }
-        Ok(())
-    }
-
-    fn check_aliases(&self, aliases: &AliasesCatalog) -> Result<(), String> {
-        for name in aliases.equipments.values() {
-            self.require_equipment(name)?;
-        }
-        for name in aliases
-            .perks
-            .values()
-            .chain(aliases.facility_actions.values())
-            .chain(aliases.facility_upgrades.values())
-        {
-            self.require_perk("global", name)?;
-        }
-        for (scope, entries) in aliases.technologies.iter().chain(&aliases.variants) {
-            for name in entries.values() {
-                self.require_perk(aliases.unit(scope), name)?;
-            }
         }
         Ok(())
     }

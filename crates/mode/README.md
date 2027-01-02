@@ -46,7 +46,7 @@ economy, scenarios, opening setup and reinforcement tables.
   running opening grants and validates the completed snapshot atomically.
 - `private_state` owns the standard reinforcement wire format shared by match
   openings and standalone checkpoints. Only snapshots carry player choices.
-- `codec`, `normalize` and `migrate` apply mode-dependent document semantics.
+- `codec` and `normalize` apply mode-dependent document semantics.
   Preserve omitted values, compact and expanded representations, and the
   distinction between round openings and deployment snapshots.
 - `opening`, `reinforcement`, `economy` and `ledger` own deterministic dealing,

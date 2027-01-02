@@ -7,7 +7,6 @@ pub mod economy;
 pub mod landing;
 pub(crate) mod ledger;
 pub mod maps;
-pub mod migrate;
 pub(crate) mod mobility;
 pub mod normalize;
 pub mod opening;
@@ -38,7 +37,6 @@ use std::sync::OnceLock;
 use mechcore_document::r#match::{
     Match, MatchFormat, MatchSegmentsJson, SideState, State, Stated, TurnActions,
 };
-use mechcore_document::migrate::MigrationReport;
 use mechcore_document::standalone::StandaloneState;
 use mechcore_document::territory::Standard1v1Map;
 use mechcore_document::{DocumentKind, Layout, ModeReferenceTable, Position, scope_document};
@@ -455,7 +453,7 @@ impl StandardMode {
         codec::match_problem_json(self, game, target_round, ref_id)
     }
 
-    // ---- Deployment, rules, projection, normalization, migration ----
+    // ---- Deployment, rules, projection, normalization ----
 
     /// Captures deployment occupancy geometry for `state` on the default 1v1 map.
     ///
@@ -587,28 +585,6 @@ impl StandardMode {
         format: MatchFormat,
     ) -> Result<String, String> {
         normalize::match_yaml_with(self, bytes, format)
-    }
-
-    /// Extracts and migrates one playable match round onto this mode's pack build.
-    ///
-    /// # Errors
-    ///
-    /// Propagates match migration errors.
-    pub fn migrate_match_turn_with_report(
-        &self,
-        bytes: &[u8],
-        round: Option<i32>,
-    ) -> Result<(migrate::MigratedMatch, MigrationReport), String> {
-        migrate::migrate_match_turn_with_report(self, bytes, round)
-    }
-
-    /// Adapts all rounds of a match YAML document onto this mode's pack build for playback.
-    ///
-    /// # Errors
-    ///
-    /// Propagates match adaptation errors.
-    pub fn adapt_match_all_rounds(&self, bytes: &[u8]) -> Result<Stated, String> {
-        migrate::adapt_match_all_rounds(self, bytes)
     }
 
     /// Neutral in-memory sandbox [`StandardMode`] for zero-pack unit tests.

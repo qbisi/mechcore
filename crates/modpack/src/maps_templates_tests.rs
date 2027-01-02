@@ -328,7 +328,7 @@ fn templates_expand_across_closure_exclude_ids_and_roundtrip_export() {
     let exported = serde_json::to_string(base.rules.as_ref()).unwrap();
     assert!(!exported.contains("\"templates\""));
     assert!(!exported.contains("\"template\""));
-    let reloaded = ModPack::from_json(None, &exported, None).unwrap();
+    let reloaded = ModPack::from_json(None, &exported).unwrap();
     assert_eq!(reloaded.rules, base.rules);
     assert_eq!(reloaded.fingerprint, base.fingerprint);
 

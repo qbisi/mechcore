@@ -11,7 +11,7 @@ use zip::ZipArchive;
 
 use crate::assets::validate_single_source_assets;
 use crate::pack::{
-    ModPack, PackManifest, PackSource, load_optional_compat_value, path_to_forward_slashes,
+    ModPack, PackManifest, PackSource, load_native_ids, path_to_forward_slashes,
     read_pack_contribution,
 };
 
@@ -424,8 +424,7 @@ pub fn inspect_pack_with(
     let contribution = read_pack_contribution(&mut source, &manifest.id)?;
     let modes: Vec<String> = contribution.modes.keys().cloned().collect();
     let has_rules = contribution.has_any_rules();
-    let has_compat = load_optional_compat_value(&mut source, "aliases")?.is_some()
-        || load_optional_compat_value(&mut source, "native_ids")?.is_some();
+    let has_compat = load_native_ids(&mut source)?.is_some();
     let has_assets = validate_single_source_assets(&mut source, &manifest.id)?;
 
     let fingerprint = if manifest.dependencies.is_empty() && contribution.world.is_some() {

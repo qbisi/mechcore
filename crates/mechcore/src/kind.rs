@@ -38,9 +38,8 @@ impl KindExt for Kind {
 
     fn verbs(self) -> &'static [&'static str] {
         match self {
-            Self::Layout => &["verify", "convert", "diff", "format", "migrate"],
-            Self::Fight => &["verify", "convert", "diff", "format"],
-            Self::Match => &["verify", "convert", "format", "migrate", "solve"],
+            Self::Layout | Self::Fight => &["verify", "convert", "diff", "format"],
+            Self::Match => &["verify", "convert", "format", "solve"],
             Self::State => &["solve"],
             Self::Action => &[],
             Self::Mcfr => &["verify", "convert", "diff", "query"],
@@ -102,9 +101,7 @@ mod tests {
     use super::{Conversion, Kind, KindExt};
 
     /// The file verbs the command line holds.
-    const VERBS: &[&str] = &[
-        "verify", "convert", "diff", "query", "format", "migrate", "solve",
-    ];
+    const VERBS: &[&str] = &["verify", "convert", "diff", "query", "format", "solve"];
 
     /// A kind converts only through `convert`, and every verb it names is one
     /// the command line holds.
@@ -146,9 +143,6 @@ mod tests {
             Some(Conversion::Computation)
         );
         assert!(Kind::Fight.require("verify").is_ok());
-        assert!(Kind::Fight.require("migrate").is_err());
-        assert!(Kind::Layout.require("migrate").is_ok());
-        assert!(Kind::Match.require("migrate").is_ok());
         assert!(Kind::State.require("solve").is_ok());
         assert!(
             Kind::State

@@ -56,6 +56,31 @@ impl DocumentKind {
     }
 }
 
+/// Inspect the first YAML segment before decoding names against the selected pack.
+/// # Errors
+/// Rejects malformed YAML.
+pub fn peek_build(bytes: &[u8]) -> Result<Option<String>, String> {
+    let mut docs = yaml_serde::Deserializer::from_slice(bytes);
+    let Some(first) = docs.next() else {
+        return Ok(None);
+    };
+    let value =
+        yaml_serde::Value::deserialize(first).map_err(|error| format!("invalid YAML: {error}"))?;
+    let Some(map) = value.as_mapping() else {
+        return Ok(None);
+    };
+    let kind = map.get("kind").and_then(yaml_serde::Value::as_str);
+    let key = if kind == Some("match") {
+        "build"
+    } else {
+        "game_build"
+    };
+    Ok(map
+        .get(key)
+        .and_then(yaml_serde::Value::as_str)
+        .map(str::to_owned))
+}
+
 /// Identifies a document's kind purely from its raw bytes (never by filename or
 /// extension).
 ///

@@ -18,9 +18,6 @@ use mechcore_document::layout::{
     BattleSkillEntry, BattleSkillRelease, Layout, Side, StandingBattleSkill, Team, UnitSource,
 };
 use mechcore_document::r#match::{Action, SideState, SkillTarget, State, StateUnit, TurnActions};
-use mechcore_document::migrate::{
-    migrate_fight_layout_in, migrate_layout_with_report_in, peek_build,
-};
 use mechcore_document::standalone::StandaloneBody;
 
 use mechcore_document::{
@@ -33,7 +30,6 @@ use super::codec::{
     check_flank_round, check_side_board, parse_standalone_yaml_bytes, stated_match,
 };
 use super::economy::CompiledGrantPayload;
-use super::migrate::migrate_match_turn;
 use super::opening::{self, Stated};
 use super::{reinforcement, transition};
 
@@ -98,7 +94,7 @@ pub struct Deployment {
 }
 
 /// Projects one round of a match YAML document (`kind: match`) into its
-/// starting combat [`Layout`], transparently migrating older builds and
+/// starting combat [`Layout`],
 /// verifying opening and reinforcement deals for current-build matches.
 ///
 /// # Errors
@@ -110,24 +106,8 @@ pub fn match_layout_bytes(
     bytes: &[u8],
     round: Option<i32>,
 ) -> Result<Layout, String> {
-    let stated_build = peek_build(bytes)?;
-    if !mode.rules.is_current_build(stated_build.as_deref()) {
-        let migrated = migrate_match_turn(mode, bytes, round)?;
-        let turn = migrated
-            .game
-            .turns
-            .first()
-            .ok_or("this match holds no deployment round")?;
-        let deployed = deployment(
-            mode,
-            &turn.state,
-            &turn.actions,
-            turn.round,
-            migrated.game.map_id,
-            migrated.game.seed,
-        )?;
-        return Ok(deployed.layout);
-    }
+    mode.rules
+        .require_build(mechcore_document::peek_build(bytes)?.as_deref())?;
     let stated =
         stated_match(mode, bytes)?.ok_or("the document names itself a match and holds none")?;
     let round = round
@@ -165,12 +145,12 @@ pub fn match_layout_bytes(
 }
 
 /// Projects a YAML battle document (`layout`, `fight`, or `match`) into its
-/// starting combat [`Layout`], migrating older builds automatically.
+/// starting combat [`Layout`].
 ///
 /// # Errors
 ///
 /// Returns an error when `kind` is not one of `Layout`, `Fight`, or `Match`,
-/// or when parsing, migrating, or projecting fails.
+/// or when parsing or projecting fails.
 pub fn layout_from_document(
     mode: &StandardMode,
     kind: DocumentKind,
@@ -178,23 +158,9 @@ pub fn layout_from_document(
     round: Option<i32>,
 ) -> Result<Layout, String> {
     match kind {
-        DocumentKind::Layout => {
-            let stated = peek_build(bytes)?;
-            let layout = if mode.rules.is_current_build(stated.as_deref()) {
-                parse_layout_yaml_with(&mode.rules, bytes)?
-            } else {
-                migrate_layout_with_report_in(&mode.rules, bytes)?.0
-            };
-            Ok(layout)
-        }
+        DocumentKind::Layout => parse_layout_yaml_with(&mode.rules, bytes),
         DocumentKind::Fight => {
-            let stated = peek_build(bytes)?;
-            let layout = if mode.rules.is_current_build(stated.as_deref()) {
-                parse_fight_yaml_with(&mode.rules, bytes).map(|f| fight::project(&f))?
-            } else {
-                migrate_fight_layout_in(&mode.rules, bytes)?
-            };
-            Ok(layout)
+            parse_fight_yaml_with(&mode.rules, bytes).map(|f| fight::project(&f))
         }
         DocumentKind::Match => match_layout_bytes(mode, bytes, round),
         other => Err(format!(

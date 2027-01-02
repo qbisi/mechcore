@@ -15,7 +15,7 @@ use crate::experience::ExperienceTable;
 use crate::maps::{CompiledMap, PhysicalMapRegistry};
 use crate::pack::{ModPack, compute_fingerprint};
 use crate::pack_rules::{
-    AliasesCatalog, BattleSkillMapRuleSpec, BattleSkillShapeSpec, ContraptionKind, ModeResolvedIds,
+    BattleSkillMapRuleSpec, BattleSkillShapeSpec, ContraptionKind, ModeResolvedIds,
     ModeSlugInventory, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds,
     SemanticBindings, SideModifierOrigin, StructureSpec, TacticEffectSpec, TerrainKind, UnitDomain,
     decimal_to_q32_trunc, derive_semantic_bindings, format_variant_ref, int_to_q32,
@@ -222,7 +222,6 @@ pub struct CompiledRules {
     pub pack_id: String,
     pub compat_build: Option<String>,
     pub fingerprint: String,
-    pub aliases: AliasesCatalog,
     pub behaviors: Arc<CompiledBehaviorSet>,
     pub units: BTreeMap<String, UnitCatalogEntry>,
     units_by_id: BTreeMap<i32, String>,
@@ -294,7 +293,6 @@ impl CompiledRules {
             "inline".to_owned(),
             compat_build,
             fingerprint,
-            AliasesCatalog::default(),
             behaviors,
         )
         .map(Arc::new)
@@ -307,7 +305,6 @@ impl CompiledRules {
         pack_id: String,
         compat_build: Option<String>,
         fingerprint: String,
-        aliases: AliasesCatalog,
         behaviors: Arc<CompiledBehaviorSet>,
     ) -> Result<Self, String> {
         let native_ref = native_ids.as_deref();
@@ -673,7 +670,6 @@ impl CompiledRules {
             pack_id,
             compat_build,
             fingerprint,
-            aliases,
             behaviors,
             units,
             units_by_id,
@@ -779,7 +775,7 @@ impl CompiledRules {
                 "game build must not be empty (supported build: {expected})"
             )),
             (Some(expected), Some(other)) => Err(format!(
-                "unsupported game build {other}: loaded pack {} targets {expected}; run `mechcore migrate` to migrate older documents",
+                "unsupported game build {other}: loaded pack {} targets {expected}",
                 self.pack_id
             )),
             (None, None) => Ok(()),
@@ -814,7 +810,7 @@ impl CompiledRules {
                 "game build must not be empty (supported build: {expected})"
             )),
             (Some(expected), Some(other)) => Err(format!(
-                "unsupported game build {other}: loaded pack {} targets {expected}; run `mechcore migrate` to migrate older documents",
+                "unsupported game build {other}: loaded pack {} targets {expected}",
                 self.pack_id
             )),
             (None, None) => Ok(None),

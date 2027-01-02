@@ -1,6 +1,6 @@
 //! Zero-pack unit tests for `perks` + `variants` document codecs, same-named
 //! technology/variant isolation, fail-closed rejection of illegal references
-//! and legacy `officers:`/`type: officer`, and static layout migration.
+//! and legacy `officers:`/`type: officer`.
 
 use std::sync::Arc;
 
@@ -9,7 +9,6 @@ use mechcore_modpack::pack_rules::{
 };
 
 use crate::r#match::{MatchFormat, Offers, State};
-use crate::migrate::migrate_layout_with_report_in;
 use crate::standalone::parse_raw_standalone_yaml_bytes;
 use crate::{
     CompiledRules, ModeReferenceTable, canonical_layout_yaml_with, compile_layout_with,
@@ -56,14 +55,6 @@ fn sandbox_with_variants() -> (Arc<CompiledRules>, Arc<ModeReferenceTable>) {
             ..VariantSpec::default()
         },
     );
-    pack.aliases
-        .variants
-        .entry("sniper".to_owned())
-        .or_default()
-        .insert("old_elite".to_owned(), "elite".to_owned());
-    pack.aliases
-        .perks
-        .insert("old_tactical".to_owned(), "tactical_officer".to_owned());
     let compiled = pack.try_compiled_rules().unwrap();
     let refs = Arc::new(ModeReferenceTable::from_static_rules(&compiled).unwrap());
     (compiled, refs)
@@ -281,65 +272,6 @@ fn rejects_illegal_variant_owners_duplicates_legacy_officers_and_offer_mismatche
                 .contains_key("officers")
         );
     });
-}
-
-#[test]
-fn static_layout_migration_moves_legacy_variants_without_double_projection() {
-    let (rules, _) = sandbox_with_variants();
-    let elite_id = rules.ids.variant_id("sniper", "elite").unwrap();
-    let old_layout = br"kind: layout
-game_build: 0.5.0
-round: 1
-seed: 7
-sides:
-  south:
-    team: blue
-    modifiers: [old_tactical, sniper.old_elite]
-    units:
-    - {name: sniper, index: 0, position: {x: 0, y: -120}}
-  north:
-    team: red
-    modifiers: [sniper.elite]
-    units:
-    - {name: trooper, index: 0, position: {x: 5, y: -120}}
-";
-    let (migrated, report) = migrate_layout_with_report_in(&rules, old_layout).unwrap();
-    assert_eq!(migrated.blue().unwrap().modifiers, vec!["tactical_officer"]);
-    assert_eq!(migrated.blue().unwrap().variants, vec![elite_id]);
-    assert_eq!(migrated.red().unwrap().modifiers, [] as [String; 0]);
-    assert_eq!(migrated.red().unwrap().variants, vec![elite_id]);
-    assert!(
-        report
-            .aliases_applied
-            .iter()
-            .any(|a| a.namespace == "variants" && a.from == "old_elite" && a.to == "elite")
-    );
-
-    // Rejects duplicate/conflict between legacy `modifiers` and existing `variants`,
-    // economy-only variant in `modifiers`, and unknown modifier with concrete paths.
-    for (mods_line, vars_block, expected_path) in [
-        (
-            "modifiers: [sniper.old_elite]",
-            "    variants:\n      sniper: [elite]\n",
-            "sides.south.modifiers[0]",
-        ),
-        (
-            "modifiers: [sniper.discount]",
-            "",
-            "sides.south.modifiers[0]",
-        ),
-        (
-            "modifiers: [deleted_legacy_mod]",
-            "",
-            "sides.south.modifiers[0]",
-        ),
-    ] {
-        let bad = format!(
-            "kind: layout\ngame_build: 0.5.0\nround: 1\nsides:\n  south:\n    team: blue\n    {mods_line}\n{vars_block}    units:\n    - {{name: sniper, index: 0, position: {{x: 0, y: -120}}}}\n  north:\n    team: red\n    units:\n    - {{name: trooper, index: 0, position: {{x: 5, y: -120}}}}\n"
-        );
-        let err = migrate_layout_with_report_in(&rules, bad.as_bytes()).unwrap_err();
-        assert!(err.contains(expected_path), "err={err:?}");
-    }
 }
 
 #[test]

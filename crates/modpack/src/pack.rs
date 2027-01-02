@@ -19,7 +19,7 @@ use crate::behaviors::BehaviorSet;
 use crate::compiled::CompiledRules;
 use crate::graph::{GitHubPackageRef, LoadedManifestInfo, is_valid_package_id};
 use crate::pack_archive::{PackArchive, count_pack_dir_files};
-use crate::pack_rules::{AliasesCatalog, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules};
+use crate::pack_rules::{NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules};
 
 /// Current supported `pack.yaml` manifest schema version.
 ///
@@ -371,7 +371,6 @@ pub struct ModPack {
     pub compat_build: Option<String>,
     pub rules: Arc<PackRules>,
     pub native_ids: Option<Arc<NativeIds>>,
-    pub aliases: AliasesCatalog,
     pub behaviors: Arc<BehaviorSet>,
     pub fingerprint: String,
     has_assets: bool,
@@ -387,7 +386,6 @@ impl PartialEq for ModPack {
             && self.compat_build == other.compat_build
             && self.rules == other.rules
             && self.native_ids == other.native_ids
-            && self.aliases == other.aliases
             && self.behaviors == other.behaviors
             && self.fingerprint == other.fingerprint
             && self.has_assets == other.has_assets
@@ -469,7 +467,6 @@ impl ModPack {
             manifests,
             compat_build,
             native_ids,
-            aliases,
             has_assets,
         } = SourceRules::read(sources)?;
         expand_rules_templates(&mut root)?;
@@ -487,7 +484,6 @@ impl ModPack {
             compat_build,
             rules,
             native_ids,
-            aliases,
             has_assets,
         )
     }
@@ -496,26 +492,21 @@ impl ModPack {
     ///
     /// # Errors
     ///
-    /// Returns an error if the manifest, rules, or aliases fail validation.
-    pub fn from_json(
-        manifest_json: Option<&str>,
-        rules_json: &str,
-        aliases_json: Option<&str>,
-    ) -> Result<Self, String> {
-        Self::from_json_with_compat(manifest_json, rules_json, None, aliases_json)
+    /// Returns an error if the manifest or rules fail validation.
+    pub fn from_json(manifest_json: Option<&str>, rules_json: &str) -> Result<Self, String> {
+        Self::from_json_with_compat(manifest_json, rules_json, None)
     }
 
     /// Builds a `ModPack` from in-memory JSON strings, including optional
-    /// `native_ids` and `aliases` compat JSON tables.
+    /// `native_ids` compat JSON tables.
     ///
     /// # Errors
     ///
-    /// Returns an error if the manifest, rules, native IDs, or aliases fail validation.
+    /// Returns an error if the manifest, rules or native IDs fail validation.
     pub fn from_json_with_compat(
         manifest_json: Option<&str>,
         rules_json: &str,
         native_ids_json: Option<&str>,
-        aliases_json: Option<&str>,
     ) -> Result<Self, String> {
         let (manifest, compat_build, rules) = if let Some(text) = manifest_json {
             let manifest = PackManifest::from_json(text)?;
@@ -556,21 +547,8 @@ impl ModPack {
             }
             None => None,
         };
-        let aliases: AliasesCatalog = match aliases_json {
-            Some(text) => serde_json::from_str(text)
-                .map_err(|error| format!("invalid aliases JSON: {error}"))?,
-            None => AliasesCatalog::default(),
-        };
         let packages = vec![manifest.clone()];
-        Self::finalize(
-            manifest,
-            packages,
-            compat_build,
-            rules,
-            native_ids,
-            aliases,
-            false,
-        )
+        Self::finalize(manifest, packages, compat_build, rules, native_ids, false)
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -582,15 +560,7 @@ impl ModPack {
         rules.validate()?;
         let compat_build = manifest.compat_build.clone();
         let packages = vec![manifest.clone()];
-        Self::finalize(
-            manifest,
-            packages,
-            compat_build,
-            rules,
-            None,
-            AliasesCatalog::default(),
-            false,
-        )
+        Self::finalize(manifest, packages, compat_build, rules, None, false)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -600,7 +570,6 @@ impl ModPack {
         compat_build: Option<String>,
         rules: PackRules,
         native_ids: Option<Arc<NativeIds>>,
-        aliases: AliasesCatalog,
         has_assets: bool,
     ) -> Result<Self, String> {
         let behaviors = BehaviorSet::from_rules(&rules)?;
@@ -613,7 +582,6 @@ impl ModPack {
             manifest.id.clone(),
             compat_build.clone(),
             fingerprint.clone(),
-            aliases.clone(),
             compiled_behaviors,
         )?);
         Ok(Self {
@@ -622,7 +590,6 @@ impl ModPack {
             compat_build,
             rules,
             native_ids,
-            aliases,
             behaviors: Arc::new(behaviors),
             fingerprint,
             has_assets,
@@ -650,7 +617,6 @@ impl ModPack {
             && native_matches
             && self.compiled.pack_id == self.manifest.id
             && self.compiled.compat_build == self.effective_compat_build()
-            && self.compiled.aliases == self.aliases
     }
 
     /// Returns the shared immutable [`CompiledRules`] built once for this pack.
@@ -672,7 +638,6 @@ impl ModPack {
             self.manifest.id.clone(),
             compat_build,
             fingerprint,
-            self.aliases.clone(),
             compiled_behaviors,
         )
         .map(Arc::new)
@@ -1237,7 +1202,6 @@ pub(crate) struct SourceRules {
     pub(crate) manifests: Vec<PackManifest>,
     pub(crate) compat_build: Option<String>,
     pub(crate) native_ids: Option<Arc<NativeIds>>,
-    pub(crate) aliases: AliasesCatalog,
     has_assets: bool,
 }
 
@@ -1284,8 +1248,6 @@ impl SourceRules {
         let mut templates = BTreeMap::new();
         let mut native_ids_map: Option<Value> = None;
         let mut native_ids_owners = BTreeMap::new();
-        let mut aliases_map: Option<Value> = None;
-        let mut aliases_owners = BTreeMap::new();
 
         for (mut source, manifest) in sources.into_iter().zip(&manifests) {
             let contribution = read_pack_contribution(&mut source, &manifest.id)?;
@@ -1297,7 +1259,7 @@ impl SourceRules {
                 load_optional_templates_dir(&mut source, Path::new("rules/entities/perks"))?,
             )?;
 
-            if let Some(val) = load_optional_compat_value(&mut source, "native_ids")? {
+            if let Some(val) = load_native_ids(&mut source)? {
                 let target = native_ids_map.get_or_insert_with(|| Value::Object(Map::new()));
                 merge_disjoint_json_objects(
                     target,
@@ -1305,16 +1267,6 @@ impl SourceRules {
                     &manifest.id,
                     "compat/native_ids.yaml",
                     &mut native_ids_owners,
-                )?;
-            }
-            if let Some(val) = load_optional_compat_value(&mut source, "aliases")? {
-                let target = aliases_map.get_or_insert_with(|| Value::Object(Map::new()));
-                merge_disjoint_json_objects(
-                    target,
-                    val,
-                    &manifest.id,
-                    "compat/aliases.yaml",
-                    &mut aliases_owners,
                 )?;
             }
         }
@@ -1331,18 +1283,12 @@ impl SourceRules {
             }
             None => None,
         };
-        let aliases: AliasesCatalog = match aliases_map {
-            Some(value) => serde_json::from_value(value)
-                .map_err(|error| format!("invalid compat/aliases.yaml: {error}"))?,
-            None => AliasesCatalog::default(),
-        };
 
         Ok(Self {
             root,
             manifests,
             compat_build: resolved_compat_build.map(|(b, _)| b),
             native_ids,
-            aliases,
             has_assets,
         })
     }
@@ -1636,10 +1582,13 @@ pub(crate) fn expand_rules_templates(root: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn load_optional_compat_value(
-    source: &mut PackSource,
-    stem: &str,
-) -> Result<Option<Value>, String> {
+pub(crate) fn load_native_ids(source: &mut PackSource) -> Result<Option<Value>, String> {
+    let stem = "native_ids";
+    if source.has_file(Path::new("compat/aliases.yaml"))
+        || source.has_file(Path::new("compat/aliases.json"))
+    {
+        return Err("obsolete compat/aliases.yaml or aliases.json".into());
+    }
     let compat_dir = Path::new("compat");
     let legacy = compat_dir.join(format!("{stem}.json"));
     if source.has_file(&legacy) {

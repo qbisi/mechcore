@@ -1,5 +1,5 @@
 //! Zero-pack unit tests for `perks` + `variants` match policy, projection
-//! filtering, migration splitting, and checkpoint resume semantics.
+//! filtering, and checkpoint resume semantics.
 
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -18,7 +18,7 @@ use mechcore_modpack::pack_rules::{
     TechSpec, VariantSpec,
 };
 
-use crate::{StandardMode, codec, migrate, opening, project, transition};
+use crate::{StandardMode, codec, opening, project, transition};
 
 fn sandbox_mode_with_variants() -> StandardMode {
     let mut pack = mechcore_modpack::testing::sandbox_pack().clone();
@@ -86,13 +86,6 @@ fn sandbox_mode_with_variants() -> StandardMode {
         "pool.star".into(),
         mechcore_modpack::testing::test_pool_script(&["command_officer"], &pool),
     );
-    pack.aliases.variants.insert(
-        "sniper".into(),
-        [("old_elite".into(), "elite".into())].into(),
-    );
-    pack.aliases
-        .perks
-        .insert("old_tactical".into(), "tactical_officer".into());
     let compiled = pack.try_compiled_rules().unwrap();
     StandardMode::from_compiled_rules(compiled).unwrap()
 }
@@ -228,107 +221,6 @@ fn zero_pack_perks_variants_stacking_duplicate_refusal_and_projection_filter() {
     expected_vars.sort_unstable();
     assert_eq!(projected.variants, expected_vars);
     assert_eq!(projected.techs, vec![long_barrel]);
-}
-
-#[test]
-fn zero_pack_match_migration_splits_officers_offers_and_rejects_conflicts() {
-    let mode = sandbox_mode_with_variants();
-    let tactical_id = mode.rules.ids.perks["tactical_officer"];
-    let elite_id = mode.rules.ids.variant_id("sniper", "elite").unwrap();
-
-    let legacy_match = br"kind: match
-build: 0.5.0
-source: game
-reinforce: true
-max_round: 10
-map_id: 1
-seed: 42
-blue:
-  name: Blue
-  tech_loadout: full
-red:
-  name: Red
-  tech_loadout: full
----
-kind: state
-round: 2
-random_state: [1, 2, 3, 4]
-reinforce_offers:
-- {type: officer, name: old_tactical, cost: 999}
-- {type: officer, name: sniper.old_elite, cost: 999}
-- {type: supply, name: refund_50, cost: -50}
-blue:
-  random_state: [1, 2, 3, 4]
-  reactor_core: 2000
-  supply: 400
-  unlocked_units: [sniper]
-  tower_strengthen_levels: [0, 0]
-  next_index: {unit: 1, contraption: 0}
-  officers: [old_tactical, sniper.old_elite]
-  units:
-  - {name: sniper, index: 0, value: 100, position: {x: 0, y: -120}}
-red:
-  random_state: [5, 6, 7, 8]
-  reactor_core: 2000
-  supply: 400
-  unlocked_units: [trooper]
-  tower_strengthen_levels: [0, 0]
-  next_index: {unit: 1, contraption: 0}
-  officers: []
-  units:
-  - {name: trooper, index: 0, value: 100, position: {x: 5, y: -120}}
----
-kind: action
-round: 2
-blue:
-- {type: choose_reinforce_item, index: 0, name: old_tactical}
-red:
-- {type: choose_reinforce_item, index: 1, name: sniper.old_elite}
-";
-    let (migrated, report) = migrate::migrate_match_turn_with_report(&mode, legacy_match, Some(2))
-        .expect("legacy match migrates");
-    let turn = &migrated.game.turns[0];
-    assert_eq!(turn.state.blue.perks, vec![tactical_id]);
-    assert_eq!(turn.state.blue.variants, vec![elite_id]);
-    assert_eq!(
-        turn.state.reinforce_offers,
-        Some(Offers {
-            dealt: vec![tactical_id, elite_id],
-            refund: 50,
-        })
-    );
-    assert!(
-        report
-            .aliases_applied
-            .iter()
-            .any(|a| a.namespace == "variants" && a.from == "old_elite" && a.to == "elite")
-    );
-
-    let yaml = migrated
-        .canonical_yaml_with(&mode, MatchFormat::Compact)
-        .unwrap();
-    assert!(yaml.contains("type: perk"));
-    assert!(yaml.contains("type: variant"));
-    assert!(yaml.contains("name: sniper.elite"));
-    assert!(!yaml.contains("officers:"));
-
-    let conflict = std::str::from_utf8(legacy_match).unwrap().replace(
-        "  officers: [old_tactical, sniper.old_elite]",
-        "  officers: [old_tactical]\n  perks: [tactical_officer]",
-    );
-    let err =
-        migrate::migrate_match_turn_with_report(&mode, conflict.as_bytes(), Some(2)).unwrap_err();
-    assert!(
-        err.contains("round 2 blue") && err.contains("conflicting"),
-        "{err}"
-    );
-
-    let unknown = std::str::from_utf8(legacy_match)
-        .unwrap()
-        .replace("sniper.old_elite", "deleted_officer_xyz");
-    let err =
-        migrate::migrate_match_turn_with_report(&mode, unknown.as_bytes(), Some(2)).unwrap_err();
-    assert!(err.contains("round 2"), "{err}");
 }
 
 #[test]

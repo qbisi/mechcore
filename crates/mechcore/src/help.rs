@@ -36,7 +36,6 @@ DOCUMENTS & SIMULATION:
   verify     Validate layout, fight, match, or mcfr documents against rules/sim
   convert    Project or simulate a document into another kind
   format     Rewrite a layout, fight, or match document into canonical YAML
-  migrate    Statically migrate a historical layout or match to the active pack
 
 RECORDING ANALYSIS (no pack required for self-contained .mcfr):
   diff       Compare two layout, fight, or mcfr files (field-level for mcfr)
@@ -225,19 +224,6 @@ OPTIONS:
   --write            Overwrite <document.yaml> in place instead of writing stdout
   --expanded         Write expanded YAML (current-build documents only)"
         ),
-        ["migrate"] => format!(
-            "\
-{program} migrate — Statically migrate a historical layout or match document
-
-USAGE:
-  {program} migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report <path>]
-
-OPTIONS:
-  --round <n>        Extract one playable round from a match (default: last non-terminal)
-  --write            Atomically overwrite <document.yaml> in place
-  --expanded         Write expanded YAML output
-  --report <path>    Write structured JSON migration report to <path>"
-        ),
         ["diff"] => format!(
             "\
 {program} diff — Compare two files of the same kind (layout, fight, or mcfr)
@@ -373,7 +359,6 @@ mod tests {
             &["verify"],
             &["convert"],
             &["format"],
-            &["migrate"],
             &["diff"],
             &["query"],
             &["rpc"],

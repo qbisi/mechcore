@@ -74,7 +74,7 @@ fn field() -> Simulation {
                   "effect":{"category":"terrain","kind":"fog","count":1,"start_time":1,"move_speed":100,
                     "move_time":1,"buff":{"slug":"slow","duration":1,"move_speed_rate":-0.2}}}
               }
-            }"#,None).unwrap();
+            }"#).unwrap();
             SimulationCatalog::from_pack(&pack).unwrap()
         });
     let input = mechcore_document::parse_layout_yaml_with(

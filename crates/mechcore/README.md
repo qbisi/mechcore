@@ -11,8 +11,8 @@ This binary crate owns
   crash-safe multi-directory transactions, and ephemeral `--pack` / `--mode` /
   `--override-input` closure resolution with child-process propagation,
 - document inspection, formatting (including SQLite assertions), structural
-  diffing, verification, and static cross-version migration (`format`, `diff`,
-  `verify`, `migrate`),
+  diffing and verification (`format`, `diff`,
+  `verify`),
 - document conversion and combat simulation (`convert`),
 - archive writing, comparison and reading through `mechcore-mcfr` with
   `MechEngine::project_fight` for settlement (`recording`),
@@ -40,8 +40,8 @@ contracts.
 
 ## Boundaries
 
-- **Facade-driven execution**: combat simulation, match policy, match
-  migration, coverage, and pack validation route through
+- **Facade-driven execution**: combat simulation, match policy,
+  coverage, and pack validation route through
   `mechcore-engine`, while pure format/diff helpers and archive operations use
   `mechcore-document` and `mechcore-mcfr` directly without duplicating kernel
   logic in CLI handlers.

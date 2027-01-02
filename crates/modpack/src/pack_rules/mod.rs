@@ -1,5 +1,5 @@
 //! Clean-room `ModPack` v2 rules schema, decimal-to-Q32 quantization,
-//! compatibility ID/alias maps, and deterministic ID synthesis.
+//! compatibility ID maps, and deterministic ID synthesis.
 //!
 //! Implements the runtime rules schema specified in `docs/spec/modpack/pack.md`,
 //! `docs/spec/modpack/unit.md`, and `docs/spec/modpack/skills.md`.
