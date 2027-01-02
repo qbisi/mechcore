@@ -165,6 +165,33 @@ fn read_only_hooks_cannot_draw_or_discard_state() {
 }
 
 #[test]
+fn recovered_formations_keep_only_identity_and_investment() {
+    let mode = compile(MODE).unwrap();
+    let mut doc = snapshot();
+    let tombstone =
+        json!({"index":0,"name":"u","value":10,"level":2,"source":"joined","recovered":true});
+    doc["blue"]["next_index"] = json!({"unit":1,"contraption":0});
+    doc["blue"]["units"] = json!([tombstone]);
+    let snapshot = mode.decode_state(doc.clone(), None).unwrap();
+    assert_eq!(snapshot.board()["blue"]["units"][0], tombstone);
+    for (field, value) in [
+        ("position", json!({"x":0,"y":1})),
+        ("exp", json!("1/2")),
+        ("rotated", json!(false)),
+        ("equipments", json!([])),
+        ("travelling", json!(false)),
+        ("recordPosition", Json::Null),
+        ("recordRotated", json!(false)),
+        ("extra", json!(1)),
+        ("recovered", json!("true")),
+    ] {
+        let mut invalid = doc.clone();
+        invalid["blue"]["units"][0][field] = value;
+        assert!(mode.decode_state(invalid, None).is_err(), "{field}");
+    }
+}
+
+#[test]
 fn malformed_envelopes_fail_before_publication() {
     let mode = compile(MODE).unwrap();
     for (key, value) in [
