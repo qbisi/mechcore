@@ -13,7 +13,7 @@ binds the requested mode (or default `standard` when present) so standalone
 
 For a scoped catalog, `perk_battle::PerkBattle` compiles static combat
 tables once. `simulate` accepts a standalone scoped Layout without loading
-a mode. `advance` projects a completed `ModeSnapshot` when the mode requests
+a mode. Each top-level slot defaults to its own team. `advance` projects a completed `ModeSnapshot` when the mode requests
 combat and settles it from a single simulation. The report includes trajectory
 ticks and hash plus compact and expanded outcomes in deployment ordinal order.
 Run `cargo run --release -p mechcore-engine --example perk_battle -- <pack> <request>`

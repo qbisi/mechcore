@@ -54,7 +54,9 @@ impl ModeCatalog {
         if let Some(result) = data.remove("result") {
             ensure!(
                 result["round"] == round
-                    && matches!(result["winner"].as_str(), Some("blue" | "red" | "draw")),
+                    && result["winner"].as_array().is_some_and(|w| w.len() <= 1
+                        && w.iter()
+                            .all(|v| v.as_str().is_some_and(|slot| SIDES.contains(&slot)))),
                 "invalid terminal result"
             );
             return Ok(RoundTransition::Finished(result));
@@ -115,14 +117,14 @@ impl ModeCatalog {
             |module| {
                 let heap = module.frozen_heap();
                 let mut fields = vec![
-                    ("side", heap.alloc(side).to_value()),
+                    ("slot", heap.alloc(side).to_value()),
                     ("board", heap.alloc(&board).to_value()),
                     ("player", heap.alloc(&previous.state[side]).to_value()),
                     ("shared", heap.alloc(&previous.state["shared"]).to_value()),
                     ("rules", heap.alloc(rules).to_value()),
                     ("catalog", heap.alloc(catalog).to_value()),
                 ];
-                for key in ["round", "map_id", "seed"] {
+                for key in ["round", "map", "seed"] {
                     fields.push((key, heap.alloc(&board[key]).to_value()));
                 }
                 for (name, value) in PRIMITIVES.iter() {

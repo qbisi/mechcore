@@ -11,12 +11,12 @@ def initialize(m):
     m.action("pay",fields={"cost":t.integer(min=0)},apply=pay)
 
 def place(ctx,args):
-    if len(ctx.board) != 6 or ctx.side not in ctx.board:
+    if len(ctx.board) != 6 or ctx.slot not in ctx.board:
         fail("opponent visible")
     return {"player":args}
 
 def pay(ctx,args):
-    amount = ctx.board[ctx.side]["supply"] - args["cost"]
+    amount = ctx.board[ctx.slot]["supply"] - args["cost"]
     i,words = ctx.draw(ctx.player["words"],4)
     if amount < 0:
         fail("insufficient supply")
@@ -26,7 +26,7 @@ def merge_shared(base,left,right):
     return {"cost":left["cost"]+right["cost"]}
 
 def finish_actions(ctx):
-    if ctx.board[ctx.side]["supply"] == 10:
+    if ctx.board[ctx.slot]["supply"] == 10:
         fail("no purchase")
 
 def decode_state(ctx,data):
@@ -42,7 +42,7 @@ def encode_state(ctx,data):
 
 fn doc() -> Json {
     let side = json!({"supply":10,"mode_state":{"words":[1,2,3,4]}});
-    json!({"kind":"state","mode":"sandbox","seed":1,"map_id":1,"round":2,"blue":side,"red":side})
+    json!({"kind":"state","mode":"sandbox","seed":1,"map":"field","round":2,"blue":side,"red":side})
 }
 
 #[test]
@@ -164,7 +164,7 @@ def movement_region(ctx,position):
     return "east" if position["x"]>=0 else "west"
 def jump(ctx,args):
     x=args["to"]["x"]
-    old=ctx.board[ctx.side]["units"][0]
+    old=ctx.board[ctx.slot]["units"][0]
     if x==99 or abs(x-old["position"]["x"])>10:
         fail("illegal jump")
     return {"board":{"units":[dict(old,position=args["to"])]}}
@@ -205,7 +205,7 @@ def validate_state(ctx,state):
     assert!(run(script, &[99, 4]).is_err());
     let paid = script.replace(
         r#"return {"board":{"units""#,
-        r#"return {"board":{"supply":ctx.board[ctx.side]["supply"]-1,"units""#,
+        r#"return {"board":{"supply":ctx.board[ctx.slot]["supply"]-1,"units""#,
     );
     assert_eq!(run(&paid, &[2, 4]).unwrap(), json!([2, 4]));
 }
@@ -238,7 +238,7 @@ fn area_geometry_rejects_invalid_points_before_placement() {
 #[test]
 fn settlement_is_exclusive_and_never_reopens_terminal_results() {
     let src = MODE.replace(
-        r#"    if ctx.board[ctx.side]["supply"] == 10:"#,
+        r#"    if ctx.board[ctx.slot]["supply"] == 10:"#,
         "    if False:",
     );
     let src = format!(
@@ -257,7 +257,7 @@ def open_round(ctx,state):
     let mode = compile(&src).unwrap();
     let start = mode.decode_state(doc(), None).unwrap();
     assert_eq!(mode.battle_map(&start).unwrap().as_deref(), Some("field"));
-    let result = json!({"winner":"draw","round":2});
+    let result = json!({"winner":[],"round":2});
     let end = mode
         .settle_round(&start, &json!({"result":result}))
         .unwrap();
@@ -276,9 +276,13 @@ def open_round(ctx,state):
     assert_ne!(start.board()["blue"]["supply"], 7);
     for bad in [
         json!({"result":result,"state":{}}),
+        json!({"result":{"round":2,"winner":"red"}}),
+        json!({"result":{"round":2,"winner":["red","blue"]}}),
+        json!({"result":{"round":2,"winner":["red","red"]}}),
+        json!({"result":{"round":2,"winner":["green"]}}),
         json!({"state":start.mode_state(),"board":{"blue":{}}}),
         json!({"state":start.mode_state(),"board":{"blue":{"mode_state":{}},"red":{}}}),
-        json!({"result":{"round":1,"winner":"red"}}),
+        json!({"result":{"round":1,"winner":["red"]}}),
         json!({"state":{}}),
     ] {
         assert!(mode.settle_round(&start, &bad).is_err());
@@ -308,14 +312,14 @@ fn stop_skips_only_unrequested_empty_submissions_on_replay() {
     let source = MODE.replace(
         "def finish_actions(ctx):",
         r#"def finish_actions(ctx):
-    if ctx.board[ctx.side]["supply"] == 9:
+    if ctx.board[ctx.slot]["supply"] == 9:
         return {"stop":True}"#,
     ) + r#"
 def battle_map(ctx,state):
     return None
 
 def settle_round(ctx,state):
-    return {"result":{"round":ctx.round,"winner":"red"}}
+    return {"result":{"round":ctx.round,"winner":["red"]}}
 "#;
     let mode = compile(&source).unwrap();
     let start = mode.decode_state(doc(), None).unwrap();
