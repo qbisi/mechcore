@@ -11,6 +11,13 @@ economy, scenarios, opening setup and reinforcement tables.
   `initialize(mode)` (`mode.{economy,opening,reinforcements,catalog}`) in an
   isolated evaluator on a private draft. A failed initialization never
   publishes partial state.
+- `ModeCatalog` compiles an expanded `PerkCatalog` and its bindings with the
+  pack-local Starlark entry point. `initialize(mode)` reads frozen `mode.rules`
+  and publishes named snapshots through `mode.register(name, data)`. Policy
+  belongs to scripts. `query(catalog, request)` is read-only. Run
+  `cargo run -p mechcore-mode --example mode_catalog -- <pack> <mode> [JSON]`
+  to inspect all registrations or run a query against a catalog-enabled mode.
+  This interface does not simulate a match or advance random streams.
 - `private_state` owns the standard reinforcement wire format shared by match
   openings and standalone checkpoints. Only snapshots carry player choices.
 - `codec`, `normalize` and `migrate` apply mode-dependent document semantics.

@@ -18,6 +18,8 @@ pub enum NativeSpace {
 #[derive(Debug, PartialEq, Eq)]
 pub struct CatalogBindings {
     pub aliases: AliasesCatalog,
+    /// Optional native group pins. Mode scripts determine actual membership.
+    pub variant_groups: BTreeMap<String, i32>,
     ids: BTreeMap<(NativeSpace, i32), Identity>,
     ordinals: BTreeMap<String, BTreeMap<String, u32>>,
 }
@@ -26,6 +28,7 @@ pub struct CatalogBindings {
 pub enum Identity {
     Perk { scope: String, name: String },
     Equipment(String),
+    Tactic(String),
 }
 
 impl CatalogBindings {
@@ -37,6 +40,13 @@ impl CatalogBindings {
     #[must_use]
     pub fn native(&self, space: NativeSpace, id: i32) -> Option<&Identity> {
         self.ids.get(&(space, id))
+    }
+
+    /// Pinned external identities in numeric order, without flattening scopes.
+    pub fn pins(&self, space: NativeSpace) -> impl Iterator<Item = (i32, &Identity)> {
+        self.ids
+            .range((space, i32::MIN)..=(space, i32::MAX))
+            .map(|((_, id), item)| (*id, item))
     }
 
     fn insert(&mut self, space: NativeSpace, id: i32, item: Identity) -> Result<(), String> {
@@ -59,6 +69,7 @@ impl PerkCatalog {
         self.check_aliases(&aliases)?;
         let mut result = CatalogBindings {
             aliases,
+            variant_groups: BTreeMap::new(),
             ids: BTreeMap::new(),
             ordinals: BTreeMap::new(),
         };
@@ -82,6 +93,7 @@ impl PerkCatalog {
             }
             result.insert(NativeSpace::Card, id, Identity::Equipment(name.clone()))?;
         }
+        self.bind_card_groups(n, &mut result)?;
         let mut primary = BTreeSet::new();
         for (space, table, officer) in [
             (NativeSpace::Card, &n.perks, false),
@@ -151,6 +163,23 @@ impl PerkCatalog {
             }
         }
         Ok(result)
+    }
+
+    fn bind_card_groups(&self, n: &NativeIds, result: &mut CatalogBindings) -> Result<(), String> {
+        let mut used = BTreeSet::new();
+        for (scope, &id) in &n.opening_groups.variant_groups {
+            if id <= 0 || !used.insert(id) || self.expanded()["units"].get(scope).is_none() {
+                return Err(format!("invalid variant group {scope} with id {id}"));
+            }
+            result.variant_groups.insert(scope.clone(), id);
+        }
+        for (name, &id) in &n.tactics {
+            if self.expanded()["tactics"].get(name).is_none() {
+                return Err(format!("unknown tactic {name} in compat"));
+            }
+            result.insert(NativeSpace::Card, id, Identity::Tactic(name.clone()))?;
+        }
+        Ok(())
     }
 
     fn check_aliases(&self, aliases: &AliasesCatalog) -> Result<(), String> {

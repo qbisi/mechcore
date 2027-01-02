@@ -20,6 +20,7 @@ use crate::config::{
     StarterSpec, UnitCardSpec, UnitCostSpec, UnitPoolSpec,
 };
 
+pub(crate) mod catalog;
 #[cfg(test)]
 mod tests;
 

@@ -205,3 +205,34 @@ fn gate_production_pin_requires_a_producing_weapon() {
             .contains("production weapon")
     );
 }
+
+#[test]
+fn card_order_and_variant_group_pins_are_independent() {
+    use super::{Identity, NativeSpace};
+    use crate::pack_rules::{AliasesCatalog, NativeIds};
+    let c = PerkCatalog::compile(
+        json!({"units":{"a":{},"b":{}},"tactics":{"shot":{}},"equipments":{"shot":{}}}),
+    )
+    .unwrap();
+    let mut pins = NativeIds::default();
+    pins.equipments.insert("shot".into(), 42);
+    pins.tactics.insert("shot".into(), 5);
+    pins.opening_groups.variant_groups.insert("a".into(), 7);
+    let ids = c.bind(Some(&pins), AliasesCatalog::default()).unwrap();
+    assert_eq!(
+        ids.pins(NativeSpace::Card)
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>(),
+        vec![5, 42]
+    );
+    assert_eq!(
+        ids.native(NativeSpace::Card, 5),
+        Some(&Identity::Tactic("shot".into()))
+    );
+    assert_eq!(ids.variant_groups["a"], 7);
+    pins.opening_groups.variant_groups.insert("b".into(), 7);
+    assert!(c.bind(Some(&pins), AliasesCatalog::default()).is_err());
+    pins.opening_groups.variant_groups.clear();
+    pins.tactics.insert("shot".into(), 42);
+    assert!(c.bind(Some(&pins), AliasesCatalog::default()).is_err());
+}
