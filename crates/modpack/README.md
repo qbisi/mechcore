@@ -35,7 +35,9 @@ This crate owns
   `types`),
 - scoped Perk and independent equipment compilation (`perks::PerkCatalog`).
   `load_closure` reads dependency-first source packs, `compile` accepts an
-  assembled source tree, and `reload` accepts the expanded tree. The catalog
+  assembled source tree, and `reload` accepts the expanded tree.
+  `load_bound` also returns independent numeric pins and historical aliases.
+  `bind` checks those tables against an in-memory or reloaded catalog. The catalog
   fingerprint covers that tree, excluding external compatibility and asset
   tables. Use `cargo run -p mechcore-modpack --example perk_catalog -- <path>`
   to check the JSON round trip and export expanded rules. This validates
