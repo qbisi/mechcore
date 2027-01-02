@@ -554,26 +554,11 @@ fn variant_groups_preserve_pinned_holes_and_synthesize_deterministically() {
 }
 
 #[test]
-fn ordinary_cards_reject_legacy_mode_fields_and_flat_collisions() {
+fn ordinary_cards_reject_legacy_mode_fields_and_negative_prices() {
     let rules = sandbox_builder().rules;
     let mut mode_val = serde_json::to_value(&rules.modes["standard"]).unwrap();
     mode_val["reinforcements"] = serde_json::json!({});
     assert!(serde_json::from_value::<super::ModeRulesSpec>(mode_val).is_err());
-
-    let mut flat_collide = rules.clone();
-    flat_collide.perks.insert(
-        "range_optic".to_owned(),
-        PerkSpec {
-            supply: Some(50),
-            ..PerkSpec::default()
-        },
-    );
-    assert!(
-        flat_collide
-            .validate()
-            .unwrap_err()
-            .contains("duplicate ordinary card identity")
-    );
 
     let mut neg_eq = rules;
     neg_eq.equipments.get_mut("range_optic").unwrap().card =
@@ -584,4 +569,39 @@ fn ordinary_cards_reject_legacy_mode_fields_and_flat_collisions() {
             .unwrap_err()
             .contains("card.supply must be >= 0")
     );
+}
+
+#[test]
+fn combat_names_keep_perks_and_equipment_separate_for_any_price() {
+    for supply in [None, Some(0), Some(50)] {
+        let mut rules = sandbox_builder().rules;
+        let name = "range_optic";
+        rules.perks.insert(
+            name.into(),
+            PerkSpec {
+                supply,
+                core_hp_delta: supply.is_none().then_some(0),
+                ..PerkSpec::default()
+            },
+        );
+        let compiled = CompiledRules::from_rules(std::sync::Arc::new(rules), None).unwrap();
+        let perk = compiled.ids.perks[name];
+        let equipment = compiled.ids.equipments[name];
+        assert_ne!(perk, equipment);
+        assert_eq!(compiled.names.officers.id(name), Some(perk));
+        assert_eq!(compiled.names.equipment.id(name), Some(equipment));
+        assert_eq!(compiled.names.perks.name(perk), Some(name));
+        assert_eq!(compiled.names.equipment.name(equipment), Some(name));
+        assert_eq!(compiled.names.perks.name(equipment), None);
+        assert_eq!(compiled.names.equipment.name(perk), None);
+
+        let mut pins = NativeIds::default();
+        pins.perks.insert(name.into(), 500);
+        pins.equipments.insert(name.into(), 500);
+        assert!(
+            ResolvedIds::resolve(&compiled.rules, Some(&pins))
+                .unwrap_err()
+                .contains("duplicate id 500")
+        );
+    }
 }

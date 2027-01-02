@@ -496,6 +496,17 @@ fn builder_fail_closed_matrix_and_r3_repeatable_separation() {
 }
 
 #[test]
+fn flat_card_codec_rejects_ambiguous_names_even_for_unpriced_perks() {
+    let pack = mechcore_modpack::testing::sandbox_builder()
+        .with_perk_json("range_optic", r#"{"core_hp_delta":0}"#)
+        .build();
+    let err = OrdinaryCatalogBuilder::from_rules(&pack.compiled_rules())
+        .err()
+        .unwrap();
+    assert!(err.contains("range_optic names two reinforcement cards"));
+}
+
+#[test]
 fn reinforcements_cards_rejects_non_ordinary_perks_and_policies() {
     let mut supply_less = BaselinePack::new();
     supply_less
