@@ -1,56 +1,18 @@
-# 对局文档规范（Match）
+# 对局文档
 
 ## 范围
 
-对局文档（`kind: match`）以 `---` 分隔的多段 YAML 流记录一场标准 1v1 对局：流首由对局头文件声明整场共享的规则设置与双方元信息，其后写入第 0 回合开局与选队决策，再按回合交替记录每回合开局状态与双方净决策，并可在末段附带终局结果声明胜负与核心血量。
+对局使用 YAML 多段流组合模式配置、[状态](state.md)、[决策](action.md)和可选终局结果。单场模拟输入与战果见[布局](layout.md)和[战斗](fight.md)。具体开局、发放、经济与胜负逻辑由[模式](../mode/mode.md)定义。
 
 ```yaml
 kind: match
-build: <compat_build>
-source: game
-reinforce: true
-max_round: 40
-map_id: 1001
-seed: 2038621361
-blue: {name: blue, tech_loadout: full}
-red: {name: red, tech_loadout: full}
----
-kind: state
-round: 0
-blue:
-  reactor_core: 4500
-  seed: 134917337
-  offers: [...]
-  constructions: [...]
-red:
-  reactor_core: 4500
-  seed: 134917338
-  offers: [...]
-  constructions: [...]
----
-kind: action
-round: 0
-blue:
-- {type: choose_advance_team, index: 1, name: vortex-fire_badger, specialist: giant_specialist}
-red:
-- {type: choose_advance_team, index: 0, name: crawler-tarantula, specialist: supply_specialist}
----
-kind: state
-round: 1
-blue: {...}
-red: {...}
+mode: standard
+source: simulator
+map_id: 1021
+seed: 12345
+blue: {name: blue}
+red: {name: red}
 ```
-
-流中的每份独立 YAML 文档称作一个**段（segment）**，首行均由 `kind` 标明段类型。本文档定义 `kind: match` 头文件、`kind: result` 终局段、流语法、基于种子的发牌核验与跨回合不变式；单段载荷与投影分工如下：
-
-- [pack.md](../modpack/pack.md)：定义运行时加载的规则包（`ModPack`）、规则目录树（`rules/`）与兼容构建匹配；
-- [state.md](state.md)：定义 `kind: state` 段内状态与独立状态的完整结构；
-- [action.md](action.md)：定义 `kind: action` 双方决策序列的 14 种动作与单步转移语义；
-- [layout.md](layout.md)：定义状态朝战斗模拟输入投影而成的纯战斗布局（`layout` 永不出现在对局流中）。
-
-每个回合具备自足的切片可读性：任意工具若只需处理第 $R$ 回合，只需读取对局头文件、该回合的 `state(R)` 与 `action(R)`，无需重放或反序列化中间相隔回合的历史数据（见 [state.md](state.md#独立状态的-mdp-完备性)）。同时，相邻两回合之间的战斗演化仅通过两段 `state` 之间的差异体现。
-
----
 
 ## 多段流语法与终局结果
 
@@ -71,33 +33,16 @@ match, state(N), action(N), state(N+1), action(N+1), ... [, result]
   首个状态 `state(N)` 作为既定检查点读入，不重塑也不声称验证缺失的开局决策与历史回合，故截断对局不包含 `state(0)` 与 `action(0)`。
 
 - **回合号与追加能力**：`state` 的 `round` 从起始回合起每次严格加 `1`，紧随其后的 `action` 与前一段 `state` 同属同一回合。YAML 流允许在**任意合法段之后终止**——进行中的对局只需不断追加下一段而无需重写全文；若流停止于某回合的 `action` 段，表示该回合战斗尚未写入结果（并不蕴含该场战斗是否已经打完）。
-- **流结束约束**：除主动终止外，以下两类情况确立对局已达终点，其后仅允许可选的 `result` 段，不允许出现任何新 `state` 或 `action`：
-  1. 某回合 `action` 段中有一方执行 `concede`（该回合不进行战斗，流不再产生下一回合状态）；
-  2. 某回合 `state` 段中任一方 `reactor_core <= 0`（上一场战斗已摧毁该核心，该段不开新决策）。
-- 凡出现段次乱序、`round` 跳跃/重复、在终局信号后继续写入状态或决策、或在开局状态段携带 `release` 等违规情况，读取器一律拒绝。
+
+模式报告终局后禁止新决策，允许保留描述该次结算的终态和结果。段乱序、重复或开局携带部署期专属数据均拒绝。
 
 ### 2. 终局判定与 `result` 段
 
-```yaml
----
-kind: result
-round: 6
-winner: blue
-blue: {reactor_core: 1995}
-red: {reactor_core: -240}
-```
-
-- `result` 为可选收尾段，整场至多出现一次且必居流末；其 `round` 指明最后一次发生战斗的回合、或发生 `concede` 的回合，须紧接该回合的 `action` 段之后，或紧接由该回合打出的终局 `state(round + 1)` 之后（不能跳过决策直接接在普通非终局 `state` 后）。截断对局同样可以携带 `result`。
-- `winner` 取值为 `blue`、`red` 或 `draw`；双方均须写出带符号的最终核心血量 `reactor_core`（允许负值）：
-  - **常规战斗终局**：若未发生认输且 `round < max_round`，至少一方 `reactor_core <= 0`（唯一存活方胜；双方同时归零或为负则判 `draw`）。若打满至 `round == max_round` 且双方核心血量均为正，一律判 `draw`。
-  - **认输终局**：发生 `concede` 时另一方获胜且本回合不发生战斗，双方终局核心维持该回合开局时的 `reactor_core`；若流同时附带了终局 `state`，`result` 中的核心数值必须与之一致。
-- **缺失含义与验证**：缺席 `result` 仅表示终局比分尚未记入文档（不代表对局一定还在进行），仅有胜者而无双方终局核心不得写 `result`。在未产生下一回合状态的末局上，`mechcore verify` 直接将末回合战斗模拟结算后的核心扣血（开局部署核心减去战斗 `core_damage`）与 `result` 核心对比校验，无需伪造下一回合 `state`；认输终局则直接核对未变动的开局核心。无论来源是锦标赛赛果拉取还是本地对局结算，`result` 结构完全一致，产出后端由头文件 `source` 区分。
-
----
+`result` 可选且至多出现一次，必须位于流末，紧接最后一次决策或其产生的终态。`round` 指结束对局的决策回合，`winner` 为 `blue`、`red` 或 `draw`。模式定义附加结果字段并验证其完整性。缺少该段只表示没有记录最终结果。校验器直接对照模式返回的结果，不为末回合虚构下一回合开局。
 
 ## 对局头文件（`kind: match`）
 
-头文件描述跨全对局不随单回合决策改变的信息，由**规则不变量**与**纯溯源/展示元信息**两类字段构成（对比见 [state.md](state.md#独立状态的-mdp-完备性)）：
+头文件描述跨全对局不随单回合决策改变的信息，由**规则不变量**与**纯溯源/展示元信息**两类字段构成（对比见 [state.md](state.md)）：
 
 ### 1. 字段总览
 
@@ -106,17 +51,14 @@ red: {reactor_core: -240}
 | 根级 | `kind` | 格式定位 | 恒为 `match` |
 | 根级 | `build` | 规则不变量 | 文档所依据的规则包兼容构建版本（对齐当前加载 [`ModPack`](../modpack/pack.md#内容指纹与版本匹配) 的 `compat_build`） |
 | 根级 | `source` | 溯源元信息 | 产生对局战斗结果的后端：`game` 或 `simulator` |
-| 根级 | `reinforce` | 规则不变量 | 是否启用增援发牌与选择，默认 `true` |
-| 根级 | `max_round` | 规则不变量 | 最大回合数上限（正整数），默认取 `map_id` 对应场景在当前 `ModPack` `modes/<mode>/*.star` 中的预设（例如地图 `1012` 为 `13`，其余为 `40`） |
+| 根级 | `mode` | 规则不变量 | 绑定的模式入口名，须与外部显式选择一致 |
+| 根级及阵营级 | `mode_state` | 模式静态配置 | 脚本按位置校验，回合段通过只读头显式继承 |
 | 根级 | `map_id` | 规则不变量 | 地图标识，来源同 `BattleInfo.MapID` |
 | 根级 | `seed` | 规则不变量 | 共享随机种子，来源同 `BattleInfo.SystemSeed` |
 | 阵营级 | `blue`/`red.name` | 溯源元信息 | 玩家或 Bot 展示名（来自 `PlayerRecord.name`，省略默认 `blue`/`red`，规范输出恒写出） |
 | 阵营级 | `blue`/`red.elo_score` | 溯源元信息 | 可选整数，来自原始服务端开局快照 `PlayerBaseInfo.eloScore` |
-| 阵营级 | `blue`/`red.tech_loadout` | 规则不变量 | 该阵营可研单位科技白名单 |
 
-> 其中 `build`、`reinforce`、`max_round`、`map_id`、`seed` 以及双方 `tech_loadout` 正好构成 [state.md](state.md) 中**独立状态**所需的完整公共头；开局初始核心与玩家个体 `seed` 属于第 0 回合初始态本身，统一记录于 `state(0)`，不在头文件存放。
-
-`blue` 与 `red` 严格由原生记录中的位置决定：`blue` 固定为 `playerRecords[0]`，`red` 固定为 `playerRecords[1]`（原生 `PlayerRecord.data.team` 对双方可能相同，`Seat` 仅标记录制客户端席位，均不决定阵营归属）。玩家展示名无唯一性要求、不参与任何游戏规则，且文档不记录玩家账号 ID。`elo_score` 仅标识历史 1v1 段位水平（不等于 `rankPoint`），省略表示未知、`0` 仍保有明确含义，在读入、格式化与视图投影中无损透传，不参与任何合法性校验或战斗结算。
+展示信息不参与规则判定。提取独立状态时携带规则上下文和解析后的模式配置。禁止自动合并头部和段内同名嵌套映射。
 
 ### 2. `source` 溯源与 `build` 版本兼容
 
@@ -125,111 +67,30 @@ red: {reactor_core: -240}
   - 缺少 `source`、未知取值或畸形来源元数据一律拒绝。若基于异后端前缀继续模拟后续新回合，产出文档的 `source` 改写为本次执行战斗的后端，不单独逐回合认证来源。
 - **`build`（规范输出必填）**：与 [layout.md](layout.md#文档结构与根级字段) 的 `game_build` 同义，新生成与转换产出的对局均写入当前加载 `ModPack` 的 `compat_build`（见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）。若输入头文件省略 `build` 则视作当前已加载包的兼容构建版本；严格校验、投影与模拟仅接受与当前加载包一致的构建标识，其他构建或空字符串一律拒绝（历史构建的跨版本迁移与兼容播放由 [`migrate.md`](../mechcore/migrate.md) 定义）。
 
-### 3. `tech_loadout` 编码规范
-
-双方在局前选定的单位可选科技列表声明在 `blue`/`red.tech_loadout`（同一场对局双方可各自不同）。对局内任何 `upgrade_technology` 若指定了 `tech_loadout` 之外的科技，一律在校验时拒绝：
-
-```yaml
-# 紧凑形态（当阵营全为标量字段时折叠为单行 flow mapping）：
-  blue: {name: blue, elo_score: 1850, tech_loadout: full}
-
-# 展开形态（`mechcore format --expanded`）：
-  blue:
-    name: blue
-    elo_score: 1850
-    tech_loadout:
-      fortress: [anti_air_barrage, launcher_overload, solid_shot, elite_marksman]
-      marksman: [doubleshot, electromagnetic_shot, aerial_specialization, range_enhancement]
-```
-
-- **规范紧凑编码**：当本构建支持的标准 1v1 全科技均开启时写为字面量 `"full"`；任意真子集（含空集 `{}`）直接写为按单位 ID 升序、每单位内部按科技 ID 升序的嵌套 YAML 映射 `{unit: [tech, ...]}`（不再使用 Base64url 位图编码）。
-- **展开形态（`mechcore format --expanded`）**：将对局文档中两项可折叠字段同时完整展开，且与紧凑形态可无损往返互转（塔强化维持统一的 `tower_strengthen_levels`；静态实体 `footprint`、塔固定局部坐标与非随机战场技能静态规则参数由 [`rules`](../mechcore/rpc.md#rules请求) 提供）：
-  1. 双方 `tech_loadout` 全部按单位 ID 升序、每单位内部按科技 ID 升序写为嵌套 YAML 映射 `{unit: [tech, ...]}`（全科技配置同样完整展开而非写为 `"full"`）；
-  2. 当 `reinforce: true` 时，各回合（含 `round: 0` 开局与 `round >= 1` 常规回合）`state` 中的 `mode_state.reinforce.pool` 展开为当前活跃普通增援池的完整有序卡牌名列表 `[card_name, ...]`（`round: 0` 为由 `seed` 初始化的初始普通增援池，详见 [state.md](state.md#2-共享随机流与普通增援池)）。
-  由于 `match` 段内开局态不含本回合技能 `release`，`sticky_oil_bomb` 等滞留技能亦属于静态几何，因此 `match` 展开态不再展开任何 `battle_skills[].sub_effects`（详见 [state.md](state.md#4-展开态战场技能与-sub_effects-字段)）。读取器无歧义兼容紧凑与展开两种形态；[`solve.md`](../mechcore/solve.md#问题表达problem) 传递问题时统一采用完整展开形态。原生记录中不属于标准 1v1 赛制的单位（如 Death Knell `2001`、Experimental Death Knell `4001`）在导入时过滤丢弃。
-
-### 4. 标准 1v1 赛制前提
-
-除头文件显式写出的 `reinforce` 与 `max_round` 外，标准 1v1 赛制的其余原生对局常量属于本格式本身的前提，不在每场对局中重复罗列：
-
-- 对局模式为 `VS_1_1`、`GameMode: Normal`、`ScoreMode: ReduceScore`，启用先遣队与建筑；
-- 战斗时长 `FightTime = 120` 秒（含战前准备，逻辑上至多 `2360` 帧强制超时结算；MCFR 结算与尾帧快照解耦）；
-- 部署倒计时 `DeployTime`（默认 `100` 秒）属于原生对局客户端运行时配置，不属于对局头文件（原生导出使用标准 `100` 秒）。
-
-此外，头文件**不设 `game_rules` 键**，本格式要求原生 `BattleInfo.gameRules` 为空——无特殊规则才能成立其余规范的全部裁剪前提（例如未启用「战场技能研发」`999917` 时 `research_queue` 永不可达且蓝图池恒为 `[1, 2, 3, 4, 5]`；未启用 `999903` 时装备耐久恒为 `-1`）。一旦原生回放携带任意非空游戏规则，转换器与校验器直接拒绝，避免在被打破的前提下误读局面。
-
----
-
-## 第 0 回合开局与发牌核验
-
-### 1. 第 0 回合语义（`state(0)` + `action(0)`）
-
-- 在完整对局流中，第 0 回合由 [state.md](state.md#1-第-0-回合开局状态round-0) 定义的 `state(0)` 与 [action.md](action.md#choose_advance_team) 定义的 `action(0)` 构成：`state(0)` 记录双方开局 `reactor_core`、可选玩家 `seed`、各 4 组带显式 `core_modify`（须精确等于当前 `ModPack` `modes/<mode>/*.star` 中声明的 `starters` 与开局专家 `rules/entities/perks/<slug>.yaml` 修饰之和）的开局备选 `offers`，以及地图生成的对称初始 `constructions`。
-- `action(0)` 中各方只能包含唯一一条 `choose_advance_team`，其 `index`、`name` 与 `specialist` 必须匹配 `state(0)` 对应阵营的 `offers[index]`；应用该决策后，按 `core_modify` 调整第 0 回合 `reactor_core` 并交付首回合编队与专家，生成 `state(1)`（标准 1v1 在开局前不解锁其他单位、不授予战场技能、双塔强化等级均为 `0`）。
-
-### 2. 基于种子的发牌核验（`mechcore verify`）
-
-```bash
-mechcore verify <match.yaml>
-```
-
-对局中的开局发牌与每回合增援发牌均由头文件 `seed` 与 `map_id` 确定性生成，因此校验器无需原始外部回放文件即可独立验证：
-
-1. **全量结构预读**：首先用完整文档类型解析每一段的全部状态字段与动作操作数（包含发牌不直接使用的字段）；缺失必填键、类型错位、未知动作/状态字段、未知技能目标形式均拒绝。
-2. **第 0 回合开局核验**：基于 `seed` 与 `map_id` 直接推算开局（含地图建筑分组与翻转标志），逐项核对 `state(0)` 中双方 4 组 `offers` 顺序及 `constructions` 坐标，并核对 `action(0)` 所选索引与组合一致（不搜寻替代流偏移，支持半途仅单方选队场景）。
-3. **增援发牌核验**：
-   - 当 `reinforce: true` 时：完整对局从第 1 回合起沿共享随机流逐回合连续前进（第 1 回合不发牌），比对后续每回合根级 `random_state`、净池变化 `mode_state.reinforce.pool`、有序 `mode_state.reinforce.offers` 及末尾 `refund` 数额；截断对局从首个捕获状态 `state(N)` 携带的检查点开始向后校验（不计入首段 `N` 本身从头派发的偏移，其相对偏移以该检查点为基准）。除流末尾尚无动作的回合外，凡存在发牌的已完成回合均须在对应 `action` 中存在双方的合法 `choose_reinforce_item` 选择（下标与卡名/退款名一致）。
-   - 当 `reinforce: false` 时：校验全流不存在任何 `mode_state.reinforce.offers`、非空 `mode_state.reinforce.pool` 与 `choose_reinforce_item`，且共享 `random_state` 保持在开局初始断点不变（报告 0 增援回合、0 检查项）；开局选队与玩家自身随机流校验仍照常执行。
-
-> 种子发牌校验属于条件一致性检查：在给定每回合前序场面与玩家选择下，确认对局未篡改发牌流与池结果，并不等价于验证回合内部署操作合法性或战斗过程。
-
----
-
 ## 跨回合演进、不变式与端到端验证
+
+先对全流做结构检查，再按模式核对初始条件、动作、随机断点和回合结算。截断流只验证首个检查点及之后可观察的转换。每个可战斗回合的开局和部署终态均须可投影为合法布局。
 
 ### 1. 回合间演进与覆盖率分类
 
-相邻两个状态段并非紧邻帧，中间隔着当回合部署决策与一场完整战斗：
+需要战斗的回合按下图演进，模式也可以声明无战斗转换。
 
 ```text
 state(R) ──[action(R)]──▶ 部署终态 ──[project → fight]──▶ state(R+1)
 ```
 
-只有 `match` 文档能够检验“跨回合非战斗状态精确复现 + 战斗投影端到端吻合”的整场一致性。在无战斗的回合间（第 0 → 第 1 回合），所有差异直接视作确定性错误（无 `fight` 类别）；在常规回合间，`verify` 对 `state(R+1)` 展开逐叶对比并划为四类：
+只有 `match` 文档能够检验“跨回合非战斗状态精确复现 + 战斗投影端到端吻合”的整场一致性。在无战斗的回合间（如无战斗的开局转换），所有差异直接视作确定性错误（无 `fight` 类别）；在常规回合间，`verify` 对 `state(R+1)` 展开逐叶对比并划为四类：
 
 | 覆盖率类别 | 含义 |
 | --- | --- |
 | `equal` | 确定性规则预测与下一回合开局记录完全一致 |
-| `fight` | 仅能由战斗或玩家抽发决定的字段（如 `reactor_core` 战损、战后存活 `units` 及 `units[].exp`、`constructions` 战毁、`standing` 中的护盾摧毁、部分依赖玩家随机流的交付），按当前规则仅做范围或非战斗基线验证 |
+| `fight` | 仅能由战斗或玩家抽发决定的字段（如战后存活 `units` 及 `units[].exp`、`constructions` 战毁、`standing` 中的护盾摧毁、部分依赖玩家随机流的交付），按当前规则仅做范围或非战斗基线验证 |
 | `unequal` | 确定性字段预测与记录不一致（一旦出现即导致校验失败） |
 | `unimplemented` | 尚无规则覆盖的叶子字段（即使数值恰好相同也显式标出并视为未过验） |
 
 此外，`verify` 会将每一回合的开局态及部署终态各自投影为 `layout` 并经由布局编译器检验合法性（每常规回合共 2 份 `layout`），并同步执行战斗对比与终局结果一致性校验。
 
-### 2. 跨回合不变式与补给守恒
-
-单段自身合规外，任何良构 `match` 在跨越每一条回合接缝时均须满足以下单调性与守恒不变式：
-
-| 跨回合不变式 |
-| --- |
-| `next_index.unit` 单调不减 |
-| `next_index.contraption` 单调不减 |
-| 已研发科技 `techs` 持续保留，且恒不越过头文件 `tech_loadout` 与单单位上限（4 项；War Factory / Abyss / Mountain 为 6 项） |
-| 战场技能面板 `battle_skills` 仅在尾部追加扩展，永不重排或缩短 |
-| `unlocked_units` 持续保留 |
-| `tower_strengthen_levels` 各塔等级单调不减 |
-| `blueprints` 持续保留，或被同链更高阶替换（产物军官随同替换） |
-| 其余 `perks` 与 `variants` 持续保留（可叠加 Perk 多重集不丢失，同单位改型去重保留） |
-| `constructions` 只减不增或保留，第 1 回合初值承自 `state(0)`（技能新建除外） |
-| 除第 0 → 第 1 回合开局按 `core_modify` 增减外，`reactor_core` 只减不增 |
-
-同时，`supply` 在任意两回合间严格服从**补给守恒恒等式**（标准 1v1 无战斗击杀赏金，故 `supply` 全程属确定性非 `fight` 字段）：
-
-$$\text{supply}(R + 1) = \text{supply}(R) - \text{spent}(R) + \text{income}(R + 1)$$
-
-其中 $\text{spent}(R)$ 为该回合所有 `action` 按 [action.md](action.md) 产生的净收支之和（第 0 回合起步为 `0`，开局无消费），$\text{income}(R + 1)$ 为通用回合基础收入加上第 $R+1$ 回合开启时的军官与存活穿戴装备收益、并扣除第 $R$ 回合 `rapid_resupply` 产生的跨回合欠款。
-
----
+跨回合验证索引单调且不复用、绑定关系合法、模式状态完整、终止和结果一致。模式负责核对资源守恒、替换和随机抽取。对战场滞留物按阵营、名称及完整负载逐件比较，保留重复数量。候选来源只包括原滞留物及最终有效释放，逐项和战果对应，不要求来源槽位相同。
 
 ## 规范形式
 
@@ -238,20 +99,17 @@ $$\text{supply}(R + 1) = \text{supply}(R) - \text{spent}(R) + \text{income}(R + 
 | 对象 / 集合 | 规范顺序 |
 | --- | --- |
 | 文档流段序 | `match` →（完整局）`state(0)` → `action(0)` → `state(R)` → `action(R)` 升序递增 → 可选 `result` |
-| 头文件根级键序 | `kind` → `build` → `source` → `reinforce` → `max_round` → `map_id` → `seed` → `blue` → `red` |
-| 其余段前两个键 | 固定先写 `kind`，再写 `round`（方便流扫描快速定位） |
-| `offers` | 保持发牌原始顺序（`choose_advance_team.index` 直接对其 0-based 寻址） |
-| `constructions` | 按 `index` 升序 |
-| `tech_loadout` | 紧凑形态在全科技时写 `"full"`，非全科技写按单位 ID 与科技 ID 升序排列的 `{unit: [tech, ...]}` 映射；`--expanded` 恒写为 `{unit: [tech, ...]}` 映射（含全科技） |
-| `mode_state.reinforce.pool`（各回合 `state`） | 紧凑形态为 `round >= 1` 的 `{removed, added}` 净差值映射（`round: 0` 省略）；`--expanded` 在 `reinforce: true` 时于 `round: 0` 与常规回合均展开为完整卡牌 ID 升序列表 |
+| 头文件根级键序 | `kind` → `mode` → `build` → `source` → `map_id` → `seed` → `mode_state` → `blue` → `red` |
+| 其余段前两个键 | `kind`、`round` |
+| 模式配置 | 由模式给出确定顺序，保留所有有序列表 |
 
 ### 2. 统一 YAML 拼写规则（三条）
 
-本格式族（`match`、`state`、`action`、`layout`）全系共用完全相同的三条排版规则，规则仅依据值的数据形状而非字段名，保证任意一份规范文档拥有**唯一确定字节序列**（反序列化时对块式或行内风格均等价兼容）：
+本格式族（`match`、`state`、`action`、`layout`）全系共用完全相同的三条排版规则，规则在没有专用拼写约定时依据值的数据形状，保证任意一份规范文档拥有**唯一确定字节序列**（反序列化时对块式或行内风格均等价兼容）：
 
 1. **序列元素单行化**：任意序列中的元素以单行 flow 样式（`{...}` 或 `[...]`）写出；
-2. **全标量容器行内化**：当一个映射或序列的直接子成员全为标量（字符串、数字、布尔、null）时，在所属键同一行以 flow 样式写出（如紧凑模式下的 `blue: {name: blue, tech_loadout: full}`）；
-3. **混杂容器维持块式**：凡包含非标量嵌套子元素的映射或序列，均保持标准的 block 多行缩进样式（如开启 `--expanded` 展开 `tech_loadout` 时的 `blue` 块）。
+2. **全标量容器行内化**：当一个映射或序列的直接子成员全为标量（字符串、数字、布尔、null）时，在所属键同一行以 flow 样式写出（如紧凑模式下的 `blue: {name: blue}`）；
+3. **混杂容器维持块式**：凡包含非标量嵌套子元素的映射或序列，均保持标准的 block 多行缩进样式（如展开 `mode_state` 时的 `blue` 块）。
 
 > 对数以千计的动作条目、编队条目与 ID 列表，上述规则确保每个对象独立占一行，使行级 `diff` 清晰可控且便于整场浏览。
 
@@ -259,24 +117,7 @@ $$\text{supply}(R + 1) = \text{supply}(R) - \text{spent}(R) + \text{income}(R + 
 
 ## 排除字段
 
-| 排除字段 / 概念 | 排除原因 |
-| --- | --- |
-| 完整单场战后结算表 | 各回合变动已由下一回合 `state` 体现；`result` 仅记最终胜负与核心血量（终局经验、残余建筑与装置无需结转） |
-| 对局服务端主键 | 仅标识外部记录主键，无任何规则读取 |
-| 录制客户端席位号 | 仅记录采集回放的客户端席位，非对局客观属性 |
-| 玩家账号身份字段 | 账号 ID 与广告/渠道标识，无任何机制读取 |
-| 皮肤外观数据 | 仅影响视觉表现，不影响任何规则 |
-| 冗余阵营与领队标志 | 阵营已由 `blue`/`red` 键与列表位置唯一确定 |
-| 局内回合基础补给参数 | 所有标准对战地图共用同一套规则包基础回合收入表 |
-| 顶层空增援占位列表 | 实际牌面已记录于逐回合 `state.mode_state.reinforce.offers` 中 |
-| 动作与认输时间戳 | 执行顺序已由所处段与列表决定，无规则读取时间戳 |
-| 外部回放文件创建墙上时间 | 对局级语义事实由 `build` 与 `source` 表达 |
-| 撤回、重做与取消技能释放历史 | 文档只记录已生效的决策，格式化保留执行顺序，仅做[连续同区移动消冗](action.md#2-连续同区移动消冗) |
-| 移动动作携带的移动前位姿快照 | 仅重申移动前位姿，导出不填历史快照位姿 |
-| 编队存活回合计数 | 读取或导出均无规则消费 |
-| 标准 1v1 固定模式常量与非空自定义规则开关 | 模式常量属本格式隐含前提；非空自定义规则破坏既有前提，直接整场拒绝而不进文档 |
-
----
+不写账号、客户端席位、皮肤、服务器主键、撤销历史、动作时间戳或整份战后明细。模式私有配置只能放入对应的 `mode_state`，不占用通用头部键。
 
 ## 待决问题
 

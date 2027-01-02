@@ -4,8 +4,9 @@
 
 ## 定位与修正责任
 
-- **`spec/`** 按主题/拥有该契约的 crate 分目录存放（`modpack/`、`document/`、`engine/`、`mcfr/`、`mechcore/`、`simulation/`），定义面向核心消费者的 `ModPack` 与文档格式、接口契约与模拟器架构不变量。
+- **`spec/`** 按主题/拥有该契约的 crate 分目录存放（`modpack/`、`mode/`、`document/`、`engine/`、`mcfr/`、`mechcore/`、`simulation/`），定义面向核心消费者的 `ModPack` 与文档格式、接口契约与模拟器架构不变量。
 - 当代码行为与 `spec/` 契约冲突时，以契约为准修正代码，或经显式评审同步更新契约。
+- 通用契约按格式、接口与架构分工。具体模式的定价、发牌、动作目录和结算规则在包内 `modes/<mode>/mode.md` 维护。实施计划和阶段目标不写入契约。
 - `spec/` 不得包含反编译证据、文件哈希、特定商业游戏五段式版本号或对齐工具命令。
 
 ## 语言
@@ -26,9 +27,9 @@
 
 | 类型 | 文档 | 必备内容 |
 | --- | --- | --- |
-| 文档格式 | [pack](spec/modpack/pack.md)、[fsm](spec/modpack/fsm.md)、[unit](spec/modpack/unit.md)、[skills](spec/modpack/skills.md)、[layout](spec/document/layout.md)、[fight](spec/document/fight.md)、[state](spec/document/state.md)、[match](spec/document/match.md)、[action](spec/document/action.md)、[mcfr](spec/mcfr/mcfr.md)、[timeline](spec/engine/timeline.md) | 完整字段形态、`规范形式`、`排除字段` |
-| 接口契约 | [stream](spec/mcfr/stream.md)、[engine](spec/engine/engine.md)、[cli](spec/mechcore/cli.md)、[rpc](spec/mechcore/rpc.md)、[solve](spec/mechcore/solve.md)、[arena](spec/mechcore/arena.md)、[migrate](spec/mechcore/migrate.md) | 每个操作的参数、返回值、拒绝条件与错误分类 |
-| 架构契约 | [architecture](spec/simulation/architecture.md) | 确定性不变量、保真边界 |
+| 文档格式 | [pack](spec/modpack/pack.md)、[perks](spec/modpack/perks.md)、[fsm](spec/modpack/fsm.md)、[unit](spec/modpack/unit.md)、[skills](spec/modpack/skills.md)、[layout](spec/document/layout.md)、[fight](spec/document/fight.md)、[state](spec/document/state.md)、[match](spec/document/match.md)、[action](spec/document/action.md)、[mcfr](spec/mcfr/mcfr.md)、[timeline](spec/engine/timeline.md) | 完整字段形态、`规范形式`、`排除字段` |
+| 接口契约 | [Starlark](spec/mode/starlark.md)、[stream](spec/mcfr/stream.md)、[engine](spec/engine/engine.md)、[cli](spec/mechcore/cli.md)、[rpc](spec/mechcore/rpc.md)、[solve](spec/mechcore/solve.md)、[arena](spec/mechcore/arena.md)、[migrate](spec/mechcore/migrate.md) | 每个操作的参数、返回值、拒绝条件与错误分类 |
+| 架构契约 | [architecture](spec/simulation/architecture.md)、[模式](spec/mode/mode.md) | 确定性不变量、保真边界 |
 
 必备章节可显式委派给拥有它的相邻契约并标明出处，但不得静默缺失。
 
@@ -50,4 +51,4 @@ python3 scripts/check/check-docs.py
 - 所有目录说明文件一律大写拼写为 `README.md`；
 - 无意外重复的长段落；
 - 无多余五段式版本钉扎；
-- 当可选对齐目录（`packs/mechabellum/`）存在时，同步校验游戏包的 `ModPack` v2 结构与清单（在剥离商业包的纯核心导出中自动跳过并汇报）。
+- 当可选对齐目录（`packs/mechabellum/`）存在时，同步校验游戏包的 `ModPack` v3 结构与清单（在剥离商业包的纯核心导出中自动跳过并汇报）。

@@ -22,7 +22,7 @@ This crate owns
   `ModPack::load_zip_closure`), raw `modes/<mode>/*.star` source assembly,
   fingerprinting, and mode-agnostic `ModeSlugInventory` ID resolution (zero
   mode business schemas). Only `mechcore-mode` loads imports and executes
-  Starlark,
+  Starlark. An optional sibling `mode.md` is documentation and does not enter the rule fingerprint,
 - thin `assets/` manifest validation, source-pack path rebasing, disjoint
   additive composition across a dependency closure, and uniform
   directory/`.zip` file byte reading (`assets`),

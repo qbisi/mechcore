@@ -4,7 +4,7 @@
 
 | 目录 | 定位 | 说明 |
 | --- | --- | --- |
-| `mechabellum/` | Mechabellum 对齐规则包（当前主验证包） | 兼容构建号由 [`pack.yaml`](mechabellum/pack.yaml) 的 `compat_build` 声明的完整 1v1 规则包，包含 4 字段 `pack.yaml`（`schema_version: 3`）、固定发现的 `rules/`（受限 YAML 1.2 世界常量、单位/建筑/装置、战术与地图，及 `.fsm` 行为模板）、根级 `modes/standard/`（`mode.star` 入口与同目录 `.star` 模块）、`compat/`（`native_ids.yaml` 与 `aliases.yaml`）及 `assets/`（`manifest.yaml` 与 `i18n/`），与根目录 [`tests/`](../tests/README.md) 的 E2E 夹具配套 |
+| `mechabellum/` | Mechabellum 对齐规则包（当前主验证包） | 兼容构建号由 [`pack.yaml`](mechabellum/pack.yaml) 的 `compat_build` 声明的完整 1v1 规则包，包含 4 字段 `pack.yaml`（`schema_version: 3`）、固定发现的 `rules/`（受限 YAML 1.2 世界常量、单位/建筑/装置、战术与地图，及 `.fsm` 行为模板）、根级 `modes/standard/`（`mode.star` 入口、同目录 `.star` 模块及英文 [Standard 规则](mechabellum/modes/standard/mode.md)）、`compat/`（`native_ids.yaml` 与 `aliases.yaml`）及 `assets/`（`manifest.yaml` 与 `i18n/`），与根目录 [`tests/`](../tests/README.md) 的 E2E 夹具配套 |
 
 > 核心 crate 的单元测试与边界集成测试不再依赖磁盘规则包，而是直接使用 `mechcore-modpack/test-support` 的纯内存零包构造器（见 [`crates/README.md`](../crates/README.md#testing)）。
 

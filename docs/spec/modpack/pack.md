@@ -17,7 +17,8 @@
 
 与本格式族其余文档的分工：
 
-- [`unit.md`](unit.md)：定义 `rules/entities/{units,structures,contraptions}/` 中单位、建筑与装置的静态战斗与经济配置，以及内联 `skill_slots` 与 `technologies`；
+- [Perk](perks.md) 定义作用域、模板和战斗效果。[模式](../mode/mode.md) 定义对局生命周期与状态边界。
+- [`unit.md`](unit.md)：定义 `rules/entities/{units,structures,contraptions}/` 中单位、建筑与装置的静态战斗与经济配置，以及内联 `skill_slots` 与 `perks`；
 - [`skills.md`](skills.md)：定义内联技能管线（`SkillSpec`）、槽位挂载契约（`SkillSlotSpec`）、统一效果原语（`effects: Effect[]`）与共享结构（`UnitFilter`、`BuffSpec`、`TerrainKind`）；
 - [`fsm.md`](fsm.md)：定义编译期类型化行为模板（`rules/behaviors/*.fsm`）与 L3 声明式战斗状态机（`Effect::Behavior`）契约；
 - [`architecture.md`](../simulation/architecture.md)：定义仿真单帧推进序、三通道属性求值、确定性不变量与保真边界；
@@ -43,13 +44,14 @@
 ├── rules/                            # 可选：世界常量与规则实体（闭包内须至少提供完整世界）
 │   ├── world.yaml                    # 全局仿真常量（7 项世界标量，闭包内至多一包声明）
 │   ├── entities/
-│   │   ├── units/                    # 每单位单文件（含内联 skill_slots 与 technologies）
+│   │   ├── units/                    # 每单位单文件（含内联 skill_slots 与 perks）
 │   │   │   └── <unit>.yaml
 │   │   ├── structures/               # 基地能量塔（tower）与可部署防御建筑（fortification）
 │   │   │   ├── templates/<tpl>.yaml  # 可选：单层建筑模板（如 standard_tower.yaml）
 │   │   │   └── <structure>.yaml
 │   │   ├── contraptions/<slug>.yaml
-│   │   ├── equipments/<slug>.yaml
+│   │   ├── equipments/<name>.yaml    # 独立装备实体
+│   │   ├── perks/templates/<tpl>.yaml # 可选，参数化 Perk 模板
 │   │   ├── perks/<slug>.yaml
 │   │   └── tactics/<slug>.yaml
 │   ├── behaviors/                    # 可选：编译期类型化状态机模板（规范树参与规则指纹）
@@ -60,6 +62,7 @@
 ├── modes/                            # 可选：对局模式入口（默认模式为 modes/standard/mode.star）
 │   └── <mode>/
 │       ├── mode.star                 # Starlark 唯一入口
+│       ├── mode.md                   # 可选，模式规则文档
 │       └── <slug>.star               # 可选，同模式辅助模块
 ├── compat/                           # 可选（原创包与参考包完全省略）
 │   ├── native_ids.yaml               # 可选：原生数字 ID 与回放/编排兼容映射表
@@ -224,10 +227,12 @@ dependencies:
 | `structure_order` | `string[]` | 可选（非空时须为 `structures` 键的精确排列）：显式声明地图级注册与原生映射顺序，消除对 JSON 键排序的依赖；省略时按 `(slot.facing, x, y)` 空间顺序确定性排列。 |
 | `crystals` | `{ x, y, radius, collider_priority, life, strength }[]` | 可选（默认 `[]`）：中立地图晶体列表，按地图表顺序排布；`x`、`y` 与 `radius` 均为整米整数（`radius >= 0`），`collider_priority` 取值 `1..=16`。 |
 
+地图编译时在模板展开后按 `(slot, type)` 统计固定建筑。若建筑定义声明 `singleton: true`，同一席位出现两座或更多同型建筑即拒绝。不同席位互不影响，未放置该类型也不违反单例约束。实例 ID、位置和 `structure_order` 仍由地图维护。
+
 ### 实体目录（`rules/entities/`）与模式目录（`modes/<mode>/`）
 
-- **`rules/entities/equipments/<slug>.yaml`**：`equipments` 映射（`<slug> -> { card?, economy?, filter?, deferred?, effects? }`），`card` 仅含 `supply`，`economy` 含可选 `round_supply` / `upgrade_supply`（与专精经济修正语义一致：穿戴于有效场上编队时生效），`filter` 为可选 [`UnitFilter`](skills.md#共享结构定义)，`deferred: bool`（默认 `false`）标记须由仿真器 fail-closed 拒绝但保留对局经济元数据的条目，`effects` 为 [`Effect[]`](skills.md#统一效果原语effects)。
-- **`rules/entities/perks/<slug>.yaml`**：`perks` 映射（`<slug> -> { core_hp_delta? | supply?, economy?, grants?, filter?, deferred?, effects? }`）；每条特长（Perk）须恰好声明 `core_hp_delta`（开局专家，含显式 `0` 与有符号值）或 `supply`（普通增援卡，非负整数，含显式 `0`）之一，二者严格互斥；`economy` 仅保留纯经济修正字段（`round_supply`、`first_round_supply`、`shop_buy_count`、`shop_unit_level`、`equipment_slots`、`unlock_supply`、`unit_supply`、`upgrade_supply`、`technology_supply` 与适用单位清单 `units`），与战斗 `filter` 严格区分；所有定时与获得时发放统一由强类型 `grants[]` 声明——每项恰好声明一种时机（`round: >= 1`、`every_round: true` 或 `on: "acquire"`）与一种奖励（`unlock`、`unit` [可选 `level`，默认 `1`]、`equipment` [可选 `count`，范围 `1..=64`，默认 `1`]、`random_equipment` [非空候选池] 或 `tactic`），冲突时机、非法等级/数量、空池、未知/非可部署引用及执行器未覆盖组合（如 `on: "acquire"` 搭配 `random_equipment`、开局专家上的 `on: "acquire"` 或 `every_round` 搭配 `unlock`）一律 fail-closed 拒绝；`deferred: bool`（默认 `false`）将须 fail-closed 拒绝的非经济战斗条目与空 `effects[]` 的纯经济条目区分开。单位专属改型（Variant）不再使用旧 `rules/entities/specialists/`（加载器显式拒绝该目录），而是内嵌于所属单位文件 `rules/entities/units/<unit>.yaml` 的 `variants` 映射中（外部统一以 `<unit>.<variant>` 引用，详见 [`unit.md`](unit.md)）。
+- **`rules/entities/equipments/<name>.yaml`** 声明独立[装备](perks.md#装备与穿戴)。装备与 Perk 各自在自己的命名空间检查重复，允许跨类别同名。
+- **`rules/entities/perks/<slug>.yaml`** 声明独立 Perk。实体内联 `perks` 与独立文件按同一套[身份和模板规则](perks.md)编译。声明冲突按解析后的作用域和名称拒绝，模板名称随展开结果导出并参与指纹。
 - **`rules/entities/tactics/<slug>.yaml`**：`tactics` 映射（`<slug> -> { cooldown: { initial, spent }, card?, deployment?, effect }`）；部署阶段指令技能通过 `effect: { category: "deployment_action", action: "recovery"|"redeploy"|"training" }` 自描述；作用范围形状与半径统一由 `deployment.shape` 推导，不在 `effect` 中重复声明。
   - **部署约束（`deployment`）**：除 `deployment_action` 外均必填；`positions > 0`；`map_rule` 取 `"overlap" | "center" | "contained"`；可选 `tower_exclusion_radius >= 0`（整米）；`shape` 为标记联合：`circle { radius > 0 }`、`random_circle { 0 < radius < outer_radius }`、`line { width > 0, length > 0 }` 或 `path { width > 0, max_segment > 0 }`（均以整米计）。
   - **效果数值边界**：所有速度（米/秒）与时间（秒）参数须有限、非负且可表示为 Q32.32；`damage` 须 `damage ∈ 1..=i32::MAX`、`count ∈ 1..=1024`（可选 `crosses_shields`、`direct_hit` 默认 `false` 及可选 `buff`）；`buff` 须 `shield_damage ∈ 0..=i32::MAX`（默认 `0`）与合法 `buff: BuffSpec`；`shield` 须 `energy ∈ 1..=i32::MAX`；`support` 须引用已声明的 `unit` 并声明 `max_count`、`per_time`、`appear`、`start_time` 及可选 `move_speed` / `move_time` / `create_interval`；`waypoint` 仅依赖 `deployment`。
@@ -237,30 +242,8 @@ dependencies:
     - 同一规则包允许多个 `shield` 技能与多个可恢复跨回合 `oil` 技能（`line` + `oil` + `rounds == 2`）共存，编译器将其推导为技能集合而非单值覆盖；布局/录制中的留场条目保留各自真实的技能 `name`，按对应源技能的独立规格校验与恢复；
     - 留场油污的 5 米网格尺寸由源技能 `deployment.shape` 半径（`line.width`）经圆格模板推导，并受 **32 格上限**约束（超过 32 格的跨回合油污技能在目录编译期 fail-closed 拒绝）；有效 `sub_index` 范围为源技能的 `0..count`。
   - **护盾拦截与地形裁剪**：下落中的地形效果可被任一方的护盾拦截；拦截后不生成地形，若声明 `buff: BuffSpec`，则以拦截点为中心对范围内未受己方护盾保护的单位施加该效果，来源保留为施放技能。正常落地时按 5 米网格裁去护盾覆盖区域。
-- **塔建筑托管设施行动与升级**：`rules/tactics/facilities.json` 已废弃并由加载器显式拒绝；设施行动（`actions`）与设施升级（`upgrades`）直接定义在对应 `kind: "tower"` 建筑文件内（详见 [`unit.md`](unit.md#1-基地能量塔kind-tower)），编译期按全局唯一 `slug` 派生索引，确保单一真源。
-- **自动导出命名阵营修正（`side_modifiers`）**：引擎在规则校验与目录编译期直接从 `perks`、单位 `variants`、`structures.*.upgrades` 与 `structures.*.actions` 中所有具备战斗存在（`effects` 非空或绑定副武器）的条目自动导出命名阵营修正表（独立加载合并规则树可重建同一张表），并强制校验跨表战斗修正 slug 全局唯一（重名歧义一律 fail-closed 拒绝）；空 `effects[]` 且无副武器的纯经济实体不进入战斗修正表，在 `layout` 中引用时按纯经济项显式拒绝。
-- **`modes/<mode>/mode.star`** 是模式目录的唯一 Starlark 入口。模式目录仅包含 `mode.star` 与可选同目录辅助模块 `<slug>.star`，不再包含任何 `.yaml`/`.json` 业务文件（残留旧 `mode.yaml`、`economy.yaml`、`opening.yaml`、`reinforcements.yaml` 或旧模式删除标记 `modes/<slug>.yaml` 时加载器显式报错）。可用 `load("economy.star", ...)` 引用同目录的 `<slug>.star`。合并规则树与 `rules` RPC 在 `modes.<mode>.scripts` 按文件名保存完整 UTF-8 源文（不附加初始化结果或运行时 IR），源码参与规则指纹；磁盘目录、`.zip` 归档与合并 JSON 使用同一份合并源码。空白文件、非法文件名与缺失入口在规则加载时拒绝。
+- **`modes/<mode>/mode.star`** 是唯一入口。目录只接受该入口、同级 `<slug>.star` 辅助模块和可选的 `mode.md` 规则文档。文档不进入规则树、脚本模块图或规则指纹。脚本加载、初始化和注册见 [Starlark 契约](../mode/starlark.md)。
   - **模式入口唯一性**：依赖闭包中不同包不得声明同名模式入口 `modes/<mode>/`；模式入口按实际声明该目录的包注册一次，不重复注册继承入口。原版默认模式入口为 `modes/standard/mode.star`；需要模式且未显式指定 `--mode` 时固定选择 `standard`，不存在时提示可用模式并拒绝，不静默回退到其他模式。
-  - **模块图与沙盒求值**：`mechcore-mode` 独占 Starlark 依赖，只从合并后的源码表加载模块。缺失引用、循环、超过 32 层的依赖链、入口不可达的模块及求值错误均导致模式编译失败。模块求值后冻结并跨对局共享。每次求值使用独立环境，设置一百万 tick 和 16 MiB Starlark 堆预算，这两项不等同于进程资源上限。
-  - **静态声明与初始化（`initialize(mode)`）**：入口定义 `initialize(mode)`，构造模式时在独立事务草稿上执行一次并返回 `None`（失败丢弃草稿、不发布半成品，运行期不重复注册）。`mode` 提供四个子命名空间，作者可自由组织表、常量与循环生成声明：
-    - `mode.economy`：`set_technology_repeat_step(step)`、`set_reinforce_decline(supply)`、`set_round_supply(first, increase, max)`；
-    - `mode.opening`：`set_default_scenario(scenario)`、`set_scenario_defaults(slots?, structure_groups?, centers?, core_hp?, max_round?)`、`add_scenario(slug, map, slots?, structure_groups?, centers?, core_hp?, max_round?)`、`add_structure_group(slug, [(structure, x, y), ...])`、`add_starter(slug, units, core_hp_delta = 0)`、`add_specialist(perk, core_hp_delta = None)`；
-    - `mode.reinforcements`：`set_counts(ordinary, unit)`、`add_unit_card(unit, squads, level, from_round, supply, slug = None, retired = False)`、`set_unit_decline_supply(round, supply)`、`add_unit_pool(slug, rounds, decline_supply = None)`、`set_weights(round, [w1, w2, w3, w4])`、`add_prevented(card, units)`、`override_unit_cost(unit, supply, upgrade, unlock = 0, tech_step = 0, tech_cap = 0)`；
-    - `mode.catalog`：查验自动发现普通卡（`cards()`、`contains(card)`、`category(card)`、`owner(card)`、`supply(card)`、`level(card)`、`repeatable(card)`）及配置例外（`exclude(card)`、`override_supply(card, supply)`、`override_repeatable(card, repeatable)`）。
-  - **收齐后统一校验与确定性绑定**：`initialize(mode)` 返回后，宿主对前向引用（`default_scenario`、场景 `structure_groups`、池 `unit_decline_supply`）、重复声明、保留字、实体存在性、可部署性与等级边界、开局专家与普通卡互斥及原生兼容 ID 映射（`starters`、`maps` [场景]、`opening_groups.structure_groups`、`unit_round_pools`、`unit_cards`）执行统一校验与字典序确定性绑定；脚本注册顺序不影响 ID、开局与发牌结果。
-
-### 标准模式普通增援脚本
-
-普通候选来自声明 `supply` 的 Perk 和 Variant（含零费用），以及声明 `card` 的装备和战术。有效费用按下界 0、50、100、200 推导一至四级。改型默认不可重复，其余类别默认可重复。模式在 `initialize(mode)` 中经 `mode.catalog` 校验引用并覆盖例外。单位增援、权重、退款和原生随机流由驱动维护。
-
-入口除 `initialize(mode)` 外还须导出以下三个函数。模块内可将实现分到 `pool.star` 并在入口显式绑定。运行时通过规范卡名访问只读 `catalog` 的 `category(card)`、`level(card)`、`repeatable(card)`、`group(card)` 和改型专用的 `owner(card)`。分组按原生卡 ID 排序。
-
-- `refresh(catalog, pool, players, rng, round)` 在普通轮抽牌前执行，返回 `None`。蓝红双方分别提供发牌前的 `has_unit(unit)`、`investment(unit)`、`total_investment()`。只有刷新可调用 `rng.index(n)`，正整数上限为 2147483647，返回半开区间 [0, n) 的索引。单候选也消耗随机流。
-- `eligible_cards(catalog, cards, round, previous)` 接收刷新后按等级、原生 ID 排序的活跃卡名列表。上一普通轮的牌面以 `(category, level)` 元组列表表示，只取紧邻的上一轮。单位轮或无牌轮后传空列表。函数返回可抽卡名列表，未知、重复、非活跃项均拒绝。返回顺序不改变抽牌顺序，资格随原池交换中的卡牌移动。此函数无写权限和随机流。
-- `on_choose(catalog, pool, card)` 在选取普通卡时执行，返回 `None`。双方可选同一张已发牌。退款与单位卡跳过此函数。
-
-写入钩子通过 `pool.cards()` 获取本次调用开始时的有序快照，`pool.contains(card)` 查询实时成员。幂等的 `pool.add(card)` 和 `pool.remove(card)` 返回是否发生变化，仅真实变化写入有序日志。同组同时活跃多张卡或引用未知卡会失败。失败不发布本次卡池、日志及随机流。断点恢复沿用发牌后的随机状态和牌面，不重跑已完成的刷新。
-
 ### 数值量化与向零截断契约
 
 `rules/` 中所有非整数数值一律以可读十进制数声明，编译期按以下确定性规则量化：
@@ -271,9 +254,9 @@ dependencies:
 
 ### 兼容映射表（`compat/`）与零 ID 确定性合成
 
-`compat/` 目录完全可选。
+`compat/` 目录完全可选。下列数字 ID 和历史别名的分类仅用于兼容边界。一个外部分类不构成独立的 Perk 命名空间。解析后按作用域和名称绑定，保留既有数字身份，禁止从同名字符串猜测映射。
 
-- **未提供 `compat/native_ids.yaml`（推荐用于全部原创与参考包）**：编译器对每个实体命名空间（`units`、`structures`、`contraptions`、`buffs`、`technologies`、`variants`、`equipments`、`perks`、`tactics`、`facility_actions`、`facility_upgrades`、`maps`、`starters`、`unit_cards`、`unit_round_pools`）按规范 `slug` 字典升序确定性分配正整数 ID（其中卡片/特长/改型/起始编组/装备/战场技能/单位卡共享互不冲突的合成空间，产兵科技、产兵改型、产兵装备与 `gate_production` 槽位的产兵源 ID 亦自动去重防冲突），确保任意无 `compat/` 的规则包均拥有跨平台完全一致的运行时标识与排序。
+- **未提供 `compat/native_ids.yaml`（推荐用于全部原创与参考包）**：编译器对每个实体命名空间（`units`、`structures`、`contraptions`、`buffs`、`technologies`、`variants`、`equipments`、`perks`、`tactics`、`facility_actions`、`facility_upgrades`、`maps`、`starters`、`unit_cards`、`unit_round_pools`）按规范身份字典升序确定性分配正整数 ID（Perk 使用 `(scope, name)`，装备使用独立的 `name` 键）。其中卡片/特长/改型/起始编组/装备/战场技能/单位卡共享互不冲突的合成空间，产兵科技、产兵改型、产兵装备与 `gate_production` 槽位的产兵源 ID 亦自动去重防冲突，确保任意无 `compat/` 的规则包均拥有跨平台完全一致的运行时标识与排序。
 - **提供 `compat/native_ids.yaml`（用于与历史录制/回放格式保持字节级兼容的规则包）**：按命名空间显式覆写对应 `slug -> integer` 映射（含 `variants.<unit>.<variant>`、`perks.<slug>`、`structures.{towers,fortifications}`、`buffs`、`skill_production_sources`、`facility_upgrade_officers`、`opening_groups.{variant_groups,structure_groups}` [其中 `variant_groups` 按所属单位 `slug` 绑定原生互斥组编号并保留历史编号空洞，未固定单位按字典序在最大固定编号之后确定性合成] 及可选 `legacy.{level_four_powers_extra,recovery_powers_extra}` 历史兼容项；所有固定 ID 须为正整数且共享空间内互不重复），使 MCFR 内容哈希、回放编解码与发牌随机流与既有基线 100% 一致。
 - **`compat/aliases.yaml`**：声明历史 `slug` 重命名映射（键采用分类名：`units`、`technologies`、`variants`、`equipments`、`perks`、`tactics`、`structures`、`contraptions`、`facility_upgrades`、`facility_actions`、`starters`），供 `mechcore migrate` 迁移旧文档。
 

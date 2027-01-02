@@ -1075,8 +1075,8 @@ def _check_modpack_v3(
                 fail(f"{pack_rel}/modes/{mode_sub.name}: missing mode.star")
             for sub_entry in sorted(mode_sub.iterdir()):
                 script = sub_entry.suffix == ".star" and _is_valid_slug(sub_entry.stem)
-                if not sub_entry.is_file() or not script:
-                    fail(f"{pack_rel}/modes/{mode_sub.name}/{sub_entry.name}: expected <slug>.star mode script")
+                if not sub_entry.is_file() or not (script or sub_entry.name == "mode.md"):
+                    fail(f"{pack_rel}/modes/{mode_sub.name}/{sub_entry.name}: expected <slug>.star or mode.md")
 
     # 8. Source layout only. The Rust pack loader validates FSM syntax and bindings.
     beh_dir = rules_dir / "behaviors"

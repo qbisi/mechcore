@@ -36,12 +36,12 @@ mechcore arena load <match.yaml> [--round <n>] --blue '<command>' --red '<comman
   - `--map <id>`：可选地图 ID；省略时从支持开局初始化的地图中由种子抽取；
   - `--max-round <n>`：可选正整数（`>= 1`），覆盖地图默认最大回合数；
   - `--base-core <n>`：可选正整数（`> 0`），覆盖地图默认第 0 回合初始反应堆核心血量；
-  - `--no-reinforce`：关闭增援发牌（对局头写入 `reinforce: false`；默认开启）；
+  - `--no-reinforce`：关闭增援发牌（Standard 头写入 `mode_state.reinforce.enabled: false`；默认开启）；
   - `--full-tech`：双方均采用全科技配置（默认使用 CLI 内嵌的标准科技配置）。
 - **`arena load`**（从既有对局续跑）：
   - `<match.yaml>`：必填，只读加载既有 `kind: match` 文档（非 `match` 文档按 `refused` 拒绝）；
   - `--round <n>`：可选整数，默认 `0`。保留第 `n` 回合之前的所有历史回合与第 `n` 回合开局态，并从第 `n` 回合起由两名新 Bot 接管双方决策（支持从截断对局流内任意可玩检查点起步）。目标回合不存在或该检查点已因核心归零而终局时按 `refused` 拒绝；
-  - `--max-round <n>` 与 `--base-core <n>`：可选正整数覆写；对局地图、种子、`reinforce` 开关与双方 `tech_loadout` 均沿用源文档；
+  - `--max-round <n>` 与 `--base-core <n>`：可选正整数覆写；对局地图、种子、模式配置与双方私有配置 均沿用源文档；
   - 产出对局头写入两方新 Bot 在 `initialize` 中上报的 `name`，并清除源文档中历史玩家的 `elo_score`。
 
 ### 2. 公共选项与输出
@@ -63,12 +63,12 @@ mechcore arena load <match.yaml> [--round <n>] --blue '<command>' --red '<comman
    - 按 [solve.md](solve.md#进程模型与生命周期) 启动蓝方、红方两个独立进程组的常驻子进程；
    - 依次对蓝方、红方发起 [`initialize`](solve.md#会话握手initialize) 握手，收集双方 `name` 写入对局头。
 3. **回合循环（连续 `solve` 分发）**：当对局尚未终结时重复以下步骤：
-   - **构造不可变问题**：以当前回合开局态构建一份中立的完整展开态 [`problem`](solve.md#问题表达problem)（包含展开态 `tech_loadout` 与 `mode_state.reinforce.pool` 的 `state`、前序已完成回合 `history` 以及指向当回合内存中只读 `Game` 的不可变 `ref`）；
+   - **构造不可变问题**：以当前回合开局态构建一份中立的完整展开态 [`problem`](solve.md#问题表达problem)（包含展开态模式数据的 `state`、前序已完成回合 `history` 以及指向当回合内存中只读 `Game` 的不可变 `ref`）；
    - **先蓝后红串行求解**：
      1. 向蓝方发送 `solve` 请求（`side: "blue"`）并挂载反向 [`rpc.md`](rpc.md) 服务（此时红方进程保持存活并在 `stdin` 上空闲等待）；收到蓝方响应或超时后，立即取消蓝方在途反向试算并执行裁决；
      2. 若蓝方本回合的最终有效动作包含 `concede`（无论由 Bot 主动返回，还是由部署期超时/非法提交折算而来），立即结束本回合分发，不再向红方发送本回合 `solve` 请求；
      3. 否则以同一份 `problem` 向红方发送 `solve` 请求（`side: "red"`）并执行同等反向服务与裁决；
-   - **官方结算与推进**：释放本回合 `problem.ref`；`round: 0` 将双方开局选队推进至 `round: 1` 开局态；`round >= 1` 若存在 `concede` 则直接结案写入 `result`，否则将双方合法动作投影为布局并经模拟器执行官方战斗结算，推进至下一回合开局态或终局 `result`。
+   - **官方结算与推进**：释放本回合 `problem.ref`；由[模式](../mode/mode.md#回合与结算)决定是否进入战斗。需要战斗时将双方合法动作投影为布局并由模拟器执行，随后按模式结果推进至下一开局态或写入终局 `result`。
 4. **收尾与输出**：向蓝红双方依次关闭 `stdin`（发送 EOF）并执行最多 2 秒优雅等待与超时进程组 `SIGKILL` 清理，最后将完整规范 `match` 文档写至 `stdout`。
 
 ---
