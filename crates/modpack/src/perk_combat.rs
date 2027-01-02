@@ -25,7 +25,7 @@ impl CombatPack {
             .collect::<Result<_, _>>()?;
         let src = pack::SourceRules::read(sources)?;
         let catalog = PerkCatalog::compile(src.root)?;
-        let bindings = catalog.bind(src.native_ids.as_deref(), src.aliases.clone())?;
+        let bindings = catalog.bind(src.native_ids.as_deref())?;
         let mut root = catalog.expanded().clone();
         root["modes"] = json!({});
         let mut levels = BTreeMap::new();
@@ -87,7 +87,6 @@ impl CombatPack {
             src.compat_build,
             rules,
             src.native_ids,
-            src.aliases,
             false,
         )?;
         Ok(Self {

@@ -21,8 +21,15 @@ pub(crate) fn run(mut arguments: Args, pack_spec: &PackSpec) -> Outcome {
     let (kind, bytes) = Kind::read(&path)?;
     kind.require("format")?;
     let engine = &loaded.engine;
-    let stated_build = mechcore_document::migrate::peek_build(&bytes).map_err(Failure::refused)?;
-    let mut canonical = if engine.rules().is_current_build(stated_build.as_deref()) {
+    engine
+        .rules()
+        .require_build(
+            mechcore_document::peek_build(&bytes)
+                .map_err(Failure::refused)?
+                .as_deref(),
+        )
+        .map_err(Failure::refused)?;
+    let mut canonical = {
         let doc_format = if expanded {
             mechcore_document::r#match::MatchFormat::Expanded
         } else {
@@ -43,22 +50,6 @@ pub(crate) fn run(mut arguments: Args, pack_spec: &PackSpec) -> Outcome {
                     mechcore_document::layout::canonical_yaml_with(layout, doc_format)
                 })
             }),
-        }
-    } else {
-        if expanded {
-            return Err(Failure::refused(format!(
-                "cannot format --expanded for document written against build {} \
-                 (loaded pack targets {}); run `mechcore migrate` first",
-                stated_build.as_deref().unwrap_or(""),
-                engine.game_build()
-            )));
-        }
-        match kind {
-            Kind::Match => mechcore_document::spelling::format_syntactic_match(&bytes),
-            Kind::Fight => {
-                mechcore_document::spelling::format_syntactic_fight(&bytes, format_sql_assertion)
-            }
-            _ => mechcore_document::spelling::format_syntactic_layout(&bytes),
         }
     }
     .map_err(Failure::refused)?;
@@ -102,11 +93,4 @@ fn format_fight_asserts(asserts: &mut [mechcore_document::fight::Assert]) -> Res
             .map_err(|error| format!("asserts[{index}].sql is not readable SQLite SQL: {error}"))?;
     }
     Ok(())
-}
-
-fn format_sql_assertion(sql: &str) -> Result<String, String> {
-    let mut formatter = syntaqlite::Formatter::new();
-    formatter
-        .format(sql)
-        .map_err(|error| format!("is not readable SQLite SQL: {error}"))
 }

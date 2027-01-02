@@ -26,7 +26,6 @@ mod layout_v2_tests;
 #[cfg(test)]
 mod maps_tests;
 pub mod r#match;
-pub mod migrate;
 pub mod names;
 #[cfg(test)]
 mod perks_variants_tests;
@@ -52,10 +51,9 @@ pub use compiled_catalog::{
     CompiledSideModifier, OilTacticSpec, UnitTimelineProfile, active_mode_refs, active_rules,
     canonical_fight_yaml_with, canonical_layout_json_with, canonical_layout_yaml_with,
     catalog_json, catalog_json_with, compile_layout_value_with, compile_layout_with,
-    compile_placement_layout_with, fight_to_json_value_with, migrate_fight_layout_with,
-    migrate_layout_with_report_with, parse_embedded_layout_yaml_with, parse_fight_yaml_with,
-    parse_layout_json_with, parse_layout_yaml_with, require_current_build, scope_document,
-    scope_rules, validate_fight_with, version,
+    compile_placement_layout_with, fight_to_json_value_with, parse_embedded_layout_yaml_with,
+    parse_fight_yaml_with, parse_layout_json_with, parse_layout_yaml_with, require_current_build,
+    scope_document, scope_rules, validate_fight_with, version,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use compiled_catalog::{TestScopeGuard, enter_rules_scope};
@@ -65,7 +63,7 @@ pub use fight::{
     OilOutcome, OutcomeSide, ShieldOutcome, ShieldOutcomeStats, ShieldSource, Source,
     SummonOutcome, TowerName, TowerOutcome, Trajectory, UnitOutcome, UnitOutcomeStats,
 };
-pub use kind::{DocumentKind, MCFR_HEADER, ReadFileError, identify, read_file};
+pub use kind::{DocumentKind, MCFR_HEADER, ReadFileError, identify, peek_build, read_file};
 pub use layout::{
     BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, Experience, Layout,
     MAX_TOWER_STRENGTHEN_LEVEL, OilArea, Position, Region, Side, Standing, StandingBattleSkill,

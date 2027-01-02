@@ -25,7 +25,7 @@ REPO = Path(__file__).resolve().parents[2]
 SLUG_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 RESERVED_SLUGS = frozenset({"true", "false", "null"})
 
-COMPAT_V2_FILES = ("native_ids.yaml", "aliases.yaml")
+COMPAT_V2_FILES = ("native_ids.yaml",)
 
 
 def _is_valid_slug(name: str) -> bool:
@@ -1096,7 +1096,7 @@ def _check_modpack_v3(
         if not compat_dir.is_dir():
             fail(f"{pack_rel}/compat/: missing required compat directory")
         else:
-            for obsolete in ("retired.json", "retired.yaml", "native_ids.json", "aliases.json"):
+            for obsolete in ("retired.json", "retired.yaml", "native_ids.json", "aliases.json", "aliases.yaml"):
                 if (compat_dir / obsolete).exists():
                     fail(f"{pack_rel}/compat/{obsolete}: obsolete compat file")
             for cname in COMPAT_V2_FILES:

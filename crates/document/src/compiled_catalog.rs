@@ -1,12 +1,12 @@
 //! Thread-local rules/document scoping and pure static `&Arc<CompiledRules>`
-//! entry points for `Layout` and `Fight` codecs, compilation, and migration.
+//! entry points for `Layout` and `Fight` codecs and compilation.
 //!
 //! Static entity tables, physical maps, semantic bindings, experience, reactor
 //! damage, tactical schedules, movement machines, and compiled behavior IR all
 //! live in [`mechcore_modpack::CompiledRules`]. Pure static `Layout` and
 //! `Fight` entry points run under [`scope_rules`] without selecting any mode.
 //! Match-mode policy (`economy`, `opening`, `reinforcement`, `transition`,
-//! `rules`, `project`, `normalize`, match migration) lives in `mechcore-mode`.
+//! `rules`, `project`, `normalize`) lives in `mechcore-mode`.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -372,30 +372,6 @@ pub fn fight_to_json_value_with(
     format: crate::r#match::MatchFormat,
 ) -> Result<serde_json::Value, String> {
     scope_rules(rules, || crate::fight::to_json_value(fight, format))
-}
-
-/// Migrates a historical layout YAML document onto `rules.build`.
-///
-/// # Errors
-///
-/// Propagates [`crate::migrate::migrate_layout_with_report`] errors.
-pub fn migrate_layout_with_report_with(
-    rules: &Arc<CompiledRules>,
-    bytes: &[u8],
-) -> Result<(crate::Layout, crate::migrate::MigrationReport), String> {
-    scope_rules(rules, || crate::migrate::migrate_layout_with_report(bytes))
-}
-
-/// Projects a historical fight YAML document's starting layout onto `rules.build`.
-///
-/// # Errors
-///
-/// Propagates [`crate::migrate::migrate_fight_layout`] errors.
-pub fn migrate_fight_layout_with(
-    rules: &Arc<CompiledRules>,
-    bytes: &[u8],
-) -> Result<crate::Layout, String> {
-    scope_rules(rules, || crate::migrate::migrate_fight_layout(bytes))
 }
 
 /// Returns the cached lossless [`mechcore_modpack::PackRules`] JSON for `rules`,

@@ -56,13 +56,13 @@ fn loads_sandbox_pack_and_decouples_manifest_v3_from_rules_v2() {
 
     // Standalone rules JSON requires schema_version 2.
     let rules_json = serde_json::to_string(pack.rules.as_ref()).unwrap();
-    let inline = ModPack::from_json(None, &rules_json, None).unwrap();
+    let inline = ModPack::from_json(None, &rules_json).unwrap();
     assert_eq!(inline.fingerprint, pack.fingerprint);
     assert_eq!(inline.compat_build, None);
 
     // Providing manifest v3 alongside rules v2 succeeds without injecting v3 into rules.
     let manifest_json = r#"{"schema_version":3,"id":"inline-v3","compat_build":"1.0.0"}"#;
-    let with_manifest = ModPack::from_json(Some(manifest_json), &rules_json, None).unwrap();
+    let with_manifest = ModPack::from_json(Some(manifest_json), &rules_json).unwrap();
     assert_eq!(with_manifest.manifest.schema_version, 3);
     assert_eq!(with_manifest.rules.schema_version, 2);
     assert_eq!(with_manifest.compat_build.as_deref(), Some("1.0.0"));
@@ -72,7 +72,7 @@ fn loads_sandbox_pack_and_decouples_manifest_v3_from_rules_v2() {
     let mut no_ver: Value = serde_json::from_str(&rules_json).unwrap();
     no_ver.as_object_mut().unwrap().remove("schema_version");
     assert!(PackRules::from_json(&no_ver.to_string()).is_err());
-    assert!(ModPack::from_json(None, &no_ver.to_string(), None).is_err());
+    assert!(ModPack::from_json(None, &no_ver.to_string()).is_err());
 }
 
 #[test]
@@ -262,25 +262,14 @@ fn closure_assembly_rejects_entity_behavior_mode_world_and_compat_conflicts() {
         "{err}"
     );
 
-    // 5. Duplicate compat/aliases.yaml key
-    let compat_a = write_pack(
+    let obsolete = write_pack(
         tmp.path(),
-        "compat_a",
-        "schema_version: 3\nid: compat-a\n",
-        &[("compat/aliases.yaml", "units:\n  old_sniper: sniper\n")],
+        "obsolete",
+        "schema_version: 3\nid: obsolete\n",
+        &[("compat/aliases.yaml", "{}")],
     );
-    let compat_b = write_pack(
-        tmp.path(),
-        "compat_b",
-        "schema_version: 3\nid: compat-b\n",
-        &[("compat/aliases.yaml", "units:\n  old_sniper: trooper\n")],
-    );
-    let err = ModPack::load_closure(&[sandbox_dir(), compat_a.as_path(), compat_b.as_path()])
-        .unwrap_err();
-    assert!(
-        err.contains("duplicate key") && err.contains("units.old_sniper"),
-        "{err}"
-    );
+    let err = ModPack::load_closure(&[sandbox_dir(), obsolete.as_path()]).unwrap_err();
+    assert!(err.contains("aliases.yaml"), "{err}");
 
     // 6. Null tombstone and delete-mode tombstone rejected
     let null_unit = write_pack(

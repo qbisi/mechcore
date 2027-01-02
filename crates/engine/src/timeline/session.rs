@@ -84,41 +84,17 @@ pub(crate) fn prepare_session_with(
         |stem| stem.to_string_lossy().into_owned(),
     );
     let file_hash = blake3::hash(bytes).to_hex();
-    let catalog = &simulation.rules;
 
     match kind {
         DocumentKind::Layout => prepare_layout_session(simulation, title, &file_hash, bytes, seed),
         DocumentKind::Fight => prepare_fight_session(simulation, title, &file_hash, bytes),
         DocumentKind::Match => {
             let mode = mode.map_err(|err| Error::refused(err.to_owned()))?;
-            let stated_build =
-                mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
-            if catalog.is_current_build(stated_build.as_deref()) {
-                let stated = mode
-                    .stated_match(bytes)
-                    .map_err(Error::refused)?
-                    .ok_or_else(|| Error::refused("the document holds no match"))?;
-                prepare_match_session(
-                    simulation,
-                    mode,
-                    title,
-                    &file_hash,
-                    &stated,
-                    round_filter,
-                    true,
-                )
-            } else {
-                let stated = mode.adapt_match_all_rounds(bytes).map_err(Error::refused)?;
-                prepare_match_session(
-                    simulation,
-                    mode,
-                    title,
-                    &file_hash,
-                    &stated,
-                    round_filter,
-                    false,
-                )
-            }
+            let stated = mode
+                .stated_match(bytes)
+                .map_err(Error::refused)?
+                .ok_or_else(|| Error::refused("the document holds no match"))?;
+            prepare_match_session(simulation, mode, title, &file_hash, &stated, round_filter)
         }
         DocumentKind::Mcfr => Err(Error::refused(
             "cannot build a playback timeline from an mcfr recording; simulate from layout, fight, or match",
@@ -138,14 +114,8 @@ fn prepare_layout_session(
     seed: Option<i32>,
 ) -> Result<PreparedSession> {
     let catalog = &simulation.rules;
-    let stated_build = mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
-    let layout = if catalog.is_current_build(stated_build.as_deref()) {
-        mechcore_document::parse_layout_yaml_with(catalog, bytes).map_err(Error::refused)?
-    } else {
-        mechcore_document::migrate_layout_with_report_with(catalog, bytes)
-            .map(|(layout, _)| layout)
-            .map_err(Error::refused)?
-    };
+    let layout =
+        mechcore_document::parse_layout_yaml_with(catalog, bytes).map_err(Error::refused)?;
     let round = layout.round;
     Ok(PreparedSession {
         title,
@@ -170,14 +140,8 @@ fn prepare_fight_session(
     bytes: &[u8],
 ) -> Result<PreparedSession> {
     let catalog = &simulation.rules;
-    let stated_build = mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
-    let layout = if catalog.is_current_build(stated_build.as_deref()) {
-        let fight =
-            mechcore_document::parse_fight_yaml_with(catalog, bytes).map_err(Error::refused)?;
-        mechcore_document::fight::project(&fight)
-    } else {
-        mechcore_document::migrate_fight_layout_with(catalog, bytes).map_err(Error::refused)?
-    };
+    let fight = mechcore_document::parse_fight_yaml_with(catalog, bytes).map_err(Error::refused)?;
+    let layout = mechcore_document::fight::project(&fight);
     let round = layout.round;
     Ok(PreparedSession {
         title,
@@ -202,16 +166,13 @@ fn prepare_match_session(
     file_hash: &str,
     stated: &Stated,
     round_filter: Option<i32>,
-    verify_deal: bool,
 ) -> Result<PreparedSession> {
     mode.rules
         .check_document_build(&stated.build)
         .map_err(Error::refused)?;
-    if verify_deal {
-        opening::verify(mode, stated)
-            .and_then(|opening| reinforcement::verify(mode, stated, &opening))
-            .map_err(Error::refused)?;
-    }
+    opening::verify(mode, stated)
+        .and_then(|opening| reinforcement::verify(mode, stated, &opening))
+        .map_err(Error::refused)?;
 
     let mut specs = Vec::new();
     let mut matched_unplayable_round = false;

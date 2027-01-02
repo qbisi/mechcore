@@ -12,7 +12,6 @@ use std::sync::{Arc, OnceLock, atomic::AtomicBool};
 use mechcore_document::{
     Fight, Layout, Position,
     r#match::{Match, MatchFormat, MatchSegmentsJson, SideState, State, Stated, TurnActions},
-    migrate::MigrationReport,
     standalone::StandaloneState,
 };
 use mechcore_frame::SettlementEvidence;
@@ -25,10 +24,7 @@ use crate::timeline::{self, ComputedRound, PreparedSession, RoundSpec};
 use crate::{
     document::DocumentKind,
     error::{Error, Result},
-    mode::{
-        DEFAULT_MODE_SLUG, StandardMode, migrate::MigratedMatch, project::Deployment,
-        rules::BoardGeometry,
-    },
+    mode::{DEFAULT_MODE_SLUG, StandardMode, project::Deployment, rules::BoardGeometry},
     outcome,
     simulate::{
         self, ObservationOutput, ObservationPlan, Parallelism, SimulationOptions,
@@ -174,16 +170,12 @@ impl MechEngine {
     /// # Errors
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] if parsing or validation fails.
-    pub fn from_pack_json(
-        manifest_json: Option<&str>,
-        rules_json: &str,
-        aliases_json: Option<&str>,
-    ) -> Result<Self> {
-        Self::from_pack_json_with_compat(manifest_json, rules_json, None, aliases_json)
+    pub fn from_pack_json(manifest_json: Option<&str>, rules_json: &str) -> Result<Self> {
+        Self::from_pack_json_with_compat(manifest_json, rules_json, None)
     }
 
     /// Compiles a [`MechEngine`] from in-memory `ModPack` JSON strings,
-    /// including optional `native_ids` and `aliases` compat JSON tables.
+    /// including optional `native_ids` compat JSON tables.
     ///
     /// # Errors
     ///
@@ -192,15 +184,9 @@ impl MechEngine {
         manifest_json: Option<&str>,
         rules_json: &str,
         native_ids_json: Option<&str>,
-        aliases_json: Option<&str>,
     ) -> Result<Self> {
-        let pack = ModPack::from_json_with_compat(
-            manifest_json,
-            rules_json,
-            native_ids_json,
-            aliases_json,
-        )
-        .map_err(Error::refused)?;
+        let pack = ModPack::from_json_with_compat(manifest_json, rules_json, native_ids_json)
+            .map_err(Error::refused)?;
         Self::compile_pack(&pack, None, AssetSource::Inline(None))
     }
 
@@ -640,21 +626,6 @@ impl MechEngine {
             .map_err(Error::refused)
     }
 
-    /// Migrates one playable round of a `kind: match` YAML document onto this pack's build.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::error::ErrorKind::Refused`] on mode or migration errors.
-    pub fn migrate_match_turn_with_report(
-        &self,
-        bytes: &[u8],
-        round: Option<i32>,
-    ) -> Result<(MigratedMatch, MigrationReport)> {
-        self.mode()?
-            .migrate_match_turn_with_report(bytes, round)
-            .map_err(Error::refused)
-    }
-
     /// Projects one round of a `kind: match` YAML document into its starting combat layout.
     ///
     /// # Errors
@@ -667,7 +638,7 @@ impl MechEngine {
     }
 
     /// Projects a `layout`, `fight`, or `match` YAML document into its starting
-    /// combat [`Layout`], migrating older builds automatically.
+    /// combat [`Layout`].
     ///
     /// `layout` and `fight` run purely against static [`mechcore_modpack::CompiledRules`]
     /// without requiring any game mode; `match` delegates to the active [`StandardMode`].
@@ -675,7 +646,7 @@ impl MechEngine {
     /// # Errors
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] on unsupported kind, parse,
-    /// migration, mode, or projection errors.
+    /// mode, or projection errors.
     pub fn layout_from_document(
         &self,
         kind: DocumentKind,
@@ -685,31 +656,11 @@ impl MechEngine {
         let rules = self.rules();
         match kind {
             DocumentKind::Layout => {
-                let stated =
-                    mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
-                let layout = if rules.is_current_build(stated.as_deref()) {
-                    mechcore_document::parse_layout_yaml_with(rules, bytes)
-                        .map_err(Error::refused)?
-                } else {
-                    mechcore_document::migrate::migrate_layout_with_report_in(rules, bytes)
-                        .map_err(Error::refused)?
-                        .0
-                };
-                Ok(layout)
+                mechcore_document::parse_layout_yaml_with(rules, bytes).map_err(Error::refused)
             }
-            DocumentKind::Fight => {
-                let stated =
-                    mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
-                let layout = if rules.is_current_build(stated.as_deref()) {
-                    let fight = mechcore_document::parse_fight_yaml_with(rules, bytes)
-                        .map_err(Error::refused)?;
-                    mechcore_document::fight::project(&fight)
-                } else {
-                    mechcore_document::migrate::migrate_fight_layout_in(rules, bytes)
-                        .map_err(Error::refused)?
-                };
-                Ok(layout)
-            }
+            DocumentKind::Fight => mechcore_document::parse_fight_yaml_with(rules, bytes)
+                .map(|f| mechcore_document::fight::project(&f))
+                .map_err(Error::refused),
             DocumentKind::Match => self.project_match_layout_bytes(bytes, round),
             _ => Err(Error::refused(format!(
                 "cannot project a combat layout from a {} document",
@@ -1026,7 +977,7 @@ impl MechEngine {
     ///
     /// # Errors
     ///
-    /// Propagates kind, parse, migration, or empty-session errors.
+    /// Propagates kind, parse, or empty-session errors.
     pub fn prepare_session(
         &self,
         kind: DocumentKind,

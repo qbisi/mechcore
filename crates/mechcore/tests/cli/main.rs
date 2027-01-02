@@ -11,9 +11,9 @@ mod support;
 
 mod mechabellum {
     mod arena_cli;
+    mod build_cli;
     mod conversion_cli;
     mod document_cli;
-    mod migrate_cli;
     mod recording_cli;
     mod rpc_cli;
     mod solve_cli;

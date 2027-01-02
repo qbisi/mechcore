@@ -6,7 +6,6 @@ mod difference;
 mod format;
 mod help;
 mod kind;
-mod migrate;
 mod pack_cmd;
 mod pack_env;
 mod query;
@@ -108,7 +107,6 @@ fn dispatch(command: &str, arguments: Args, pack_spec: &PackSpec) -> Option<Outc
         "diff" => diff::run(arguments, pack_spec),
         "query" => query::run(arguments, pack_spec),
         "format" => format::run(arguments, pack_spec),
-        "migrate" => migrate::run(arguments, pack_spec),
         "arena" => arena::run(arguments, pack_spec),
         "rpc" => rpc::run(arguments, pack_spec),
         "solve" => solve::run(arguments, pack_spec),

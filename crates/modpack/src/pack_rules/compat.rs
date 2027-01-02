@@ -1,4 +1,4 @@
-//! Compatibility numeric ID/alias tables and deterministic ID/binding synthesis.
+//! Compatibility numeric ID tables and deterministic ID/binding synthesis.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,7 +10,7 @@ use super::{
 };
 
 // ============================================================================
-// Compat Tables (compat/native_ids.yaml & compat/aliases.yaml)
+// Compat Tables (compat/native_ids.yaml)
 // ============================================================================
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,133 +86,6 @@ pub struct NativeIds {
     #[serde(default)]
     pub legacy: LegacyCompatIds,
 }
-
-/// Optional `compat/aliases.yaml` mapping historical entity slugs to current slugs.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AliasesCatalog {
-    #[serde(default)]
-    pub units: BTreeMap<String, String>,
-    #[serde(default)]
-    pub technologies: BTreeMap<String, BTreeMap<String, String>>,
-    #[serde(default)]
-    pub variants: BTreeMap<String, BTreeMap<String, String>>,
-    #[serde(default)]
-    pub equipments: BTreeMap<String, String>,
-    #[serde(default)]
-    pub perks: BTreeMap<String, String>,
-    #[serde(default)]
-    pub tactics: BTreeMap<String, String>,
-    #[serde(default)]
-    pub structures: BTreeMap<String, String>,
-    #[serde(default)]
-    pub contraptions: BTreeMap<String, String>,
-    #[serde(default)]
-    pub facility_upgrades: BTreeMap<String, String>,
-    #[serde(default)]
-    pub facility_actions: BTreeMap<String, String>,
-    #[serde(default)]
-    pub starters: BTreeMap<String, String>,
-}
-
-impl AliasesCatalog {
-    #[must_use]
-    pub fn unit<'a>(&'a self, name: &'a str) -> &'a str {
-        self.units.get(name).map_or(name, String::as_str)
-    }
-
-    #[must_use]
-    pub fn technology<'a>(&'a self, unit: &str, tech: &'a str) -> &'a str {
-        self.technologies
-            .get(unit)
-            .and_then(|map| map.get(tech))
-            .map_or(tech, String::as_str)
-    }
-
-    #[must_use]
-    pub fn variant<'a>(&'a self, unit: &str, variant: &'a str) -> &'a str {
-        self.variants
-            .get(unit)
-            .and_then(|map| map.get(variant))
-            .map_or(variant, String::as_str)
-    }
-
-    #[must_use]
-    pub fn equipment<'a>(&'a self, name: &'a str) -> &'a str {
-        self.equipments.get(name).map_or(name, String::as_str)
-    }
-
-    #[must_use]
-    pub fn perk<'a>(&'a self, name: &'a str) -> &'a str {
-        self.perks.get(name).map_or(name, String::as_str)
-    }
-
-    #[must_use]
-    pub fn power<'a>(&'a self, name: &'a str) -> &'a str {
-        self.tactics.get(name).map_or(name, String::as_str)
-    }
-
-    /// Alias for [`Self::power`] used by document migration code.
-    #[must_use]
-    pub fn commander_skill<'a>(&'a self, name: &'a str) -> &'a str {
-        self.power(name)
-    }
-
-    #[must_use]
-    pub fn structure<'a>(&'a self, name: &'a str) -> &'a str {
-        self.structures.get(name).map_or(name, String::as_str)
-    }
-
-    /// Alias for [`Self::structure`] used by document migration code.
-    #[must_use]
-    pub fn construction<'a>(&'a self, name: &'a str) -> &'a str {
-        self.structure(name)
-    }
-
-    #[must_use]
-    pub fn contraption<'a>(&'a self, name: &'a str) -> &'a str {
-        self.contraptions.get(name).map_or(name, String::as_str)
-    }
-
-    #[must_use]
-    pub fn facility_upgrade<'a>(&'a self, name: &'a str) -> &'a str {
-        self.facility_upgrades
-            .get(name)
-            .map_or(name, String::as_str)
-    }
-
-    /// Alias for [`Self::facility_upgrade`] used by document migration code.
-    #[must_use]
-    pub fn blueprint<'a>(&'a self, name: &'a str) -> &'a str {
-        self.facility_upgrade(name)
-    }
-
-    #[must_use]
-    pub fn facility_action<'a>(&'a self, name: &'a str) -> &'a str {
-        self.facility_actions.get(name).map_or(name, String::as_str)
-    }
-
-    /// Alias for [`Self::facility_action`] used by document migration code.
-    #[must_use]
-    pub fn energy_tower_skill<'a>(&'a self, name: &'a str) -> &'a str {
-        self.facility_action(name)
-    }
-
-    #[must_use]
-    pub fn starter<'a>(&'a self, name: &'a str) -> &'a str {
-        self.starters.get(name).map_or(name, String::as_str)
-    }
-
-    /// Alias for [`Self::starter`] used by document migration code.
-    #[must_use]
-    pub fn advance_team<'a>(&'a self, name: &'a str) -> &'a str {
-        self.starter(name)
-    }
-}
-
-// ============================================================================
-// Derived Semantic Bindings & Deterministic ID Resolution
-// ============================================================================
 
 /// Semantic rule bindings derived directly from `ModPack` v2 inline properties.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

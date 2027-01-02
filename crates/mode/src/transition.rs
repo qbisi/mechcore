@@ -231,38 +231,6 @@ pub(crate) fn step_with_grants(
     Ok(next)
 }
 
-/// Like [`step_placing_on_map`], except a negative post-step `supply` is clamped
-/// to `0` and returned as the minimum supply deficit for that step while all
-/// other legality and allowance checks remain strict.
-pub(crate) fn step_placing_with_supply_top_up_on_map(
-    mode: &StandardMode,
-    map: &Standard1v1Map,
-    red: bool,
-    state: &SideState,
-    action: &Action,
-    offers: Option<&Offers>,
-    placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
-) -> Result<(SideState, i32), Unsettled> {
-    let mut next = step_placing_inner(
-        mode,
-        Some((map, red)),
-        state,
-        action,
-        offers,
-        placement,
-        &mut |_| {},
-    )?;
-    afford_allowances(&next)?;
-    let deficit = if next.supply < 0 {
-        let shortfall = -next.supply;
-        next.supply = 0;
-        shortfall
-    } else {
-        0
-    };
-    Ok((next, deficit))
-}
-
 fn region_for(
     mode: &StandardMode,
     tower_context: Option<(&Standard1v1Map, bool)>,

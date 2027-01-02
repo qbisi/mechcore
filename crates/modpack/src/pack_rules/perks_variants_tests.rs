@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use super::{
-    AliasesCatalog, AttackKind, Effect, GrantPayload, GrantSpec, GrantTiming, NativeIds, PackRules,
+    AttackKind, Effect, GrantPayload, GrantSpec, GrantTiming, NativeIds, PackRules,
     PerkEconomySpec, PerkSpec, ResolvedIds, ScalarOrByLevel, StatModifiersEffect, UnitFilter,
     UnitSpec, VariantSpec, format_variant_ref, parse_variant_ref,
 };
@@ -474,28 +474,6 @@ fn resolved_ids_enforce_shared_uniqueness_and_positive_pins() {
                 .contains("non-positive id")
         );
     }
-}
-
-#[test]
-fn aliases_route_perks_and_variants() {
-    let mut aliases = AliasesCatalog::default();
-    aliases
-        .perks
-        .insert("old_perk".to_owned(), "new_perk".to_owned());
-    aliases
-        .variants
-        .entry("sniper".to_owned())
-        .or_default()
-        .insert("old_var".to_owned(), "mass_produced".to_owned());
-    assert_eq!(aliases.perk("old_perk"), "new_perk");
-    assert_eq!(aliases.variant("sniper", "old_var"), "mass_produced");
-
-    let err = serde_json::from_str::<AliasesCatalog>(
-        r#"{"legacy_specialists":{"mass_produced_sniper":"sniper.mass_produced"}}"#,
-    )
-    .unwrap_err()
-    .to_string();
-    assert!(err.contains("unknown field `legacy_specialists`"), "{err}");
 }
 
 #[test]

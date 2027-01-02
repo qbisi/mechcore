@@ -77,9 +77,9 @@ pub use pack_archive::{
     split_zip_path,
 };
 pub use pack_rules::{
-    AliasesCatalog, BuffDuration, ContraptionKind, ModeResolvedIds, ModeRulesSpec,
-    ModeSlugInventory, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds,
-    SemanticBindings, SideModifierOrigin, SideModifierRef,
+    BuffDuration, ContraptionKind, ModeResolvedIds, ModeRulesSpec, ModeSlugInventory, NativeIds,
+    PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds, SemanticBindings, SideModifierOrigin,
+    SideModifierRef,
 };
 pub use types::{
     Category, Position, Rect, Region, Territory, UnitSize, grid_center_remainder, position_within,

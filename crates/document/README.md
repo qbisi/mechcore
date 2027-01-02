@@ -1,13 +1,12 @@
 # mechcore-document
 
-Core document formats, structural codecs, static layout/fight compiler, and
-static cross-version migration for `mechcore`.
+Core document formats, structural codecs, static layout/fight compiler, and build checks for `mechcore`.
 
 This crate owns
 
 - static `Layout` and `Fight` codecs, canonical serialization, content
   identification, structural diffing, static layout compilation (`compile`,
-  `territory`, `skill_effects`), and static layout/fight migration (`migrate`)
+  `territory`, `skill_effects`)
   backed by shared `Arc<mechcore_modpack::CompiledRules>` with no mode
   selection required,
 - structural schemas and codecs for `state`, `action`, and `match` (`match`,
@@ -22,7 +21,7 @@ This crate owns
   scoping and `*_with` static entry points).
 
 Standard-match policy (`economy`, `opening`, `reinforcement`, `landing`,
-`mobility`, `transition`, `rules`, `project`, `normalize`, match migration)
+`mobility`, `transition`, `rules`, `project`, `normalize`)
 lives in [mechcore-mode](../mode/README.md).
 
 [layout.md](../../docs/spec/document/layout.md),
@@ -50,6 +49,6 @@ templates live in [`mechcore-modpack`](../modpack/README.md)
 - **Fail-closed validation**: unknown fields, unrecognized entity slugs, and
   mismatched pack versions are rejected explicitly rather than approximated.
 - **Testing**: test structural codecs, static layout/fight compilation, and
-  static migration on minimal in-memory `ModPack` fixtures
+  build checks on minimal in-memory `ModPack` fixtures
   (`mechcore_modpack::testing`) without coupling unit tests to on-disk packs
   under `packs/`.
