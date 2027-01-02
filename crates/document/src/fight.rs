@@ -1402,17 +1402,8 @@ pub fn parse_yaml(bytes: &[u8]) -> Result<Fight, String> {
         Err(_) => None,
     };
     crate::compiled_catalog::require_current_build(stated_build.as_deref())?;
-    let fight: Fight = if bytes
-        .windows(b"sub_effects".len())
-        .any(|w| w == b"sub_effects")
-    {
-        let mut value: yaml_serde::Value = yaml_serde::from_slice(bytes)
-            .map_err(|error| format!("invalid fight YAML: {error}"))?;
-        crate::board::normalize_expanded_layout_doc(&mut value)?;
-        yaml_serde::from_value(value).map_err(|error| format!("invalid fight YAML: {error}"))?
-    } else {
-        yaml_serde::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?
-    };
+    let fight: Fight =
+        crate::battle::decode(bytes).map_err(|e| format!("invalid fight YAML: {e}"))?;
     validate(&fight)?;
     Ok(fight)
 }
@@ -1515,7 +1506,7 @@ pub fn canonical_yaml_with(
             }
         }
     }
-    crate::spelling::fight(&value)
+    crate::spelling::fight(&crate::battle::encode(value, format)?)
 }
 
 /// Renders `fight` as canonical YAML while preserving any leading comment or
@@ -1632,7 +1623,7 @@ pub fn to_json_value(
             }
         }
     }
-    Ok(value)
+    crate::battle::encode_json(value, format)
 }
 
 #[derive(Deserialize)]

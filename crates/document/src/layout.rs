@@ -1077,17 +1077,8 @@ fn parse_embedded_yaml_in_scope(bytes: &[u8]) -> Result<Layout, String> {
     if let Ok(header) = yaml_serde::from_slice::<DocumentHeader>(bytes) {
         require_layout_kind(header.kind.as_deref())?;
     }
-    let layout: Layout = if bytes
-        .windows(b"sub_effects".len())
-        .any(|w| w == b"sub_effects")
-    {
-        let mut value: yaml_serde::Value = yaml_serde::from_slice(bytes)
-            .map_err(|error| format!("invalid layout YAML: {error}"))?;
-        crate::board::normalize_expanded_layout_doc(&mut value)?;
-        yaml_serde::from_value(value).map_err(|error| format!("invalid layout YAML: {error}"))?
-    } else {
-        yaml_serde::from_slice(bytes).map_err(|error| format!("invalid layout YAML: {error}"))?
-    };
+    let layout: Layout =
+        crate::battle::decode(bytes).map_err(|e| format!("invalid layout YAML: {e}"))?;
     validate_embedded_categories(&layout)?;
     Ok(layout)
 }
@@ -1242,7 +1233,7 @@ pub fn canonical_yaml_with(
             }
         }
     }
-    crate::spelling::document(&value)
+    crate::spelling::document(&crate::battle::encode(value, format)?)
 }
 
 /// Serializes a validated layout into canonical compact or expanded JSON.
@@ -1278,7 +1269,7 @@ pub fn to_json_value(
             }
         }
     }
-    Ok(value)
+    crate::battle::encode_json(value, format)
 }
 
 /// Serializes the compact layout syntax while preserving optional-field gaps.
@@ -1292,7 +1283,10 @@ pub fn canonical_embedded_yaml(layout: Layout) -> Result<String, String> {
     let layout = layout.normalized();
     let value = yaml_serde::to_value(&layout)
         .map_err(|error| format!("cannot serialize layout YAML: {error}"))?;
-    crate::spelling::document(&value)
+    crate::spelling::document(&crate::battle::encode(
+        value,
+        crate::r#match::MatchFormat::Compact,
+    )?)
 }
 
 #[cfg(test)]
