@@ -16,10 +16,7 @@ impl ModeCatalog {
     /// # Errors
     /// Rejects incomplete choices and malformed bindings. None skips combat.
     pub fn battle_map(&self, deployed: &ModeSnapshot) -> Result<Option<String>> {
-        self.check_deployment(deployed)?;
-        for side in SIDES {
-            self.finish_sequence(deployed, side)?;
-        }
+        self.check_submission(deployed)?;
         let ctx = ContextData {
             board: &deployed.board,
             header: None,
@@ -40,10 +37,7 @@ impl ModeCatalog {
     /// # Errors
     /// Refuses incomplete decisions, malformed outcomes and invalid continuations.
     pub fn settle_round(&self, deployed: &ModeSnapshot, outcome: &Json) -> Result<RoundTransition> {
-        self.check_deployment(deployed)?;
-        for side in SIDES {
-            self.finish_sequence(deployed, side)?;
-        }
+        self.check_submission(deployed)?;
         let round = deployed.board["round"].as_i64().context("missing round")?;
         let ctx = ContextData {
             board: &deployed.board,
@@ -190,7 +184,36 @@ impl ModeCatalog {
             .with_context(|| format!("{side} decision"))
     }
 
-    fn sequence(&self, start: &ModeSnapshot, side: &str, raw: &Json) -> Result<ModeSnapshot> {
+    fn check_submission(&self, deployed: &ModeSnapshot) -> Result<()> {
+        self.check_deployment(deployed)?;
+        for side in SIDES {
+            if self.finish_sequence(deployed, side)? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Validate one requested slot independently. True ends collection.
+    /// # Errors
+    /// Rejects unknown slots, invalid decisions and incomplete submissions.
+    pub fn submit_slot(
+        &self,
+        start: &ModeSnapshot,
+        side: &str,
+        raw: &Json,
+    ) -> Result<(ModeSnapshot, bool)> {
+        ensure!(SIDES.contains(&side), "unknown slot {side}");
+        self.check_deployment(start)?;
+        self.sequence(start, side, raw)
+    }
+
+    fn sequence(
+        &self,
+        start: &ModeSnapshot,
+        side: &str,
+        raw: &Json,
+    ) -> Result<(ModeSnapshot, bool)> {
         let mut current = start.clone();
         for (i, action) in raw
             .as_array()
@@ -201,18 +224,24 @@ impl ModeCatalog {
             let path = format!("{side}[{i}]");
             current = self.step(&current, side, action, &path).context(path)?;
         }
-        self.finish_sequence(&current, side)?;
-        Ok(current)
+        let stop = self.finish_sequence(&current, side)?;
+        Ok((current, stop))
     }
 
-    fn finish_sequence(&self, current: &ModeSnapshot, side: &str) -> Result<()> {
+    fn finish_sequence(&self, current: &ModeSnapshot, side: &str) -> Result<bool> {
         if self.script.0.get_option("finish_actions")?.is_some() {
             let check = self
                 .decision_call(current, side, "finish_actions", None, false)
                 .with_context(|| format!("{side} sequence end"))?;
-            ensure!(check.is_null(), "finish_actions must return None");
+            if !check.is_null() {
+                ensure!(
+                    check == serde_json::json!({"stop":true}),
+                    "invalid finish_actions response"
+                );
+                return Ok(true);
+            }
         }
-        Ok(())
+        Ok(false)
     }
 
     fn merged(&self, start: &Json, blue: &Json, red: &Json) -> Result<Json> {
@@ -248,8 +277,15 @@ impl ModeCatalog {
                 && document["round"] == start.board["round"],
             "invalid action envelope or round"
         );
-        let mut blue = self.sequence(start, "blue", &document["blue"])?;
-        let mut red = self.sequence(start, "red", &document["red"])?;
+        let (mut blue, stop) = self.sequence(start, "blue", &document["blue"])?;
+        if stop {
+            ensure!(
+                document["red"].as_array().is_some_and(Vec::is_empty),
+                "expected empty unrequested red actions"
+            );
+            return Ok(blue);
+        }
+        let (mut red, _) = self.sequence(start, "red", &document["red"])?;
         blue.state["shared"] = self.merged(
             &start.state["shared"],
             &blue.state["shared"],
@@ -312,7 +348,7 @@ impl ModeCatalog {
             let candidate = Json::Array(kept);
             if self
                 .sequence(start, side, &candidate)
-                .is_ok_and(|after| after == current)
+                .is_ok_and(|(after, _)| after == current)
             {
                 return Ok(candidate);
             }

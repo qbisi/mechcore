@@ -302,3 +302,42 @@ fn deployment_rejects_recycled_or_skipped_ids() {
         assert_eq!(mode.apply_action(&start, "blue", &raw).is_ok(), id == 1);
     }
 }
+
+#[test]
+fn stop_skips_only_unrequested_empty_submissions_on_replay() {
+    let source = MODE.replace(
+        "def finish_actions(ctx):",
+        r#"def finish_actions(ctx):
+    if ctx.board[ctx.side]["supply"] == 9:
+        return {"stop":True}"#,
+    ) + r#"
+def battle_map(ctx,state):
+    return None
+
+def settle_round(ctx,state):
+    return {"result":{"round":ctx.round,"winner":"red"}}
+"#;
+    let mode = compile(&source).unwrap();
+    let start = mode.decode_state(doc(), None).unwrap();
+    let stop = json!([{"type":"pay","cost":1}]);
+    let mut actions = json!({"kind":"action","round":2,"blue":stop,"red":[]});
+    let (submitted, ended) = mode.submit_slot(&start, "blue", &stop).unwrap();
+    assert!(ended);
+    assert!(mode.submit_slot(&start, "red", &json!([])).is_err());
+    assert!(mode.submit_slot(&start, "green", &stop).is_err());
+    assert_eq!(mode.apply_actions(&start, &actions).unwrap(), submitted);
+    assert_eq!(mode.normalize_actions(&start, &actions).unwrap(), actions);
+    assert_eq!(mode.battle_map(&submitted).unwrap(), None);
+    mode.settle_round(&submitted, &Json::Null).unwrap();
+    for bad in [stop.clone(), Json::Null, json!({})] {
+        actions["red"] = bad;
+        assert!(mode.apply_actions(&start, &actions).is_err());
+    }
+    actions["red"] = stop.clone();
+    actions["blue"] = json!([{"type":"pay","cost":2}]);
+    assert!(mode.apply_actions(&start, &actions).is_ok());
+    for invalid in ["True", "{}", "{'stop':False}", "{'stop':True,'extra':1}"] {
+        let bad = compile(&source.replace(r#"{"stop":True}"#, invalid)).unwrap();
+        assert!(bad.submit_slot(&start, "blue", &stop).is_err());
+    }
+}
