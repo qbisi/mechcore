@@ -18,6 +18,8 @@ pub enum NativeSpace {
 #[derive(Debug, PartialEq, Eq)]
 pub struct CatalogBindings {
     pub aliases: AliasesCatalog,
+    /// Native order for mode-defined tables, separate from perk identities.
+    pub mode_pins: BTreeMap<String, BTreeMap<String, i32>>,
     /// Optional native group pins. Mode scripts determine actual membership.
     pub variant_groups: BTreeMap<String, i32>,
     ids: BTreeMap<(NativeSpace, i32), Identity>,
@@ -32,6 +34,17 @@ pub enum Identity {
 }
 
 impl CatalogBindings {
+    fn bind_mode_pins(&mut self, n: &NativeIds) {
+        for (key, table) in [
+            ("maps", &n.maps),
+            ("starters", &n.starters),
+            ("unit_cards", &n.unit_cards),
+            ("unit_round_pools", &n.unit_round_pools),
+        ] {
+            self.mode_pins.insert(key.to_owned(), table.clone());
+        }
+    }
+
     /// Stable one-based ordinal within this catalog, independent of original IDs.
     #[must_use]
     pub fn ordinal(&self, scope: &str, name: &str) -> Option<u32> {
@@ -70,6 +83,7 @@ impl PerkCatalog {
         let mut result = CatalogBindings {
             aliases,
             variant_groups: BTreeMap::new(),
+            mode_pins: BTreeMap::new(),
             ids: BTreeMap::new(),
             ordinals: BTreeMap::new(),
         };
@@ -82,6 +96,7 @@ impl PerkCatalog {
         let Some(n) = native else {
             return Ok(result);
         };
+        result.bind_mode_pins(n);
         for (name, &id) in &n.equipments {
             let def = self.require_equipment(name)?;
             if produces(def) {
