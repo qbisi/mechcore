@@ -41,7 +41,7 @@ contracts.
 ## Boundaries
 
 - **Facade-driven execution**: combat simulation, match policy,
-  coverage, and pack validation route through
+  replay verification, and pack validation route through
   `mechcore-engine`, while pure format/diff helpers and archive operations use
   `mechcore-document` and `mechcore-mcfr` directly without duplicating kernel
   logic in CLI handlers.

@@ -27,14 +27,13 @@ mod layout_v2_tests;
 #[cfg(test)]
 mod maps_tests;
 pub mod r#match;
-pub mod names;
-#[cfg(test)]
-mod perks_variants_tests;
+mod names;
+
 pub mod random;
 pub mod reactor_damage;
 pub mod skill_effects;
 pub mod spelling;
-pub mod standalone;
+
 pub mod targets;
 pub mod territory;
 
@@ -49,12 +48,12 @@ pub use compile::{
 #[cfg(any(test, feature = "test-support"))]
 pub use compiled_catalog::test_mechabellum_rules;
 pub use compiled_catalog::{
-    CompiledSideModifier, OilTacticSpec, UnitTimelineProfile, active_mode_refs, active_rules,
+    CompiledSideModifier, OilTacticSpec, UnitTimelineProfile, active_rules,
     canonical_fight_yaml_with, canonical_layout_json_with, canonical_layout_yaml_with,
     catalog_json, catalog_json_with, compile_layout_value_with, compile_layout_with,
     compile_placement_layout_with, fight_to_json_value_with, parse_embedded_layout_yaml_with,
     parse_fight_yaml_with, parse_layout_json_with, parse_layout_yaml_with, require_current_build,
-    scope_document, scope_rules, validate_fight_with, version,
+    scope_rules, validate_fight_with, version,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use compiled_catalog::{TestScopeGuard, enter_rules_scope};
@@ -73,7 +72,7 @@ pub use layout::{
 };
 pub use mechcore_modpack::CompiledRules;
 pub use mechcore_modpack::SideModifierOrigin;
-pub use names::{ModeReferenceTable, OfferCardRef};
+
 pub use skill_effects::rotate_oil_grid_rows;
 
 #[cfg(test)]

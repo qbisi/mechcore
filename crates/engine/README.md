@@ -1,7 +1,7 @@
 # mechcore-engine
 
 Stateless Rust facade over `mechcore`'s rules, match policy, simulation,
-settlement, coverage, and timeline projection layers.
+settlement, and timeline projection layers.
 
 The `mechcore` CLI and external Rust hosts use this crate via `MechEngine`
 (explicitly constructed from a `ModPack` directory, `.zip` archive, resolved
@@ -30,12 +30,9 @@ This crate owns
   `read_asset_bytes`, `with_loaded_assets`),
 - content-based document recognition and file reading (`document`), plus
   static `Layout`/`Fight` parsing and match projection (`engine`),
-- mode selection and the `mode`, `StandardMode` and `rules` re-exports from
-  [mechcore-mode](../mode/README.md),
-- match-replay coverage diagnostics (`coverage`),
-- stateless deployment validation (`StateContext`), cross-round combat
-  advancement (`advance`), and round-by-round 1v1 match progression (`MatchGame`)
-  (`state`),
+- mode selection and the `mode` re-export from [mechcore-mode](../mode/README.md),
+- checkpoint decoding, independent `Decision` submissions, battle resolution,
+  match progression and replay verification (`session`),
 - cancellable battle simulation with caller-supplied frame sinks (`simulate`),
 - compact and expanded `Fight` projection from `mechcore_frame::SettlementEvidence`
   (`outcome`). Live observations and recordings share the same projection.

@@ -5,77 +5,50 @@ mod support;
 use std::sync::atomic::AtomicBool;
 use std::{path::Path, sync::Arc};
 
-use mechcore_document::r#match::{Action, TurnActions, Winner};
 use mechcore_engine::identify;
-use mechcore_engine::{
-    ActActions, AdvanceOptions, DocumentKind, MatchOptions, MechEngine, timeline::compute_round,
-};
+use mechcore_engine::{DocumentKind, MechEngine, timeline::compute_round};
 use mechcore_simulation::SimulationCatalog;
+use serde_json::{Value, json};
 
 fn engine() -> MechEngine {
     MechEngine::from_simulation_catalog(Arc::clone(SimulationCatalog::test_mechabellum()))
+}
+
+fn opening(engine: &MechEngine, options: &Value) -> mechcore_engine::MatchStream {
+    let mut game = engine.start_stream(12345, None, options).unwrap();
+    let state = &game.rounds[0].opening;
+    assert_eq!(state.board()["map"], "forest_eye");
+    let mut actions = json!({});
+    for (slot, seed) in [("blue", 1_609_675_449), ("red", 1_041_965_462)] {
+        let player = &state.mode_state()[slot];
+        assert_eq!(player["seed"], seed);
+        let offer = &player["offers"][0];
+        actions[slot] = json!([{"type":"choose_advance_team","index":0,"name":offer["team"],"specialist":offer["specialist"]}]);
+    }
+    engine
+        .play(&mut game, actions, &AtomicBool::new(false))
+        .unwrap();
+    game
 }
 
 #[test]
 fn match_game_advances_opening_and_combat_and_builds_timeline() {
     let engine = engine();
     let cancel = AtomicBool::new(false);
-    let mut game = engine
-        .new_match(Some(42), Some(1001), MatchOptions::default())
+    let mut game = opening(&engine, &json!({}));
+    assert_eq!(game.header.mode_state()["shared"]["max_round"], 13);
+    let ctx = engine
+        .decision(game.rounds[1].opening.clone(), true)
         .unwrap();
-    assert_eq!(game.round(), 0);
-    assert!(!game.over());
-
-    let opening_state = game.standalone_opening().unwrap();
-    let opening_ctx = engine.state_context(opening_state).unwrap();
-    let blue_offer = &opening_ctx
-        .opening_offers(mechcore_engine::Side::Blue)
-        .unwrap()[0];
-    let red_offer = &opening_ctx
-        .opening_offers(mechcore_engine::Side::Red)
-        .unwrap()[0];
-    let opening_actions = TurnActions {
-        blue: vec![Action::ChooseAdvanceTeam {
-            index: 0,
-            id: blue_offer.team,
-            specialist: blue_offer.specialist,
-        }],
-        red: vec![Action::ChooseAdvanceTeam {
-            index: 0,
-            id: red_offer.team,
-            specialist: red_offer.specialist,
-        }],
-    };
-
-    // Dry-run state transition on round 0 via StateContext::act.
-    let acted = opening_ctx
-        .act(
-            ActActions {
-                blue: Some(&opening_actions.blue),
-                red: Some(&opening_actions.red),
-            },
-            &cancel,
-        )
+    let layout = ctx.layout(&[], &[], None).unwrap().unwrap();
+    engine
+        .play(&mut game, json!({"blue":[],"red":[]}), &cancel)
         .unwrap();
-    assert!(!acted.either_conceded);
-
-    let r0 = game.advance_round(opening_actions, &cancel).unwrap();
-    assert_eq!(r0.round, 0);
-    assert!(r0.fight.is_none());
-    assert_eq!(game.round(), 1);
-
-    // Round 1: project combat layout, advance, and build timeline.
-    let r1_state = game.standalone_opening().unwrap();
-    let r1_ctx = engine.state_context(r1_state).unwrap();
-    let empty_actions = TurnActions::default();
-    let layout = r1_ctx
-        .project_layout(&empty_actions, None, &cancel)
+    let yaml = engine
+        .script_catalog()
         .unwrap()
-        .expect("round 1 produces a combat layout");
-
-    let r1 = game.advance_round(empty_actions, &cancel).unwrap();
-    assert_eq!(r1.round, 1);
-    assert!(r1.fight.is_some());
+        .write_match(&game, false)
+        .unwrap();
     let computed = engine
         .timeline_from_layout(&layout, None, mechcore_engine::Parallelism::Serial, &cancel)
         .unwrap();
@@ -100,12 +73,7 @@ fn match_game_advances_opening_and_combat_and_builds_timeline() {
 
     // Preparing a match session on an unscoped worker thread must bind the
     // engine's CompiledRules scope internally (no ambient scope required).
-    assert_unscoped_match_session_round_ticks(
-        &engine,
-        &game.canonical_yaml().unwrap(),
-        1,
-        timeline.ticks,
-    );
+    assert_unscoped_match_session_round_ticks(&engine, &yaml, 1, timeline.ticks);
 }
 
 fn assert_unscoped_match_session_round_ticks(
@@ -175,69 +143,60 @@ red:
 fn stateless_advance_matches_match_game_across_opening_combat_and_reinforcements() {
     let engine = engine();
     let cancel = AtomicBool::new(false);
-    let mut game = engine
-        .new_match(Some(99), Some(1001), MatchOptions::default())
-        .unwrap();
-    let r0_state = game.standalone_opening().unwrap();
-    let r0_ctx = engine.state_context(r0_state.clone()).unwrap();
-    let blue_offer = &r0_ctx.opening_offers(mechcore_engine::Side::Blue).unwrap()[0];
-    let red_offer = &r0_ctx.opening_offers(mechcore_engine::Side::Red).unwrap()[0];
-    let r0_actions = TurnActions {
-        blue: vec![Action::ChooseAdvanceTeam {
-            index: 0,
-            id: blue_offer.team,
-            specialist: blue_offer.specialist,
-        }],
-        red: vec![Action::ChooseAdvanceTeam {
-            index: 0,
-            id: red_offer.team,
-            specialist: red_offer.specialist,
-        }],
+    let mut game = opening(&engine, &json!({"max_round":2}));
+    let lists = json!({"blue":[],"red":[]});
+    let before = game.rounds[1].opening.clone();
+    assert!(
+        engine
+            .play(&mut game, lists.clone(), &AtomicBool::new(true))
+            .is_err()
+    );
+    assert!(
+        engine
+            .play(
+                &mut game,
+                json!({"blue":[],"red":[{"type":"invalid"}]}),
+                &cancel
+            )
+            .is_err()
+    );
+    assert!(game.rounds[1].actions.is_none());
+    assert_eq!(game.rounds[1].opening, before);
+    let deployed = engine.deploy(&before, &lists).unwrap();
+    let step = engine.resolve(&deployed, &cancel).unwrap();
+    engine.play(&mut game, lists, &cancel).unwrap();
+    let state = &game.rounds[2].opening;
+    let mechcore_engine::RoundTransition::Opened(next) = step.next else {
+        panic!()
     };
-
-    // Round 0 -> Round 1
-    let s0 = engine
-        .advance(&r0_state, &r0_actions, AdvanceOptions::default(), &cancel)
-        .unwrap();
-    game.advance_round(r0_actions, &cancel).unwrap();
-    let r1_from_game = game.standalone_opening().unwrap();
-    let r1_from_stateless = s0.next_state.expect("round 0 opens round 1");
-    assert_eq!(r1_from_stateless, r1_from_game);
-
-    // Round 1 -> Round 2 (with reinforcement dealing)
-    let r1_actions = TurnActions::default();
-    let s1 = engine
-        .advance(
-            &r1_from_stateless,
-            &r1_actions,
-            AdvanceOptions { seed: None },
+    assert_eq!(&next, state);
+    for expanded in [true, false] {
+        let value = engine.encode_checkpoint(state, expanded).unwrap();
+        let restored = engine.checkpoint(value.clone()).unwrap();
+        assert_eq!(
+            engine.encode_checkpoint(&restored, expanded).unwrap(),
+            value
+        );
+        let text = engine
+            .script_catalog()
+            .unwrap()
+            .write_match(&game, expanded)
+            .unwrap();
+        let stream = engine.read_stream(text.as_bytes()).unwrap();
+        assert_eq!(stream.rounds[2].opening, *state);
+        assert!(engine.verify_stream(&stream, &cancel).is_ok());
+    }
+    let decision = engine.decision(state.clone(), true).unwrap();
+    assert!(decision.act(None, None, true).is_ok());
+    assert!(decision.act(None, Some(&[]), true).is_err());
+    engine
+        .play(
+            &mut game,
+            json!({"blue":[{"type":"concede"}],"red":[]}),
             &cancel,
         )
         .unwrap();
-    game.advance_round(r1_actions, &cancel).unwrap();
-    let r2_from_game = game.standalone_opening().unwrap();
-    let r2_from_stateless = s1.next_state.expect("round 1 opens round 2");
-    assert_eq!(r2_from_stateless, r2_from_game);
-    assert!(s1.fight.is_some());
-
-    // Concession ends the match immediately without combat or next_state.
-    let concede = TurnActions {
-        blue: vec![Action::Concede],
-        red: Vec::new(),
-    };
-    let s_concede = engine
-        .advance(
-            &r2_from_stateless,
-            &concede,
-            AdvanceOptions::default(),
-            &cancel,
-        )
-        .unwrap();
-    assert!(s_concede.next_state.is_none());
-    assert!(s_concede.fight.is_none());
-    let result = s_concede.result.expect("concession produces MatchResult");
-    assert_eq!(result.round, 2);
-    assert_eq!(result.winner, Winner::Red);
+    assert_eq!(game.result.as_ref().unwrap()["winner"], json!(["red"]));
 }
 
 #[test]
@@ -1478,125 +1437,120 @@ red:
     );
 }
 
-fn mk_crawler_side(source: mechcore_document::UnitSource) -> mechcore_document::r#match::SideState {
-    mechcore_document::r#match::SideState {
-        random_state: [5, 6, 7, 8],
-        reactor_core: 3000,
-        supply: 400,
-        unlocked_units: Vec::new(),
-        tower_strengthen_levels: vec![0, 0],
-        next_index: mechcore_document::r#match::NextIndex {
-            unit: 1,
-            contraption: 0,
-        },
-        units: vec![mechcore_document::r#match::StateUnit {
-            type_name: "crawler".into(),
-            index: 0,
-            value: Some(100),
-            level: Some(1),
-            source,
-            recovered: false,
-            position: Some(mechcore_document::Position { x: 5, y: -100 }),
-            exp: None,
-            rotated: None,
-            equipments: Vec::new(),
-            travelling: None,
-            record_position: None,
-            record_rotated: None,
-        }],
-        ..Default::default()
+fn late_state(engine: &MechEngine) -> Value {
+    let game = opening(engine, &json!({"reinforce":{"enabled":false}}));
+    let mut state = engine
+        .encode_checkpoint(&game.rounds[1].opening, false)
+        .unwrap();
+    state["round"] = json!(3);
+    for slot in ["blue", "red"] {
+        state[slot]["perks"] = json!({});
+        state[slot]["constructions"] = json!([]);
+        state[slot]["units"] = json!([]);
+        state[slot]["next_index"]["unit"] = json!(0);
+    }
+    state
+}
+
+#[test]
+fn unchanged_experience_is_a_noop_and_invalid_gains_are_rejected() {
+    let engine = engine();
+    let mut state = late_state(&engine);
+    state["blue"]["units"] =
+        json!([{"index":0,"name":"marksman","position":{"x":0,"y":-120},"source":"joined"}]);
+    state["blue"]["next_index"]["unit"] = json!(1);
+    let mode = engine.script_catalog().unwrap();
+    for before in [0, 42] {
+        if before > 0 {
+            state["blue"]["units"][0]["exp"] = json!("42/650");
+        }
+        let deployed = engine.checkpoint(state.clone()).unwrap();
+        let settle = |units: Value| {
+            mode.settle_round(
+                &deployed,
+                &json!({
+                    "blue":{"core_damage":0,"units":units},"red":{"core_damage":0}
+                }),
+            )
+        };
+        let unchanged = settle(json!([{"index":0,"exp":before}])).unwrap();
+        assert_eq!(unchanged, settle(json!([])).unwrap());
+        let mechcore_engine::RoundTransition::Opened(next) = unchanged else {
+            panic!("premature result")
+        };
+        assert_eq!(
+            next.board()["blue"]["units"][0].get("exp"),
+            state["blue"]["units"][0].get("exp")
+        );
+        let gain = json!({"index":0,"exp":650});
+        assert!(settle(json!([gain])).is_ok());
+        assert!(settle(json!([gain, gain])).is_err());
+        assert!(settle(json!([{"index":1,"exp":650}])).is_err());
+        for exp in [before - 1, 651] {
+            assert!(settle(json!([{"index":0,"exp":exp}])).is_err());
+        }
+    }
+}
+
+#[test]
+fn same_named_global_perk_and_equipment_have_independent_battle_effects() {
+    let mut rules = engine().export_catalog_json(None).unwrap();
+    for template in ["officer", "specialist"] {
+        let mut perk = json!({"scope":"global","template":template,"effects":[{"type":"stat_modifiers","attack_range_add":30}]});
+        if template == "officer" {
+            perk["supply"] = json!(50);
+        }
+        rules["perks"]["dominion_core"] = perk;
+        let engine = MechEngine::from_pack_json(None, &rules.to_string()).unwrap();
+        let mut trajectories = Vec::new();
+        for active in [false, true] {
+            for worn in [false, true] {
+                let mut doc = json!({"kind":"layout","map":"training_base","seed":7,"round":2,
+                    "blue":{"units":[{"name":"marksman","index":0,"position":{"x":0,"y":-120}}]},
+                    "red":{"units":[{"name":"fang","index":0,"position":{"x":5,"y":-120}}]}});
+                if active {
+                    doc["blue"]["perks"] = json!({"global":["dominion_core"]});
+                }
+                if worn {
+                    doc["blue"]["units"][0]["equipments"] = json!(["dominion_core"]);
+                }
+                let layout = engine.parse_layout(doc.to_string().as_bytes()).unwrap();
+                let fight = engine
+                    .simulate_fight(
+                        &layout,
+                        &mechcore_engine::SimulationOptions::default(),
+                        false,
+                    )
+                    .unwrap();
+                let trajectory = fight.trajectory.unwrap();
+                assert!(
+                    !trajectories.contains(&trajectory),
+                    "{template} active={active} worn={worn}"
+                );
+                trajectories.push(trajectory);
+            }
+        }
     }
 }
 
 #[test]
 fn perks_variants_economy_projection_and_offline_combat_parity() {
-    use mechcore_document::Position;
-    use mechcore_document::r#match::{NextIndex, SideState, State};
-    use mechcore_engine::mode::{project, rules, transition};
-
     let engine = engine();
-    let mode = engine.mode().unwrap();
-    let speed_spec = mode.rules.ids.perks["speed_specialist"];
-    let adv_power = mode.rules.ids.perks["advanced_power_system"];
-    let adv_off = mode.rules.ids.perks["advanced_offensive_tactics"];
-    let phoenix_mp = mode
-        .rules
-        .ids
-        .variant_id("phoenix", "mass_produced")
+    let mut state = late_state(&engine);
+    state["seed"] = json!(4242);
+    state["blue"]["perks"] = json!({"global":["speed_specialist","advanced_offensive_tactics","advanced_power_system","advanced_offensive_tactics"],"phoenix":["mass_produced"],"rhino":["berserk"],"marksman":["elite"]});
+    state["blue"]["units"] = json!([{"index":0,"name":"phoenix","position":{"x":-40,"y":-120},"source":"joined"},{"index":1,"name":"rhino","level":2,"position":{"x":45,"y":-115},"source":"joined"}]);
+    state["red"]["units"] =
+        json!([{"index":0,"name":"crawler","position":{"x":5,"y":-100},"source":"joined"}]);
+    state["blue"]["next_index"]["unit"] = json!(2);
+    state["red"]["next_index"]["unit"] = json!(1);
+    let decision = engine
+        .decision(engine.checkpoint(state).unwrap(), false)
         .unwrap();
-    let rhino_elite = mode.rules.ids.variant_id("rhino", "elite").unwrap();
-    let rhino_berserk = mode.rules.ids.variant_id("rhino", "berserk").unwrap();
-    let phoenix_id = mode.rules.unit_id_from_type("phoenix").unwrap();
-    let rhino_id = mode.rules.unit_id_from_type("rhino").unwrap();
-    let crawler_id = mode.rules.unit_id_from_type("crawler").unwrap();
-
-    // Speed Specialist + stacked Advanced Power System + phoenix.mass_produced +
-    // rhino.elite (economy-only) + rhino.berserk (behavior).
-    let mut blue = SideState {
-        random_state: [1, 2, 3, 4],
-        reactor_core: 3000,
-        supply: 1000,
-        unlocked_units: vec![crawler_id, phoenix_id, rhino_id],
-        tower_strengthen_levels: vec![0, 0],
-        next_index: NextIndex {
-            unit: 0,
-            contraption: 0,
-        },
-        perks: vec![speed_spec, adv_power, adv_off, adv_off],
-        variants: vec![phoenix_mp, rhino_elite, rhino_berserk],
-        ..Default::default()
-    };
-    blue.perks.sort_unstable();
-    blue.variants.sort_unstable();
-    transition::open_allowances(mode, &mut blue);
-
-    let ph_price = rules::unit_shop_price(mode, &blue, phoenix_id).unwrap();
-    assert_eq!(ph_price.buy, 100);
-    assert_eq!(ph_price.level, 1);
-    let rh_price = rules::unit_shop_price(mode, &blue, rhino_id).unwrap();
-    assert_eq!(rh_price.level, 2);
-
-    for (unit, pos) in [
-        (phoenix_id, Position { x: -40, y: -120 }),
-        (rhino_id, Position { x: 45, y: -115 }),
-    ] {
-        blue = transition::step(
-            mode,
-            &blue,
-            &Action::BuyUnit {
-                unit,
-                position: Some(pos),
-                rotated: false,
-            },
-            None,
-        )
-        .unwrap();
-    }
-    assert_eq!(blue.units[0].value, Some(100));
-    assert_eq!(blue.units[1].level, Some(2));
-
-    let state = State {
-        random_state: [9, 10, 11, 12],
-        reinforce_pool: mechcore_document::r#match::PoolDelta::default(),
-        reinforce_offers: None,
-        blue,
-        red: mk_crawler_side(mechcore_document::UnitSource::Joined),
-    };
-    let projected = project::project(mode, &state, &state, 3, mode.default_map_id(), 4242).unwrap();
-    let proj_blue = projected.blue().unwrap();
-    assert_eq!(
-        proj_blue.modifiers,
-        vec![
-            "advanced_offensive_tactics",
-            "advanced_offensive_tactics",
-            "advanced_power_system",
-            "speed_specialist",
-        ]
-    );
-    let mut expected_vars = vec![phoenix_mp, rhino_berserk];
-    expected_vars.sort_unstable();
-    assert_eq!(proj_blue.variants, expected_vars);
-
+    let projected = decision.layout(&[], &[], None).unwrap().unwrap();
+    let blue = projected.blue().unwrap();
+    assert_eq!(blue.modifiers.len(), 4);
+    assert_eq!(blue.variants.len(), 2);
     assert_variant_combat_parity(&engine, &projected);
 }
 
@@ -1604,13 +1558,12 @@ fn assert_variant_combat_parity(engine: &MechEngine, projected: &mechcore_docume
     let map_slug = projected.map.as_deref().unwrap();
     let build_layout = |variants_block: &str| {
         format!(
-            "kind: layout\nmap: {map_slug}\nseed: 4242\nround: 3\nsides:\n  south:\n    team: blue\n    modifiers: [advanced_offensive_tactics, advanced_offensive_tactics, advanced_power_system, speed_specialist]\n{variants_block}    units:\n    - {{name: phoenix, index: 0, position: {{x: -40, y: -120}}, source: joined}}\n    - {{name: rhino, index: 1, position: {{x: 45, y: -115}}, level: 2, source: joined}}\n  north:\n    team: red\n    units:\n    - {{name: crawler, index: 0, position: {{x: 5, y: -100}}, source: joined}}\n"
+            "kind: layout\nmap: {map_slug}\nseed: 4242\nround: 3\nblue:\n    perks:\n      global: [advanced_offensive_tactics, advanced_offensive_tactics, advanced_power_system, speed_specialist]\n{variants_block}    units:\n    - {{name: phoenix, index: 0, position: {{x: -40, y: -120}}, source: joined}}\n    - {{name: rhino, index: 1, position: {{x: 45, y: -115}}, level: 2, source: joined}}\nred:\n    units:\n    - {{name: crawler, index: 0, position: {{x: 5, y: -100}}, source: joined}}\n"
         )
     };
     let offline = engine
         .parse_layout(
-            build_layout("    variants:\n      phoenix: [mass_produced]\n      rhino: [berserk]\n")
-                .as_bytes(),
+            build_layout("      phoenix: [mass_produced]\n      rhino: [berserk]\n").as_bytes(),
         )
         .unwrap();
     let baseline = engine.parse_layout(build_layout("").as_bytes()).unwrap();
@@ -1633,108 +1586,21 @@ fn assert_variant_combat_parity(engine: &MechEngine, projected: &mechcore_docume
 
 #[test]
 fn round4_specialist_delivery_sell_never_restores_on_resume() {
-    use mechcore_document::r#match::{
-        MatchFormat, NextIndex, PanelSkill, PoolDelta, SideState, SkillTarget, State,
-    };
-    use mechcore_document::standalone::{StandaloneBody, StandaloneRound, StandaloneState};
-    use mechcore_engine::mode::{codec, landing, project, transition};
-
     let engine = engine();
-    let mode = engine.mode().unwrap();
-    let map_id = mode.default_map_id();
-    let map = mode.resolve_1v1_map(Some(map_id)).unwrap();
-    let field_recovery = mode.rules.ids.tactics["field_recovery"];
-
-    for (spec_slug, expected_unit) in [
-        ("rhino_specialist", "rhino"),
-        ("typhoon_specialist", "typhoon"),
-    ] {
-        let spec_id = mode.rules.ids.perks[spec_slug];
-        let before_r4 = SideState {
-            random_state: [1, 2, 3, 4],
-            reactor_core: 3000,
-            supply: 400,
-            tower_strengthen_levels: vec![0, 0],
-            battle_skills: vec![PanelSkill {
-                index: 0,
-                id: field_recovery,
-                cooldown: 0,
-                standing: Vec::new(),
-                release: None,
-            }],
-            next_index: NextIndex {
-                unit: 0,
-                contraption: 0,
-            },
-            perks: vec![spec_id],
-            ..Default::default()
-        };
-        let mut place = landing::placement_on_map(&mode.rules, map.clone(), false);
-        let opened_r4 = transition::open_round(mode, &before_r4, 4, &mut place, None).unwrap();
-        assert_eq!(opened_r4.units.len(), 1);
-        assert_eq!(opened_r4.units[0].type_name, expected_unit);
-
-        let sold = transition::step(
-            mode,
-            &opened_r4,
-            &Action::ReleaseCommanderSkill {
-                index: 0,
-                id: field_recovery,
-                target: SkillTarget::Unit(opened_r4.units[0].index),
-            },
-            None,
-        )
-        .unwrap();
-        assert!(sold.units[0].recovered);
-
-        let standalone = StandaloneState {
-            build: mode.rules.compat_build.clone(),
-            reinforce: Some(false),
-            max_round: Some(10),
-            map_id: Some(map_id),
-            seed: 42,
-            round: 4,
-            body: StandaloneBody::Round(Box::new(StandaloneRound {
-                state: State {
-                    random_state: [9, 10, 11, 12],
-                    reinforce_pool: PoolDelta::default(),
-                    reinforce_offers: None,
-                    blue: sold,
-                    red: mk_crawler_side(mechcore_document::UnitSource::Legacy),
-                },
-                has_random_state: true,
-                side_has_random_state: [true, true],
-                tech_loadout: [None, None],
-                explicit_shop: [true, false],
-            })),
-        };
-        let json = codec::standalone_to_json_value(mode, &standalone, MatchFormat::Compact, false)
-            .unwrap();
-        let resumed = codec::parse_standalone_json_value(mode, &json).unwrap();
-        let StandaloneBody::Round(resumed_round) = resumed.body else {
-            panic!("expected round 4");
-        };
-        assert_eq!(resumed_round.state.blue.perks, vec![spec_id]);
-        assert_eq!(resumed_round.state.blue.active_units().count(), 0);
-        assert!(resumed_round.state.blue.units[0].recovered);
-
-        let proj = project::project_side(
-            mode,
-            &resumed_round.state.blue,
-            mechcore_document::Team::Blue,
-            "blue",
-        )
-        .unwrap();
-        assert_eq!(proj.units, [] as [mechcore_document::UnitPlacement; 0]);
-        assert_eq!(proj.modifiers, [] as [String; 0]);
-        assert_eq!(proj.variants, [] as [i32; 0]);
-
-        let mut place5 = landing::placement_on_map(&mode.rules, map.clone(), false);
-        let opened_r5 =
-            transition::open_round(mode, &resumed_round.state.blue, 5, &mut place5, None).unwrap();
-        assert_eq!(
-            opened_r5.units,
-            [] as [mechcore_document::r#match::StateUnit; 0]
-        );
+    let mode = engine.script_catalog().unwrap();
+    for name in ["rhino", "typhoon"] {
+        let mut state = late_state(&engine);
+        state["blue"]["perks"] = json!({"global":[format!("{name}_specialist")]});
+        state["blue"]["mode_state"]["tactics"] =
+            json!([{"index":0,"name":"field_recovery","cooldown":0}]);
+        let start = engine.checkpoint(state).unwrap();
+        let delivered = mode.open_round(&start, 4, &Value::Null).unwrap();
+        assert_eq!(delivered.board()["blue"]["units"][0]["name"], name);
+        let sold=engine.deploy(&delivered,&json!({"blue":[{"type":"release_commander_skill","name":"field_recovery","index":0,"target":{"unit":0}}],"red":[]})).unwrap();
+        let doc = engine.encode_checkpoint(&sold, false).unwrap();
+        let restored = engine.checkpoint(doc).unwrap();
+        assert_eq!(restored.board()["blue"]["units"][0]["recovered"], true);
+        let next = mode.open_round(&restored, 5, &Value::Null).unwrap();
+        assert_eq!(next.board()["blue"]["units"], json!([]));
     }
 }

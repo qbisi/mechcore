@@ -215,13 +215,41 @@ impl ModeCatalog {
         let scripts = &catalog.expanded()["modes"][slug]["scripts"];
         let sources: BTreeMap<String, String> = serde_json::from_value(scripts.clone())
             .with_context(|| format!("missing or invalid mode {slug}"))?;
-        let script = Script::compile(slug, &sources)?;
-        let rules = rules_view(catalog, bindings)?;
+        Self::initialize(slug, &sources, &rules_view(catalog, bindings)?)
+    }
+
+    /// Bind a mode from the same compiled tables used by the simulator.
+    /// # Errors
+    /// Rejects missing modes or failed initialization.
+    pub fn bind(rules: &mechcore_modpack::CompiledRules, slug: &str) -> Result<Self> {
+        if let Some(source) = &rules.combat {
+            return Self::compile(&source.catalog, &source.bindings, slug);
+        }
+        let mode = rules.rules.modes.get(slug).with_context(|| {
+            format!(
+                "missing mode {slug}, available modes: {:?}",
+                rules.rules.modes.keys()
+            )
+        })?;
+        Self::initialize(
+            slug,
+            &mode.scripts,
+            &rules.export_json().map_err(anyhow::Error::msg)?,
+        )
+    }
+
+    #[must_use]
+    pub fn slug(&self) -> &str {
+        &self.slug
+    }
+
+    fn initialize(slug: &str, sources: &BTreeMap<String, String>, rules: &Json) -> Result<Self> {
+        let script = Script::compile(slug, sources)?;
         let tx = Draft::default();
         let library = actions::library()?;
         let init = script.0.get("initialize")?;
         let frozen = Module::with_temp_heap(|module| {
-            let rules_value = module.frozen_heap().alloc(&rules).to_value();
+            let rules_value = module.frozen_heap().alloc(rules).to_value();
             let mut fields = vec![
                 ("types", actions::types(&module, &library)?),
                 ("rules", rules_value),

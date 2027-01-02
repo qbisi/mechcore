@@ -265,11 +265,6 @@ impl Experience {
         Some(Self { current, maximum })
     }
 
-    #[allow(clippy::ref_option)] // Serde borrows the field for skip_serializing_if.
-    pub(crate) fn omitted(exp: &Option<Self>) -> bool {
-        exp.is_none_or(|bar| bar.current == 0)
-    }
-
     /// The gauge of a formation of this type and level holding `current`, or
     /// nothing when it holds none.
     ///

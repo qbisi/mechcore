@@ -3,7 +3,7 @@
 The workspace has eight crates with strict one-way boundaries. Static rules
 compile once into shared `Arc<mechcore_modpack::CompiledRules>`; `document`
 owns structural schemas, codecs, and static `Layout`/`Fight` compilation;
-[mode](mode/README.md) owns standard 1v1 match policy.
+[mode](mode/README.md) hosts pack-defined match policy.
 
 ## Dependency direction
 
@@ -14,11 +14,11 @@ that consumer to load a standalone layout.
 | Crate | Direct dependencies | Responsibility |
 | --- | --- | --- |
 | [modpack](modpack/README.md) | none | Load, merge, validate and fingerprint packs. Own the canonical rule tree, static compilation, behavior compiler and shared game math. |
-| [document](document/README.md) | modpack | Define Layout, Fight, State, Action and Match. Own codecs, structural checks, static reference resolution, canonical spelling, structural diffs and Layout validation. |
+| [document](document/README.md) | modpack | Own Layout and Fight, stream framing, static reference resolution, structural diffs and Layout validation. |
 | [frame](frame/README.md) | none | Define per-tick frames, identities, annotations, settlement evidence, sink contracts and canonical trajectory hashes. |
 | [simulation](simulation/README.md) | modpack, document, frame | Compile combat tables and execute a single Layout. Own live behavior instances, combat timing, cancellation and frame production. |
 | [mcfr](mcfr/README.md) | modpack, document, frame | Encode, read and validate recordings using frame hashes. Recover settlement evidence from recordings. |
-| [mode](mode/README.md) | modpack, document | Own standard 1v1 policy, deployment, dealing, transitions, projection and mode-dependent codecs. |
+| [mode](mode/README.md) | modpack, document | Host scripted actions, checkpoints, match streams, transitions and projection. |
 | [engine](engine/README.md) | modpack, document, mode, frame, simulation | Bind rules and match policy, coordinate deployment, battle, settlement, verification and timeline playback. Project live and recorded settlement evidence into fights. Provide the public Rust facade. |
 | [mechcore](mechcore/README.md) | engine, modpack, document, frame, mcfr | Handle CLI and RPC transport, file selection, pack management, archive comparison, SQL queries and arena processes. Route gameplay through the engine. |
 
@@ -41,7 +41,7 @@ that consumer to load a standalone layout.
 
 ### Match policy and orchestration
 
-Keep match policy in `mechcore-mode`. It receives explicit mode context and
+Keep match policy in pack scripts. The `mechcore-mode` host receives explicit context and
 has no dependency on engine sessions, simulation, recordings or transport.
 The engine exposes the policy through its `mode` re-export.
 
@@ -51,7 +51,7 @@ The engine exposes the policy through its `mode` re-export.
 - The engine selects a policy, supplies context for mode-dependent document
   operations, runs combat when requested and passes the outcome back. CLI,
   RPC, verification and playback share these entry points.
-- Document codecs can represent a pool delta. Expanding it from a seed,
+- Scripts can represent a pool delta. Expanding it from a seed,
   deriving a missing shop allowance or validating a sequence of purchases
   requires policy. Keep those operations outside deserialization. Preserve
   the distinction between omitted values and explicit empty or zero values.

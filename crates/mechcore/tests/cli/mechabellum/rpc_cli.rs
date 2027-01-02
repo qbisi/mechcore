@@ -290,7 +290,7 @@ fn rpc_convert_variants() {
 
     let s0_cmp = &by_id(2)["result"]["state"];
     assert!(s0_cmp["mode_state"]["reinforce"].get("pool").is_none());
-    assert!(s0_cmp["blue"]["mode_state"]["tech_loadout"] == "full");
+    assert_eq!(s0_cmp["blue"]["mode_state"]["tech_loadout"], "full");
 
     let s_last = &by_id(3)["result"]["state"];
     assert_eq!(s_last["round"], 2);
