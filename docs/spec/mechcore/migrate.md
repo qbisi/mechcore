@@ -13,7 +13,7 @@
 与兄弟契约的分工：
 
 - [`cli.md`](cli.md)：定义全局命令语法、退出码、`verify`、`convert`、`format` 等主命令表面；
-- [`pack.md`](../modpack/pack.md)：定义 `ModPack` v2 容器、规则目录树（`rules/`）、兼容表（`compat/aliases.yaml`、`compat/native_ids.yaml`）与 `compat_build` 版本匹配规则；
+- [`pack.md`](../modpack/pack.md)：定义 `ModPack` v3 容器、规则目录树（`rules/`）、兼容表（`compat/aliases.yaml`、`compat/native_ids.yaml`）与 `compat_build` 版本匹配规则；
 - [`layout.md`](../document/layout.md)、[`fight.md`](../document/fight.md)、[`match.md`](../document/match.md)、[`state.md`](../document/state.md) 与 [`action.md`](../document/action.md)：定义当前加载规则包下各类文档的规范结构与校验语义。
 
 明确不在本契约范围内的内容：
@@ -36,9 +36,9 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 | 参数 / 选项 | 要求 | 说明 |
 | --- | --- | --- |
 | `<document.yaml>` | 必填 | 待迁移文档路径，按内容识别 `kind`，仅接受 `layout` 与 `match`；对 `fight` 及其他类型一律按 `refused`（退出码 `3`）拒绝，且绝不修改原文件。 |
-| `--round <n>` | 可选整数 | 仅当输入为 `kind: match` 时合法（对 `layout` 传入按 `usage` 退出码 `2` 拒绝）。指定迁移第 `n` 回合（完整对局支持 `0`，截断对局支持流内存在的任意非终局回合）；省略时默认选取流中**最后一个非终局回合**（双方 `reactor_core > 0` 且未在之前回合因认输结束）。 |
+| `--round <n>` | 可选整数 | 仅当输入为 `kind: match` 时合法（对 `layout` 传入按 `usage` 退出码 `2` 拒绝）。指定迁移第 `n` 回合（完整对局支持 `0`，截断对局支持流内存在的任意非终局回合）；省略时默认选取流中**最后一个非终局回合**（由模式判定可继续决策）。 |
 | `--write` | 可选开关 | 将迁移结果原子写回原路径 `<document.yaml>`；省略时纯规范 YAML 输出到标准输出 `stdout`。若校验或规则检查失败，绝不修改原文件。 |
-| `--expanded` | 可选开关 | 按展开形态写出结果（`match` 展开 `tech_loadout` 与 `mode_state.reinforce.pool`；`layout` 展开随机圆技能 `sub_effects`）。 |
+| `--expanded` | 可选开关 | 按展开形态写出结果（`match` 通过模式编码器展开共享和双方私有数据；`layout` 展开随机圆技能 `sub_effects`）。 |
 | `--report <path>` | 可选路径 | 迁移成功后，将结构化 JSON 诊断报告（见[迁移诊断报告](#迁移诊断报告)）原子写入 `<path>`；保持 `stdout` 为纯 YAML 且 `stderr` 仅承载错误对象。迁移失败或拒绝时不写出报告文件。 |
 
 所有输出均原样保留源文档顶部连续的 `#` 注释头块（同 [`format`](cli.md#format)）。
@@ -83,7 +83,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 
 ## 跨版本兼容表
 
-规则包通过 [`ModPack` v2](../modpack/pack.md) 中两项跨版本兼容机制承接历史文档：
+规则包通过 [`ModPack` v3](../modpack/pack.md) 中两项跨版本兼容机制承接历史文档：
 
 1. **实体别名表（`compat/aliases.yaml`）**：按中性实体命名空间（`units`、`technologies`、`variants`、`equipments`、`perks`、`tactics`、`structures`、`contraptions`、`facility_upgrades`、`facility_actions`、`starters`）记录历史蛇形英文名到当前规则包规范名的转换（支持传递链归约）。普通当前版本严格解析不启用别名，仅在 `migrate` 以及 `convert` / `mechcore-engine` 读取旧版本文档时触发映射。
 2. **退役增援卡标记（`modes/<mode>/*.star` 中 `add_unit_card(..., retired = True)`）**：保留已从当前版本正常 1v1 增援发牌池移除、但机制与效果仍可在当前引擎执行的退役单位增援卡。这些条目保留于规则目录与命名表中，使历史残局中的 `mode_state.reinforce.offers`、`choose_reinforce_item` 与已持有实体继续合法运行，但**绝不进入**当前版本的正常 1v1 发牌池（`Dealer`）。
@@ -94,7 +94,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 
 ### 1. `layout` 迁移
 
-1. 对 `sides.<slot>` 下全部实体名字段（单位、命名修正 `modifiers`、单位改型 `variants`、装备、科技、战术 `tactics`、建筑、装置）执行 `compat/aliases.yaml` 规范化映射，将旧版 `modifiers` 中属于战斗单位改型的条目自动迁入 `variants.<unit>`（拒绝重复、纯经济改型或与现有 `variants` 冲突），并刷新单位 `exp` 上限；
+1. 按 `compat/aliases.yaml` 解析实体与 Perk。将旧 `modifiers`、`techs`、`variants` 还原为按作用域分组的战斗 Perk。按地图恢复 `structure_levels` 所指的席位和建筑类型，缺省等级计为零。同席位同类型必须等级一致，非零时只生成一次对应类型 Perk。拒绝异级合并及违反单例约束的地图。保留装备顺序和释放顺序，刷新经验上限。拒绝身份歧义、重复冲突、非法等级和无对应的战斗定义。
 2. 将 `game_build` 更新为当前加载 `ModPack` 的 `compat_build`（按规范形式省略 `game_build`）；
 3. 经当前规则包的布局解析器与静态布局编译器全量校验，通过后以规范形式（或 `--expanded`）写出。
 
@@ -104,16 +104,17 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 
 将源对局裁剪并迁移为当前加载规则包版本的**单回合截断对局（`kind: match`）**，仅保留对局头文件、目标回合 `kind: state` 以及（若源对局该回合存在决策段）该回合双方 `kind: action`，丢弃其余回合与终局 `result` 段：
 
-1. **回合选取**：指定 `--round <n>` 时定位该回合（不存在或已终局即任一方 `reactor_core <= 0` 按 `refused` 拒绝）；未指定时取流中最后一个非终局回合（全流无非终局回合则拒绝）。
-2. **头文件迁移**：将 `build` 更新为当前加载 `ModPack` 的 `compat_build`，原样保留 `source`（`game` 或 `simulator`）、`reinforce`、`max_round`、`map_id`、`seed` 与双方 `name`/`elo_score`；对双方 `tech_loadout` 应用单位与科技别名映射并滤除当前规则包已移除的科技条目（记录至 `dropped_techs`，不接受 Base64url 位图）。
+1. **回合选取**：指定 `--round <n>` 时定位该回合（不存在或已终局 按 `refused` 拒绝）；未指定时取流中最后一个非终局回合（全流无非终局回合则拒绝）。
+2. **头文件迁移**：更新 `build`，保留 `source`、模式、地图、种子和展示元信息。Standard 将 `reinforce`、`max_round` 和各方 `tech_loadout` 移入各自的 `mode_state`，应用别名并记录已移除科技到 `dropped_techs`。
 3. **目标回合状态迁移**：
    - 将旧版根级 `reinforce_pool`、`reinforce_offers` 移入 `mode_state.reinforce.pool` 和 `mode_state.reinforce.offers`，拒绝同一字段新旧写法并存。一般读取入口仅接受新结构。
-   - 对全量实体名字段应用 `compat/aliases.yaml` 映射，将旧版阵营 `officers` 按身份拆分为 `perks` 与 `variants`（拒绝新旧字段并存冲突及无法映射的实体并给出具体路径），将旧版 `reinforce_offers` 中 `type: officer` 迁移为 `type: perk` / `type: variant`（改型使用 `<unit>.<variant>`），并认可 `modes/<mode>/*.star` 中以 `retired = True` 声明的退役增援卡；
+   - 旧军官、科技、蓝图、临时技能与改型按实际身份迁入 `perks`，增援改型使用 `type: perk` 与作用域，装备保留 `type: equipment`，保留作用域和卡牌次序。旧 `tower_strengthen_levels` 结合地图与阵营局部塔序恢复建筑类型并按上述同级条件迁移。未知或歧义映射拒绝。
+   - Standard 的核心生命、随机流、库存、解锁、商店和技能面板进入对应的 `mode_state`。旧 `battle_skills` 按布局顺序展平滞留物，按 `release.order` 构造有效释放段并回填面板引用。拒绝重复或跳号。对象技能保留 `target`。
    - `mode_state.reinforce.offers`：活跃卡按当前规则包刷新 `cost`；退役卡保留 `modes/<mode>/*.star` 中对应条目的价格与展开参数；
-   - `mode_state.reinforce.pool`（当 `reinforce: true` 且 `round >= 1`）：按当前加载规则包的初始普通增援池 `initial(seed)` 执行容错投影——将 `removed` / `added` 经别名映射并过滤掉退役或无效卡后，收敛到当前初始池（`removed' = removed ∩ initial`，`added' = added \ initial`；若某 `added'` 与 `initial` 存在同互斥军官组冲突，优先保留 `added'` 并将 `initial` 中同组代表并入 `removed'`），确保还原出的活跃池满足当前规则包全部不变式；
+   - `mode_state.reinforce.pool`（当 `mode_state.reinforce.enabled: true` 且 `round >= 1`）：按当前加载规则包的初始普通增援池 `initial(seed)` 执行容错投影——将 `removed` / `added` 经别名映射并过滤掉退役或无效卡后，收敛到当前初始池（`removed' = removed ∩ initial`，`added' = added \ initial`；若某 `added'` 与 `initial` 存在同互斥军官组冲突，优先保留 `added'` 并将 `initial` 中同组代表并入 `removed'`），确保还原出的活跃池满足当前规则包全部不变式；
    - `units[].exp`：按当前经验表刷新当前等级上限并将已获经验钳位至不超过新上限；`round: 0` 的 `offers[].core_modify` 按当前开局先遣队与专家表刷新。
 4. **当回合动作校验与开局补给补足**：
-   - 若源对局包含目标回合的 `kind: action`：对双方动作中的实体名应用 `compat/aliases.yaml` 映射，随后在迁移后的开局态 `state(R)` 上按当前加载规则包逐条校验（`round: 0` 校验选队索引与名称；`round >= 1` 经 `transition` 逐条执行）；
+   - 先按旧命名空间与别名恢复身份。Standard 将 `upgrade_technology`、`active_blueprint`、`strengthen_tower`、`active_energy_tower_skill` 转成 `purchase_perk`，按原塔序定位建筑类型并确定升级后继，保留身份和原始决策顺序，不能无损转换的实例操作拒绝。增援选择保留索引及名称，局部项带作用域。按目标模式注册表校验语法、逐步重放并执行序列末检查。
    - **补给不足自动补足**：在常规回合（`round >= 1`）按顺序校验某一方动作序列时，若仅因新版本价格上调导致当前步执行后 `supply < 0`（其余购买/解锁/装置次数限额、位置、前置与对象存在性均合法），则记录最小缺口（写入 `supply_top_up`）并同步**提高该方本回合开局 `state(R).<side>.supply`**，使整条动作序列在当前版本下以最小增幅合法通过；
    - 若出现非补给原因的非法动作（如单位/科技/技能已彻底删除、超过商店购买/解锁次数、坐标冲突或增援槽位越界），按 `refused` 拒绝并指出阵营与动作下标；
    - 动作全部合法后保留执行顺序，仅做[连续同区移动消冗](../document/action.md#2-连续同区移动消冗)，再经当前 `match` 布局投影编译校验，最后以规范形式输出。

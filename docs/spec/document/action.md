@@ -1,292 +1,59 @@
-# 决策段规范（Action）
+# 玩家决策文档
 
 ## 范围
 
-决策（Action）是玩家在一个回合中执行的一条净操作。本文档定义：
-
-- 14 种决策的类型标签、操作数及前置校验；
-- `kind: action` 文档段格式及其在 [对局流](match.md) 中的位置；
-- 单步状态转移对资源态与战斗态的影响边界；
-- 决策顺序、连续同区移动消冗与排除字段。
-
-文档分工：
-
-- [match.md](match.md) 定义整场对局流、头文件规则开关及回合端到端覆盖率校验；
-- [state.md](state.md) 定义各回合状态段的完整字段结构（包括第 0 回合开局状态段 `state(0)`）；
-- [layout.md](layout.md) 定义战斗开始前的阵型投影与[坐标系约定](layout.md#坐标系与部署空间规则)（不含决策）。
-
-所有坐标与朝向均采用阵营局部坐标系；单条决策本身不携带 `blue`/`red` 字段，其所属阵营由所在的列表键决定。
-
----
+`kind: action` 记录某一回合双方按顺序提交的决策。段的位置见[对局流](match.md)。模式声明动作词表、操作数和合法性，宿主负责解码、事务边界和规范化。注册接口见 [Starlark](../mode/starlark.md)。
 
 ## 文档结构与公共约定
 
-每个决策段承载同一回合内双方的净决策序列，按执行顺序排列：
-
 ```yaml
 kind: action
-round: 7
+round: 4
 blue:
-- {type: choose_reinforce_item, index: 3, name: sledgehammer_2x_lv2}
-- {type: buy_unit, name: void_eye, position: {x: 0, y: -160}}
-- {type: release_commander_skill, index: 0, name: intensive_training, target: {unit: 4}}
+  - {type: purchase_perk, scope: marksman, name: range_enhancement}
+  - {type: move_unit, index: 0, position: {x: 40, y: -100}}
 red: []
 ```
 
-- `round`：与紧邻在前的状态段保持一致；开局为 `round: 0`（对应前面的开局状态段 `state(0)`）。
-- `blue` / `red`：二者均为必填键，若该阵营本回合未作任何决策则写为空序列 `[]`。
-- `type`：固定以 `snake_case` 作为标签键；除 `concede` 外，每种决策均有固定操作数。
-- **名称字段**：`name` 与 `upgrade_technology` 中的 `unit`/`tech` 一律使用 [state.md](state.md#命名约定) 定义的蛇形英文名称，不写数字 ID。单位科技名仅在本单位命名空间内唯一，因此 `upgrade_technology` 必须同时指明 `unit` 与 `tech`。
-- **索引字段**：
-  - `index` 在编队操作中指代分配器授予的编队索引，在 `release_commander_skill` 中指代技能面板槽位索引，在开局/增援选择中指代对应列表的 0-based 位置；
-  - `tower` 在文档中对红蓝双方统一采用规范塔索引：`0` 表示 `energy_tower`，`1` 表示 `research_center`（红蓝双方的底层塔序适配详见 [state.md](state.md)）。
-- **省略约定**：`move_unit` 与 `buy_unit` 在 `rotated: false` 时省略 `rotated`；`buy_unit` 采用默认落点时省略 `position`。
+| 字段 | 约束 |
+| --- | --- |
+| `kind` | 固定为 `action` |
+| `round` | 非负整数，与紧邻在前的状态段一致 |
+| `blue`、`red` | 各自的有序动作列表。空序列也要经过模式的序列末校验 |
+| 元素的 `type` | 所选模式注册的动作名。未注册时拒绝 |
+| 元素其余字段 | 与 `type` 同层，按该动作冻结的字段声明解析。禁止额外包裹 `args` |
 
-### 14 种决策速查总表
-
-| `type` | 所属域 | 操作数 | 影响的状态域 | 补给 / 限额消耗 |
-| --- | --- | --- | --- | --- |
-| `choose_advance_team` | 开局与增援 | `index`, `name`, `specialist` | 资源态（开局队在 round 1 交付） | 无补给消耗；修改核心基线 `core_modify` |
-| `choose_reinforce_item` | 开局与增援 | `index`, `name` | 资源态（+ 局内发牌小队进战斗态） | 按卡牌价格扣补给（或拒绝返还补给） |
-| `unlock_unit` | 商店与科技 | `name` | 资源态（`unlocked_units`） | 消耗单位解锁价；消耗解锁次数 |
-| `buy_unit` | 商店与科技 | `name`, `[position]`, `[rotated]` | 资源态（分配器）+ 战斗态（`units`） | 消耗购买价（含商店等级加价）；消耗购买次数 |
-| `upgrade_unit` | 商店与科技 | `index` | 战斗态（`units[].level/exp`） | 消耗单位升级价（减装备折扣，下限为 0） |
-| `upgrade_technology` | 商店与科技 | `unit`, `tech` | 资源态（`techs`） | 消耗基础科技价 + 同单位已研数量递增惩罚 |
-| `use_equipment` | 装备与布置 | `name`, `index` | 资源态（库存 `equipments`）+ 战斗态（`units[].equipments`） | 免费装配 |
-| `move_unit` | 装备与布置 | `index`, `position`, `[rotated]` | 战斗态（`units[].position/rotated/travelling`） | 免费 |
-| `release_contraption` | 装备与布置 | `name`, `position` | 资源态（分配器）+ 战斗态（`contraptions`） | 消耗装置价格；消耗本回合装置部署次数（每回合 8 次） |
-| `active_blueprint` | 塔与技能 | `name` | 资源态（`blueprints`）+ 资源/面板（`battle_skills`） | 消耗蓝图价格；随后可能开放商店购买或技能槽 |
-| `active_energy_tower_skill` | 塔与技能 | `name` | 资源态（`energy_tower_skills`） | 按技能净价扣补给（或记录下回合欠款） |
-| `strengthen_tower` | 塔与技能 | `tower` | 资源态（`tower_strengthen_levels`） | 消耗达到目标等级的价格 |
-| `release_commander_skill` | 塔与技能 | `index`, `name`, `target` | 资源态 + 战斗态（回收/训级/重部署或战斗释放） | 免费（回收类操作反还对应补给） |
-| `concede` | 终局 | 无 | 无（直接终止对局，不进战斗） | 无 |
-
----
+上例引用一种模式的购买和移动动作。动作名无跨模式的隐含语义。宿主不靠字段名猜测可移动性或终局，也不将反射得到的动作声明当作给定状态的合法候选集。
 
 ## 状态转移模型
 
-本格式将一回合内随决策演化的局面抽象为**资源态**与**战斗态**两个部分（各字段的完整结构、默认值与拼写由 [state.md](state.md) 定义）：
+从本方开局状态或给定部署断点逐步执行。先检查字段是否完整、类型和范围是否正确，逐层拒绝未知键。模式随后解析业务身份、跨字段约束和状态相关条件。索引与可读身份同时出现时，不能丢弃其中任何一项。失败时返回原序列中从零开始的动作下标、阵营、原因及适用的字段路径。序列末错误定位到阵营，不虚构动作下标。
 
-- **资源态**：包含补给（`supply`）、单调递增的分配器（`next_index.unit`、`next_index.contraption`）、增援选择、已解锁单位、科技、军官、蓝图、能量塔激活与塔强化等级、未穿戴装备库存，以及核心血量基线等。除战斗直接扣减核心血量与发放单位经验外，资源态完全由决策与回合开启规则确定性决定。
-- **战斗态**：包含棋盘上存活及待传送编队（位置、朝向、经验条、穿戴装备、`travelling` 标记）、建筑（`constructions`，如城墙、炮台）、装置（`contraptions`，如护盾、导弹、拦截器）以及战场技能滞留物和本回合释放目标。部署阶段的决策排布战斗态，随后由战斗阶段消费并结算下一回合的幸存局面。
-
-### 单步可定义性与隐式转移规则
-
-状态在**每执行一条决策后**均须保持良定义：对位置 $S$ 依次应用每条决策必须能够推导出合法中间态（这也是逐动作校验比回合端到端对比更严格的原因）。同时，以下四项规则不体现在动作名中，却直接决定转移结果：
-
-1. **确定性落点与分配器占位**：开局先遣队、增援小队卡牌及军官按周期交付的小队，均以地图主部署区中心为基准按确定性顺序在 10 米对齐网格上寻找首个无碰撞空位落盘，并依次占用 `next_index.unit`。若忽略军官在回合开启时的前置交付，后续所有购买与回收的 `index` 均会错位。
-2. **Perk 的延迟交付与多重集叠加**：全局 Perk 不一定在获取当回合交付物资，其小队、战场技能或装备分别在 `active_round` / 指定回合发放，单位则在 `unlock_round` 进入商店；`perks` 列表按多重集存储，可重复获取并叠加；`variants` 按所属单位分组存储，同一改型不可重复获取。
-3. **蓝图链替换**：高阶连锁蓝图激活时直接替换 `blueprints` 中同链前驱条目。
-4. **回合次数限额与核心/经验特殊入口**：商店每回合存在购买、解锁与装置部署次数限额（其中能源塔技能 `3` 与军官 `10004` 各永久或本回合增加 1 次购买机会；`10004` 作为军官会持续至后续回合）。`reactor_core` 仅在开局决策按 `core_modify` 移动一次；`units[].exp` 仅在升级清空、或被 `intensive_training` 填满时由决策改动。
-
----
-
-## 决策类型详述
-
-### 1. 开局与增援
-
-#### `choose_advance_team`
-
-```yaml
-- {type: choose_advance_team, index: 1, name: vortex-fire_badger, specialist: giant_specialist}
-```
-
-- 仅允许出现在 `round: 0`；任何其他回合出现或缺失均拒绝。
-- `index` 必须指向 `state(0)` 中该阵营 `offers` 的合法下标，`name` 与 `specialist` 须与该 offer 一致。
-- 效果：在开启 `round: 1` 时交付对应先遣队编队与 `specialist` 军官（解锁对应单位并推进 `next_index.unit`），同时将 `state(0)` 中该阵营的 `reactor_core` 按该 offer 的 `core_modify` 调整后写入 `round: 1` 的 `reactor_core`。
-
-#### `choose_reinforce_item`
-
-```yaml
-- {type: choose_reinforce_item, index: 3, name: photon_coating}
-- {type: choose_reinforce_item, index: 4, name: refund_50}
-```
-
-- 仅在头文件 `reinforce: true` 且该回合存在 `mode_state.reinforce.offers`（普通回合第 2 回合起）时合法；当 `reinforce: false` 或第 1 回合出现此动作时直接拒绝。
-- 必须在除 `concede` 外的首条决策执行，每回合最多一次；`index` 与 `name` 必须同时匹配 `mode_state.reinforce.offers` 对应槽位（卡牌名或末尾的 `refund_<amount>` 拒绝项）。
-- 效果：写入 `reinforce.choice`；拿取卡牌时按卡牌价格扣补给（叠加 Perk / 改型即时返利），分别向 `perks`、`variants`、`battle_skills`、`equipments` 发放对象或向棋盘与 `unlocked_units` 发放小队；选择末尾拒绝项则按该回合发牌给出的退款额（由规则包地图或单位增援配置决定，负 `cost` 计为补给收入）增加 `supply`。
-
-### 2. 商店、编队与科技
-
-#### `unlock_unit`
-
-```yaml
-- {type: unlock_unit, name: void_eye}
-```
-
-- 扣除单位解锁价，消耗 1 次解锁限额，将单位类型加入 `unlocked_units`；重复解锁已持有的单位类型会被拒绝。
-
-#### `buy_unit`
-
-```yaml
-- {type: buy_unit, name: void_eye, position: {x: 0, y: -160}}
-```
-
-- 从商店购买一队已解锁单位并按 `next_index.unit` 分配索引。
-- **不携带 `level` 参数**：购买等级完全由当前已激活的军官与能量塔技能动态决定（例如 Elite Recruitment 激活后抬升商店等级）；价格等于单位基础价加上超出 1 级部分的基础升级加价，并叠加购买价格修正（下限为 0；编队升级折扣军官不减免商店购买等级加价）。
-- **落点与规范形式**：省略 `position`（且不允许设 `rotated: true`）时由棋盘确定性落点放置；显式给出 `position` 时目标足迹不得冲突，若位于侧翼则直接设置 `travelling`。格式化保留购买时指定的落点和朝向，不将购买拆成默认落点购买和移动。
-
-#### `upgrade_unit`
-
-```yaml
-- {type: upgrade_unit, index: 5}
-```
-
-- 目标编队 `index` 的 `exp` 必须已满（省略 `exp` 视为 0 经验，不可升级）；升级后等级加 1、经验条清零，扣除该单位升级价减去佩戴装备折扣后的补给（下限为 0）。
-
-#### `upgrade_technology`
-
-```yaml
-- {type: upgrade_technology, unit: fang, tech: grenade_launcher}
-```
-
-- 为单位 `unit` 研究科技 `tech` 并写入 `techs`：
-  - 必须在场且属于头文件该侧 `tech_loadout` 允许的范围（`"full"` 表示全目录允许，否则须出现在 `{unit: [tech, ...]}` 映射的对应单位列表中）；
-  - 须遵守单单位研发上限（`war_factory`、`abyss`、`mountain` 最多 6 项，其余单位最多 4 项），不可重复研究；
-  - 价格随该单位**已研发科技数**递增，与场上其他单位无关。
-- 研究各单位的 Jump Drive（Wasp `1606`、Overlord `1611`、Phoenix `1616`）后，该类型所有编队从本回合起（含后续回合）均获部署移动权限。
-
-### 3. 装备与棋盘布置
-
-#### `use_equipment`
-
-```yaml
-- {type: use_equipment, name: photon_coating, index: 3}
-```
-
-- 从本方未穿戴库存 `equipments` 消耗一件装备并追加至编队 `index` 的 `equipments` 末尾（装备槽位已满或库存不足均拒绝）。
-- 装备在装配时免费；未穿戴库存跨回合满足多重集守恒：
-
-```text
-stock(R+1) = stock(R) + 本回合增援卡获得 + 本回合军官交付 + 回收编队退回 − 本回合装配消耗
-```
-
-- 所有操作按顺序生效，因此同一回合获得或经回收退回的装备可立即再次装配。为编队装配 Deployment Module（`13040001`）可授予该编队本回合及此后所有回合的部署移动权限。
-
-#### `move_unit`
-
-```yaml
-- {type: move_unit, index: 0, position: {x: 85, y: -80}, rotated: true}
-```
-
-- 免费且仅修改棋盘上编队 `index` 的 `position`、`rotated` 与 `travelling`。
-- 编队必须拥有本回合移动权限（当回合到达、佩戴 Deployment Module、研究 Jump Drive，或本回合对该编队施放过 `redeployment`），且目标足迹须完整落入所处部署区、对齐 10 米网格且不与其他已占足迹碰撞（见 [layout.md#坐标系与部署空间规则](layout.md#坐标系与部署空间规则)）。
-- **跨区传送语义**：两侧翼部署区从 `round: 2` 起开放。若移动起点与终点在同一区域（主部署区或同一侧翼）内，`travelling` 保持不变；只要跨区域到达任一侧翼（含从一侧翼跨至另一侧翼），即置 `travelling: true`，返回主部署区则清除 `travelling`。战斗结算清空所有 `travelling`。
-
-#### `release_contraption`
-
-```yaml
-- {type: release_contraption, name: shield, position: {x: -130, y: -153}}
-```
-
-- 扣除装置价格并消耗 1 次本回合部署限额（每回合 8 次），分配 `next_index.contraption` 后置入 `contraptions`。
-- 本动作仅用于从商店购买并放置**装置**（`contraptions`，如护盾、导弹、拦截器），不同于**建筑**（`constructions`，如城墙、炮台；后者由地图开局发牌或经 `release_commander_skill` 生成，不通过本动作放置）。
-- 装置通常须避开足迹碰撞，但护盾与导弹不参与部署碰撞检测。
-
-### 4. 塔、蓝图与战场技能
-
-#### `active_blueprint`
-
-```yaml
-- {type: active_blueprint, name: field_recovery}
-```
-
-- 激活 `blueprints` 中的一项研发中心蓝图并扣除费用；若提供战场技能则同步写入 `battle_skills`。不可重复激活，连锁蓝图须先激活前驱，且二阶激活后会替换一阶条目。
-- 文档特意区分状态层的 `blueprints` 与投影到 `layout` 中的 `modifiers`（见 [state.md](state.md)）。
-
-#### `active_energy_tower_skill`
-
-```yaml
-- {type: active_energy_tower_skill, name: mass_recruitment}
-```
-
-- 激活单回合能量塔技能并写入 `energy_tower_skills`（同一技能每回合不可重复）。扣除净价格，部分技能（如 `rapid_resupply`）会在下一回合开启时从回合收入中抵扣相应补给，另有技能会提升本回合后续购买的商店等级加价。
-
-#### `strengthen_tower`
-
-```yaml
-- {type: strengthen_tower, tower: 0}
-```
-
-- 提升 `tower`（`0 = energy_tower`，`1 = research_center`）对应强化等级 1 级并扣除对应费用。
-
-#### `release_commander_skill`
-
-```yaml
-- {type: release_commander_skill, index: 0, name: intensive_training, target: {unit: 4}}
-```
-
-- 释放技能面板槽位 `index` 中当前持有的技能 `name`（槽位实际技能不匹配、`cooldown > 0` 或指向类槽位已释放过均拒绝）。
-- `target` 必须为恰好包含一个键的纯 YAML 映射，不使用 `!unit` 等自定义标签：
-
-| 形式 | 含义 |
-| --- | --- |
-| `{area: [{x, y}, ...]}` | 按顺序给出技能覆盖坐标点；对定长线式技能（`line`），提交 `[起点, 任意瞄准点]` 时会自动按客户端 `CalculateEffectPosition` 规则向零截断投影至规则包声明的固定长度 `length`（已在原生截断像元内的回放坐标原样保留，不引入 1 米漂移） |
-| `{unit: <index>}` | 指向本方现存编队 |
-| `{construction: <index>}` | 指向本方现存建筑（`constructions`，如城墙、炮台；不含装置） |
-
-- **部署期效果 vs 战斗释放**：
-  - `field_recovery` 回收编队或建筑（`constructions`）并返还补给：编队转为恢复墓碑留在 `units`，同时将 `units[].equipments` 全部退回库存；
-  - `intensive_training`（`1100001`）须以非满级（< 9 级）且经验未满的本方编队为目标，将 `exp` 设为当前规则包中该单位对应等级的满槽值 `maximum/maximum`；
-  - `redeployment`（`1000001`）赋予目标编队本回合移动权限；
-  - 仅战斗技能的释放会在面板写入带 `order` 的 `release` 并投射至战斗 `layout`。
-
-### 5. 终局操作
-
-#### `concede`
-
-```yaml
-- {type: concede}
-```
-
-- 无操作数、不修改盘面，立即结束整场对局（不再运行本回合战斗，后续不再出现新状态段）。该阵营同回合此前执行的决策及对手序列予以保留。
-
----
+每步必须形成合法中间状态。操作原语和脚本写入共同提交或回滚。终止标记后的本方动作非法。两方提交完毕后由模式校验各自必须完成的选择并确定本回合是否进入战斗。
 
 ## 序列与规范化
 
 ### 1. 顺序与保密语义
 
-- 序列只记录逻辑执行顺序，不保留时间戳；
-- `blue` 与 `red` 在同回合部署中互相保密、彼此独立，回放无法观测到双方的交叉时序，也不进行跨阵营交错合并。
+保存每方内部执行次序，无跨阵营时间戳或交错顺序。双方不能观察对方本回合未公布的部署。规范化不拆分购买和指定落点，不合并同槽技能的多次提交，不从部署终态逆向合成动作。
 
 ### 2. 连续同区移动消冗
 
-对局格式化、Bot 的 `history` 与单回合迁移共用以下规则。除字段拼写和默认值省略外，唯一允许的序列改写是删除连续同区移动的中间步骤。保留原有决策顺序，不根据终态补写动作。
+只有注册时声明 `consecutive_move` 的动作参与序列消冗。字段绑定见[连续同区移动声明](../mode/starlark.md#连续同区移动声明)。先从同一开局逐步验证原序列，任何非法中间步均报错。
 
-1. 从该方回合开局态逐步执行原序列。任一步非法即报错，即使后续移动能到达合法位置也不能略过该步。
-2. 同一编队连续执行 `move_unit`，且每步的起点、终点都在地图的同一部署区时，只保留最后一条移动及其旋转。即使回到原位，也保留最后一条。跨区移动本身始终保留，并与其他编队的移动、非移动动作一样中断连续段。
-3. 若发生删除，从同一开局态重放整条候选序列。只有每步合法、完整部署状态和投降标记均与原序列相同时才采用候选，否则保留该方原序列。
+引擎从每步执行前的棋盘读取起点，用地图判断起点与目标所属部署区。只有同一动作类型、同一编队且每步都在同一部署区内的连续动作可以折叠。保留最后一条完整动作及其旋转，即使回到原位也不删除最后一条。跨区动作本身保留，未声明策略的动作、动作类型变化和编队变化均中断连续段。
 
-例如，主区内移动后进入左侧翼，再在左侧翼连续移动两次，保留主区移动、进入侧翼的移动和侧翼内最后一次移动。
+格式化、Bot 历史和单回合迁移共用上述规则。发生删除后，从同一开局重新执行该方整条候选序列。仅当每步合法且最终状态与原序列完全相同时采用候选。比较涵盖完整部署状态，包括共享与阵营 `mode_state`、随机流、资源和投降标记。候选非法或不等价时保留该方原序列。
 
----
+例如同一编队先在主区移动，进入左侧翼，再在左侧翼内移动两次。保留主区移动、进入侧翼的移动和最后一次侧翼内移动。若中间移动产生额外费用，重放余额不同，整方恢复原序列。
 
 ## 规范形式
 
-| 集合 | 顺序约定 |
-| --- | --- |
-| 决策段字段 | `kind` → `round` → `blue` → `red` |
-| `blue` / `red` 序列 | 保持执行顺序，仅做[连续同区移动消冗](#2-连续同区移动消冗) |
-
-每条决策均按 [match.md#规范形式](match.md#规范形式) 的拼写规则写为单行 flow mapping。
-
----
+先写 `type`，其余字段按注册声明输出。仅省略具有等价默认值的可选字段，缺省与显式值有区别时保留该区别。位置、旋转、身份和有序列表不得凭终态推导删改。遵守[统一拼写](match.md#规范形式)。
 
 ## 排除字段
 
-| 排除的外部回放概念 | 排除原因 |
-| --- | --- |
-| 操作时间戳 | 决策序列只记录逻辑执行顺序，无规则读取墙上或部署时钟 |
-| 撤回、重做与取消技能释放记录 | 输入只记录已生效的决策，格式化不处理撤回历史 |
-| 回合结束部署标记 | 每回合每阵营恒出现一次，不携带决策信息 |
-| 移动动作携带的移动前位姿快照 | 仅重申动作前的位置与旋转快照 |
-| 购买动作自带的未赋值编队编号 | 编队索引由状态分配器 `next_index.unit` 确定 |
-| 指向单位或建筑技能时的点击坐标 | 仅代表指针点击位置，不决定任何状态 |
-| 装置部署的附加第二坐标 | 标准 1v1 装置均仅需单点坐标，不纳入文档格式 |
-| 商店直接建造建筑动作 | 区分于商店购买的**装置**（`contraptions`，如护盾、导弹、拦截器，由 `release_contraption` 放置），**建筑**（`constructions`，如城墙、炮台）在标准 1v1 赛制中开局由地图发牌给出、局内新增全部经由 `release_commander_skill` 触发，故不单列第 15 种动作 |
-
----
+不记录执行时间、撤回历史、自动扣费、内部状态操作以及可由前态得到的移动起始位姿。不允许用底层原语名绕过模式注册。
 
 ## 待决问题
 

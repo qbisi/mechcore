@@ -16,7 +16,7 @@
 
 - [`cli.md`](../mechcore/cli.md)：定义命令行入口、退出码及文件级动词（`verify`、`convert`、`diff`、`query`、`format`、`migrate`）与 `rpc` / `solve` / `arena` 命令表面；
 - [`rpc.md`](../mechcore/rpc.md) 与 [`arena.md`](../mechcore/arena.md)：定义 JSON-RPC 2.0 线路帧协议、并发计算池及 Bot 子进程调度；其底层目录导出、决策校验、有界模拟与对局推进均委托给本契约；
-- [`state.md`](../document/state.md)、[`action.md`](../document/action.md)、[`layout.md`](../document/layout.md)、[`fight.md`](../document/fight.md) 与 [`match.md`](../document/match.md)：定义各类文档形态、14 种决策转移规则与投影语义；
+- [`state.md`](../document/state.md)、[`action.md`](../document/action.md)、[`layout.md`](../document/layout.md)、[`fight.md`](../document/fight.md) 与 [`match.md`](../document/match.md)：定义各类文档形态、模式注册的决策转移规则与投影语义；
 - [`mcfr.md`](../mcfr/mcfr.md)：定义 MCFR 录制档案结构、对象标识与内容哈希；
 - [`stream.md`](../mcfr/stream.md)：定义 `mechcore-frame` 的 `TickFrame` / `FrameSink` 规范帧流契约与 `TickAnnotations` / `AnnotatedFrameSink` 权威执行注解流契约；
 - [`timeline.md`](timeline.md)：定义 `Timeline`（`schema: "mechcore.timeline"`，`schema_version: 3`）的纯 `S(0)` 布局时间轴契约、字段结构、规范形式以及引擎层与渲染宿主层的职责边界。
@@ -33,10 +33,10 @@
 
 | 模块 | 核心类型 / 入口 | 职责 |
 | :--- | :--- | :--- |
-| 根模块（`engine`） | `MechEngine`、`PackInfo` | 持有共享 `Arc<CompiledRules>` 之上构造的 `Arc<SimulationCatalog>` 与按需绑定的 `StandardMode`：`load_pack`、`load_pack_with_mode`、`load_closure`、`load_closure_with_mode`、`from_pack`、`from_pack_with_mode`、`from_pack_json`、`from_pack_json_with_compat`、`from_simulation_catalog`，并将静态规则导出、资产读取、文档解析、模式编排、战斗模拟、战果提取与时间轴计算绑定到显式注入的数据包闭包 |
+| 根模块（`engine`） | `MechEngine`、`PackInfo` | 持有共享 `Arc<CompiledRules>` 之上构造的 `Arc<SimulationCatalog>` 与按需绑定的模式实例：`load_pack`、`load_pack_with_mode`、`load_closure`、`load_closure_with_mode`、`from_pack`、`from_pack_with_mode`、`from_pack_json`、`from_pack_json_with_compat`、`from_simulation_catalog`，并将静态规则导出、资产读取、文档解析、模式编排、战斗模拟、战果提取与时间轴计算绑定到显式注入的数据包闭包 |
 | `document` | `DocumentKind`、`identify`、`read_file` | 纯数据包无关的文档内容识别（委托 `mechcore-document::identify`）与流式文件读取 |
 | `assets` / `graph` | 子模块重导出（`mechcore_modpack::{assets, graph}`） | `ModPack` 视觉/本地化资产清单与纯逻辑依赖图解析，保持在子模块命名空间下不向根模块平铺 |
-| `mode` / `rules` / `coverage` | `StandardMode`、`mode::*`、`rules::*`、`coverage` | 通过 `mode` 重导出 `mechcore-mode` 的标准 1v1 对局策略。该 crate 仅依赖 `mechcore-modpack` 与 `mechcore-document` 两个工作区成员，负责经济、开局、增援、落点、单步/统一部署转移（`ShopPrice`、`BoardGeometry`、`SideDeployer`、终局判定）、状态投影与历史对局迁移；`coverage` 提供对局回放覆盖率诊断 |
+| `mode` / `rules` / `coverage` | `mode::*`、`rules::*`、`coverage` | 绑定[模式](../mode/mode.md)，提供注册目录、状态转换、战斗投影、历史迁移和跨回合覆盖率诊断 |
 | `side` | `Side` | 1v1 双方阵营枚举（`Blue` / `Red`），统一席位索引与镜像部署标记 |
 | `state` | `StateContext`、`ActActions`、`RawActActions`、`ActResult`、`PreparedFight`、`PreparedCombat`、`AdvanceOptions`、`StatelessAdvance`、`MatchGame`、`MatchOptions`、`AdvanceResult` | 单回合无状态部署上下文（单边校验委托 `SideDeployer`，支持类型化与原始 JSON 动作步进/战前准备）、无状态跨回合战斗结算推进（`StateContext::advance` / `MechEngine::advance`）与整场对局开局发牌/推进 |
 | `simulate` | `ObservationOutput`、`ObservationPlan`、`SimulationOptions`、`StreamSimulationResult`、`Parallelism` | 可取消战斗模拟、帧流输出和观测计划 |
@@ -48,7 +48,7 @@
 
 ## 显式数据包门面（`MechEngine`）
 
-`MechEngine` 统一编译单份不可变静态规则 `Arc<CompiledRules>`，并以此共享构造 `Arc<SimulationCatalog>` 与单模式时复用的 `StandardMode`（独立 `Layout`/`Fight` 入口不依赖模式即可运行），是所有上层宿主（`mechcore` CLI、外部 Rust 集成方）的统一入口：
+`MechEngine` 统一编译单份不可变静态规则 `Arc<CompiledRules>`，并以此共享构造 `Arc<SimulationCatalog>` 与单模式时复用的模式实例（独立 `Layout`/`Fight` 入口不依赖模式即可运行），是所有上层宿主（`mechcore` CLI、外部 Rust 集成方）的统一入口：
 
 - **构造与闭包装配**：
   - `MechEngine::load_pack(path)` / `MechEngine::load_pack_with_mode(path, mode)`：从磁盘 `ModPack` v3 目录或 `.zip[#subdir]` 归档（见 [`pack.md`](../modpack/pack.md)）加载并编译；
@@ -91,7 +91,7 @@
   - 若 `path` 为目录，按 `Usage` 拒绝；
   - 若为 `DocumentKind::Mcfr`，仅校验前 4 字节魔数并返回空 `Vec<u8>`，避免把大体积录制档案读入内存（调用方直接用 `McfrReader::open(path)` 打开）；
   - 其余类型返回完整文件字节；I/O 失败返回 `Failed`，内容不合法返回 `Refused`。
-- `MechEngine::project_match(&self, opening, actions, round, map_id, seed) -> Result<Deployment>`：委托当前绑定的 `StandardMode` 将一回合开局状态与双边决策投影为规范战斗布局（`Layout`）与部署后状态（`State`）；未绑定单一模式或任一决策/站位违规按 `Refused` 拒绝。
+- `MechEngine::project_match(&self, opening, actions, round, map_id, seed) -> Result<Deployment>`：委托当前绑定的模式实例将一回合开局状态与双边决策投影为规范战斗布局（`Layout`）与部署后状态（`State`）；未绑定单一模式或任一决策/站位违规按 `Refused` 拒绝。
 
 ---
 
@@ -108,19 +108,18 @@
     - 取消时返回 `Cancelled`；
     - 某条动作操作数格式非法返回 `Usage`，规则违规返回 `Refused`，并在 `error.details` 中携带 `{"side": "blue"|"red", "action_index": <usize>}`；
     - `concede` 之后出现后续动作按 `Refused` 拒绝。
-  - `finish_side_actions(side, actions, position, either_conceded)`：执行序列末完备性检查（第 0 回合必须恰好选择一条合法先遣队；存在增援牌面且未认输时必须完成选择；部署终态可通过站位编译）。失败返回 `Refused` 并附带 `{"side": "blue"|"red"}`。
+  - `finish_side_actions(side, actions, position, either_conceded)`：执行模式定义的序列末完备性检查和适用的站位校验。失败返回 `Refused` 并附带 `{"side": "blue"|"red"}`。
 - **无状态推演（`act` / `act_raw`）**：
-  - `act(ActActions { blue, red }, cancel) -> Result<ActResult>` 与 `act_raw(RawActActions { blue, red }, cancel) -> Result<ActResult>`：仅对显式传入的阵营应用类型化决策（`&[Action]`）或原始 JSON 决策（`&[Value]`）并执行末检，省略阵营保持原态不变；已终局状态（`reactor_core <= 0`）或双方同回合同时 `concede` 按 `Refused` 拒绝（`act_raw` 对非法动作 JSON 返回 `Usage` 并携带 `details: {"side", "action_index"}`；末检失败携带 `details: {"side"}`）。返回更新后的 `StandaloneState` 与 `either_conceded`。
+  - `act(ActActions { blue, red }, cancel) -> Result<ActResult>` 与 `act_raw(RawActActions { blue, red }, cancel) -> Result<ActResult>`：仅对显式传入的阵营应用类型化决策（`&[Action]`）或原始 JSON 决策（`&[Value]`）并执行末检，省略阵营保持原态不变；已终局状态（由模式判定）或双方同回合同时 `concede` 按 `Refused` 拒绝（`act_raw` 对非法动作 JSON 返回 `Usage` 并携带 `details: {"side", "action_index"}`；末检失败携带 `details: {"side"}`）。返回更新后的 `StandaloneState` 与 `either_conceded`。
 - **布局投影与战前准备（`project_layout` / `prepare_combat_raw`）**：
-  - `project_layout(actions: &TurnActions, seed: Option<i32>, cancel) -> Result<Option<Layout>>`：校验双边类型化序列后投影为战斗布局；`seed == Some(0)` 返回 `Usage`；已终局态返回 `Refused`；第 0 回合或任一方认输时返回 `Ok(None)`（不开战）。
-  - `prepare_combat_raw(blue_raw: &[Value], red_raw: &[Value], seed: Option<i32>, cancel) -> Result<PreparedCombat>`：解析并校验双边原始 JSON 动作并投影战斗布局，供 `simulate` 与 `timeline` 等上层入口复用；`seed == Some(0)` 或动作 JSON 非法返回 `Usage`，已终局态、双边同时认输或规则/投影失败返回 `Refused`。第 0 回合或任一方认输时返回 `PreparedCombat::NoFight { conceded }`；可开战回合返回 `PreparedCombat::Fight(Box<PreparedFight>)`，其中 `PreparedFight` 包含已解析 `actions: TurnActions`、部署终态 `deployed: State`、投影布局 `layout: Layout`、生效种子 `seed: i32`。
+  - `project_layout(actions: &TurnActions, seed: Option<i32>, cancel) -> Result<Option<Layout>>`：校验双边类型化序列后投影为战斗布局；`seed == Some(0)` 返回 `Usage`；已终局态返回 `Refused`；模式判定无需战斗时返回 `Ok(None)`（不开战）。
+  - `prepare_combat_raw(blue_raw: &[Value], red_raw: &[Value], seed: Option<i32>, cancel) -> Result<PreparedCombat>`：解析并校验双边原始 JSON 动作并投影战斗布局，供 `simulate` 与 `timeline` 等上层入口复用；`seed == Some(0)` 或动作 JSON 非法返回 `Usage`，已终局态、双边同时认输或规则/投影失败返回 `Refused`。模式判定无需战斗时返回 `PreparedCombat::NoFight { conceded }`；可开战回合返回 `PreparedCombat::Fight(Box<PreparedFight>)`，其中 `PreparedFight` 包含已解析 `actions: TurnActions`、部署终态 `deployed: State`、投影布局 `layout: Layout`、生效种子 `seed: i32`。
 - **无状态跨回合推进（`MechEngine::advance` / `StateContext::advance`）**：
   - `MechEngine::advance(&self, state: &StandaloneState, actions: &TurnActions, options: AdvanceOptions, cancel: &AtomicBool) -> Result<StatelessAdvance>`（亦作为 `StateContext::advance(&self, actions, options, cancel)` 方法提供）：从任意回合开局态出发，无状态地校验双边动作并推进一整回合，与 `MatchGame::advance_round` 保持完全等价的转移、发牌与结算语义：
     - 要求输入 `state` 为未终局的回合开局态（`is_round_opening()`），传入已终局态或部署中间态按 `Refused` 拒绝；`options.seed == Some(0)` 按 `Usage` 拒绝；
     - 任一方认输时跳过战斗，立即返回 `next_state: None` 与终局 `result: Some(MatchResult)`；
-    - 第 0 回合对双边执行开局预测转移并初始化第 1 回合增援检查点，返回第 1 回合 `StandaloneState`；
-    - 第 `round >= 1` 回合投影布局、执行战斗模拟、执行回合结算并按 `state.effective_reinforce()` 发下回合增援牌面（开启增援时要求 `state.map_id` 存在且第 `round >= 1` 回合具备有效 `random_state`，否则按 `Refused` 拒绝）；
-    - 当回合触及 `max_round` 且双方核心均仍为正时，返回终局 `result` 与 `next_state: None`；发生核心归零击杀时，返回终局 `result` 并附带反映归零核血的 `round + 1` 终局 `next_state`。
+    - 由模式决定无战斗转换或进入战斗。战斗时投影布局、模拟并将战果交给模式结算。
+    - 返回模式确定的 `result` 和可选的 `next_state`。无下一状态时返回 `None`。宿主不根据私有资源或回合上限推断终局。
 
 ### 2. 整场 1v1 对局推进（`MatchGame`）
 
@@ -132,8 +131,7 @@
 - `advance_round(answers: TurnActions, cancel: &AtomicBool) -> Result<AdvanceResult>`：
   - 将双方已校验决策写入当前回合；
   - 若存在认输，写入终局 `MatchResult` 并返回 `fight: None`；
-  - 第 0 回合执行开局预测转移并推进至第 1 回合开局态（含增援发牌与检查点更新）；
-  - 第 `round >= 1` 回合执行战斗模拟、战果提取与回合结算（核心扣血、单位经验升级、留存装置/地形更新、下回合增援发牌或终局 `MatchResult`）；
+  - 按[模式生命周期](../mode/mode.md#回合与结算)应用无战斗转换或结算战果，发布下一断点或终局结果。
   - 战斗回合返回结算 `fight`，不保留逐帧历史。
   - 模拟被取消返回 `Cancelled`，模拟遇未建模机制或结算失败返回 `Failed`（保留底层 `sites`）。
 
@@ -193,5 +191,5 @@
 
 ## 待决问题
 
-1. **孤立布局的直接动作编辑原语**：`StateContext` 基于包含经济字段的 `StandaloneState` 校验 14 种决策；对于无经济约束的试验场自由摆盘编辑，是在 `mechcore-engine` 中补充独立于经济的 `Layout` 编辑校验接口，还是由上层构造大额补给的沙盒 `StandaloneState` 复用 `StateContext` / `SideDeployer`。
+1. **孤立布局的直接动作编辑原语**：`StateContext` 基于包含经济字段的 `StandaloneState` 校验 模式注册的决策；对于无经济约束的试验场自由摆盘编辑，是在 `mechcore-engine` 中补充独立于经济的 `Layout` 编辑校验接口，还是由上层构造大额补给的沙盒 `StandaloneState` 复用 `StateContext` / `SideDeployer`。
 2. **JSON-RPC 线路层暴露 `advance`**：无状态跨回合推进已在 `mechcore-engine` 库层导出，是否在 [`rpc.md`](../mechcore/rpc.md#待决问题) 中同步新增对应的 `advance` RPC 方法。

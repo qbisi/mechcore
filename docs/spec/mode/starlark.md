@@ -1,0 +1,96 @@
+# 模式的 Starlark 接口
+
+## 范围
+
+本文定义模式脚本与宿主之间的加载、数据交换、声明和失败行为。生命周期见[模式契约](mode.md)，动作的文档表示见[动作契约](../document/action.md)。脚本示例中的业务名称只对声明它们的模式有效。
+
+## 模块与沙盒
+
+`modes/<mode>/mode.star` 是唯一入口。只允许加载同一模式目录内的 `<slug>.star` 模块。`mode.md` 仅供阅读，不能导入，不进入源码表。
+
+`mechcore-mode` 独占 Starlark 依赖，只从合并后的源码表加载模块。缺失引用、循环、超过 32 层的依赖链、入口不可达的模块及求值错误均导致模式编译失败。模块求值后冻结并跨对局共享。每次求值使用独立环境，设置一百万 tick 和 16 MiB Starlark 堆预算，这两项不等同于进程资源上限。
+
+## 初始化与目录
+
+宿主在独立草稿上调用一次 `initialize(mode)`。入口返回 `None`。脚本从只读目录查询规则、实例化后的 Perk 身份、可选模板名、作用域及独立的装备身份。两类定义均提供可选价格、过滤条件、战斗效果和 `mode_data`。价格缺省不能折算为零。私有数据中的引用由脚本按目标类别校验，不在宿主硬编码授予类型。脚本检查私有数据、建立索引并注册动作。模式编译结束时解析前向引用，拒绝缺失引用、重复注册或非法字段声明。失败丢弃草稿，运行期间不重复初始化。
+
+## 模式状态读写
+
+Rust 解析文档外层和通用字段，将根级、蓝方和红方的 `mode_state` 分别映射为 `shared`、`blue`、`red`，一次交给模式处理。YAML 与 JSON 共用以下 Starlark 接口。脚本处理普通数据值，无须解析文档文本。
+
+| 接口 | 职责 |
+| --- | --- |
+| `decode_state(ctx, raw)` | 读取显式输入，处理继承、可推导的默认值和紧凑表示，返回完整的模式数据 |
+| `validate_state(ctx, state)` | 校验完整模式数据、跨阵营约束及与通用棋盘的一致性，失败时报告字段路径和原因 |
+| `encode_state(ctx, state)` | 根据文档上下文和 `ctx.expanded` 输出三个位置的模式数据，保持内存状态不变 |
+
+`ctx.kind` 区分 `match_header`、`match_round` 和 `standalone`。上下文按场景提供回合、根种子、地图和只读规则。读取 Match 头时先校验静态配置。处理回合段时，Starlark 从只读的 `ctx.header` 显式选取继承字段，Rust 不自动深合并。例如 Standard 从头部继承 `reinforce.enabled`，从回合段读取同一映射下的 `pool` 和 `offers`。段内重复声明头部专属字段即拒绝。独立 State 不依赖 `ctx.header`。
+
+动作、求解、比较和哈希均使用完整逻辑状态。紧凑输出只省略在相同上下文下可精确恢复的值。恢复部署快照不得重置已消耗的额度。读写和校验不执行动作、不发放资源、不重新抽牌、不推进随机流。在同一文档上下文下，紧凑与展开两种输出均须满足 `decode_state(ctx, encode_state(ctx, state)) == state`。
+
+Rust 提供类型、范围、字段路径及未消费字段检查等通用辅助能力。模式定义私有字段和语义约束，逐层拒绝未知字段，错误路径使用原文档位置，如 `blue.mode_state.shop.buys_remaining`。解码时检查原始字段，禁止先丢弃未知字段再校验。
+
+## 动作注册
+
+`ctx.action(name, fields = ..., apply = ..., normalize = ...)` 在初始化上下文中注册动作。`name` 是模式内唯一的动作名，`type` 由宿主保留。`apply` 接收该步事务上下文和已解码的操作数。声明可供只读反射，反射结果不包含可执行函数。未声明 `normalize` 的动作中断移动连续段。
+
+### 动作字段声明
+
+模式注册动作时提供字段映射。字段默认必填，只有 `optional(T)` 可省略。带静态默认值的 `optional(T, default = ...)` 在读取时补值，规范输出省略等于默认值的字段。无默认值时保留缺省语义。注册时校验声明与默认值并冻结，YAML、JSON、RPC、规范输出及语法反射共用同一份声明。
+
+| 类型 | 约束 |
+| --- | --- |
+| `string`、`integer()`、`boolean` | 严格区分字符串、有符号整数和布尔值。整数可声明下界 |
+| `record(fields)` | 固定键映射，逐层拒绝未知字段 |
+| `list_of(T)` | 保序的同类型列表 |
+| `one_of(fields)` | 映射恰好包含一个已声明的键，按该键对应的类型读取值 |
+
+通用 Starlark 标准库提供 `index` 和 `position`。Standard 自行定义 `skill_target`。下例展示类型及注册时使用的字段映射。
+
+```python
+# 通用标准库
+index = integer(min = 0)
+position = record({"x": integer(), "y": integer()})
+
+# Standard
+skill_target = one_of({
+    "unit": index,
+    "construction": index,
+    "area": list_of(position),
+})
+release_fields = {"index": index, "name": string, "target": skill_target}
+move_fields = {"index": index, "position": position, "rotated": optional(boolean, default = False)}
+purchase_fields = {
+    "name": string,
+    "scope": optional(string, default = "global"),
+}
+```
+
+Rust 按声明检查缺失、未知字段、类型和范围，错误定位到阵营、动作下标及嵌套字段路径。Starlark 处理身份解析、跨字段约束和状态相关的合法性，必要时调用引擎原语检查空间与目标。例中 `scope` 缺省为 `global`，不接受 `unit` 或 `structure` 定位参数。`target.area` 的点数由具体技能规则约束。注册声明不引入业务身份类型或跨字段条件表达式。
+
+### 连续同区移动声明
+
+动作注册只开放 `consecutive_move` 一种序列消冗策略。Standard 的声明如下，`move_fields` 沿用上节定义。
+
+```python
+ctx.action(
+    "move_unit",
+    fields = move_fields,
+    apply = move_unit,
+    normalize = consecutive_move(),
+)
+```
+
+`consecutive_move()` 默认读取 `index` 和 `position`。可用 `consecutive_move(unit = "formation", position = "destination")` 指向其他字段名。注册时检查两者分别为必填的编队索引和位置类型。脚本不能直接重写动作序列。
+
+完整重放与等价回退见[动作规范化](../document/action.md#2-连续同区移动消冗)。
+
+## 执行上下文与失败
+
+宿主向动作处理函数提供本方可见状态、只读目录和受约束的[底层操作](mode.md#决策与原语)。访问越权、目标无效、空间冲突或脚本拒绝时撤销当前事务。宿主保留阵营和原动作下标，字段错误还原为文档路径。脚本异常或资源超限不能当作合法空动作。
+
+回合开启和结算可使用模式持久化的随机流并提交新的断点。结算读取按阵营组织的战果，返回模式状态变化及终止结果。校验、反射和格式转换只有只读能力。所有上下文均仅在本次调用内有效。
+
+## 待决问题
+
+- 状态操作原语、随机流、回合开启与结算回调的具体签名及错误值如何表示？

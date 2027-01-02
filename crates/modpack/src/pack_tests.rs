@@ -25,6 +25,24 @@ fn write_pack(root: &Path, name: &str, manifest: &str, files: &[(&str, &str)]) -
 }
 
 #[test]
+fn mode_documentation_is_excluded_from_rules_and_fingerprint() {
+    let tmp = tempfile::tempdir().unwrap();
+    crate::testing::write_sandbox_dir(tmp.path()).unwrap();
+    let mode = tmp.path().join("modes/standard");
+    let before = ModPack::load(tmp.path()).unwrap();
+    fs::write(mode.join("mode.md"), "# Mode rules").unwrap();
+    let after = ModPack::load(tmp.path()).unwrap();
+    assert_eq!(before.fingerprint, after.fingerprint);
+    assert_eq!(
+        before.rules.modes["standard"].scripts,
+        after.rules.modes["standard"].scripts
+    );
+    fs::write(mode.join("other.md"), "# Unexpected").unwrap();
+    let error = ModPack::load(tmp.path()).unwrap_err();
+    assert!(error.contains("unexpected mode file"), "{error}");
+}
+
+#[test]
 fn loads_sandbox_pack_and_decouples_manifest_v3_from_rules_v2() {
     let pack = ModPack::load(sandbox_dir()).expect("sandbox pack loads cleanly");
     assert_eq!(pack.manifest.schema_version, 3);

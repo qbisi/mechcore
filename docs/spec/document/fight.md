@@ -2,7 +2,7 @@
 
 ## 范围
 
-战斗文档（`kind: fight`）在单场战斗所起步的[布局](layout.md)旁独立记录本次战斗的结局（`outcome`），完整包含纯净起始布局（`map`、`sides` 与可选 `structure_levels`）、本次战斗使用的随机种子 `seed`、根级按队伍组织的 `outcome` 结局段（`blue` / `red`）、可选的录制 SQL 断言（`asserts`）以及可选的轨迹哈希钉住（`ticks` 与 `hash`）。任何模拟后端以该 `seed` 执行其起始布局，都必须得出与文档一致的 `outcome`。
+战斗文档（`kind: fight`）在单场战斗所起步的[布局](layout.md)旁独立记录本次战斗的结局（`outcome`），完整包含纯净起始布局（`map` 和包含阵营 `perks` 的 `sides`）、本次战斗使用的随机种子 `seed`、根级按队伍组织的 `outcome` 结局段（`blue` / `red`）、可选的录制 SQL 断言（`asserts`）以及可选的轨迹哈希钉住（`ticks` 与 `hash`）。任何模拟后端以该 `seed` 执行其起始布局，都必须得出与文档一致的 `outcome`。
 
 ```yaml
 kind: fight
@@ -19,7 +19,7 @@ sides:
     - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}]}
   south:
     team: blue
-    variants:
+    perks:
       marksman: [extended_range]
     units:
     - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
@@ -48,7 +48,7 @@ outcome:
 
 战斗文档对应[对局文档](match.md#1-回合间演进与覆盖率分类)中的一次战斗（`fight` 类迁移字段）。输入棋盘由 [`layout.md`](layout.md) 规定，轨迹内容哈希由 [`mcfr.md`](../mcfr/mcfr.md#内容哈希) 定义。
 
-战斗文档将“纯净起始布局”与“战斗结局 `outcome`”严格解耦：`map`、`sides` 与 `structure_levels` 直接复用 [`layout.md`](layout.md) 的布局结构，不夹带任何结果字段；全部战后结果统一收口于根级按队伍组织的 `outcome`（`blue` / `red`）。它不记录每帧的演化过程，逐帧状态保存在 MCFR 录制文件中，本文档通过 `hash` 锚定该轨迹。至于战前核心血量存量与整局胜负判定，则归属 `state`/`match`，战斗文档不承载战前 `reactor_core`。无论 `source` 为何值，一份结构合法的战斗文档都是有效文档；但 `source: simulator` 仅代表模拟器自身的计算产物，**永远不可作为权威回归钉住（pin）夹具**（权威基准哈希须来源于 `source: game` 真实参考执行）。
+战斗文档将“纯净起始布局”与“战斗结局 `outcome`”严格解耦：`map` 与 `sides` 直接复用 [`layout.md`](layout.md) 的布局结构，不夹带任何结果字段；全部战后结果统一收口于根级按队伍组织的 `outcome`（`blue` / `red`）。它不记录每帧的演化过程，逐帧状态保存在 MCFR 录制文件中，本文档通过 `hash` 锚定该轨迹。至于战前核心血量存量与整局胜负判定，则归属 `state`/`match`，战斗文档不承载战前 `reactor_core`。无论 `source` 为何值，一份结构合法的战斗文档都是有效文档；但 `source: simulator` 仅代表模拟器自身的计算产物，**永远不可作为权威回归钉住（pin）夹具**（权威基准哈希须来源于 `source: game` 真实参考执行）。
 
 ---
 
@@ -60,7 +60,7 @@ outcome:
 layout = project(fight)
 ```
 
-- **投影规则**：剥离根级 `source`、`outcome`、`asserts`、`ticks`、`hash`；其余字段（`game_build`、`map`、`seed`、`round`、`sides`、`structure_levels`）原样保留即得对应的布局文档。规范形式下战斗文档的投影结果仍是规范形式的布局文档。
+- **投影规则**：剥离根级 `source`、`outcome`、`asserts`、`ticks`、`hash`；其余字段（`game_build`、`map`、`seed`、`round`、`sides`）原样保留即得对应的布局文档。规范形式下战斗文档的投影结果仍是规范形式的布局文档。
 - **输入与结局展开形态**：
   - 输入侧：`sides.<slot>.tactics` 支持 [`layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded`](layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded) 所定义的随机落点释放技能 `sub_effects` 展开（通过 `mechcore convert --to fight --expanded` 或 `mechcore format --expanded` 导出）；
   - 结局侧：`convert --to fight --expanded` 与 `rpc simulate` 同时输出[展开战果](#展开战果expanded)（全量编队与实体生命/伤害/击杀/得分/阵亡帧统计、`summons`/`towers`/`constructions` 及全量护盾/拦截器/导弹/油田明细）；`mechcore format --expanded <fight>` 规范化并保留既有展开 `outcome`（不自动运行战斗补全紧凑 `outcome`），而无参数 `mechcore format <fight>` 会将展开 `sub_effects` 与展开 `outcome` 一并收缩为紧凑规范形式。
@@ -72,7 +72,7 @@ layout = project(fight)
 
 ## 根级字段
 
-除沿用自布局的根级字段（`game_build`、`map`、`seed`、`round`、`sides`、`structure_levels`，其中 `seed` 必填）外，战斗文档额外定义以下根级字段：
+除沿用自布局的根级字段（`game_build`、`map`、`seed`、`round`、`sides`，其中 `seed` 必填）外，战斗文档额外定义以下根级字段：
 
 | 字段 | 要求 | 说明 |
 | --- | --- | --- |
@@ -99,13 +99,15 @@ layout = project(fight)
 
 ## 结局段（`outcome`）
 
+战斗只输出本次的 `core_damage` 等观测值。如何记账、更新回合与判胜归模式。`ordinal` 引用本方完整 `tactics` 列表，包括滞留条目，不使用模式面板槽位或仅含本回合释放的下标。
+
 `outcome` 包含 `blue` 与 `red` 两个阵营结局对象，每个对象按以下结构组织：
 
 | 字段 | 要求 | 说明 |
 | --- | --- | --- |
 | `core_damage` | 必填非负整数 | 敌方对本方反应堆核心造成的生命扣减量（包含 `0`，等于敌方战终存活编队、空投召唤、动态生成及转阵营幸存单位按规则包分值汇总的最终得分）。 |
 | `score` | 仅展开形态必填非负整数 | 本方最终核心得分总计（恒等于对方 `core_damage`）。 |
-| `dynamic_score` | 仅展开形态必填非负整数 | 本方自有场内动态生成单位（非 `battle_skills` 空投）的存活得分。 |
+| `dynamic_score` | 仅展开形态必填非负整数 | 本方自有场内动态生成单位（非 `tactics` 空投）的存活得分。 |
 | `turned_score` | 仅展开形态必填非负整数 | 战终存活在本方的敌方被黑客转换单位的得分之和。 |
 | `units` | 可选列表 | 编队战后经验结果列表：`{index, exp}`（展开形态另含存活/生命/得分/战斗统计/阵亡帧）。 |
 | `summons` | 仅展开形态可选列表 | 本方空投召唤战场技能的全量统计与存活/阵亡帧明细。 |
@@ -151,7 +153,7 @@ layout = project(fight)
 - **不冗余复制静态规则字段**：成员数（`rules.units.<name>.formation.members` / `rules.tactics.<name>.effect.max_count`）与建筑节数（`rules.structures.<name>.segment_offsets.len()`）属静态配置，由消费者经 [`rules`](../mechcore/rpc.md#rules请求) 获取，不写入 `outcome`。
 - **阵营总分与归因对齐**：
   - `score`：本方最终核心得分总计（非负整数），恒等于对方 `core_damage`（`blue.score == red.core_damage`、`red.score == blue.core_damage`）；
-  - `dynamic_score`：本方自有动态生成单位（非 `battle_skills` 空投，如产卵、分裂、复活召唤等）存活贡献的得分；
+  - `dynamic_score`：本方自有动态生成单位（非 `tactics` 空投，如产卵、分裂、复活召唤等）存活贡献的得分；
   - `turned_score`：战终存活在本方的**敌方被黑客转换单位**所贡献的得分之和（保证 `side.score == sum(side.units[].score) + sum(side.summons[].score) + side.dynamic_score + side.turned_score`）；
   - 每支己方初始编队与空投召唤的 `turned_score` 则统计“本单位存活在敌方阵营并加给对方核心伤害的分值”（仅在 `alive_turned > 0` 时非零），便于逐单位追踪归因；
 - **全量初始编队统计（`units`）**：对本方 `layout.units` 中每支编队稠密输出 `{index, exp, alive, alive_reborn, alive_turned, score, turned_score, hp, max_hp, damage, damage_real, damage_taken, kills, death_ticks, rebirth_death_ticks?, reborn_death_ticks?}`：
@@ -208,7 +210,7 @@ asserts:
 
 战斗文档处于规范形式，当且仅当其投影 `project(fight)` 处于布局规范形式，`outcome` 按对应模式（紧凑或展开）的归一化与排序规则整理完成（当任意一方 `tactics` 因规范化发生重排时，同步重映射本方 `shields`/`summons`/`oils` 的 `ordinal` 以及对侧 `missiles[].target.summon` 的 `ordinal`），且满足以下顺序与省略规则：
 
-- **根级字段顺序**：`kind` → `source` → `game_build`（与当前加载 `ModPack` 的 `compat_build` 不同时写入，见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）→ `map` → `seed` → `round` → `sides` → `structure_levels` → `outcome` → `asserts` → `ticks` → `hash`；
+- **根级字段顺序**：`kind` → `source` → `game_build`（与当前加载 `ModPack` 的 `compat_build` 不同时写入，见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）→ `map` → `seed` → `round` → `sides` → `outcome` → `asserts` → `ticks` → `hash`；
 - **`outcome` 阵营内字段顺序**：`core_damage`（恒显式写出，含 `0`）→（仅展开形态：`score` → `dynamic_score` → `turned_score`）→ `units` →（仅展开形态：`summons` → `towers` → `constructions`）→ `shields` → `interceptors` → `missiles` → `oils`；空列表省略；
 - **紧凑形态下的稀疏省略**：`units` 省略经验未增长的编队；`shields` / `interceptors` / `missiles` 省略 `retained: true` 的条目；`oils` 省略 7 点完整无裁切留存的条目（展开形态则上述实体全部稠密写出）；
 - **格式化折叠与保留**：无参数 `mechcore format` 将展开的 `sub_effects` 与展开 `outcome` 一并收缩为紧凑规范形式；`mechcore format --expanded` 保留既有展开 `outcome` 并同步重算确定性展开字段；`mechcore verify` 对紧凑文档校验紧凑结局，对展开文档校验全部展开战果字段。

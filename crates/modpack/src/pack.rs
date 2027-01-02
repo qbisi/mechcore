@@ -1406,6 +1406,9 @@ pub(crate) fn read_pack_contribution(
             let mode_dir = modes_root.join(&mode_name);
             let mut scripts = Map::new();
             for file_rel in source.list_files(&mode_dir, None)? {
+                if file_rel == mode_dir.join("mode.md") {
+                    continue;
+                }
                 let file_name = file_rel
                     .file_name()
                     .and_then(|n| n.to_str())
@@ -1429,7 +1432,7 @@ pub(crate) fn read_pack_contribution(
                     continue;
                 }
                 return Err(format!(
-                    "{} ({}): unexpected mode file {file_name:?} (expected <slug>.star)",
+                    "{} ({}): unexpected mode file {file_name:?} (expected <slug>.star or mode.md)",
                     file_rel.display(),
                     source.path().display()
                 ));

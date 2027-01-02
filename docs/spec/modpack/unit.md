@@ -2,9 +2,9 @@
 
 ## 范围
 
-本契约定义 [`ModPack` v2](pack.md) 中 `rules/entities/` 下三类可参战实体目录的静态规则 Schema：
+本契约定义 [`ModPack` v3](pack.md) 中 `rules/entities/` 下三类可参战实体目录的静态规则 Schema：
 
-- `rules/entities/units/<unit>.yaml`：所有可部署与衍生单位（Units）的底盘、编队、避障、经济、经验、核心分值、内联技能槽（`skill_slots`）、单位科技（`technologies`）与单位改型（`variants`）；
+- `rules/entities/units/<unit>.yaml`：所有可部署与衍生单位（Units）的底盘、编队、避障、经济、经验、核心分值、内联技能槽（`skill_slots`）、内联 [Perk](perks.md)；
 - `rules/entities/structures/<structure>.yaml`：基地能量塔（`kind: "tower"`）与可部署防御建筑（`kind: "fortification"`）；
 - `rules/entities/contraptions/<contraption>.yaml`：战场装置（护盾发生器 `shield`、哨戒导弹 `missile`、反导拦截器 `interceptor`）。
 
@@ -55,21 +55,24 @@ main_weapon:
     cooling: 0.2
   delivery: {type: projectile, release_interval: 0.2, speed: 500}
   damage: 2000
-technologies:
+perks:
   long_barrel:
+    template: technology
     supply: 200
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
   anti_air_pod:
+    template: technology
     supply: 250
-    weapon:
-      mounts: [1]
-      targets: air
-      range: 160
-      attack_half_angle: 360
-      timing: {interval: 1.0}
-      delivery: {type: projectile, speed: 300}
-      damage: 200
+    effects:
+      - type: weapon
+        mounts: [1]
+        targets: air
+        range: 160
+        attack_half_angle: 360
+        timing: {interval: 1.0}
+        delivery: {type: projectile, speed: 300}
+        damage: 200
 ```
 
 #### 单位底盘、经济与挂载字段
@@ -92,13 +95,12 @@ technologies:
 | `mech_search` | `bool` | 可选（默认 `false`） | 单位自身是否运行独立索敌（移动跟随该索敌且不由技能槽改写）；与 `locomotion` 及非 `single` 主槽联用时要求主槽 `range - 1.0 > min_range`。 |
 | `locomotion` | `UnitLocomotionSpec` | 可选 | 单位固有特殊过渡运动能力（详见下方 [特殊过渡运动配置](#特殊过渡运动配置locomotion)）。 |
 | `rvo` | `{ outer_radius, inner_radius, size, collider_priority, priority }` | 必填 | 局部避障（RVO）内外半径（米）、体型档（`xs`/`s`/`m`/`l`/`xl`/`xxl`）、碰撞优先级与避让权重。 |
-| `price` | `{ supply, upgrade_supply?, unlock_supply? }` | 可购买单位必填 | 商店购买、升级与解锁的基础补给费用（`upgrade_supply` 省略时由标准模式按 `supply / 2` 解释，`unlock_supply` 默认 `0`）；奖励专属无售价单位可省略。 |
+| `price` | `{ supply, upgrade_supply?, unlock_supply? }` | 可购买单位必填 | 商店购买、升级与解锁的基础补给费用，缺省值由模式解释；奖励专属无售价单位可省略。 |
 | `experience` | `{ upgrade_exp: i64[], loot_exp: i64[] }` | 必填 | 按等级升序排列的升级经验表与击杀掉落经验表，**二者均不得为空**；在 `1..=max_level` 范围内按 `level - 1` 查表并钳制于末项（击杀 `loot_exp` 先将动态等级钳制至 `1..=max_level` 再钳制于末项，以兼容 `"parent"` 继承召唤物）。 |
 | `core_score` | `i32` \| `i32[]` | 必填 | 战后单名存活成员的核心伤害分值（单值表示全等级一致，或按等级升序排列的非空数组，超出末项按末项钳制）。 |
 | `main_weapon` | `AuthorWeaponSpec` | 主武器推荐声明 | 展开为固定槽位 `"main"`（`primary`、`order = 0`，默认 `mounts = [0]`，允许显式 `[]`），不得与 `skill_slots.main` 重复定义。详见 [`skills.md`](skills.md)。 |
 | `skill_slots` | `Map<slot_id, AuthorWeaponSpec>` | 可选 | 常驻副武器、异名槽或单科技多槽的显式挂载映射；若省略 `main_weapon` 则须包含 `"main"` 主槽。详见 [`skills.md`](skills.md)。 |
-| `technologies` | `Map<tech_slug, TechSpec>` | 可选 | 本单位可研发的科技表，每条声明 `supply: i32`、可选 `emp_immune: bool`（默认 `false`）、可选 `deferred: bool`（默认 `false`；为 `true` 时保留元规则经济与名称元数据，并要求仿真器在战斗编译阶段 fail-closed 拒绝该条目）、可选 `effects: Effect[]`（默认 `[]`）及可选内联副武器 `weapon`（默认绑定同名槽与本科技解锁，见 [`skills.md`](skills.md)）。 |
-| `variants` | `Map<variant_slug, VariantSpec>` | 可选 | 本单位专属改型表，与 `technologies` 为独立局部命名空间（允许同名共存，单位外以 `<unit>.<variant>` 引用，不占研发上限或 `tech_loadout`）；每条声明可选 `supply: i32`（非负，显式 `0` 有效）、可选 `emp_immune: bool`（**默认 `true`**，可显式设 `false` 接受 EMP）、可选 `deferred: bool`（默认 `false`）、可选 `economy`（自动限定所属单位，禁止 `economy.units` 声明矛盾归属）、可选 `filter`（自动附加所属单位条件，保留其他筛选并拒绝 `non_unit: true` 或矛盾 `filter.units`）、可选 `effects: Effect[]` 及可选内联副武器 `weapon`（绑定 `unlock: { "variant": "<variant_slug>" }`，见 [`skills.md`](skills.md)）。 |
+| `perks` | 名称映射 | 可选 | 见 [Perk](perks.md)。同一作用域下科技、改型等不得重名。额外武器写入 `effects` |
 
 #### 特殊过渡运动配置（`locomotion`）
 
@@ -123,21 +125,20 @@ technologies:
 
 #### 1. 基地能量塔（`kind: "tower"`）
 
-由每张物理地图 `rules/maps/<map>.yaml` 的 `structures.<instance_id>`（按 `type` 引用，经 `structure_order` 显式确定注册顺序）实例化；支持通过 `rules/entities/structures/templates/<tpl>.yaml` 单层继承共享基础属性、强化曲线与倒塔效果，并在具体建筑文件中独立覆写与托管 `actions` / `upgrades`：
+物理地图的 `structures.<instance_id>` 按 `type` 引用建筑，按 `structure_order` 注册。可通过单层建筑模板共享基础属性、局部 Perk 与倒塔效果。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `template` | `string`（仅展开前） | 可选：引用同类别 `rules/entities/structures/templates/<tpl>.yaml`。 |
 | `kind` | `"tower"` | 固定标记。 |
 | `footprint` | `{ width, depth }` | 占地尺寸（正整米）。 |
-| `max_life` | `i64` | 0 级基础生命值（须 `> 0`，每座塔按自身 `levels` 累加 `life_add`）。 |
+| `singleton` | `bool` | 仅地图固定建筑允许。默认 `false`，为真时每个地图席位至多一座该类型建筑。其他实体声明此字段即拒绝 |
+| `max_life` | `i64` | 正的基础生命。强化由所属阵营的建筑类型 Perk 决定 |
 | `exp` | `i64` | 被摧毁时提供的经验值（`>= 0`）。 |
 | `radius` | 小数（米） | 碰撞与受击半径（`>= 0`）。 |
 | `collision_enabled` | `bool` | 是否启用碰撞。 |
-| `levels` | `{ life_add, loss_buff, loss_duration, supply? }[]` | 必填非空：按 `0..N` 排列的本塔强化等级表；`levels[0]` 必须省略 `supply`，`levels[1..]` 须声明非负 `supply`；每级包含非负生命增量 `life_add`（逐级累加至基础 `max_life`）、倒塔增益标识 `loss_buff` 与非负持续时长 `loss_duration`（秒）。 |
-| `destroyed_buff` | `{ divide, additive, affects_structures, move_speed_rate, damage_rate, amplify_damage_rate }` | 必填：本塔被摧毁时施加的专用倒塔减益参数（保留 `divide`、`additive`、`affects_structures`、免疫与无敌穿透语义；每座倒塌的塔按自身配置结算并支持双塔叠加）。 |
-| `actions` | `Map<action_slug, { supply, economy?, filter?, effects? }>` | 可选（默认 `{}`）：本塔托管的回合临时设施行动，`action_slug` 须在全部塔间全局唯一；战斗可见性由 `!effects.is_empty()` 自动推导（无 `fight_visible` 字段）；`economy` 为可选非空对象 `{ shop_buy_count?, shop_unit_level?, granted?, owed? }`（均须 `>= 0`，`shop_buy_count` 替代旧 `mass_recruit` / `EXTRA_BUYS`）。 |
-| `upgrades` | `Map<upgrade_slug, { supply, successor?, grants?, effects? }>` | 可选（默认 `{}`）：本塔托管的永久设施升级，`upgrade_slug` 须在全部塔间全局唯一；`successor` 须引用同一座塔上的升级，且全链无环、单前驱并执行传递互斥（高级升级替换低级）；`grants` 复用 `GrantSpec[]`（设施升级仅允许 `on: "acquire"` 发放不重复 `tactic`）。 |
+| `destroyed_buff` | 映射 | 倒塔效果的 `name`、`duration`、`divide`、`additive`、`affects_structures`、`move_speed_rate`、`damage_rate` 和 `amplify_damage_rate`。建筑类型效果可覆盖名称与持续时间 |
+| `perks` | 名称映射 | 可选。局部定义绑定建筑类型，显式全局定义可由该建筑声明 |
 
 #### 2. 可部署防御建筑（`kind: "fortification"`）
 
@@ -173,7 +174,7 @@ technologies:
 ## 规范形式
 
 - 每个实体文件名为 `<slug>.yaml`，`slug` 全包同类别内唯一（且禁止保留字 `true`、`false`、`null`）；
-- 单位内 `skill_slots` 按 `order` 升序排列，`technologies` 按 `tech_slug` 字典序排列；
+- 单位内 `skill_slots` 按 `order` 升序排列，`perks` 按名称 字典序排列；
 - 等级索引数组从 Lv1 起升序排列；炮口 `indices` 与 `arcs` 严格保持硬件声明顺序；
 - 所有默认 `false` 的可选布尔字段值为 `false` 时省略（`deployable`、`has_body` 与防御建筑显式标志除外）；默认 `true` 的可选布尔字段（如 `wears_equipment`）值为 `true` 时省略；所有量纲采用米、秒、度与无量纲小数倍率。
 

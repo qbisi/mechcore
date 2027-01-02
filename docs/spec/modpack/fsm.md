@@ -2,7 +2,7 @@
 
 ## 范围
 
-本契约定义 [`ModPack` v2](pack.md) 中最小洁净室 L3 声明式战斗行为状态机（`Effect::Behavior`）与可选编译期类型化模板目录（`rules/behaviors/<template>.fsm`）的数据形态、类型校验规则、编译期展开语义与确定性运行时契约。
+本契约定义 [`ModPack` v3](pack.md) 中最小洁净室 L3 声明式战斗行为状态机（`Effect::Behavior`）与可选编译期类型化模板目录（`rules/behaviors/<template>.fsm`）的数据形态、类型校验规则、编译期展开语义与确定性运行时契约。
 
 核心边界：
 
@@ -14,7 +14,7 @@
 
 - [`pack.md`](pack.md)：定义 `rules/behaviors/*.fsm` 在目录树、模板整体替换和删除与 `blake3` 规则指纹中的归属；
 - [`unit.md`](unit.md)：定义单位底盘、技能槽位与 `technologies` 声明；
-- [`skills.md`](skills.md)：定义统一 `effects: Effect[]` 联合类型及 `deployment_trait`（含 `rvo_team_group`）；
+- [`skills.md`](skills.md)：定义统一 `effects: Effect[]` 联合类型及 独立的 `rvo_team_group` 效果；
 - [`architecture.md`](../simulation/architecture.md)：定义战斗单步阶段顺序（步前 `OnPreStep`、移动后 `OnPostMove`、死亡清理 `OnDeath`、战终收尾 `OnFightEnding`）与确定性不变量。
 
 ---
@@ -283,7 +283,7 @@ state ready {
 - 模板文件名、参数名、状态标识均使用规范蛇形标识（`snake_case`）；
 - 所有十进制米、秒与倍率字段采用可读 JSON 十进制，编译期按 `trunc(v * 2^32)` 向零截断量化为 Q32.32，禁止写入原始 Q32 整数；
 - `emp_policy` 等于默认 `"suspend"`、`start_phase` 等于默认 `"post_presearch"`、`params` / `overlays` / `transitions` 为空、`guard` 等于 `always` 时省略；
-- 跨单位复用的状态机应抽离至 `rules/behaviors/<template>.fsm`，静态 RVO 分组能力通过 `{"type": "deployment_trait", "trait": "rvo_team_group"}` 与动态半径切换状态机正交组合；
+- 跨单位复用的状态机应抽离至 `rules/behaviors/<template>.fsm`，静态 RVO 分组能力通过 `{"type": "rvo_team_group"}` 与动态半径切换状态机正交组合；
 - **原语扩展护栏**：
   - 禁止新增零参数单机制隐式动作——动作的数值、范围、目标或结算模式必须在 JSON 声明中显式参数化，不得将单一机制的私有公式隐匿于运行时上下文；
   - 产兵、召唤、复制与死亡分裂须统一复用正交的单位生成动作（按来源类别、落点模式与抵达时序参数化），禁止按单一科技拆分专属召唤动作；

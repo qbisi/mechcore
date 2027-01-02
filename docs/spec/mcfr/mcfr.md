@@ -99,7 +99,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 - `round` 必填且必须与 `meta.json` 中的 `durable_context.combat_round` 相等；
 - `game_build` 显式写出，标明该布局所依据的构建目录；
 - 严格采用紧凑形态，**不包含** `layout --expanded` 的只读衍生 `sub_effects` 浮点展开字段，省略与 [`layout.md#规范形式`](../document/layout.md#规范形式) 默认值等价的可选字段；
-- `sides` 各席位与 `structure_levels` 保持 [`layout.md#规范形式`](../document/layout.md#规范形式) 的规范顺序（本回合释放的 `tactics` 严格保持释放顺序）。
+- 按容器版本对应的布局契约读写。归档 Layout v2 保留 `sides` 与根级 `structure_levels` 的原始规范顺序及字节语义，不将旧版实例等级隐式解释为类型 Perk。采用[分组 Perk 布局](../document/layout.md#规范形式)的编码必须与旧版可区分。任何版本的 `tactics` 释放均严格保序。
 
 `layout.json` 服务于自包含回放、`mechcore verify`、导出与元数据校验；外部 CLI 仍支持 YAML 布局文档读写。
 
