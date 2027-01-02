@@ -8,35 +8,31 @@ source: game
 map: training_base
 seed: 582459656
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement, high_mobility]
-    variants:
-      steel_ball: [improved]
-    techs:
-      steel_ball: [mechanical_division]
-    units:
-    - {name: steel_ball, index: 0, position: {x: 105, y: -50}, level: 8, equipments: [basic_amplifying_core]}
-    - {name: typhoon, index: 1, position: {x: 260, y: -290}, source: delivered}
-    - {name: fortress, index: 2, position: {x: -20, y: -280}, level: 9, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 0, y: -80}}
-    tactics:
-    - {name: lightning_storm, positions: [{x: 0, y: -125}]}
-  south:
-    team: blue
-    modifiers: [advanced_shield_device, cost_control_specialist, defense_enhancement_ii, enhanced_range]
-    techs:
-      sabertooth: [range_enhancement]
-    units:
-    - {name: sabertooth, index: 0, position: {x: 265, y: -115}, level: 3, exp: 4630/4630, equipments: [basic_heavy_armor]}
-    - {name: fire_badger, index: 1, position: {x: -15, y: -210}, level: 8, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -220, y: -160}}
-    tactics:
-    - {name: sticky_oil_bomb, positions: [{x: 290, y: 105}, {x: 185, y: 101}]}
-structure_levels: {south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_shield_device, cost_control_specialist, defense_enhancement_ii, enhanced_range]
+    research_center: [fortification_iv]
+    sabertooth: [range_enhancement]
+  units:
+  - {name: sabertooth, index: 0, position: {x: 265, y: -115}, level: 3, exp: 4630/4630, equipments: [basic_heavy_armor]}
+  - {name: fire_badger, index: 1, position: {x: -15, y: -210}, level: 8, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -220, y: -160}}
+  tactics:
+  - {name: sticky_oil_bomb, positions: [{x: 290, y: 105}, {x: 185, y: 101}]}
+red:
+  perks:
+    global: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement, high_mobility]
+    steel_ball: [improved, mechanical_division]
+  units:
+  - {name: steel_ball, index: 0, position: {x: 105, y: -50}, level: 8, equipments: [basic_amplifying_core]}
+  - {name: typhoon, index: 1, position: {x: 260, y: -290}, source: delivered}
+  - {name: fortress, index: 2, position: {x: -20, y: -280}, level: 9, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 0, y: -80}}
+  tactics:
+  - {name: lightning_storm, positions: [{x: 0, y: -125}]}
 outcome:
   blue:
     core_damage: 751

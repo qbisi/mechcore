@@ -13,19 +13,16 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
-    - {name: rhino, index: 1, position: {x: 65, y: -95}, source: joined}
-    - {name: crawler, index: 2, position: {x: -55, y: -130}, source: joined}
-  south:
-    team: blue
-    techs:
-      overlord: [overlord_artillery]
-    units:
-    - {name: overlord, index: 0, position: {x: 5, y: -95}, source: joined}
+blue:
+  perks:
+    overlord: [overlord_artillery]
+  units:
+  - {name: overlord, index: 0, position: {x: 5, y: -95}, source: joined}
+red:
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
+  - {name: rhino, index: 1, position: {x: 65, y: -95}, source: joined}
+  - {name: crawler, index: 2, position: {x: -55, y: -130}, source: joined}
 outcome:
   blue:
     core_damage: 0

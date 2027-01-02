@@ -8,32 +8,27 @@ source: game
 map: training_base
 seed: 579928116
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [attack_enhancement, cost_control_specialist, quick_teleport]
-    variants:
-      overlord: [fortified]
-    units:
-    - {name: overlord, index: 0, position: {x: -335, y: 185}, level: 6, rotated: true, equipments: [mustang_production_line], travelling: true, source: joined}
-    - {name: marksman, index: 1, position: {x: -50, y: -70}, level: 9, source: joined}
-    tactics:
-    - {name: underground_threat, positions: [{x: 275, y: -70}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_power_system, defense_enhancement, high_mobility]
-    variants:
-      steel_ball: [improved]
-    techs:
-      steel_ball: [fortified_target_lock]
-    units:
-    - {name: fire_badger, index: 0, position: {x: -165, y: -20}, source: delivered}
-    - {name: steel_ball, index: 1, position: {x: 200, y: -275}, level: 2, rotated: true, equipments: [haste_module], source: joined}
-    - {name: steel_ball, index: 2, position: {x: 45, y: -130}, level: 8, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -55, y: -130}}
-    tactics:
-    - {name: lightning_storm, positions: [{x: -90, y: -275}]}
+blue:
+  perks:
+    global: [advanced_missile_device, advanced_power_system, defense_enhancement, high_mobility]
+    steel_ball: [fortified_target_lock, improved]
+  units:
+  - {name: fire_badger, index: 0, position: {x: -165, y: -20}, source: delivered}
+  - {name: steel_ball, index: 1, position: {x: 200, y: -275}, level: 2, rotated: true, equipments: [haste_module], source: joined}
+  - {name: steel_ball, index: 2, position: {x: 45, y: -130}, level: 8, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -55, y: -130}}
+  tactics:
+  - {name: lightning_storm, positions: [{x: -90, y: -275}]}
+red:
+  perks:
+    global: [attack_enhancement, cost_control_specialist, quick_teleport]
+    overlord: [fortified]
+  units:
+  - {name: overlord, index: 0, position: {x: -335, y: 185}, level: 6, rotated: true, equipments: [mustang_production_line], travelling: true, source: joined}
+  - {name: marksman, index: 1, position: {x: -50, y: -70}, level: 9, source: joined}
+  tactics:
+  - {name: underground_threat, positions: [{x: 275, y: -70}]}
 outcome:
   blue:
     core_damage: 416

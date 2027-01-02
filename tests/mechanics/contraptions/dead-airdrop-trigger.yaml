@@ -10,33 +10,33 @@ source: game
 map: training_base
 seed: 442164376
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, defense_enhancement_ii, enhanced_range, fortified_specialist]
-    techs:
-      abyss: [wreckage_recycling]
-    units:
-    - {name: abyss, index: 0, position: {x: -45, y: -185}, level: 9, source: joined}
-    - {name: centurion, index: 1, position: {x: 15, y: -105}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    tactics:
-    - {name: vulcans_descent, positions: [{x: 20, y: -75}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, defense_enhancement, enhanced_range, quick_teleport]
-    techs:
-      sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
-    units:
-    - {name: fire_badger, index: 0, position: {x: -75, y: -100}, source: delivered}
-    - {name: sandworm, index: 1, position: {x: -340, y: 40}, level: 2, equipments: [steel_ball_production_line], travelling: true, source: joined}
-    - {name: abyss, index: 2, position: {x: -95, y: -275}, level: 9, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -35, y: -45}}
-    tactics:
-    - {name: sticky_oil_bomb, positions: [{x: 50, y: -45}, {x: 3, y: 48}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, defense_enhancement, enhanced_range, quick_teleport]
+    research_center: [fortification_iv]
+    sandworm: [anti_aerial, armor_enhancement, burrow_maintenance, mechanical_division, mechanical_rage, replicate, sandstorm, strike]
+  units:
+  - {name: fire_badger, index: 0, position: {x: -75, y: -100}, source: delivered}
+  - {name: sandworm, index: 1, position: {x: -340, y: 40}, level: 2, equipments: [steel_ball_production_line], travelling: true, source: joined}
+  - {name: abyss, index: 2, position: {x: -95, y: -275}, level: 9, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -35, y: -45}}
+  tactics:
+  - {name: sticky_oil_bomb, positions: [{x: 50, y: -45}, {x: 3, y: 48}]}
+red:
+  perks:
+    abyss: [wreckage_recycling]
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, defense_enhancement_ii, enhanced_range, fortified_specialist]
+    research_center: [fortification_iv]
+  units:
+  - {name: abyss, index: 0, position: {x: -45, y: -185}, level: 9, source: joined}
+  - {name: centurion, index: 1, position: {x: 15, y: -105}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  tactics:
+  - {name: vulcans_descent, positions: [{x: 20, y: -75}]}
 outcome:
   blue:
     core_damage: 750

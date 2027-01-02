@@ -7,36 +7,35 @@ source: game
 map: training_base
 seed: 560647315
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, advanced_power_system, cost_control_specialist, defense_enhancement]
-    units:
-    - {name: wasp, index: 0, position: {x: 335, y: 90}, level: 6, exp: 5219/5219, rotated: true, equipments: [dominion_core]}
-    - {name: mountain, index: 1, position: {x: 85, y: -75}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    tactics:
-    - {name: wasp_swarm, positions: [{x: -135, y: -75}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_shield_device, defense_enhancement, enhanced_range, high_mobility]
-    variants:
-      phoenix: [mass_produced]
-    techs:
-      phoenix: [energy_shield, jump_drive, electromagnetic_shot, quantum_reassembly, range_enhancement, launcher_overload, elite_marksman, charged_shot]
-    units:
-    - {name: phoenix, index: 0, position: {x: 320, y: 220}, level: 6, exp: 3769/7539, rotated: true, equipments: [dominion_core]}
-    - {name: sabertooth, index: 1, position: {x: 75, y: -275}, source: delivered}
-    - {name: farseer, index: 2, position: {x: -45, y: -225}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -25, y: -175}}
-    tactics:
-    - {name: nuke, positions: [{x: -85, y: -205}]}
-structure_levels: {north_energy: 4, north_research: 1, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_defensive_tactics, advanced_shield_device, defense_enhancement, enhanced_range, high_mobility]
+    phoenix: [charged_shot, electromagnetic_shot, elite_marksman, energy_shield, jump_drive, launcher_overload, mass_produced, quantum_reassembly, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: phoenix, index: 0, position: {x: 320, y: 220}, level: 6, exp: 3769/7539, rotated: true, equipments: [dominion_core]}
+  - {name: sabertooth, index: 1, position: {x: 75, y: -275}, source: delivered}
+  - {name: farseer, index: 2, position: {x: -45, y: -225}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -25, y: -175}}
+  tactics:
+  - {name: nuke, positions: [{x: -85, y: -205}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_offensive_tactics, advanced_power_system, cost_control_specialist, defense_enhancement]
+    research_center: [fortification]
+  units:
+  - {name: wasp, index: 0, position: {x: 335, y: 90}, level: 6, exp: 5219/5219, rotated: true, equipments: [dominion_core]}
+  - {name: mountain, index: 1, position: {x: 85, y: -75}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  tactics:
+  - {name: wasp_swarm, positions: [{x: -135, y: -75}]}
 outcome:
   blue:
     core_damage: 0

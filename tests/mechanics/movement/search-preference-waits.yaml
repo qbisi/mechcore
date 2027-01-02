@@ -9,35 +9,30 @@ source: game
 map: training_base
 seed: 726820472
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_targeting_system, attack_enhancement_ii]
-    variants:
-      wasp: [improved]
-    techs:
-      wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
-    units:
-    - {name: fire_badger, index: 0, position: {x: -255, y: -20}, source: delivered}
-    - {name: wasp, index: 1, position: {x: -350, y: 85}, level: 3, equipments: [deployment_module], travelling: true, source: joined}
-    - {name: vortex, index: 2, position: {x: 70, y: -80}, level: 9, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    tactics:
-    - {name: vulcans_descent, positions: [{x: -165, y: -230}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, aerial_specialist, defense_enhancement, enhanced_range]
-    techs:
-      fang: [armor_piercing_bullets]
-    units:
-    - {name: fang, index: 0, position: {x: -335, y: 160}, level: 9, exp: 2018/4036, rotated: true, equipments: [dominion_core]}
-    - {name: raiden, index: 1, position: {x: 100, y: -30}, level: 6, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -295, y: -250}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: -10, y: -60}]}
+blue:
+  perks:
+    fang: [armor_piercing_bullets]
+    global: [advanced_missile_device, aerial_specialist, defense_enhancement, enhanced_range]
+  units:
+  - {name: fang, index: 0, position: {x: -335, y: 160}, level: 9, exp: 2018/4036, rotated: true, equipments: [dominion_core]}
+  - {name: raiden, index: 1, position: {x: 100, y: -30}, level: 6, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -295, y: -250}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: -10, y: -60}]}
+red:
+  perks:
+    global: [advanced_targeting_system, attack_enhancement_ii]
+    wasp: [aerial_specialization, armor_piercing_bullets, electromagnetic_shot, elite_marksman, energy_shield, ground_specialization, high_explosive_ammo, ignite, improved, jump_drive, range_enhancement]
+  units:
+  - {name: fire_badger, index: 0, position: {x: -255, y: -20}, source: delivered}
+  - {name: wasp, index: 1, position: {x: -350, y: 85}, level: 3, travelling: true, source: joined}
+  - {name: vortex, index: 2, position: {x: 70, y: -80}, level: 9, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  tactics:
+  - {name: vulcans_descent, positions: [{x: -165, y: -230}]}
 outcome:
   blue:
     core_damage: 153

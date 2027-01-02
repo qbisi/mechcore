@@ -6,29 +6,31 @@ source: game
 map: training_base
 seed: 957085356
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement_ii, enhanced_range]
-    units:
-    - {name: hacker, index: 0, position: {x: 195, y: -175}, level: 8, exp: 1883/3767, rotated: true, equipments: [dominion_core]}
-    - {name: marksman, index: 1, position: {x: -160, y: -220}, level: 3, source: delivered}
-    - {name: rhino, index: 2, position: {x: -55, y: -185}, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -210, y: -90}}
-    tactics:
-    - {name: photon_emission, positions: [{x: -160, y: -180}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, defense_enhancement_ii]
-    units:
-    - {name: sledgehammer, index: 0, position: {x: 155, y: -60}, level: 9, equipments: [nano_repair_kit], source: joined}
-    - {name: steel_ball, index: 1, position: {x: -205, y: -120}, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -135, y: -35}}
-    tactics:
-    - {name: vulcans_descent, positions: [{x: 160, y: -285}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_defensive_tactics, advanced_targeting_system, defense_enhancement_ii]
+    research_center: [fortification_iv]
+  units:
+  - {name: sledgehammer, index: 0, position: {x: 155, y: -60}, level: 9, equipments: [nano_repair_kit], source: joined}
+  - {name: steel_ball, index: 1, position: {x: -205, y: -120}, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -135, y: -35}}
+  tactics:
+  - {name: vulcans_descent, positions: [{x: 160, y: -285}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement_ii, enhanced_range]
+    research_center: [fortification_iv]
+  units:
+  - {name: hacker, index: 0, position: {x: 195, y: -175}, level: 8, exp: 1883/3767, rotated: true, equipments: [dominion_core]}
+  - {name: marksman, index: 1, position: {x: -160, y: -220}, level: 3, source: delivered}
+  - {name: rhino, index: 2, position: {x: -55, y: -185}, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -210, y: -90}}
+  tactics:
+  - {name: photon_emission, positions: [{x: -160, y: -180}]}
 outcome:
   blue:
     core_damage: 276

@@ -7,34 +7,32 @@ source: game
 map: training_base
 seed: 994415664
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, advanced_power_system, attack_enhancement_ii]
-    techs:
-      rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
-    units:
-    - {name: rhino, index: 0, position: {x: 25, y: -35}, level: 9, exp: 3868/7736, equipments: [absorption_module]}
-    - {name: marksman, index: 1, position: {x: -260, y: -30}, level: 3, source: delivered}
-    - {name: hacker, index: 2, position: {x: 255, y: -255}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 145, y: -205}}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement, enhanced_range]
-    techs:
-      crawler: [subterranean_blitz, acidic_explosion, loose_formation, mechanical_rage, impact_drill, replicate]
-    units:
-    - {name: marksman, index: 0, position: {x: 280, y: -130}, level: 3, source: delivered}
-    - {name: crawler, index: 1, position: {x: -335, y: 160}, level: 3, rotated: true, equipments: [photon_coating], travelling: true, source: joined}
-    - {name: arclight, index: 2, position: {x: -140, y: -110}, level: 5, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 245, y: -75}}
-    tactics:
-    - {name: heavy_missile_strike, positions: [{x: 110, y: 190}]}
-structure_levels: {north_energy: 1, north_research: 3}
+blue:
+  perks:
+    crawler: [acidic_explosion, impact_drill, loose_formation, mechanical_rage, replicate, subterranean_blitz]
+    global: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement, enhanced_range]
+  units:
+  - {name: marksman, index: 0, position: {x: 280, y: -130}, level: 3, source: delivered}
+  - {name: crawler, index: 1, position: {x: -335, y: 160}, level: 3, rotated: true, equipments: [photon_coating], travelling: true, source: joined}
+  - {name: arclight, index: 2, position: {x: -140, y: -110}, level: 5, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 245, y: -75}}
+  tactics:
+  - {name: heavy_missile_strike, positions: [{x: 110, y: 190}]}
+red:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_offensive_tactics, advanced_power_system, attack_enhancement_ii]
+    research_center: [fortification_iii]
+    rhino: [armor_enhancement, combat_evolvement, field_maintenance, final_blitz, mechanical_rage, photon_coating, power_armor, whirlwind, wreckage_recycling]
+  units:
+  - {name: rhino, index: 0, position: {x: 25, y: -35}, level: 9, exp: 3868/7736, equipments: [absorption_module]}
+  - {name: marksman, index: 1, position: {x: -260, y: -30}, level: 3, source: delivered}
+  - {name: hacker, index: 2, position: {x: 255, y: -255}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 145, y: -205}}
 outcome:
   blue:
     core_damage: 200

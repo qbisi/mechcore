@@ -9,35 +9,32 @@ source: game
 map: training_base
 seed: 1336046681
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, attack_enhancement_ii]
-    techs:
-      tarantula: [armor_piercing_bullets]
-    units:
-    - {name: tarantula, index: 0, position: {x: -95, y: -25}, exp: 750/1500, rotated: true, equipments: [enhancement_module]}
-    - {name: fire_badger, index: 1, position: {x: -155, y: -140}, source: delivered}
-    - {name: wraith, index: 2, position: {x: -95, y: -245}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 80, y: -185}}
-    tactics:
-    - {name: orbital_bombardment, positions: [{x: 130, y: 70}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, attack_enhancement_ii, enhanced_range, high_mobility, quick_teleport]
-    techs:
-      crawler: [subterranean_blitz, acidic_explosion, loose_formation, mechanical_rage, impact_drill, replicate]
-    units:
-    - {name: sabertooth, index: 0, position: {x: -235, y: -265}, source: delivered}
-    - {name: crawler, index: 1, position: {x: -325, y: 180}, level: 2, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
-    - {name: raiden, index: 2, position: {x: 60, y: -250}, level: 4, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 235, y: -40}}
-    tactics:
-    - {name: ion_blast, positions: [{x: 235, y: -70}, {x: 115, y: 64}]}
+blue:
+  perks:
+    crawler: [acidic_explosion, impact_drill, loose_formation, mechanical_rage, replicate, subterranean_blitz]
+    global: [advanced_missile_device, attack_enhancement_ii, enhanced_range, high_mobility, quick_teleport]
+  units:
+  - {name: sabertooth, index: 0, position: {x: -235, y: -265}, source: delivered}
+  - {name: crawler, index: 1, position: {x: -325, y: 180}, level: 2, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
+  - {name: raiden, index: 2, position: {x: 60, y: -250}, level: 4, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 235, y: -40}}
+  tactics:
+  - {name: ion_blast, positions: [{x: 235, y: -70}, {x: 115, y: 64}]}
+red:
+  perks:
+    global: [advanced_defensive_tactics, advanced_defensive_tactics, attack_enhancement_ii]
+    tarantula: [armor_piercing_bullets]
+  units:
+  - {name: tarantula, index: 0, position: {x: -95, y: -25}, exp: 750/1500, rotated: true, equipments: [enhancement_module]}
+  - {name: fire_badger, index: 1, position: {x: -155, y: -140}, source: delivered}
+  - {name: wraith, index: 2, position: {x: -95, y: -245}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 80, y: -185}}
+  tactics:
+  - {name: orbital_bombardment, positions: [{x: 130, y: 70}]}
 outcome:
   blue:
     core_damage: 0

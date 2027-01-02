@@ -7,38 +7,35 @@ source: game
 map: training_base
 seed: 1996051093
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, enhanced_range, high_mobility]
-    variants:
-      sledgehammer: [improved]
-    techs:
-      sledgehammer: [armor_piercing_bullets]
-    units:
-    - {name: sledgehammer, index: 0, position: {x: -220, y: -105}, level: 2, exp: 1464/2929, rotated: true, equipments: [absorption_module]}
-    - {name: sabertooth, index: 1, position: {x: 245, y: -285}, source: delivered}
-    - {name: marksman, index: 2, position: {x: 60, y: -160}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -135, y: -230}}
-    tactics:
-    - {name: mobile_beacon_card, positions: [{x: 65, y: -140}, {x: -36, y: 32}, {x: -182, y: -104}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, defense_enhancement, enhanced_range]
-    units:
-    - {name: sabertooth, index: 0, position: {x: 255, y: -265}, source: delivered}
-    - {name: void_eye, index: 1, position: {x: -50, y: -250}, rotated: true, equipments: [photon_coating], source: joined}
-    - {name: sandworm, index: 2, position: {x: 150, y: -130}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -170, y: -50}}
-    tactics:
-    - {name: ion_blast, positions: [{x: 30, y: 275}, {x: -148, y: 250}]}
-structure_levels: {south_energy: 3, south_research: 3}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_missile_device, defense_enhancement, enhanced_range]
+    research_center: [fortification_iii]
+  units:
+  - {name: sabertooth, index: 0, position: {x: 255, y: -265}, source: delivered}
+  - {name: void_eye, index: 1, position: {x: -50, y: -250}, rotated: true, equipments: [photon_coating], source: joined}
+  - {name: sandworm, index: 2, position: {x: 150, y: -130}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -170, y: -50}}
+  tactics:
+  - {name: ion_blast, positions: [{x: 30, y: 275}, {x: -148, y: 250}]}
+red:
+  perks:
+    global: [advanced_defensive_tactics, enhanced_range, high_mobility]
+    sledgehammer: [armor_piercing_bullets, improved]
+  units:
+  - {name: sledgehammer, index: 0, position: {x: -220, y: -105}, level: 2, exp: 1464/2929, rotated: true, equipments: [absorption_module]}
+  - {name: sabertooth, index: 1, position: {x: 245, y: -285}, source: delivered}
+  - {name: marksman, index: 2, position: {x: 60, y: -160}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -135, y: -230}}
+  tactics:
+  - {name: mobile_beacon_card, positions: [{x: 65, y: -140}, {x: -36, y: 32}, {x: -182, y: -104}]}
 outcome:
   blue:
     core_damage: 0

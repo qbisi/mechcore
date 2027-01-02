@@ -9,18 +9,15 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: overlord, index: 0, position: {x: -35, y: -75}, source: joined}
-    - {name: arclight, index: 1, position: {x: 30, y: -80}, source: joined}
-  south:
-    team: blue
-    techs:
-      sandworm: [anti_aerial]
-    units:
-    - {name: sandworm, index: 0, position: {x: 0, y: -100}, source: joined}
+blue:
+  perks:
+    sandworm: [anti_aerial]
+  units:
+  - {name: sandworm, index: 0, position: {x: 0, y: -100}, source: joined}
+red:
+  units:
+  - {name: overlord, index: 0, position: {x: -35, y: -75}, source: joined}
+  - {name: arclight, index: 1, position: {x: 30, y: -80}, source: joined}
 outcome:
   blue:
     core_damage: 0

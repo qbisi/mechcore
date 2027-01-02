@@ -8,38 +8,32 @@ source: game
 map: training_base
 seed: 1113447300
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement, cost_control_specialist, high_mobility]
-    variants:
-      sandworm: [mass_produced]
-    techs:
-      sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
-    units:
-    - {name: sandworm, index: 0, position: {x: 70, y: -280}, level: 4, exp: 8981/8981, rotated: true, equipments: [deployment_module]}
-    - {name: raiden, index: 1, position: {x: 110, y: -240}, level: 9, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 215, y: -170}}
-    tactics:
-    - {name: mobile_beacon_card, positions: [{x: -40, y: -75}, {x: -141, y: 97}, {x: -195, y: 10}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_power_system, attack_enhancement, enhanced_range, high_mobility]
-    variants:
-      sledgehammer: [improved]
-    techs:
-      sledgehammer: [damage_sharing, field_maintenance, electromagnetic_shot, armor_enhancement, range_enhancement, mechanical_rage, armor_piercing_bullets]
-    units:
-    - {name: fire_badger, index: 0, position: {x: -5, y: -160}, source: delivered}
-    - {name: sledgehammer, index: 1, position: {x: -220, y: -55}, level: 5, rotated: true, source: joined}
-    - {name: phoenix, index: 2, position: {x: 10, y: -120}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    tactics:
-    - {name: heavy_missile_strike, positions: [{x: 170, y: 160}]}
-structure_levels: {north_energy: 4, north_research: 4}
+blue:
+  perks:
+    global: [advanced_defensive_tactics, advanced_power_system, attack_enhancement, enhanced_range, high_mobility]
+    sledgehammer: [armor_enhancement, armor_piercing_bullets, damage_sharing, electromagnetic_shot, field_maintenance, improved, mechanical_rage, range_enhancement]
+  units:
+  - {name: fire_badger, index: 0, position: {x: -5, y: -160}, source: delivered}
+  - {name: sledgehammer, index: 1, position: {x: -220, y: -55}, level: 5, rotated: true, source: joined}
+  - {name: phoenix, index: 2, position: {x: 10, y: -120}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  tactics:
+  - {name: heavy_missile_strike, positions: [{x: 170, y: 160}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, advanced_targeting_system, attack_enhancement, cost_control_specialist, high_mobility]
+    research_center: [fortification_iv]
+    sandworm: [anti_aerial, armor_enhancement, burrow_maintenance, mass_produced, mechanical_division, mechanical_rage, replicate, sandstorm, strike]
+  units:
+  - {name: sandworm, index: 0, position: {x: 70, y: -280}, level: 4, exp: 8981/8981, rotated: true}
+  - {name: raiden, index: 1, position: {x: 110, y: -240}, level: 9, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 215, y: -170}}
+  tactics:
+  - {name: mobile_beacon_card, positions: [{x: -40, y: -75}, {x: -141, y: 97}, {x: -195, y: 10}]}
 outcome:
   blue: {core_damage: 724}
   red:

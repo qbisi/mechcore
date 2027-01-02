@@ -7,39 +7,35 @@ source: game
 map: training_base
 seed: 1209761363
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, attack_enhancement, enhanced_range, high_mobility, quick_teleport]
-    variants:
-      phoenix: [improved]
-    units:
-    - {name: rhino, index: 0, position: {x: 245, y: -255}, level: 2, source: delivered}
-    - {name: phoenix, index: 1, position: {x: -320, y: 40}, level: 5, equipments: [dominion_core], travelling: true, source: joined}
-    - {name: mountain, index: 2, position: {x: -75, y: -135}, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 235, y: -290}}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: -50, y: -110}, {x: 93, y: 28}, {x: -45, y: -20}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, attack_enhancement_ii, high_mobility, quick_teleport]
-    variants:
-      hound: [strike]
-    techs:
-      hound: [armor_enhancement, fire_extinguisher, range_enhancement, mechanical_rage, incendiary_bomb, chamber_compression]
-    units:
-    - {name: typhoon, index: 0, position: {x: 80, y: -70}, source: delivered}
-    - {name: hound, index: 1, position: {x: 310, y: 250}, level: 2, equipments: [basic_fire_control_system], travelling: true, source: joined}
-    - {name: phoenix, index: 2, position: {x: 190, y: -120}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -195, y: -295}}
-    tactics:
-    - {name: lightning_storm, positions: [{x: -290, y: 180}]}
-structure_levels: {north_energy: 1, north_research: 4}
+blue:
+  perks:
+    global: [advanced_offensive_tactics, attack_enhancement_ii, high_mobility, quick_teleport]
+    hound: [armor_enhancement, chamber_compression, fire_extinguisher, incendiary_bomb, mechanical_rage, range_enhancement, strike]
+  units:
+  - {name: typhoon, index: 0, position: {x: 80, y: -70}, source: delivered}
+  - {name: hound, index: 1, position: {x: 310, y: 250}, level: 2, equipments: [basic_fire_control_system], travelling: true, source: joined}
+  - {name: phoenix, index: 2, position: {x: 190, y: -120}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -195, y: -295}}
+  tactics:
+  - {name: lightning_storm, positions: [{x: -290, y: 180}]}
+red:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_missile_device, attack_enhancement, enhanced_range, high_mobility, quick_teleport]
+    phoenix: [improved]
+    research_center: [fortification_iv]
+  units:
+  - {name: rhino, index: 0, position: {x: 245, y: -255}, level: 2, source: delivered}
+  - {name: phoenix, index: 1, position: {x: -320, y: 40}, level: 5, equipments: [dominion_core], travelling: true, source: joined}
+  - {name: mountain, index: 2, position: {x: -75, y: -135}, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 235, y: -290}}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: -50, y: -110}, {x: 93, y: 28}, {x: -45, y: -20}]}
 outcome:
   blue:
     core_damage: 0

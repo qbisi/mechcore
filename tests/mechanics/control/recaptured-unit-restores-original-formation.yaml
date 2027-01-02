@@ -6,38 +6,35 @@ source: game
 map: training_base
 seed: 163797489
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, defense_enhancement, enhanced_range, high_mobility, quick_teleport]
-    variants:
-      melting_point: [mass_produced]
-    techs:
-      melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
-    units:
-    - {name: sabertooth, index: 0, position: {x: 5, y: -55}, source: delivered}
-    - {name: melting_point, index: 1, position: {x: 330, y: 240}, rotated: true, equipments: [barrier], travelling: true, source: joined}
-    - {name: hacker, index: 2, position: {x: 75, y: -145}, level: 5, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 270, y: -215}}
-    tactics:
-    - {name: smoke_bomb, positions: [{x: -24, y: 3}, {x: -97, y: -139}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, attack_enhancement_ii, high_mobility, speed_specialist]
-    units:
-    - {name: fire_badger, index: 0, position: {x: 70, y: -95}, exp: 1400/1400, rotated: true, equipments: [heavy_armor]}
-    - {name: hacker, index: 1, position: {x: 285, y: -135}, level: 8, source: joined}
-    constructions:
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 265, y: -260}}
-    tactics:
-    - {name: rhino_assault, positions: [{x: 195, y: -105}]}
-structure_levels: {north_energy: 3, north_research: 3}
+blue:
+  perks:
+    global: [advanced_missile_device, attack_enhancement_ii, high_mobility, speed_specialist]
+  units:
+  - {name: fire_badger, index: 0, position: {x: 70, y: -95}, exp: 1400/1400, rotated: true, equipments: [heavy_armor]}
+  - {name: hacker, index: 1, position: {x: 285, y: -135}, level: 8, source: joined}
+  constructions:
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 265, y: -260}}
+  tactics:
+  - {name: rhino_assault, positions: [{x: 195, y: -105}]}
+red:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_defensive_tactics, defense_enhancement, enhanced_range, high_mobility, quick_teleport]
+    melting_point: [armor_enhancement, crawler_production, electromagnetic_barrage, energy_absorption, energy_diffraction, mass_produced, range_enhancement]
+    research_center: [fortification_iii]
+  units:
+  - {name: sabertooth, index: 0, position: {x: 5, y: -55}, source: delivered}
+  - {name: melting_point, index: 1, position: {x: 330, y: 240}, rotated: true, equipments: [barrier], travelling: true, source: joined}
+  - {name: hacker, index: 2, position: {x: 75, y: -145}, level: 5, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 270, y: -215}}
+  tactics:
+  - {name: smoke_bomb, positions: [{x: -24, y: 3}, {x: -97, y: -139}]}
 outcome:
   blue:
     core_damage: 808

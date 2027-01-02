@@ -13,18 +13,15 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -60}, source: joined}
-    - {name: marksman, index: 1, position: {x: 30, y: -70}, source: joined}
-  south:
-    team: blue
-    techs:
-      hound: [incendiary_bomb]
-    units:
-    - {name: hound, index: 0, position: {x: 0, y: -40}, source: joined}
+blue:
+  perks:
+    hound: [incendiary_bomb]
+  units:
+  - {name: hound, index: 0, position: {x: 0, y: -40}, source: joined}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -60}, source: joined}
+  - {name: marksman, index: 1, position: {x: 30, y: -70}, source: joined}
 outcome:
   blue:
     core_damage: 100

@@ -8,39 +8,35 @@ source: game
 map: training_base
 seed: 1594978561
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_targeting_system, defense_enhancement_ii, enhanced_range, high_mobility, quick_teleport]
-    variants:
-      raiden: [assault]
-    units:
-    - {name: raiden, index: 0, position: {x: -320, y: 180}, level: 8, equipments: [laser_sights], travelling: true, source: joined}
-    - {name: scorpion, index: 1, position: {x: -215, y: -135}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -155, y: -90}}
-    tactics:
-    - {name: lightning_storm, positions: [{x: -240, y: -15}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system]
-    variants:
-      sledgehammer: [extended_range]
-    techs:
-      sledgehammer: [field_maintenance]
-    units:
-    - {name: sabertooth, index: 0, position: {x: 275, y: -25}, source: delivered}
-    - {name: sledgehammer, index: 1, position: {x: -310, y: 205}, equipments: [haste_module], travelling: true, source: joined}
-    - {name: hound, index: 2, position: {x: 60, y: -70}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 245, y: -200}}
-    tactics:
-    - {name: rhino_assault, positions: [{x: -10, y: 10}]}
-structure_levels: {south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, advanced_targeting_system]
+    research_center: [fortification_iv]
+    sledgehammer: [extended_range, field_maintenance]
+  units:
+  - {name: sabertooth, index: 0, position: {x: 275, y: -25}, source: delivered}
+  - {name: sledgehammer, index: 1, position: {x: -310, y: 205}, equipments: [haste_module], travelling: true, source: joined}
+  - {name: hound, index: 2, position: {x: 60, y: -70}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 245, y: -200}}
+  tactics:
+  - {name: rhino_assault, positions: [{x: -10, y: 10}]}
+red:
+  perks:
+    global: [advanced_targeting_system, defense_enhancement_ii, enhanced_range, high_mobility, quick_teleport]
+    raiden: [assault]
+  units:
+  - {name: raiden, index: 0, position: {x: -320, y: 180}, level: 8, equipments: [laser_sights], travelling: true, source: joined}
+  - {name: scorpion, index: 1, position: {x: -215, y: -135}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -155, y: -90}}
+  tactics:
+  - {name: lightning_storm, positions: [{x: -240, y: -15}]}
 outcome:
   blue:
     core_damage: 600

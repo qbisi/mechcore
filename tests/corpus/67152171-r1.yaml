@@ -8,32 +8,29 @@ source: game
 map: forest_eye
 seed: 584983421
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: crawler, index: 0, position: {x: -140, y: -265}, rotated: true, source: joined}
-    - {name: crawler, index: 1, position: {x: 140, y: -265}, rotated: true, source: joined}
-    - {name: crawler, index: 2, position: {x: 0, y: -265}, rotated: true, source: joined}
-    - {name: steel_ball, index: 3, position: {x: -185, y: -280}, source: joined}
-    - {name: steel_ball, index: 4, position: {x: 185, y: -280}, source: joined}
-    - {name: vortex, index: 5, position: {x: -140, y: -140}, source: joined}
-    - {name: vortex, index: 6, position: {x: 140, y: -140}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-  south:
-    team: blue
-    units:
-    - {name: void_eye, index: 0, position: {x: 70, y: -180}, source: joined}
-    - {name: void_eye, index: 1, position: {x: 110, y: -180}, source: joined}
-    - {name: void_eye, index: 2, position: {x: 170, y: -180}, source: joined}
-    - {name: mustang, index: 3, position: {x: 140, y: -285}, rotated: true, source: joined}
-    - {name: mustang, index: 4, position: {x: -140, y: -285}, rotated: true, source: joined}
-    - {name: mustang, index: 5, position: {x: 255, y: -300}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+blue:
+  units:
+  - {name: void_eye, index: 0, position: {x: 70, y: -180}, source: joined}
+  - {name: void_eye, index: 1, position: {x: 110, y: -180}, source: joined}
+  - {name: void_eye, index: 2, position: {x: 170, y: -180}, source: joined}
+  - {name: mustang, index: 3, position: {x: 140, y: -285}, rotated: true, source: joined}
+  - {name: mustang, index: 4, position: {x: -140, y: -285}, rotated: true, source: joined}
+  - {name: mustang, index: 5, position: {x: 255, y: -300}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+red:
+  units:
+  - {name: crawler, index: 0, position: {x: -140, y: -265}, rotated: true, source: joined}
+  - {name: crawler, index: 1, position: {x: 140, y: -265}, rotated: true, source: joined}
+  - {name: crawler, index: 2, position: {x: 0, y: -265}, rotated: true, source: joined}
+  - {name: steel_ball, index: 3, position: {x: -185, y: -280}, source: joined}
+  - {name: steel_ball, index: 4, position: {x: 185, y: -280}, source: joined}
+  - {name: vortex, index: 5, position: {x: -140, y: -140}, source: joined}
+  - {name: vortex, index: 6, position: {x: 140, y: -140}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
 outcome:
   blue:
     core_damage: 0

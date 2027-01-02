@@ -7,18 +7,15 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
-    - {name: crawler, index: 1, position: {x: 5, y: -100}, source: joined}
-  south:
-    team: blue
-    techs:
-      stormcaller: [high_explosive_ammo]
-    units:
-    - {name: stormcaller, index: 0, position: {x: 5, y: -100}, source: joined}
+blue:
+  perks:
+    stormcaller: [high_explosive_ammo]
+  units:
+  - {name: stormcaller, index: 0, position: {x: 5, y: -100}, source: joined}
+red:
+  units:
+  - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
+  - {name: crawler, index: 1, position: {x: 5, y: -100}, source: joined}
 outcome:
   blue:
     core_damage: 84

@@ -11,32 +11,30 @@ source: game
 map: railway_town
 seed: 2086664373
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: hound, index: 0, position: {x: 70, y: -60}, source: joined}
-    - {name: hound, index: 1, position: {x: 150, y: -70}, source: joined}
-    - {name: hound, index: 2, position: {x: 230, y: -70}, source: joined}
-    - {name: sledgehammer, index: 3, position: {x: 110, y: -45}, rotated: true, source: joined}
-    - {name: sledgehammer, index: 4, position: {x: 195, y: -40}, source: joined}
-    - {name: crawler, index: 5, position: {x: 150, y: -35}, rotated: true, source: joined}
-    - {name: crawler, index: 6, position: {x: 160, y: -175}, rotated: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  south:
-    team: blue
-    modifiers: [cost_control_specialist]
-    units:
-    - {name: vortex, index: 0, position: {x: 140, y: -150}, source: joined}
-    - {name: vortex, index: 1, position: {x: 0, y: -150}, source: joined}
-    - {name: vortex, index: 2, position: {x: -140, y: -150}, source: joined}
-    - {name: tarantula, index: 3, position: {x: 95, y: -135}, source: joined}
-    - {name: tarantula, index: 4, position: {x: -95, y: -135}, source: joined}
-    - {name: crawler, index: 5, position: {x: -135, y: -190}, source: joined}
-    - {name: crawler, index: 6, position: {x: 135, y: -190}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+blue:
+  perks:
+    global: [cost_control_specialist]
+  units:
+  - {name: vortex, index: 0, position: {x: 140, y: -150}, source: joined}
+  - {name: vortex, index: 1, position: {x: 0, y: -150}, source: joined}
+  - {name: vortex, index: 2, position: {x: -140, y: -150}, source: joined}
+  - {name: tarantula, index: 3, position: {x: 95, y: -135}, source: joined}
+  - {name: tarantula, index: 4, position: {x: -95, y: -135}, source: joined}
+  - {name: crawler, index: 5, position: {x: -135, y: -190}, source: joined}
+  - {name: crawler, index: 6, position: {x: 135, y: -190}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+red:
+  units:
+  - {name: hound, index: 0, position: {x: 70, y: -60}, source: joined}
+  - {name: hound, index: 1, position: {x: 150, y: -70}, source: joined}
+  - {name: hound, index: 2, position: {x: 230, y: -70}, source: joined}
+  - {name: sledgehammer, index: 3, position: {x: 110, y: -45}, rotated: true, source: joined}
+  - {name: sledgehammer, index: 4, position: {x: 195, y: -40}, source: joined}
+  - {name: crawler, index: 5, position: {x: 150, y: -35}, rotated: true, source: joined}
+  - {name: crawler, index: 6, position: {x: 160, y: -175}, rotated: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
 outcome:
   blue:
     core_damage: 0

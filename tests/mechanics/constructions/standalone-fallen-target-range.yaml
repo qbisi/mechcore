@@ -6,35 +6,36 @@ source: game
 map: training_base
 seed: 1093854313
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, attack_enhancement, enhanced_range, high_mobility]
-    techs:
-      mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
-    units:
-    - {name: mountain, index: 0, position: {x: -155, y: -45}, level: 2, exp: 3605/7210, rotated: true}
-    - {name: rhino, index: 1, position: {x: -255, y: -45}, level: 2, source: delivered}
-    - {name: typhoon, index: 2, position: {x: 40, y: -140}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    tactics:
-    - {name: wasp_swarm, positions: [{x: 250, y: -85}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, advanced_shield_device, attack_enhancement_ii, high_mobility]
-    units:
-    - {name: sabertooth, index: 0, position: {x: 255, y: -285}, level: 4, exp: 5837/5837, rotated: true, equipments: [basic_heavy_armor]}
-    - {name: hacker, index: 1, position: {x: 95, y: -175}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 110, y: -180}}
-    tactics:
-    - {name: electromagnetic_blast, positions: [{x: 255, y: -50}]}
-structure_levels: {north_energy: 2, north_research: 2, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, advanced_shield_device, attack_enhancement_ii, high_mobility]
+    research_center: [fortification_iv]
+  units:
+  - {name: sabertooth, index: 0, position: {x: 255, y: -285}, level: 4, exp: 5837/5837, rotated: true, equipments: [basic_heavy_armor]}
+  - {name: hacker, index: 1, position: {x: 95, y: -175}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 110, y: -180}}
+  tactics:
+  - {name: electromagnetic_blast, positions: [{x: 255, y: -50}]}
+red:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_offensive_tactics, attack_enhancement, enhanced_range, high_mobility]
+    mountain: [anti_aircraft_ammunition, extended_range_ammo, gun_launched_missile, mountain_plating, photon_loop, range_enhancement, saturation_bombardment, smoke_bomb]
+    research_center: [fortification_ii]
+  units:
+  - {name: mountain, index: 0, position: {x: -155, y: -45}, level: 2, exp: 3605/7210, rotated: true}
+  - {name: rhino, index: 1, position: {x: -255, y: -45}, level: 2, source: delivered}
+  - {name: typhoon, index: 2, position: {x: 40, y: -140}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  tactics:
+  - {name: wasp_swarm, positions: [{x: 250, y: -85}]}
 outcome:
   blue:
     core_damage: 798

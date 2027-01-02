@@ -9,40 +9,36 @@ source: game
 map: training_base
 seed: 1923574036
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, advanced_power_system, defense_enhancement_ii, enhanced_range, high_mobility]
-    variants:
-      tarantula: [improved]
-    techs:
-      tarantula: [high_explosive_ammo, field_maintenance, armor_enhancement, anti_aircraft_ammunition, range_enhancement, mechanical_rage, armor_piercing_bullets, spider_mine]
-    units:
-    - {name: sabertooth, index: 0, position: {x: -145, y: -65}, source: delivered}
-    - {name: tarantula, index: 1, position: {x: 105, y: -35}, level: 4, equipments: [improved_firepower_control_system], source: joined}
-    - {name: mountain, index: 2, position: {x: 205, y: -145}, level: 9, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -120, y: -20}}
-    tactics:
-    - {name: underground_threat, positions: [{x: -115, y: -220}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, aerial_specialist, attack_enhancement, high_mobility]
-    variants:
-      overlord: [mass_produced]
-    techs:
-      overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
-    units:
-    - {name: overlord, index: 0, position: {x: 225, y: -135}, exp: 1750/1750, equipments: [steel_ball_production_line]}
-    - {name: fang, index: 1, position: {x: 65, y: -230}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -175, y: -115}}
-    tactics:
-    - {name: electromagnetic_impact, positions: [{x: 135, y: 195}]}
-structure_levels: {north_energy: 1, north_research: 2, south_energy: 3, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_defensive_tactics, advanced_missile_device, aerial_specialist, attack_enhancement, high_mobility]
+    overlord: [armor_enhancement, field_maintenance, high_explosive_ammo, jump_drive, launcher_overload, mass_produced, mothership, overlord_artillery, photon_emission, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: overlord, index: 0, position: {x: 225, y: -135}, exp: 1750/1750, equipments: [steel_ball_production_line]}
+  - {name: fang, index: 1, position: {x: 65, y: -230}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -175, y: -115}}
+  tactics:
+  - {name: electromagnetic_impact, positions: [{x: 135, y: 195}]}
+red:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_offensive_tactics, advanced_power_system, defense_enhancement_ii, enhanced_range, high_mobility]
+    research_center: [fortification_ii]
+    tarantula: [anti_aircraft_ammunition, armor_enhancement, armor_piercing_bullets, field_maintenance, high_explosive_ammo, improved, mechanical_rage, range_enhancement, spider_mine]
+  units:
+  - {name: sabertooth, index: 0, position: {x: -145, y: -65}, source: delivered}
+  - {name: tarantula, index: 1, position: {x: 105, y: -35}, level: 4, equipments: [improved_firepower_control_system], source: joined}
+  - {name: mountain, index: 2, position: {x: 205, y: -145}, level: 9, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -120, y: -20}}
+  tactics:
+  - {name: underground_threat, positions: [{x: -115, y: -220}]}
 outcome:
   blue:
     core_damage: 701

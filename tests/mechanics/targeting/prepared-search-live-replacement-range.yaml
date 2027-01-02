@@ -6,33 +6,31 @@ source: game
 map: training_base
 seed: 867297200
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_targeting_system, cost_control_specialist, defense_enhancement_ii, high_mobility]
-    techs:
-      sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
-    units:
-    - {name: sandworm, index: 0, position: {x: -220, y: -190}, level: 4, exp: 8981/8981, equipments: [mustang_production_line]}
-    - {name: centurion, index: 1, position: {x: -15, y: -215}, level: 7, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 60, y: -10}}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: -45, y: 225}, {x: 2, y: 30}, {x: -124, y: -124}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_power_system, defense_enhancement]
-    techs:
-      wasp: [range_enhancement]
-    units:
-    - {name: wasp, index: 0, position: {x: 35, y: -20}, level: 8, exp: 3027/6055, equipments: [portable_shield]}
-    - {name: rhino, index: 1, position: {x: 125, y: -125}, level: 2, source: delivered}
-    - {name: sledgehammer, index: 2, position: {x: 65, y: -160}, level: 9, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -105, y: -150}}
-    tactics:
-    - {name: nuke, positions: [{x: -50, y: 95}]}
-structure_levels: {north_energy: 4, north_research: 4}
+blue:
+  perks:
+    global: [advanced_missile_device, advanced_power_system, defense_enhancement]
+    wasp: [range_enhancement]
+  units:
+  - {name: wasp, index: 0, position: {x: 35, y: -20}, level: 8, exp: 3027/6055, equipments: [portable_shield]}
+  - {name: rhino, index: 1, position: {x: 125, y: -125}, level: 2, source: delivered}
+  - {name: sledgehammer, index: 2, position: {x: 65, y: -160}, level: 9, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -105, y: -150}}
+  tactics:
+  - {name: nuke, positions: [{x: -50, y: 95}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_targeting_system, cost_control_specialist, defense_enhancement_ii, high_mobility]
+    research_center: [fortification_iv]
+    sandworm: [anti_aerial, armor_enhancement, burrow_maintenance, mechanical_division, mechanical_rage, replicate, sandstorm, strike]
+  units:
+  - {name: sandworm, index: 0, position: {x: -220, y: -190}, level: 4, exp: 8981/8981, equipments: [mustang_production_line]}
+  - {name: centurion, index: 1, position: {x: -15, y: -215}, level: 7, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 60, y: -10}}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: -45, y: 225}, {x: 2, y: 30}, {x: -124, y: -124}]}
 outcome:
   blue:
     core_damage: 652

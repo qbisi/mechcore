@@ -6,34 +6,30 @@ source: game
 map: training_base
 seed: 2016156535
 round: 1
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, advanced_targeting_system, aerial_specialist, defense_enhancement_ii]
-    variants:
-      stormcaller: [assault]
-    techs:
-      stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
-    units:
-    - {name: stormcaller, index: 0, position: {x: -200, y: -35}, level: 8, rotated: true, equipments: [portable_shield], source: joined}
-    - {name: phoenix, index: 1, position: {x: 200, y: -300}, level: 6, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -285, y: -55}}
-    tactics:
-    - {name: electromagnetic_blast, positions: [{x: -175, y: -280}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_power_system, aerial_specialist, defense_enhancement_ii, enhanced_range]
-    techs:
-      phoenix: [energy_shield, jump_drive, electromagnetic_shot, quantum_reassembly, range_enhancement, launcher_overload, elite_marksman, charged_shot]
-    units:
-    - {name: phoenix, index: 0, position: {x: 160, y: -60}, level: 3, rotated: true, equipments: [deployment_module], source: joined}
-    - {name: centurion, index: 1, position: {x: -55, y: -255}, level: 8, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 125, y: -235}}
-    tactics:
-    - {name: mobile_beacon_card, positions: [{x: -130, y: 190}, {x: 10, y: 120}, {x: -173, y: 199}]}
-structure_levels: {south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_defensive_tactics, advanced_power_system, aerial_specialist, defense_enhancement_ii, enhanced_range]
+    phoenix: [charged_shot, electromagnetic_shot, elite_marksman, energy_shield, jump_drive, launcher_overload, quantum_reassembly, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: phoenix, index: 0, position: {x: 160, y: -60}, level: 3, rotated: true, source: joined}
+  - {name: centurion, index: 1, position: {x: -55, y: -255}, level: 8, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 125, y: -235}}
+  tactics:
+  - {name: mobile_beacon_card, positions: [{x: -130, y: 190}, {x: 10, y: 120}, {x: -173, y: 199}]}
+red:
+  perks:
+    global: [advanced_power_system, advanced_targeting_system, aerial_specialist, defense_enhancement_ii]
+    stormcaller: [assault, electromagnetic_explosion, heavy_missile, high_explosive_ammo, incendiary_bomb, launcher_overload, range_enhancement]
+  units:
+  - {name: stormcaller, index: 0, position: {x: -200, y: -35}, level: 8, rotated: true, equipments: [portable_shield], source: joined}
+  - {name: phoenix, index: 1, position: {x: 200, y: -300}, level: 6, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -285, y: -55}}
+  tactics:
+  - {name: electromagnetic_blast, positions: [{x: -175, y: -280}]}
 outcome:
   blue:
     core_damage: 0

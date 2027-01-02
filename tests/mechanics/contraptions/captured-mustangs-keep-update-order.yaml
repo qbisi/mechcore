@@ -7,37 +7,35 @@ source: game
 map: training_base
 seed: 396146908
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, advanced_shield_device, attack_enhancement_ii, high_mobility]
-    variants:
-      hacker: [fortified]
-    techs:
-      hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
-    units:
-    - {name: hacker, index: 0, position: {x: 175, y: -285}, level: 5, exp: 2918/2918, rotated: true, equipments: [enhancement_module]}
-    - {name: sabertooth, index: 1, position: {x: -125, y: -95}, source: delivered}
-    - {name: arclight, index: 2, position: {x: 170, y: -250}, level: 8, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 165, y: -100}}
-    tactics:
-    - {name: rhino_assault, positions: [{x: 140, y: -90}]}
-  south:
-    team: blue
-    modifiers: [quick_teleport]
-    techs:
-      mustang: [high_explosive_ammo, aerial_specialization, missile_interceptor, culling_rounds, range_enhancement, armor_piercing_bullets]
-    units:
-    - {name: sabertooth, index: 0, position: {x: 175, y: -145}, source: delivered}
-    - {name: mustang, index: 1, position: {x: 330, y: 125}, level: 5, equipments: [improved_firepower_control_system], travelling: true, source: joined}
-    - {name: phantom_ray, index: 2, position: {x: -55, y: -220}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    tactics:
-    - {name: photon_emission, positions: [{x: 50, y: -50}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [quick_teleport]
+    mustang: [aerial_specialization, armor_piercing_bullets, culling_rounds, high_explosive_ammo, missile_interceptor, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: sabertooth, index: 0, position: {x: 175, y: -145}, source: delivered}
+  - {name: mustang, index: 1, position: {x: 330, y: 125}, level: 5, equipments: [improved_firepower_control_system], travelling: true, source: joined}
+  - {name: phantom_ray, index: 2, position: {x: -55, y: -220}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  tactics:
+  - {name: photon_emission, positions: [{x: 50, y: -50}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, advanced_shield_device, attack_enhancement_ii, high_mobility]
+    hacker: [barrier, electromagnetic_interference, enhanced_control, fortified, multi_control, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: hacker, index: 0, position: {x: 175, y: -285}, level: 5, exp: 2918/2918, rotated: true, equipments: [enhancement_module]}
+  - {name: sabertooth, index: 1, position: {x: -125, y: -95}, source: delivered}
+  - {name: arclight, index: 2, position: {x: 170, y: -250}, level: 8, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 165, y: -100}}
+  tactics:
+  - {name: rhino_assault, positions: [{x: 140, y: -90}]}
 outcome:
   blue:
     core_damage: 278

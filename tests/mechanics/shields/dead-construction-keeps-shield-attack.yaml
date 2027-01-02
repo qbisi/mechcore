@@ -13,37 +13,35 @@ source: game
 map: training_base
 seed: 1548407647
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, defense_enhancement, high_mobility]
-    techs:
-      mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
-    units:
-    - {name: fire_badger, index: 0, position: {x: 145, y: -140}, source: delivered}
-    - {name: mountain, index: 1, position: {x: -115, y: -45}, level: 7, rotated: true, source: joined}
-    - {name: centurion, index: 2, position: {x: -245, y: -105}, level: 6, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -85, y: -285}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: 175, y: -255}]}
-  south:
-    team: blue
-    modifiers: [advanced_shield_device, defense_enhancement_ii, quick_teleport]
-    variants:
-      melting_point: [improved]
-    techs:
-      melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
-    units:
-    - {name: melting_point, index: 0, position: {x: -330, y: 180}, level: 6, rotated: true, equipments: [mustang_production_line], travelling: true, source: joined}
-    - {name: phoenix, index: 1, position: {x: -160, y: -60}, level: 5, source: joined}
-    constructions:
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 155, y: -100}}
-    tactics:
-    - {name: smoke_bomb, positions: [{x: 270, y: 70}, {x: 122, y: 131}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_shield_device, defense_enhancement_ii, quick_teleport]
+    melting_point: [armor_enhancement, crawler_production, electromagnetic_barrage, energy_absorption, energy_diffraction, improved, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: melting_point, index: 0, position: {x: -330, y: 180}, level: 6, rotated: true, equipments: [mustang_production_line], travelling: true, source: joined}
+  - {name: phoenix, index: 1, position: {x: -160, y: -60}, level: 5, source: joined}
+  constructions:
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 155, y: -100}}
+  tactics:
+  - {name: smoke_bomb, positions: [{x: 270, y: 70}, {x: 122, y: 131}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, defense_enhancement, high_mobility]
+    mountain: [anti_aircraft_ammunition, extended_range_ammo, gun_launched_missile, mountain_plating, photon_loop, range_enhancement, saturation_bombardment, smoke_bomb]
+    research_center: [fortification_iv]
+  units:
+  - {name: fire_badger, index: 0, position: {x: 145, y: -140}, source: delivered}
+  - {name: mountain, index: 1, position: {x: -115, y: -45}, level: 7, rotated: true, source: joined}
+  - {name: centurion, index: 2, position: {x: -245, y: -105}, level: 6, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -85, y: -285}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: 175, y: -255}]}
 outcome:
   blue:
     core_damage: 500

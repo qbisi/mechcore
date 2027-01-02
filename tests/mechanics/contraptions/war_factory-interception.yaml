@@ -9,18 +9,15 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: stormcaller, index: 0, position: {x: 5, y: -40}, source: joined}
-    - {name: stormcaller, index: 1, position: {x: -55, y: -40}, source: joined}
-  south:
-    team: blue
-    techs:
-      war_factory: [missile_interceptor]
-    units:
-    - {name: war_factory, index: 0, position: {x: 5, y: -125}, source: joined}
+blue:
+  perks:
+    war_factory: [missile_interceptor]
+  units:
+  - {name: war_factory, index: 0, position: {x: 5, y: -125}, source: joined}
+red:
+  units:
+  - {name: stormcaller, index: 0, position: {x: 5, y: -40}, source: joined}
+  - {name: stormcaller, index: 1, position: {x: -55, y: -40}, source: joined}
 outcome:
   blue:
     core_damage: 0

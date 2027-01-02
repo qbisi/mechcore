@@ -10,37 +10,33 @@ source: game
 map: training_base
 seed: 736994826
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, defense_enhancement, fortified_specialist]
-    techs:
-      abyss: [wreckage_recycling, vertical_sweep, range_enhancement, disintegration, dark_companion, swarm_missiles, photon_coating]
-    units:
-    - {name: abyss, index: 0, position: {x: -95, y: -55}, exp: 2400/4800, rotated: true}
-    - {name: abyss, index: 1, position: {x: 195, y: -135}, level: 9, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 15, y: -225}}
-    tactics:
-    - {name: rhino_assault, positions: [{x: 260, y: 50}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, defense_enhancement, high_mobility, quick_teleport]
-    variants:
-      marksman: [smart]
-    techs:
-      marksman: [electromagnetic_shot]
-    units:
-    - {name: rhino, index: 0, position: {x: 265, y: -155}, level: 2, source: delivered}
-    - {name: marksman, index: 1, position: {x: 320, y: 290}, level: 8, equipments: [basic_laser_sight], travelling: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -195, y: -135}}
-structure_levels: {south_energy: 4, south_research: 3}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, defense_enhancement, high_mobility, quick_teleport]
+    marksman: [electromagnetic_shot, smart]
+    research_center: [fortification_iii]
+  units:
+  - {name: rhino, index: 0, position: {x: 265, y: -155}, level: 2, source: delivered}
+  - {name: marksman, index: 1, position: {x: 320, y: 290}, level: 8, equipments: [basic_laser_sight], travelling: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -195, y: -135}}
+red:
+  perks:
+    abyss: [dark_companion, disintegration, photon_coating, range_enhancement, swarm_missiles, vertical_sweep, wreckage_recycling]
+    global: [advanced_offensive_tactics, defense_enhancement, fortified_specialist]
+  units:
+  - {name: abyss, index: 0, position: {x: -95, y: -55}, exp: 2400/4800, rotated: true}
+  - {name: abyss, index: 1, position: {x: 195, y: -135}, level: 9, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 15, y: -225}}
+  tactics:
+  - {name: rhino_assault, positions: [{x: 260, y: 50}]}
 outcome:
   blue:
     core_damage: 562

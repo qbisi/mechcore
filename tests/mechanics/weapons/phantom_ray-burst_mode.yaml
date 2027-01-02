@@ -7,17 +7,14 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
-  south:
-    team: blue
-    techs:
-      phantom_ray: [burst_mode]
-    units:
-    - {name: phantom_ray, index: 0, position: {x: 5, y: -130}, source: joined}
+blue:
+  perks:
+    phantom_ray: [burst_mode]
+  units:
+  - {name: phantom_ray, index: 0, position: {x: 5, y: -130}, source: joined}
+red:
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
 outcome:
   blue:
     core_damage: 0

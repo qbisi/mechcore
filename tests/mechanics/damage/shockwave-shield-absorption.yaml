@@ -7,39 +7,37 @@ source: game
 map: training_base
 seed: 1944955828
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [attack_enhancement, enhanced_range, high_mobility, quick_teleport]
-    variants:
-      fortress: [extended_range]
-    units:
-    - {name: fire_badger, index: 0, position: {x: 55, y: -70}, source: delivered}
-    - {name: fortress, index: 1, position: {x: 320, y: 180}, equipments: [anti_interference_module], travelling: true, source: joined}
-    - {name: void_eye, index: 2, position: {x: 90, y: -120}, level: 7, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 80, y: -125}}
-    tactics:
-    - {name: ion_blast, positions: [{x: -240, y: 195}, {x: -125, y: 56}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, quick_teleport]
-    variants:
-      arclight: [extended_range]
-    techs:
-      arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
-    units:
-    - {name: sabertooth, index: 0, position: {x: -75, y: -215}, source: delivered}
-    - {name: arclight, index: 1, position: {x: -340, y: 260}, level: 3, equipments: [dominion_core], travelling: true, source: joined}
-    - {name: vortex, index: 2, position: {x: -180, y: -110}, level: 4, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 115, y: -295}}
-    tactics:
-    - {name: heavy_missile_strike, positions: [{x: -180, y: -175}]}
-structure_levels: {north_energy: 4, north_research: 3, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    arclight: [anti_aircraft_ammunition, armor_enhancement, charged_shot, electromagnetic_shot, elite_marksman, extended_range, range_enhancement, shockwave]
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, quick_teleport]
+    research_center: [fortification_iv]
+  units:
+  - {name: sabertooth, index: 0, position: {x: -75, y: -215}, source: delivered}
+  - {name: arclight, index: 1, position: {x: -340, y: 260}, level: 3, equipments: [dominion_core], travelling: true, source: joined}
+  - {name: vortex, index: 2, position: {x: -180, y: -110}, level: 4, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 115, y: -295}}
+  tactics:
+  - {name: heavy_missile_strike, positions: [{x: -180, y: -175}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    fortress: [extended_range]
+    global: [attack_enhancement, enhanced_range, high_mobility, quick_teleport]
+    research_center: [fortification_iii]
+  units:
+  - {name: fire_badger, index: 0, position: {x: 55, y: -70}, source: delivered}
+  - {name: fortress, index: 1, position: {x: 320, y: 180}, equipments: [anti_interference_module], travelling: true, source: joined}
+  - {name: void_eye, index: 2, position: {x: 90, y: -120}, level: 7, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 80, y: -125}}
+  tactics:
+  - {name: ion_blast, positions: [{x: -240, y: 195}, {x: -125, y: 56}]}
 outcome:
   blue:
     core_damage: 99

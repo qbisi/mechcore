@@ -11,19 +11,16 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: sledgehammer, index: 0, position: {x: 5, y: -60}, source: joined}
-    - {name: crawler, index: 1, position: {x: 5, y: -110}, source: joined}
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: -20, y: -150}, source: joined}
-    - {name: marksman, index: 1, position: {x: 20, y: -150}, source: joined}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: -60, y: -40}, {x: 80, y: -40}]}
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: -20, y: -150}, source: joined}
+  - {name: marksman, index: 1, position: {x: 20, y: -150}, source: joined}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: -60, y: -40}, {x: 80, y: -40}]}
+red:
+  units:
+  - {name: sledgehammer, index: 0, position: {x: 5, y: -60}, source: joined}
+  - {name: crawler, index: 1, position: {x: 5, y: -110}, source: joined}
 outcome:
   blue:
     core_damage: 0

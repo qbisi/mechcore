@@ -7,36 +7,32 @@ source: game
 map: training_base
 seed: 2075269556
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement, enhanced_range]
-    variants:
-      fortress: [extended_range]
-    units:
-    - {name: fortress, index: 0, position: {x: -140, y: -270}, level: 3, exp: 2849/5699, equipments: [nano_repair_kit]}
-    - {name: fire_badger, index: 1, position: {x: -25, y: -210}, source: delivered}
-    - {name: sabertooth, index: 2, position: {x: 205, y: -155}, level: 7, source: joined}
-    tactics:
-    - {name: heavy_missile_strike, positions: [{x: 195, y: 230}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, defense_enhancement_ii, high_mobility]
-    variants:
-      raiden: [assault]
-    techs:
-      raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
-    units:
-    - {name: raiden, index: 0, position: {x: 50, y: -40}, level: 3, exp: 4274/8548, equipments: [tank_production_line]}
-    - {name: fire_badger, index: 1, position: {x: -145, y: -190}, source: delivered}
-    - {name: vortex, index: 2, position: {x: 210, y: -100}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 135, y: -125}}
-    tactics:
-    - {name: acid_blast, positions: [{x: 15, y: -100}, {x: 155, y: -100}]}
-structure_levels: {south_energy: 3, south_research: 3}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_defensive_tactics, advanced_missile_device, defense_enhancement_ii, high_mobility]
+    raiden: [assault, chain, electromagnetic_shot, energy_shield, fork, ionization, range_enhancement]
+    research_center: [fortification_iii]
+  units:
+  - {name: raiden, index: 0, position: {x: 50, y: -40}, level: 3, exp: 4274/8548, equipments: [tank_production_line]}
+  - {name: fire_badger, index: 1, position: {x: -145, y: -190}, source: delivered}
+  - {name: vortex, index: 2, position: {x: 210, y: -100}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 135, y: -125}}
+  tactics:
+  - {name: acid_blast, positions: [{x: 15, y: -100}, {x: 155, y: -100}]}
+red:
+  perks:
+    fortress: [extended_range]
+    global: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement, enhanced_range]
+  units:
+  - {name: fortress, index: 0, position: {x: -140, y: -270}, level: 3, exp: 2849/5699, equipments: [nano_repair_kit]}
+  - {name: fire_badger, index: 1, position: {x: -25, y: -210}, source: delivered}
+  - {name: sabertooth, index: 2, position: {x: 205, y: -155}, level: 7, source: joined}
+  tactics:
+  - {name: heavy_missile_strike, positions: [{x: 195, y: 230}]}
 outcome:
   blue:
     core_damage: 350

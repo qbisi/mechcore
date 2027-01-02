@@ -9,18 +9,15 @@ source: game
 map: training_base
 seed: 342478779
 round: 4
-sides:
-  north:
-    team: red
-    units:
-    - {name: stormcaller, index: 0, position: {x: 5, y: -70}}
-    - {name: fortress, index: 1, position: {x: 250, y: -270}}
-    tactics:
-    - {name: mobile_beacon_card, positions: [{x: 5, y: -70}, {x: 0, y: 80}, {x: 150, y: 80}]}
-  south:
-    team: blue
-    units:
-    - {name: hacker, index: 0, position: {x: 5, y: -105}, level: 6}
+blue:
+  units:
+  - {name: hacker, index: 0, position: {x: 5, y: -105}, level: 6}
+red:
+  units:
+  - {name: stormcaller, index: 0, position: {x: 5, y: -70}}
+  - {name: fortress, index: 1, position: {x: 250, y: -270}}
+  tactics:
+  - {name: mobile_beacon_card, positions: [{x: 5, y: -70}, {x: 0, y: 80}, {x: 150, y: 80}]}
 outcome:
   blue:
     core_damage: 0

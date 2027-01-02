@@ -7,20 +7,17 @@ source: game
 map: training_base
 seed: 4242
 round: 2
-sides:
-  north:
-    team: red
-    units:
-    - {name: rhino, index: 0, position: {x: 105, y: -145}}
-    - {name: hound, index: 1, position: {x: -100, y: -200}}
-    - {name: marksman, index: 2, position: {x: 0, y: -250}}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: 105, y: -145}, {x: 250, y: -100}, {x: 250, y: 50}]}
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -150}}
-    - {name: arclight, index: 1, position: {x: 150, y: -150}}
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -150}}
+  - {name: arclight, index: 1, position: {x: 150, y: -150}}
+red:
+  units:
+  - {name: rhino, index: 0, position: {x: 105, y: -145}}
+  - {name: hound, index: 1, position: {x: -100, y: -200}}
+  - {name: marksman, index: 2, position: {x: 0, y: -250}}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: 105, y: -145}, {x: 250, y: -100}, {x: 250, y: 50}]}
 outcome:
   blue:
     core_damage: 300

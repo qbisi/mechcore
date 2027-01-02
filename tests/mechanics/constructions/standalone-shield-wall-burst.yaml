@@ -11,38 +11,38 @@ source: game
 map: training_base
 seed: 1010193077
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, attack_enhancement_ii, speed_specialist]
-    techs:
-      mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
-    units:
-    - {name: mountain, index: 0, position: {x: 225, y: -125}, level: 7}
-    - {name: rhino, index: 1, position: {x: -15, y: -265}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 115, y: -245}}
-    tactics:
-    - {name: underground_threat, positions: [{x: -10, y: -80}]}
-  south:
-    team: blue
-    modifiers: [advanced_shield_device, advanced_targeting_system, defense_enhancement, enhanced_range, high_mobility, speed_specialist]
-    techs:
-      mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
-    units:
-    - {name: mountain, index: 0, position: {x: -115, y: -215}, level: 9, exp: 21528/21528}
-    - {name: rhino, index: 1, position: {x: 15, y: -95}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -110, y: -125}}
-    tactics:
-    - {name: wasp_swarm, positions: [{x: -130, y: -280}]}
-structure_levels: {north_energy: 2, north_research: 1, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_shield_device, advanced_targeting_system, defense_enhancement, enhanced_range, high_mobility, speed_specialist]
+    mountain: [anti_aircraft_ammunition, extended_range_ammo, gun_launched_missile, mountain_plating, photon_loop, range_enhancement, saturation_bombardment, smoke_bomb]
+    research_center: [fortification_iv]
+  units:
+  - {name: mountain, index: 0, position: {x: -115, y: -215}, level: 9, exp: 21528/21528}
+  - {name: rhino, index: 1, position: {x: 15, y: -95}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -110, y: -125}}
+  tactics:
+  - {name: wasp_swarm, positions: [{x: -130, y: -280}]}
+red:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_defensive_tactics, attack_enhancement_ii, speed_specialist]
+    mountain: [anti_aircraft_ammunition, extended_range_ammo, gun_launched_missile, mountain_plating, photon_loop, range_enhancement, saturation_bombardment, smoke_bomb]
+    research_center: [fortification]
+  units:
+  - {name: mountain, index: 0, position: {x: 225, y: -125}, level: 7}
+  - {name: rhino, index: 1, position: {x: -15, y: -265}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 115, y: -245}}
+  tactics:
+  - {name: underground_threat, positions: [{x: -10, y: -80}]}
 outcome:
   blue:
     core_damage: 500

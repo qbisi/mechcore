@@ -8,33 +8,31 @@ source: game
 map: training_base
 seed: 1306845027
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_shield_device, high_mobility]
-    techs:
-      phantom_ray: [energy_shield, high_explosive_ammo, burst_mode, armor_enhancement, ground_targeting, stealth_cloak, range_enhancement, sticky_oil_bomb]
-    units:
-    - {name: rhino, index: 0, position: {x: -205, y: -65}, level: 2, source: delivered}
-    - {name: phantom_ray, index: 1, position: {x: 340, y: 155}, level: 7, equipments: [basic_amplifying_core], travelling: true, source: joined}
-    - {name: arclight, index: 2, position: {x: 100, y: -120}, level: 7, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 100, y: -230}}
-    tactics:
-    - {name: ion_blast, positions: [{x: -230, y: -275}, {x: -96, y: -154}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, aerial_specialist]
-    variants:
-      overlord: [fortified]
-    techs:
-      overlord: [launcher_overload]
-    units:
-    - {name: overlord, index: 0, position: {x: 265, y: -165}, level: 5, exp: 4559/9118, equipments: [tank_production_line]}
-    - {name: hound, index: 1, position: {x: 240, y: -250}, level: 8, source: joined}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: -245, y: -70}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 3, south_research: 3}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_offensive_tactics, aerial_specialist]
+    overlord: [fortified, launcher_overload]
+    research_center: [fortification_iii]
+  units:
+  - {name: overlord, index: 0, position: {x: 265, y: -165}, level: 5, exp: 4559/9118, equipments: [tank_production_line]}
+  - {name: hound, index: 1, position: {x: 240, y: -250}, level: 8, source: joined}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: -245, y: -70}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_defensive_tactics, advanced_shield_device, high_mobility]
+    phantom_ray: [armor_enhancement, burst_mode, energy_shield, ground_targeting, high_explosive_ammo, range_enhancement, stealth_cloak, sticky_oil_bomb]
+    research_center: [fortification_iv]
+  units:
+  - {name: rhino, index: 0, position: {x: -205, y: -65}, level: 2, source: delivered}
+  - {name: phantom_ray, index: 1, position: {x: 340, y: 155}, level: 7, equipments: [basic_amplifying_core], travelling: true, source: joined}
+  - {name: arclight, index: 2, position: {x: 100, y: -120}, level: 7, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 100, y: -230}}
+  tactics:
+  - {name: ion_blast, positions: [{x: -230, y: -275}, {x: -96, y: -154}]}
 outcome:
   blue:
     core_damage: 0

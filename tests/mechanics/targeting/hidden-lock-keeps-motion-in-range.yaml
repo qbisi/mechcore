@@ -8,43 +8,39 @@ source: game
 map: training_base
 seed: 993136110
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, advanced_shield_device, attack_enhancement_ii, fortified_specialist, high_mobility]
-    variants:
-      war_factory: [extended_range]
-    techs:
-      war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
-    units:
-    - {name: war_factory, index: 0, position: {x: -235, y: -95}, level: 3, exp: 5699/11398, rotated: true}
-    - {name: arclight, index: 1, position: {x: 30, y: -130}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -25, y: -145}}
-    tactics:
-    - {name: underground_threat, positions: [{x: -250, y: -255}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, enhanced_range, high_mobility]
-    variants:
-      sandworm: [mass_produced]
-    techs:
-      sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
-    units:
-    - {name: sandworm, index: 0, position: {x: 340, y: 170}, level: 4, exp: 8981/8981, rotated: true, equipments: [basic_fire_control_system]}
-    - {name: typhoon, index: 1, position: {x: -280, y: -100}, source: delivered}
-    - {name: sandworm, index: 2, position: {x: 150, y: -230}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 285, y: -55}}
-    tactics:
-    - {name: photon_emission, positions: [{x: 210, y: 85}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_defensive_tactics, advanced_offensive_tactics, enhanced_range, high_mobility]
+    research_center: [fortification_iv]
+    sandworm: [anti_aerial, armor_enhancement, burrow_maintenance, mass_produced, mechanical_division, mechanical_rage, replicate, sandstorm, strike]
+  units:
+  - {name: sandworm, index: 0, position: {x: 340, y: 170}, level: 4, exp: 8981/8981, rotated: true, equipments: [basic_fire_control_system]}
+  - {name: typhoon, index: 1, position: {x: -280, y: -100}, source: delivered}
+  - {name: sandworm, index: 2, position: {x: 150, y: -230}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 285, y: -55}}
+  tactics:
+  - {name: photon_emission, positions: [{x: 210, y: 85}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, advanced_shield_device, attack_enhancement_ii, fortified_specialist, high_mobility]
+    research_center: [fortification_iv]
+    war_factory: [armor_enhancement, extended_range, high_explosive_ammo, launcher_overload, missile_interceptor, phoenix_production, photon_coating, range_enhancement, sledgehammer_production, steel_ball_production]
+  units:
+  - {name: war_factory, index: 0, position: {x: -235, y: -95}, level: 3, exp: 5699/11398, rotated: true}
+  - {name: arclight, index: 1, position: {x: 30, y: -130}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -25, y: -145}}
+  tactics:
+  - {name: underground_threat, positions: [{x: -250, y: -255}]}
 outcome:
   blue:
     core_damage: 837

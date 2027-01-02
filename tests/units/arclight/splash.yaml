@@ -6,17 +6,14 @@ source: game
 map: training_base
 seed: 1787837829
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: arclight, index: 0, position: {x: 0, y: -100}, source: joined}
-    - {name: crawler, index: 1, position: {x: 0, y: -135}, rotated: true, source: joined}
-  south:
-    team: blue
-    units:
-    - {name: arclight, index: 0, position: {x: 0, y: -100}, source: joined}
-    - {name: crawler, index: 1, position: {x: 0, y: -135}, rotated: true, source: joined}
+blue:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -100}, source: joined}
+  - {name: crawler, index: 1, position: {x: 0, y: -135}, rotated: true, source: joined}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -100}, source: joined}
+  - {name: crawler, index: 1, position: {x: 0, y: -135}, rotated: true, source: joined}
 outcome:
   blue:
     core_damage: 100

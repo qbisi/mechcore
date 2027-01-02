@@ -6,56 +6,53 @@ source: game
 map: forest_eye
 seed: 866051534
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [attack_enhancement_ii, defense_enhancement]
-    techs:
-      hound: [range_enhancement]
-    units:
-    - {name: hound, index: 0, position: {x: -120, y: -190}, level: 2}
-    - {name: hound, index: 1, position: {x: 0, y: -190}, exp: 486/750}
-    - {name: hound, index: 2, position: {x: 110, y: -190}, exp: 369/750}
-    - {name: crawler, index: 5, position: {x: -120, y: -225}, exp: 246/450, rotated: true}
-    - {name: crawler, index: 6, position: {x: 110, y: -225}, exp: 450/450, rotated: true}
-    - {name: phoenix, index: 7, position: {x: -170, y: -300}, exp: 1219/1300}
-    - {name: hound, index: 8, position: {x: -280, y: -210}, exp: 685/750}
-    - {name: hound, index: 9, position: {x: 280, y: -210}, exp: 627/750}
-    - {name: crawler, index: 10, position: {x: 0, y: -225}, exp: 56/450, rotated: true}
-    - {name: centurion, index: 11, position: {x: -115, y: -165}, level: 2, source: joined}
-    - {name: centurion, index: 12, position: {x: -5, y: -165}, source: joined}
-    - {name: fang, index: 13, position: {x: 160, y: -175}, rotated: true, source: joined}
-    - {name: crawler, index: 14, position: {x: -280, y: -245}, rotated: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -54, y: -13}}
-  south:
-    team: blue
-    techs:
-      tarantula: [range_enhancement]
-      void_eye: [range_enhancement]
-    units:
-    - {name: void_eye, index: 0, position: {x: 220, y: -80}, exp: 435/650}
-    - {name: void_eye, index: 1, position: {x: 60, y: -80}, level: 2, exp: 193/1465}
-    - {name: void_eye, index: 2, position: {x: 140, y: -80}, level: 2}
-    - {name: tarantula, index: 3, position: {x: 175, y: -75}, level: 2, exp: 753/3380}
-    - {name: tarantula, index: 4, position: {x: 105, y: -75}, exp: 1073/1500}
-    - {name: crawler, index: 5, position: {x: 180, y: -135}, exp: 222/450, rotated: true}
-    - {name: crawler, index: 6, position: {x: 220, y: -35}, exp: 56/450, rotated: true}
-    - {name: crawler, index: 7, position: {x: 100, y: -135}, exp: 116/450, rotated: true}
-    - {name: tarantula, index: 8, position: {x: 5, y: -75}, exp: 626/1500}
-    - {name: crawler, index: 9, position: {x: 5, y: -300}, exp: 86/450}
-    - {name: crawler, index: 10, position: {x: 260, y: -285}, exp: 82/450, rotated: true}
-    - {name: marksman, index: 11, position: {x: 190, y: -100}, exp: 264/650}
-    - {name: rhino, index: 12, position: {x: 285, y: -295}, level: 2, source: delivered}
-    - {name: stormcaller, index: 13, position: {x: -135, y: -20}, level: 3, source: joined}
-    - {name: crawler, index: 14, position: {x: 0, y: -135}, rotated: true, source: joined}
-    - {name: crawler, index: 15, position: {x: 60, y: -35}, rotated: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-structure_levels: {north_energy: 1}
+blue:
+  perks:
+    tarantula: [range_enhancement]
+    void_eye: [range_enhancement]
+  units:
+  - {name: void_eye, index: 0, position: {x: 220, y: -80}, exp: 435/650}
+  - {name: void_eye, index: 1, position: {x: 60, y: -80}, level: 2, exp: 193/1465}
+  - {name: void_eye, index: 2, position: {x: 140, y: -80}, level: 2}
+  - {name: tarantula, index: 3, position: {x: 175, y: -75}, level: 2, exp: 753/3380}
+  - {name: tarantula, index: 4, position: {x: 105, y: -75}, exp: 1073/1500}
+  - {name: crawler, index: 5, position: {x: 180, y: -135}, exp: 222/450, rotated: true}
+  - {name: crawler, index: 6, position: {x: 220, y: -35}, exp: 56/450, rotated: true}
+  - {name: crawler, index: 7, position: {x: 100, y: -135}, exp: 116/450, rotated: true}
+  - {name: tarantula, index: 8, position: {x: 5, y: -75}, exp: 626/1500}
+  - {name: crawler, index: 9, position: {x: 5, y: -300}, exp: 86/450}
+  - {name: crawler, index: 10, position: {x: 260, y: -285}, exp: 82/450, rotated: true}
+  - {name: marksman, index: 11, position: {x: 190, y: -100}, exp: 264/650}
+  - {name: rhino, index: 12, position: {x: 285, y: -295}, level: 2, source: delivered}
+  - {name: stormcaller, index: 13, position: {x: -135, y: -20}, level: 3, source: joined}
+  - {name: crawler, index: 14, position: {x: 0, y: -135}, rotated: true, source: joined}
+  - {name: crawler, index: 15, position: {x: 60, y: -35}, rotated: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+red:
+  perks:
+    energy_tower: [fortification]
+    global: [attack_enhancement_ii, defense_enhancement]
+    hound: [range_enhancement]
+  units:
+  - {name: hound, index: 0, position: {x: -120, y: -190}, level: 2}
+  - {name: hound, index: 1, position: {x: 0, y: -190}, exp: 486/750}
+  - {name: hound, index: 2, position: {x: 110, y: -190}, exp: 369/750}
+  - {name: crawler, index: 5, position: {x: -120, y: -225}, exp: 246/450, rotated: true}
+  - {name: crawler, index: 6, position: {x: 110, y: -225}, exp: 450/450, rotated: true}
+  - {name: phoenix, index: 7, position: {x: -170, y: -300}, exp: 1219/1300}
+  - {name: hound, index: 8, position: {x: -280, y: -210}, exp: 685/750}
+  - {name: hound, index: 9, position: {x: 280, y: -210}, exp: 627/750}
+  - {name: crawler, index: 10, position: {x: 0, y: -225}, exp: 56/450, rotated: true}
+  - {name: centurion, index: 11, position: {x: -115, y: -165}, level: 2, source: joined}
+  - {name: centurion, index: 12, position: {x: -5, y: -165}, source: joined}
+  - {name: fang, index: 13, position: {x: 160, y: -175}, rotated: true, source: joined}
+  - {name: crawler, index: 14, position: {x: -280, y: -245}, rotated: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -54, y: -13}}
 outcome:
   blue:
     core_damage: 0

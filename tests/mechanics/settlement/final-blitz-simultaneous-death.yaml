@@ -6,19 +6,16 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    techs:
-      rhino: [armor_enhancement]
-    units:
-    - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
-  south:
-    team: blue
-    techs:
-      rhino: [final_blitz]
-    units:
-    - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
+blue:
+  perks:
+    rhino: [final_blitz]
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
+red:
+  perks:
+    rhino: [armor_enhancement]
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
 outcome:
   blue:
     core_damage: 0

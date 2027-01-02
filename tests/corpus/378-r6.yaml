@@ -7,75 +7,72 @@ source: game
 map: forest_eye
 seed: 157134732
 round: 6
-sides:
-  north:
-    team: red
-    modifiers: [attack_enhancement, defense_enhancement]
-    techs:
-      marksman: [aerial_specialization]
-      mustang: [aerial_specialization]
-      fire_badger: [counter_fire]
-      void_eye: [charged_shot]
-    units:
-    - {name: void_eye, index: 0, position: {x: -170, y: -80}, level: 2, exp: 1000/1465}
-    - {name: void_eye, index: 1, position: {x: -240, y: -60}, level: 2, exp: 269/1465}
-    - {name: void_eye, index: 2, position: {x: -70, y: -100}, level: 2, exp: 349/1465}
-    - {name: sledgehammer, index: 3, position: {x: -120, y: -65}, exp: 1021/1300, rotated: true}
-    - {name: sledgehammer, index: 4, position: {x: -290, y: -35}, exp: 1183/1300, rotated: true}
-    - {name: crawler, index: 5, position: {x: -70, y: -135}, exp: 343/450, rotated: true}
-    - {name: crawler, index: 6, position: {x: -240, y: -95}, exp: 343/450, rotated: true}
-    - {name: sledgehammer, index: 7, position: {x: 140, y: -135}, exp: 793/1300, rotated: true}
-    - {name: fang, index: 8, position: {x: -140, y: -225}, exp: 467/600, rotated: true}
-    - {name: fang, index: 9, position: {x: 140, y: -225}, exp: 358/600, rotated: true}
-    - {name: fire_badger, index: 10, position: {x: -15, y: -80}, exp: 883/1400}
-    - {name: fire_badger, index: 11, position: {x: -270, y: -55}, exp: 905/1400, rotated: true}
-    - {name: marksman, index: 12, position: {x: -270, y: -90}, level: 2, exp: 171/1465}
-    - {name: marksman, index: 13, position: {x: -120, y: -100}, level: 2}
-    - {name: fortress, index: 14, position: {x: -210, y: -90}, exp: 560/1600, equipments: [barrier]}
-    - {name: crawler, index: 15, position: {x: 260, y: -265}, exp: 304/450, rotated: true}
-    - {name: crawler, index: 16, position: {x: -260, y: -265}, exp: 296/450, rotated: true}
-    - {name: marksman, index: 18, position: {x: 110, y: -170}, exp: 175/650}
-    - {name: mustang, index: 19, position: {x: -255, y: -130}, exp: 542/1200}
-    - {name: fortress, index: 20, position: {x: 200, y: -110}, equipments: [barrier], source: joined}
-    - {name: mustang, index: 21, position: {x: -55, y: -170}, source: joined}
-    - {name: mustang, index: 22, position: {x: 195, y: -150}, source: joined}
-    contraptions:
-    - {name: missile, index: 3, position: {x: 297, y: -275}}
-    - {name: missile, index: 4, position: {x: -296, y: -282}}
-    - {name: shield, index: 5, position: {x: -80, y: -121}}
-    tactics:
-    - {name: rhino_assault, positions: [{x: 21, y: 280}]}
-  south:
-    team: blue
-    modifiers: [cost_control_specialist]
-    techs:
-      wasp: [energy_shield]
-      crawler: [mechanical_rage]
-      fire_badger: [scorching_charge]
-    units:
-    - {name: hound, index: 0, position: {x: 0, y: -20}, exp: 108/750}
-    - {name: sledgehammer, index: 3, position: {x: 145, y: -20}, exp: 614/1300}
-    - {name: sledgehammer, index: 4, position: {x: 245, y: -20}, exp: 129/1300}
-    - {name: fang, index: 5, position: {x: 85, y: -60}, exp: 267/600}
-    - {name: fang, index: 6, position: {x: 195, y: -60}, exp: 334/600}
-    - {name: wraith, index: 7, position: {x: 285, y: -65}, level: 2, exp: 1982/5070}
-    - {name: wraith, index: 8, position: {x: 45, y: -75}, level: 2, exp: 399/5070}
-    - {name: fire_badger, index: 9, position: {x: 95, y: -20}, exp: 488/1400}
-    - {name: fire_badger, index: 10, position: {x: 195, y: -20}, exp: 356/1400}
-    - {name: fire_badger, index: 11, position: {x: -165, y: -20}, exp: 991/1400}
-    - {name: crawler, index: 12, position: {x: 310, y: 285}, level: 2, exp: 362/1014}
-    - {name: wasp, index: 14, position: {x: 330, y: 35}, exp: 735/900}
-    - {name: wasp, index: 15, position: {x: 35, y: -50}, level: 2, exp: 1805/2028}
-    - {name: wraith, index: 16, position: {x: -185, y: -45}, exp: 1709/2250}
-    - {name: wasp, index: 18, position: {x: 245, y: -50}, exp: 900/900}
-    - {name: wasp, index: 19, position: {x: -215, y: -20}, exp: 900/900}
-    - {name: abyss, index: 20, position: {x: 235, y: -105}, source: joined}
-    - {name: wasp, index: 21, position: {x: 260, y: -285}, rotated: true, source: joined}
-    - {name: crawler, index: 22, position: {x: 310, y: 35}, travelling: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: -200, y: -22}, {x: -9, y: -83}, {x: 136, y: 53}]}
+blue:
+  perks:
+    crawler: [mechanical_rage]
+    fire_badger: [scorching_charge]
+    global: [cost_control_specialist]
+    wasp: [energy_shield]
+  units:
+  - {name: hound, index: 0, position: {x: 0, y: -20}, exp: 108/750}
+  - {name: sledgehammer, index: 3, position: {x: 145, y: -20}, exp: 614/1300}
+  - {name: sledgehammer, index: 4, position: {x: 245, y: -20}, exp: 129/1300}
+  - {name: fang, index: 5, position: {x: 85, y: -60}, exp: 267/600}
+  - {name: fang, index: 6, position: {x: 195, y: -60}, exp: 334/600}
+  - {name: wraith, index: 7, position: {x: 285, y: -65}, level: 2, exp: 1982/5070}
+  - {name: wraith, index: 8, position: {x: 45, y: -75}, level: 2, exp: 399/5070}
+  - {name: fire_badger, index: 9, position: {x: 95, y: -20}, exp: 488/1400}
+  - {name: fire_badger, index: 10, position: {x: 195, y: -20}, exp: 356/1400}
+  - {name: fire_badger, index: 11, position: {x: -165, y: -20}, exp: 991/1400}
+  - {name: crawler, index: 12, position: {x: 310, y: 285}, level: 2, exp: 362/1014}
+  - {name: wasp, index: 14, position: {x: 330, y: 35}, exp: 735/900}
+  - {name: wasp, index: 15, position: {x: 35, y: -50}, level: 2, exp: 1805/2028}
+  - {name: wraith, index: 16, position: {x: -185, y: -45}, exp: 1709/2250}
+  - {name: wasp, index: 18, position: {x: 245, y: -50}, exp: 900/900}
+  - {name: wasp, index: 19, position: {x: -215, y: -20}, exp: 900/900}
+  - {name: abyss, index: 20, position: {x: 235, y: -105}, source: joined}
+  - {name: wasp, index: 21, position: {x: 260, y: -285}, rotated: true, source: joined}
+  - {name: crawler, index: 22, position: {x: 310, y: 35}, travelling: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: -200, y: -22}, {x: -9, y: -83}, {x: 136, y: 53}]}
+red:
+  perks:
+    fire_badger: [counter_fire]
+    global: [attack_enhancement, defense_enhancement]
+    marksman: [aerial_specialization]
+    mustang: [aerial_specialization]
+    void_eye: [charged_shot]
+  units:
+  - {name: void_eye, index: 0, position: {x: -170, y: -80}, level: 2, exp: 1000/1465}
+  - {name: void_eye, index: 1, position: {x: -240, y: -60}, level: 2, exp: 269/1465}
+  - {name: void_eye, index: 2, position: {x: -70, y: -100}, level: 2, exp: 349/1465}
+  - {name: sledgehammer, index: 3, position: {x: -120, y: -65}, exp: 1021/1300, rotated: true}
+  - {name: sledgehammer, index: 4, position: {x: -290, y: -35}, exp: 1183/1300, rotated: true}
+  - {name: crawler, index: 5, position: {x: -70, y: -135}, exp: 343/450, rotated: true}
+  - {name: crawler, index: 6, position: {x: -240, y: -95}, exp: 343/450, rotated: true}
+  - {name: sledgehammer, index: 7, position: {x: 140, y: -135}, exp: 793/1300, rotated: true}
+  - {name: fang, index: 8, position: {x: -140, y: -225}, exp: 467/600, rotated: true}
+  - {name: fang, index: 9, position: {x: 140, y: -225}, exp: 358/600, rotated: true}
+  - {name: fire_badger, index: 10, position: {x: -15, y: -80}, exp: 883/1400}
+  - {name: fire_badger, index: 11, position: {x: -270, y: -55}, exp: 905/1400, rotated: true}
+  - {name: marksman, index: 12, position: {x: -270, y: -90}, level: 2, exp: 171/1465}
+  - {name: marksman, index: 13, position: {x: -120, y: -100}, level: 2}
+  - {name: fortress, index: 14, position: {x: -210, y: -90}, exp: 560/1600, equipments: [barrier]}
+  - {name: crawler, index: 15, position: {x: 260, y: -265}, exp: 304/450, rotated: true}
+  - {name: crawler, index: 16, position: {x: -260, y: -265}, exp: 296/450, rotated: true}
+  - {name: marksman, index: 18, position: {x: 110, y: -170}, exp: 175/650}
+  - {name: mustang, index: 19, position: {x: -255, y: -130}, exp: 542/1200}
+  - {name: fortress, index: 20, position: {x: 200, y: -110}, equipments: [barrier], source: joined}
+  - {name: mustang, index: 21, position: {x: -55, y: -170}, source: joined}
+  - {name: mustang, index: 22, position: {x: 195, y: -150}, source: joined}
+  contraptions:
+  - {name: missile, index: 3, position: {x: 297, y: -275}}
+  - {name: missile, index: 4, position: {x: -296, y: -282}}
+  - {name: shield, index: 5, position: {x: -80, y: -121}}
+  tactics:
+  - {name: rhino_assault, positions: [{x: 21, y: 280}]}
 outcome:
   blue:
     core_damage: 2766

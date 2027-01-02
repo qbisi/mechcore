@@ -9,20 +9,17 @@ source: game
 map: training_base
 seed: 4242
 round: 3
-sides:
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -280}, exp: 10/650}
-    constructions:
-    - {name: anti_armor_turret, index: 0, position: {x: -140, y: -100}}
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -280}, exp: 10/650}
-    - {name: sabertooth, index: 1, position: {x: -105, y: -155}}
-    constructions:
-    - {name: anti_armor_turret, index: 0, position: {x: -140, y: -100}}
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -280}, exp: 10/650}
+  - {name: sabertooth, index: 1, position: {x: -105, y: -155}}
+  constructions:
+  - {name: anti_armor_turret, index: 0, position: {x: -140, y: -100}}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -280}, exp: 10/650}
+  constructions:
+  - {name: anti_armor_turret, index: 0, position: {x: -140, y: -100}}
 outcome:
   blue:
     core_damage: 0

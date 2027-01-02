@@ -8,40 +8,35 @@ source: game
 map: training_base
 seed: 1878506588
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, attack_enhancement, quick_teleport]
-    techs:
-      centurion: [range_enhancement]
-    units:
-    - {name: fire_badger, index: 0, position: {x: 35, y: -260}, source: delivered}
-    - {name: centurion, index: 1, position: {x: -335, y: 75}, equipments: [basic_laser_sight], travelling: true, source: joined}
-    - {name: rhino, index: 2, position: {x: 125, y: -205}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 45, y: -125}}
-    tactics:
-    - {name: electromagnetic_blast, positions: [{x: -205, y: 60}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, advanced_power_system, enhanced_range]
-    variants:
-      wasp: [improved]
-    techs:
-      wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
-    units:
-    - {name: wasp, index: 0, position: {x: 65, y: -90}, level: 2, exp: 1014/2028, equipments: [laser_sights]}
-    - {name: fire_badger, index: 1, position: {x: -255, y: -160}, source: delivered}
-    - {name: mustang, index: 2, position: {x: -5, y: -260}, level: 4, source: joined}
-    constructions:
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 70, y: -105}}
-    tactics:
-    - {name: underground_threat, positions: [{x: 60, y: -140}]}
+blue:
+  perks:
+    global: [advanced_offensive_tactics, advanced_power_system, enhanced_range]
+    wasp: [aerial_specialization, armor_piercing_bullets, electromagnetic_shot, elite_marksman, energy_shield, ground_specialization, high_explosive_ammo, ignite, improved, jump_drive, range_enhancement]
+  units:
+  - {name: wasp, index: 0, position: {x: 65, y: -90}, level: 2, exp: 1014/2028, equipments: [laser_sights]}
+  - {name: fire_badger, index: 1, position: {x: -255, y: -160}, source: delivered}
+  - {name: mustang, index: 2, position: {x: -5, y: -260}, level: 4, source: joined}
+  constructions:
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 70, y: -105}}
+  tactics:
+  - {name: underground_threat, positions: [{x: 60, y: -140}]}
+red:
+  perks:
+    centurion: [range_enhancement]
+    global: [advanced_offensive_tactics, attack_enhancement, quick_teleport]
+  units:
+  - {name: fire_badger, index: 0, position: {x: 35, y: -260}, source: delivered}
+  - {name: centurion, index: 1, position: {x: -335, y: 75}, equipments: [basic_laser_sight], travelling: true, source: joined}
+  - {name: rhino, index: 2, position: {x: 125, y: -205}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 45, y: -125}}
+  tactics:
+  - {name: electromagnetic_blast, positions: [{x: -205, y: 60}]}
 outcome:
   blue:
     core_damage: 0

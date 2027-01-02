@@ -10,18 +10,15 @@ source: game
 map: forest_eye
 seed: 4242
 round: 3
-sides:
-  north:
-    team: red
-    units:
-    - {name: wasp, index: 0, position: {x: 275, y: -40}}
-    - {name: wasp, index: 1, position: {x: 275, y: -60}}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: 265, y: -30}, {x: 146, y: 130}, {x: -50, y: 168}]}
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: -200, y: -60}}
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: -200, y: -60}}
+red:
+  units:
+  - {name: wasp, index: 0, position: {x: 275, y: -40}}
+  - {name: wasp, index: 1, position: {x: 275, y: -60}}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: 265, y: -30}, {x: 146, y: 130}, {x: -50, y: 168}]}
 outcome:
   blue:
     core_damage: 374

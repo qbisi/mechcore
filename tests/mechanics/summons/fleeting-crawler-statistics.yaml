@@ -10,39 +10,35 @@ source: game
 map: training_base
 seed: 1124372407
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, defense_enhancement, quick_teleport]
-    variants:
-      melting_point: [improved]
-    techs:
-      melting_point: [crawler_production]
-    units:
-    - {name: sabertooth, index: 0, position: {x: 5, y: -215}, source: delivered}
-    - {name: melting_point, index: 1, position: {x: 320, y: 230}, level: 8, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
-    - {name: centurion, index: 2, position: {x: -265, y: -95}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 65, y: -285}}
-    tactics:
-    - {name: electromagnetic_impact, positions: [{x: -260, y: -85}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, defense_enhancement_ii, enhanced_range, high_mobility, speed_specialist]
-    variants:
-      rhino: [mass_produced]
-    techs:
-      rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
-    units:
-    - {name: rhino, index: 0, position: {x: 245, y: -45}, level: 3, exp: 4096/4096, equipments: [nano_repair_kit]}
-    - {name: hound, index: 1, position: {x: -70, y: -130}, level: 3, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -155, y: -75}}
-    tactics:
-    - {name: nuke, positions: [{x: 290, y: 150}]}
-structure_levels: {north_energy: 2, north_research: 1, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, defense_enhancement_ii, enhanced_range, high_mobility, speed_specialist]
+    research_center: [fortification_iv]
+    rhino: [armor_enhancement, combat_evolvement, field_maintenance, final_blitz, mass_produced, mechanical_rage, photon_coating, power_armor, whirlwind, wreckage_recycling]
+  units:
+  - {name: rhino, index: 0, position: {x: 245, y: -45}, level: 3, exp: 4096/4096, equipments: [nano_repair_kit]}
+  - {name: hound, index: 1, position: {x: -70, y: -130}, level: 3, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -155, y: -75}}
+  tactics:
+  - {name: nuke, positions: [{x: 290, y: 150}]}
+red:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_missile_device, defense_enhancement, quick_teleport]
+    melting_point: [crawler_production, improved]
+    research_center: [fortification]
+  units:
+  - {name: sabertooth, index: 0, position: {x: 5, y: -215}, source: delivered}
+  - {name: melting_point, index: 1, position: {x: 320, y: 230}, level: 8, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
+  - {name: centurion, index: 2, position: {x: -265, y: -95}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 65, y: -285}}
+  tactics:
+  - {name: electromagnetic_impact, positions: [{x: -260, y: -85}]}
 outcome:
   blue:
     core_damage: 350

@@ -10,19 +10,16 @@ source: game
 map: training_base
 seed: 4242
 round: 3
-sides:
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -150}}
-    - {name: hound, index: 1, position: {x: -330, y: 200}}
-    - {name: arclight, index: 2, position: {x: 330, y: 250}}
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -150}}
-    - {name: hound, index: 1, position: {x: -330, y: 60}}
-    - {name: arclight, index: 2, position: {x: 330, y: 100}}
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -150}}
+  - {name: hound, index: 1, position: {x: -330, y: 60}}
+  - {name: arclight, index: 2, position: {x: 330, y: 100}}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -150}}
+  - {name: hound, index: 1, position: {x: -330, y: 200}}
+  - {name: arclight, index: 2, position: {x: 330, y: 250}}
 outcome:
   blue:
     core_damage: 0

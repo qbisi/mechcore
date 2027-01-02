@@ -7,43 +7,39 @@ source: game
 map: training_base
 seed: 1256126151
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, aerial_specialist, attack_enhancement_ii, enhanced_range]
-    variants:
-      raiden: [assault]
-    techs:
-      raiden: [fork]
-    units:
-    - {name: raiden, index: 0, position: {x: -70, y: -30}, level: 8, exp: 8073/16146, rotated: true, equipments: [steel_ball_production_line]}
-    - {name: vortex, index: 1, position: {x: -240, y: -180}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 195, y: -250}}
-    tactics:
-    - {name: lightning_storm, positions: [{x: 225, y: 25}]}
-  south:
-    team: blue
-    modifiers: [advanced_shield_device, advanced_targeting_system, defense_enhancement, enhanced_range]
-    variants:
-      sledgehammer: [extended_range]
-    techs:
-      sledgehammer: [damage_sharing, field_maintenance, electromagnetic_shot, armor_enhancement, range_enhancement, mechanical_rage, armor_piercing_bullets]
-    units:
-    - {name: sledgehammer, index: 0, position: {x: -160, y: -35}, level: 2, exp: 1464/2929, rotated: true, equipments: [nano_repair_kit]}
-    - {name: fire_badger, index: 1, position: {x: 55, y: -210}, source: delivered}
-    - {name: hacker, index: 2, position: {x: -75, y: -285}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -120, y: -85}}
-    tactics:
-    - {name: ion_blast, positions: [{x: -29, y: -109}, {x: 148, y: -81}]}
-structure_levels: {north_energy: 1, north_research: 3, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_shield_device, advanced_targeting_system, defense_enhancement, enhanced_range]
+    research_center: [fortification_iv]
+    sledgehammer: [armor_enhancement, armor_piercing_bullets, damage_sharing, electromagnetic_shot, extended_range, field_maintenance, mechanical_rage, range_enhancement]
+  units:
+  - {name: sledgehammer, index: 0, position: {x: -160, y: -35}, level: 2, exp: 1464/2929, rotated: true, equipments: [nano_repair_kit]}
+  - {name: fire_badger, index: 1, position: {x: 55, y: -210}, source: delivered}
+  - {name: hacker, index: 2, position: {x: -75, y: -285}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -120, y: -85}}
+  tactics:
+  - {name: ion_blast, positions: [{x: -29, y: -109}, {x: 148, y: -81}]}
+red:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_defensive_tactics, advanced_defensive_tactics, aerial_specialist, attack_enhancement_ii, enhanced_range]
+    raiden: [assault, fork]
+    research_center: [fortification_iii]
+  units:
+  - {name: raiden, index: 0, position: {x: -70, y: -30}, level: 8, exp: 8073/16146, rotated: true, equipments: [steel_ball_production_line]}
+  - {name: vortex, index: 1, position: {x: -240, y: -180}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 195, y: -250}}
+  tactics:
+  - {name: lightning_storm, positions: [{x: 225, y: 25}]}
 outcome:
   blue:
     core_damage: 450

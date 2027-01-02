@@ -8,43 +8,39 @@ source: game
 map: training_base
 seed: 1521481647
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_shield_device, defense_enhancement_ii, high_mobility]
-    variants:
-      fortress: [extended_range]
-    techs:
-      fortress: [barrier]
-    units:
-    - {name: fortress, index: 0, position: {x: 270, y: -290}, level: 6, exp: 4639/9278, equipments: [absorption_module]}
-    - {name: rhino, index: 1, position: {x: 155, y: -145}, level: 2, source: delivered}
-    - {name: phantom_ray, index: 2, position: {x: 25, y: -210}, level: 5, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 85, y: -160}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: -285, y: -285}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement, enhanced_range, high_mobility]
-    variants:
-      fortress: [extended_range]
-    techs:
-      fortress: [launcher_overload]
-    units:
-    - {name: fortress, index: 0, position: {x: -190, y: -50}, level: 2, exp: 1802/3605, equipments: [steel_ball_production_line]}
-    - {name: fang, index: 1, position: {x: 145, y: -230}, level: 9, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 185, y: -80}}
-    tactics:
-    - {name: heavy_missile_strike, positions: [{x: -175, y: 125}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    fortress: [extended_range, launcher_overload]
+    global: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement, enhanced_range, high_mobility]
+    research_center: [fortification_iv]
+  units:
+  - {name: fortress, index: 0, position: {x: -190, y: -50}, level: 2, exp: 1802/3605, equipments: [steel_ball_production_line]}
+  - {name: fang, index: 1, position: {x: 145, y: -230}, level: 9, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 185, y: -80}}
+  tactics:
+  - {name: heavy_missile_strike, positions: [{x: -175, y: 125}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    fortress: [barrier, extended_range]
+    global: [advanced_shield_device, defense_enhancement_ii, high_mobility]
+    research_center: [fortification_iv]
+  units:
+  - {name: fortress, index: 0, position: {x: 270, y: -290}, level: 6, exp: 4639/9278, equipments: [absorption_module]}
+  - {name: rhino, index: 1, position: {x: 155, y: -145}, level: 2, source: delivered}
+  - {name: phantom_ray, index: 2, position: {x: 25, y: -210}, level: 5, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 85, y: -160}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: -285, y: -285}]}
 outcome:
   blue:
     core_damage: 551

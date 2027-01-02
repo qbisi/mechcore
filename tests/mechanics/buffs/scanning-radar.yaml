@@ -12,21 +12,18 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: fortress, index: 0, position: {x: 0, y: -100}, source: joined}
-    - {name: marksman, index: 1, position: {x: 100, y: -150}, source: joined}
-  south:
-    team: blue
-    techs:
-      farseer: [scanning_radar]
-    units:
-    - {name: farseer, index: 0, position: {x: 5, y: -145}, source: joined}
-    - {name: marksman, index: 1, position: {x: 60, y: -150}, source: joined}
-    - {name: rhino, index: 2, position: {x: -45, y: -145}, source: joined}
-    - {name: marksman, index: 3, position: {x: 200, y: -150}, source: joined}
+blue:
+  perks:
+    farseer: [scanning_radar]
+  units:
+  - {name: farseer, index: 0, position: {x: 5, y: -145}, source: joined}
+  - {name: marksman, index: 1, position: {x: 60, y: -150}, source: joined}
+  - {name: rhino, index: 2, position: {x: -45, y: -145}, source: joined}
+  - {name: marksman, index: 3, position: {x: 200, y: -150}, source: joined}
+red:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -100}, source: joined}
+  - {name: marksman, index: 1, position: {x: 100, y: -150}, source: joined}
 outcome:
   blue:
     core_damage: 450

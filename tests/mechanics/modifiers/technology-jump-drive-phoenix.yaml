@@ -7,18 +7,15 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
-    - {name: marksman, index: 1, position: {x: 60, y: -150}, source: joined}
-  south:
-    team: blue
-    techs:
-      phoenix: [jump_drive]
-    units:
-    - {name: phoenix, index: 0, position: {x: 0, y: -100}, source: joined}
+blue:
+  perks:
+    phoenix: [jump_drive]
+  units:
+  - {name: phoenix, index: 0, position: {x: 0, y: -100}, source: joined}
+red:
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
+  - {name: marksman, index: 1, position: {x: 60, y: -150}, source: joined}
 outcome:
   blue: {core_damage: 300}
   red:

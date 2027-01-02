@@ -7,72 +7,69 @@ source: game
 map: forest_eye
 seed: 1873402640
 round: 6
-sides:
-  north:
-    team: red
-    modifiers: [enhanced_range]
-    techs:
-      rhino: [whirlwind]
-      mustang: [aerial_specialization]
-      void_eye: [aerial_mode, range_enhancement]
-    units:
-    - {name: void_eye, index: 0, position: {x: 130, y: -150}, level: 3, exp: 583/2315}
-    - {name: void_eye, index: 1, position: {x: 50, y: -150}, level: 3}
-    - {name: void_eye, index: 2, position: {x: 210, y: -150}, level: 2}
-    - {name: sledgehammer, index: 4, position: {x: 175, y: -110}, exp: 754/1300}
-    - {name: crawler, index: 5, position: {x: 120, y: -225}, exp: 175/450, rotated: true}
-    - {name: crawler, index: 6, position: {x: 50, y: -265}, exp: 450/450, rotated: true}
-    - {name: fang, index: 7, position: {x: -140, y: -95}, exp: 600/600, rotated: true}
-    - {name: fang, index: 8, position: {x: 130, y: -95}, exp: 239/600, rotated: true}
-    - {name: crawler, index: 9, position: {x: -50, y: -265}, exp: 450/450, rotated: true}
-    - {name: mustang, index: 10, position: {x: -170, y: -255}, level: 2, exp: 2642/2704, rotated: true}
-    - {name: scorpion, index: 12, position: {x: 95, y: -155}, exp: 973/1500}
-    - {name: void_eye, index: 13, position: {x: -140, y: -290}, level: 2, exp: 1450/1465, rotated: true}
-    - {name: void_eye, index: 14, position: {x: -140, y: -210}, level: 2, exp: 1106/1465, rotated: true}
-    - {name: void_eye, index: 15, position: {x: 170, y: -190}, level: 2, exp: 985/1465}
-    - {name: rhino, index: 16, position: {x: -285, y: -185}, level: 2, exp: 517/2591}
-    - {name: rhino, index: 17, position: {x: 285, y: -295}, exp: 588/1150}
-    - {name: mustang, index: 18, position: {x: -120, y: -185}, exp: 719/1200, rotated: true}
-    - {name: mustang, index: 19, position: {x: -120, y: -285}, exp: 855/1200, rotated: true}
-    - {name: crawler, index: 20, position: {x: -190, y: -255}, exp: 106/450, rotated: true}
-    - {name: crawler, index: 21, position: {x: 290, y: -255}, rotated: true, source: joined}
-    - {name: mustang, index: 22, position: {x: -120, y: -235}, level: 2, rotated: true, source: joined}
-    - {name: mustang, index: 23, position: {x: 85, y: -210}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    tactics:
-    - {name: shield_airdrop, positions: [{x: 130, y: -96}]}
-  south:
-    team: blue
-    modifiers: [enhanced_range, fortified_specialist]
-    techs:
-      wasp: [aerial_specialization, range_enhancement]
-      fire_badger: [scorching_charge]
-      phantom_ray: [armor_enhancement]
-    units:
-    - {name: fang, index: 0, position: {x: -160, y: -135}, exp: 569/600, rotated: true}
-    - {name: fang, index: 1, position: {x: 160, y: -135}, exp: 600/600, rotated: true}
-    - {name: fang, index: 2, position: {x: 180, y: -35}, exp: 600/600, rotated: true}
-    - {name: fire_badger, index: 5, position: {x: -145, y: -70}, exp: 790/1400}
-    - {name: crawler, index: 6, position: {x: 310, y: 265}, exp: 450/450}
-    - {name: fire_badger, index: 7, position: {x: 325, y: 190}, exp: 447/1400, rotated: true}
-    - {name: fire_badger, index: 8, position: {x: -95, y: -70}, exp: 880/1400}
-    - {name: phantom_ray, index: 10, position: {x: 330, y: 235}, level: 2, exp: 1247/2479}
-    - {name: phantom_ray, index: 11, position: {x: 330, y: 285}, level: 3}
-    - {name: wasp, index: 12, position: {x: 350, y: 235}, level: 2}
-    - {name: wasp, index: 13, position: {x: 350, y: 285}, level: 2}
-    - {name: crawler, index: 14, position: {x: 310, y: 155}, exp: 141/450}
-    - {name: rhino, index: 15, position: {x: -345, y: 295}}
-    - {name: wasp, index: 17, position: {x: 140, y: -205}, exp: 240/900, rotated: true}
-    - {name: wasp, index: 18, position: {x: -140, y: -205}, level: 2, rotated: true}
-    - {name: wasp, index: 19, position: {x: -95, y: -110}, level: 2}
-    - {name: wasp, index: 20, position: {x: -195, y: -110}, exp: 582/900}
-    - {name: wasp, index: 21, position: {x: -195, y: -70}, source: joined}
-    - {name: wasp, index: 22, position: {x: -195, y: -90}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    tactics:
-    - {name: shield_airdrop, positions: [{x: 340, y: 234}]}
+blue:
+  perks:
+    fire_badger: [scorching_charge]
+    global: [enhanced_range, fortified_specialist]
+    phantom_ray: [armor_enhancement]
+    wasp: [aerial_specialization, range_enhancement]
+  units:
+  - {name: fang, index: 0, position: {x: -160, y: -135}, exp: 569/600, rotated: true}
+  - {name: fang, index: 1, position: {x: 160, y: -135}, exp: 600/600, rotated: true}
+  - {name: fang, index: 2, position: {x: 180, y: -35}, exp: 600/600, rotated: true}
+  - {name: fire_badger, index: 5, position: {x: -145, y: -70}, exp: 790/1400}
+  - {name: crawler, index: 6, position: {x: 310, y: 265}, exp: 450/450}
+  - {name: fire_badger, index: 7, position: {x: 325, y: 190}, exp: 447/1400, rotated: true}
+  - {name: fire_badger, index: 8, position: {x: -95, y: -70}, exp: 880/1400}
+  - {name: phantom_ray, index: 10, position: {x: 330, y: 235}, level: 2, exp: 1247/2479}
+  - {name: phantom_ray, index: 11, position: {x: 330, y: 285}, level: 3}
+  - {name: wasp, index: 12, position: {x: 350, y: 235}, level: 2}
+  - {name: wasp, index: 13, position: {x: 350, y: 285}, level: 2}
+  - {name: crawler, index: 14, position: {x: 310, y: 155}, exp: 141/450}
+  - {name: rhino, index: 15, position: {x: -345, y: 295}}
+  - {name: wasp, index: 17, position: {x: 140, y: -205}, exp: 240/900, rotated: true}
+  - {name: wasp, index: 18, position: {x: -140, y: -205}, level: 2, rotated: true}
+  - {name: wasp, index: 19, position: {x: -95, y: -110}, level: 2}
+  - {name: wasp, index: 20, position: {x: -195, y: -110}, exp: 582/900}
+  - {name: wasp, index: 21, position: {x: -195, y: -70}, source: joined}
+  - {name: wasp, index: 22, position: {x: -195, y: -90}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  tactics:
+  - {name: shield_airdrop, positions: [{x: 340, y: 234}]}
+red:
+  perks:
+    global: [enhanced_range]
+    mustang: [aerial_specialization]
+    rhino: [whirlwind]
+    void_eye: [aerial_mode, range_enhancement]
+  units:
+  - {name: void_eye, index: 0, position: {x: 130, y: -150}, level: 3, exp: 583/2315}
+  - {name: void_eye, index: 1, position: {x: 50, y: -150}, level: 3}
+  - {name: void_eye, index: 2, position: {x: 210, y: -150}, level: 2}
+  - {name: sledgehammer, index: 4, position: {x: 175, y: -110}, exp: 754/1300}
+  - {name: crawler, index: 5, position: {x: 120, y: -225}, exp: 175/450, rotated: true}
+  - {name: crawler, index: 6, position: {x: 50, y: -265}, exp: 450/450, rotated: true}
+  - {name: fang, index: 7, position: {x: -140, y: -95}, exp: 600/600, rotated: true}
+  - {name: fang, index: 8, position: {x: 130, y: -95}, exp: 239/600, rotated: true}
+  - {name: crawler, index: 9, position: {x: -50, y: -265}, exp: 450/450, rotated: true}
+  - {name: mustang, index: 10, position: {x: -170, y: -255}, level: 2, exp: 2642/2704, rotated: true}
+  - {name: scorpion, index: 12, position: {x: 95, y: -155}, exp: 973/1500}
+  - {name: void_eye, index: 13, position: {x: -140, y: -290}, level: 2, exp: 1450/1465, rotated: true}
+  - {name: void_eye, index: 14, position: {x: -140, y: -210}, level: 2, exp: 1106/1465, rotated: true}
+  - {name: void_eye, index: 15, position: {x: 170, y: -190}, level: 2, exp: 985/1465}
+  - {name: rhino, index: 16, position: {x: -285, y: -185}, level: 2, exp: 517/2591}
+  - {name: rhino, index: 17, position: {x: 285, y: -295}, exp: 588/1150}
+  - {name: mustang, index: 18, position: {x: -120, y: -185}, exp: 719/1200, rotated: true}
+  - {name: mustang, index: 19, position: {x: -120, y: -285}, exp: 855/1200, rotated: true}
+  - {name: crawler, index: 20, position: {x: -190, y: -255}, exp: 106/450, rotated: true}
+  - {name: crawler, index: 21, position: {x: 290, y: -255}, rotated: true, source: joined}
+  - {name: mustang, index: 22, position: {x: -120, y: -235}, level: 2, rotated: true, source: joined}
+  - {name: mustang, index: 23, position: {x: 85, y: -210}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  tactics:
+  - {name: shield_airdrop, positions: [{x: 130, y: -96}]}
 outcome:
   blue:
     core_damage: 749

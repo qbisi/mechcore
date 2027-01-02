@@ -6,34 +6,34 @@ source: game
 map: training_base
 seed: 833987840
 round: 1
-sides:
-  north:
-    team: red
-    modifiers: [advanced_shield_device, enhanced_range, fortified_specialist, high_mobility]
-    techs:
-      centurion: [summon_hounds, reactive_armor, melee_mode, range_enhancement, dual_wield, homing_missile]
-    units:
-    - {name: centurion, index: 0, position: {x: -135, y: -215}, level: 7, rotated: true, equipments: [dominion_core], source: joined}
-    - {name: melting_point, index: 1, position: {x: 60, y: -240}, level: 2, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 220, y: -165}}
-    tactics:
-    - {name: vulcans_descent, positions: [{x: -260, y: -5}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, speed_specialist]
-    techs:
-      phantom_ray: [energy_shield, high_explosive_ammo, burst_mode, armor_enhancement, ground_targeting, stealth_cloak, range_enhancement, sticky_oil_bomb]
-    units:
-    - {name: phantom_ray, index: 0, position: {x: 235, y: -110}, level: 9, equipments: [laser_sights], source: joined}
-    - {name: abyss, index: 1, position: {x: -115, y: -275}, level: 5, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -175, y: -105}}
-    tactics:
-    - {name: orbital_bombardment, positions: [{x: 270, y: 225}]}
-structure_levels: {north_energy: 3, north_research: 4, south_energy: 1, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_missile_device, advanced_targeting_system, speed_specialist]
+    phantom_ray: [armor_enhancement, burst_mode, energy_shield, ground_targeting, high_explosive_ammo, range_enhancement, stealth_cloak, sticky_oil_bomb]
+    research_center: [fortification_iv]
+  units:
+  - {name: phantom_ray, index: 0, position: {x: 235, y: -110}, level: 9, equipments: [laser_sights], source: joined}
+  - {name: abyss, index: 1, position: {x: -115, y: -275}, level: 5, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -175, y: -105}}
+  tactics:
+  - {name: orbital_bombardment, positions: [{x: 270, y: 225}]}
+red:
+  perks:
+    centurion: [dual_wield, homing_missile, melee_mode, range_enhancement, reactive_armor, summon_hounds]
+    energy_tower: [fortification_iii]
+    global: [advanced_shield_device, enhanced_range, fortified_specialist, high_mobility]
+    research_center: [fortification_iv]
+  units:
+  - {name: centurion, index: 0, position: {x: -135, y: -215}, level: 7, rotated: true, equipments: [dominion_core], source: joined}
+  - {name: melting_point, index: 1, position: {x: 60, y: -240}, level: 2, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 220, y: -165}}
+  tactics:
+  - {name: vulcans_descent, positions: [{x: -260, y: -5}]}
 outcome:
   blue:
     core_damage: 0

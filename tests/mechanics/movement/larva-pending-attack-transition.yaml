@@ -10,36 +10,35 @@ source: game
 map: training_base
 seed: 616760135
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_shield_device, advanced_targeting_system, cost_control_specialist, defense_enhancement_ii, enhanced_range]
-    units:
-    - {name: abyss, index: 0, position: {x: 125, y: -85}, level: 9, exp: 16145/32291, rotated: true}
-    - {name: sledgehammer, index: 1, position: {x: -255, y: -150}, level: 7, source: joined}
-    constructions:
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 145, y: -180}}
-    tactics:
-    - {name: underground_threat, positions: [{x: 70, y: -150}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, advanced_power_system, attack_enhancement_ii, enhanced_range, high_mobility]
-    variants:
-      sandworm: [mass_produced]
-    techs:
-      sandworm: [mechanical_division]
-    units:
-    - {name: sabertooth, index: 0, position: {x: -175, y: -175}, source: delivered}
-    - {name: sandworm, index: 1, position: {x: -140, y: -110}, level: 6, equipments: [steel_ball_production_line], source: joined}
-    - {name: marksman, index: 2, position: {x: 40, y: -100}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    tactics:
-    - {name: acid_blast, positions: [{x: -140, y: 155}, {x: -73, y: 31}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 2}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_offensive_tactics, advanced_power_system, attack_enhancement_ii, enhanced_range, high_mobility]
+    research_center: [fortification_ii]
+    sandworm: [mass_produced, mechanical_division]
+  units:
+  - {name: sabertooth, index: 0, position: {x: -175, y: -175}, source: delivered}
+  - {name: sandworm, index: 1, position: {x: -140, y: -110}, level: 6, equipments: [steel_ball_production_line], source: joined}
+  - {name: marksman, index: 2, position: {x: 40, y: -100}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  tactics:
+  - {name: acid_blast, positions: [{x: -140, y: 155}, {x: -73, y: 31}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_shield_device, advanced_targeting_system, cost_control_specialist, defense_enhancement_ii, enhanced_range]
+    research_center: [fortification_iv]
+  units:
+  - {name: abyss, index: 0, position: {x: 125, y: -85}, level: 9, exp: 16145/32291, rotated: true}
+  - {name: sledgehammer, index: 1, position: {x: -255, y: -150}, level: 7, source: joined}
+  constructions:
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 145, y: -180}}
+  tactics:
+  - {name: underground_threat, positions: [{x: 70, y: -150}]}
 outcome:
   blue:
     core_damage: 670

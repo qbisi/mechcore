@@ -9,36 +9,34 @@ source: game
 map: training_base
 seed: 534258320
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, attack_enhancement_ii, enhanced_range, high_mobility]
-    variants:
-      phoenix: [extended_range]
-    techs:
-      phoenix: [energy_shield, jump_drive, electromagnetic_shot, quantum_reassembly, range_enhancement, launcher_overload, elite_marksman, charged_shot]
-    units:
-    - {name: phoenix, index: 0, position: {x: -120, y: -140}, level: 4, rotated: true, equipments: [laser_sights]}
-    - {name: fire_badger, index: 1, position: {x: -235, y: -50}, source: delivered}
-    - {name: void_eye, index: 2, position: {x: -130, y: -50}, level: 6, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 235, y: -155}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: 155, y: -195}]}
-  south:
-    team: blue
-    modifiers: [enhanced_range]
-    techs:
-      abyss: [wreckage_recycling, vertical_sweep, range_enhancement, disintegration, dark_companion, swarm_missiles, photon_coating]
-    units:
-    - {name: fire_badger, index: 0, position: {x: -135, y: -230}, source: delivered}
-    - {name: abyss, index: 1, position: {x: 25, y: -185}, level: 6, source: joined}
-    - {name: arclight, index: 2, position: {x: 250, y: -100}, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 145, y: -135}}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: 30, y: -190}, {x: -60, y: -20}, {x: 110, y: 65}]}
-structure_levels: {north_energy: 1, north_research: 3, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    abyss: [dark_companion, disintegration, photon_coating, range_enhancement, swarm_missiles, vertical_sweep, wreckage_recycling]
+    energy_tower: [fortification_iv]
+    global: [enhanced_range]
+    research_center: [fortification_iv]
+  units:
+  - {name: fire_badger, index: 0, position: {x: -135, y: -230}, source: delivered}
+  - {name: abyss, index: 1, position: {x: 25, y: -185}, level: 6, source: joined}
+  - {name: arclight, index: 2, position: {x: 250, y: -100}, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 145, y: -135}}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: 30, y: -190}, {x: -60, y: -20}, {x: 110, y: 65}]}
+red:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_defensive_tactics, attack_enhancement_ii, enhanced_range, high_mobility]
+    phoenix: [charged_shot, electromagnetic_shot, elite_marksman, energy_shield, extended_range, jump_drive, launcher_overload, quantum_reassembly, range_enhancement]
+    research_center: [fortification_iii]
+  units:
+  - {name: phoenix, index: 0, position: {x: -120, y: -140}, level: 4, rotated: true, equipments: [laser_sights]}
+  - {name: fire_badger, index: 1, position: {x: -235, y: -50}, source: delivered}
+  - {name: void_eye, index: 2, position: {x: -130, y: -50}, level: 6, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 235, y: -155}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: 155, y: -195}]}
 outcome:
   blue:
     core_damage: 125

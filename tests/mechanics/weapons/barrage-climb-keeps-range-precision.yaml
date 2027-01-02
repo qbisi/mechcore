@@ -7,37 +7,34 @@ source: game
 map: training_base
 seed: 914742314
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, defense_enhancement_ii, enhanced_range, high_mobility]
-    units:
-    - {name: crawler, index: 0, position: {x: 25, y: -270}, level: 7, exp: 1416/2833, equipments: [dominion_core]}
-    - {name: sabertooth, index: 1, position: {x: 155, y: -105}, source: delivered}
-    - {name: scorpion, index: 2, position: {x: -185, y: -185}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 30, y: -240}}
-    tactics:
-    - {name: vulcans_descent, positions: [{x: 275, y: -25}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, defense_enhancement, enhanced_range, high_mobility]
-    variants:
-      melting_point: [mass_produced]
-    techs:
-      melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
-    units:
-    - {name: melting_point, index: 0, position: {x: 330, y: 280}, level: 4, exp: 6286/6286, rotated: true, equipments: [heavy_armor]}
-    - {name: fire_badger, index: 1, position: {x: 255, y: -30}, source: delivered}
-    - {name: stormcaller, index: 2, position: {x: 215, y: -210}, level: 9, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -260, y: -295}}
-    tactics:
-    - {name: smoke_bomb, positions: [{x: 250, y: 20}, {x: 103, y: 84}]}
-structure_levels: {south_energy: 1, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_missile_device, defense_enhancement, enhanced_range, high_mobility]
+    melting_point: [armor_enhancement, crawler_production, electromagnetic_barrage, energy_absorption, energy_diffraction, mass_produced, range_enhancement]
+    research_center: [fortification]
+  units:
+  - {name: melting_point, index: 0, position: {x: 330, y: 280}, level: 4, exp: 6286/6286, rotated: true, equipments: [heavy_armor]}
+  - {name: fire_badger, index: 1, position: {x: 255, y: -30}, source: delivered}
+  - {name: stormcaller, index: 2, position: {x: 215, y: -210}, level: 9, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -260, y: -295}}
+  tactics:
+  - {name: smoke_bomb, positions: [{x: 250, y: 20}, {x: 103, y: 84}]}
+red:
+  perks:
+    global: [advanced_offensive_tactics, advanced_shield_device, defense_enhancement_ii, enhanced_range, high_mobility]
+  units:
+  - {name: crawler, index: 0, position: {x: 25, y: -270}, level: 7, exp: 1416/2833, equipments: [dominion_core]}
+  - {name: sabertooth, index: 1, position: {x: 155, y: -105}, source: delivered}
+  - {name: scorpion, index: 2, position: {x: -185, y: -185}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 30, y: -240}}
+  tactics:
+  - {name: vulcans_descent, positions: [{x: 275, y: -25}]}
 outcome:
   blue:
     core_damage: 0

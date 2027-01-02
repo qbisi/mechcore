@@ -6,15 +6,12 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: rhino, index: 0, position: {x: -35, y: -95}, source: joined}
-  south:
-    team: blue
-    units:
-    - {name: centurion, index: 0, position: {x: -65, y: -65}, rotated: true, source: joined}
+blue:
+  units:
+  - {name: centurion, index: 0, position: {x: -65, y: -65}, rotated: true, source: joined}
+red:
+  units:
+  - {name: rhino, index: 0, position: {x: -35, y: -95}, source: joined}
 outcome:
   blue:
     core_damage: 0

@@ -7,33 +7,31 @@ source: game
 map: training_base
 seed: 1503386427
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_shield_device, attack_enhancement, cost_control_specialist, enhanced_range, quick_teleport]
-    variants:
-      sandworm: [mass_produced]
-    techs:
-      sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
-    units:
-    - {name: sandworm, index: 0, position: {x: -340, y: 210}, level: 5, rotated: true, equipments: [barrier], travelling: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -175, y: -150}}
-    tactics:
-    - {name: shield_airdrop, positions: [{x: 215, y: -205}]}
-  south:
-    team: blue
-    modifiers: [attack_enhancement, high_mobility, quick_teleport, speed_specialist]
-    techs:
-      void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots]
-    units:
-    - {name: void_eye, index: 0, position: {x: 340, y: 110}, equipments: [basic_amplifying_core], travelling: true, source: joined}
-    - {name: centurion, index: 1, position: {x: 205, y: -65}, level: 9, source: joined}
-    tactics:
-    - {name: ion_blast, positions: [{x: 80, y: -90}, {x: -74, y: -182}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [attack_enhancement, high_mobility, quick_teleport, speed_specialist]
+    research_center: [fortification_iv]
+    void_eye: [aerial_mode, charged_shot, energy_absorption, energy_shield, range_enhancement, suppression_shots]
+  units:
+  - {name: void_eye, index: 0, position: {x: 340, y: 110}, equipments: [basic_amplifying_core], travelling: true, source: joined}
+  - {name: centurion, index: 1, position: {x: 205, y: -65}, level: 9, source: joined}
+  tactics:
+  - {name: ion_blast, positions: [{x: 80, y: -90}, {x: -74, y: -182}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_shield_device, attack_enhancement, cost_control_specialist, enhanced_range, quick_teleport]
+    research_center: [fortification_iv]
+    sandworm: [anti_aerial, armor_enhancement, burrow_maintenance, mass_produced, mechanical_division, mechanical_rage, replicate, sandstorm, strike]
+  units:
+  - {name: sandworm, index: 0, position: {x: -340, y: 210}, level: 5, rotated: true, equipments: [barrier], travelling: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -175, y: -150}}
+  tactics:
+  - {name: shield_airdrop, positions: [{x: 215, y: -205}]}
 outcome:
   blue:
     core_damage: 386

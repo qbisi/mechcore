@@ -10,43 +10,37 @@ source: game
 map: training_base
 seed: 1355375212
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_shield_device, advanced_targeting_system]
-    variants:
-      void_eye: [improved]
-    techs:
-      void_eye: [energy_shield, energy_absorption, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
-    units:
-    - {name: void_eye, index: 0, position: {x: -70, y: -80}, level: 4, exp: 1459/2919, rotated: true, equipments: [heavy_armor]}
-    - {name: typhoon, index: 1, position: {x: -240, y: -300}, source: delivered}
-    - {name: war_factory, index: 2, position: {x: -15, y: -205}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -85, y: -90}}
-    tactics:
-    - {name: heavy_missile_strike, positions: [{x: -170, y: -150}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, attack_enhancement, high_mobility, speed_specialist]
-    variants:
-      wasp: [mass_produced]
-    techs:
-      wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
-    units:
-    - {name: wasp, index: 0, position: {x: 145, y: -60}, level: 4, exp: 2020/4041, equipments: [super_heavy_armor]}
-    - {name: stormcaller, index: 1, position: {x: 165, y: -190}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -95, y: -150}}
-    tactics:
-    - {name: mobile_beacon_card, positions: [{x: 25, y: -150}, {x: -79, y: 20}, {x: -125, y: -85}]}
-structure_levels: {south_energy: 3, south_research: 2}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_defensive_tactics, advanced_offensive_tactics, attack_enhancement, high_mobility, speed_specialist]
+    research_center: [fortification_ii]
+    wasp: [aerial_specialization, armor_piercing_bullets, electromagnetic_shot, elite_marksman, energy_shield, ground_specialization, high_explosive_ammo, ignite, jump_drive, mass_produced, range_enhancement]
+  units:
+  - {name: wasp, index: 0, position: {x: 145, y: -60}, level: 4, exp: 2020/4041, equipments: [super_heavy_armor]}
+  - {name: stormcaller, index: 1, position: {x: 165, y: -190}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -95, y: -150}}
+  tactics:
+  - {name: mobile_beacon_card, positions: [{x: 25, y: -150}, {x: -79, y: 20}, {x: -125, y: -85}]}
+red:
+  perks:
+    global: [advanced_shield_device, advanced_targeting_system]
+    void_eye: [charged_shot, electromagnetic_armor, energy_absorption, energy_shield, improved, range_enhancement, suppression_shots]
+  units:
+  - {name: void_eye, index: 0, position: {x: -70, y: -80}, level: 4, exp: 1459/2919, rotated: true, equipments: [heavy_armor]}
+  - {name: typhoon, index: 1, position: {x: -240, y: -300}, source: delivered}
+  - {name: war_factory, index: 2, position: {x: -15, y: -205}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -85, y: -90}}
+  tactics:
+  - {name: heavy_missile_strike, positions: [{x: -170, y: -150}]}
 outcome:
   blue:
     core_damage: 0

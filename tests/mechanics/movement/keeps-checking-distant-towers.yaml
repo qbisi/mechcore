@@ -8,24 +8,22 @@ source: game
 map: training_base
 seed: 1510020048
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, attack_enhancement_ii, fortified_specialist, high_mobility, quick_teleport]
-    variants:
-      overlord: [improved]
-    units:
-    - {name: sandworm, index: 0, position: {x: 10, y: -60}, level: 9, source: joined}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, advanced_power_system, attack_enhancement, high_mobility]
-    variants:
-      fortress: [extended_range]
-    techs:
-      fortress: [doubleshot]
-    units:
-    - {name: fortress, index: 0, position: {x: -180, y: -220}, level: 9, exp: 5382/10764, rotated: true, equipments: [absorption_module]}
-structure_levels: {north_energy: 3, north_research: 2, south_energy: 4, south_research: 3}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    fortress: [doubleshot, extended_range]
+    global: [advanced_offensive_tactics, advanced_power_system, attack_enhancement, high_mobility]
+    research_center: [fortification_iii]
+  units:
+  - {name: fortress, index: 0, position: {x: -180, y: -220}, level: 9, exp: 5382/10764, rotated: true, equipments: [absorption_module]}
+red:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_power_system, attack_enhancement_ii, fortified_specialist, high_mobility, quick_teleport]
+    overlord: [improved]
+    research_center: [fortification_ii]
+  units:
+  - {name: sandworm, index: 0, position: {x: 10, y: -60}, level: 9, source: joined}
 outcome:
   blue:
     core_damage: 0

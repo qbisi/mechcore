@@ -9,17 +9,14 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
-    - {name: marksman, index: 1, position: {x: 0, y: -110}, source: joined}
-  south:
-    team: blue
-    units:
-    - {name: overlord, index: 0, position: {x: -75, y: -105}, source: joined}
-    - {name: overlord, index: 1, position: {x: 65, y: -105}, source: joined}
+blue:
+  units:
+  - {name: overlord, index: 0, position: {x: -75, y: -105}, source: joined}
+  - {name: overlord, index: 1, position: {x: 65, y: -105}, source: joined}
+red:
+  units:
+  - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
+  - {name: marksman, index: 1, position: {x: 0, y: -110}, source: joined}
 outcome:
   blue:
     core_damage: 0

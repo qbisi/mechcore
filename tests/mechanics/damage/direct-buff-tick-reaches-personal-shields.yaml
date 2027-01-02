@@ -7,33 +7,34 @@ source: game
 map: training_base
 seed: 944758251
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [defense_enhancement_ii, enhanced_range, quick_teleport]
-    units:
-    - {name: marksman, index: 0, position: {x: -250, y: -70}, level: 3, source: delivered}
-    - {name: centurion, index: 1, position: {x: -345, y: 225}, level: 2, rotated: true, equipments: [basic_heavy_armor], travelling: true, source: joined}
-    - {name: arclight, index: 2, position: {x: 80, y: -190}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    tactics:
-    - {name: smoke_bomb, positions: [{x: 65, y: -100}, {x: 198, y: -188}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, advanced_power_system, high_mobility, speed_specialist]
-    techs:
-      steel_ball: [damage_sharing]
-    units:
-    - {name: steel_ball, index: 0, position: {x: -220, y: -35}, rotated: true, equipments: [portable_shield], source: joined}
-    - {name: hacker, index: 1, position: {x: -45, y: -85}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    tactics:
-    - {name: acid_blast, positions: [{x: 175, y: -175}, {x: 93, y: -61}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 3, south_research: 2}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_offensive_tactics, advanced_power_system, high_mobility, speed_specialist]
+    research_center: [fortification_ii]
+    steel_ball: [damage_sharing]
+  units:
+  - {name: steel_ball, index: 0, position: {x: -220, y: -35}, rotated: true, equipments: [portable_shield], source: joined}
+  - {name: hacker, index: 1, position: {x: -45, y: -85}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  tactics:
+  - {name: acid_blast, positions: [{x: 175, y: -175}, {x: 93, y: -61}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [defense_enhancement_ii, enhanced_range, quick_teleport]
+    research_center: [fortification_iv]
+  units:
+  - {name: marksman, index: 0, position: {x: -250, y: -70}, level: 3, source: delivered}
+  - {name: centurion, index: 1, position: {x: -345, y: 225}, level: 2, rotated: true, equipments: [basic_heavy_armor], travelling: true, source: joined}
+  - {name: arclight, index: 2, position: {x: 80, y: -190}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  tactics:
+  - {name: smoke_bomb, positions: [{x: 65, y: -100}, {x: 198, y: -188}]}
 outcome:
   blue:
     core_damage: 250

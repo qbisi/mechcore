@@ -7,18 +7,15 @@ source: game
 map: training_base
 seed: 536648839
 round: 2
-sides:
-  north:
-    team: red
-    units:
-    - {name: hacker, index: 0, position: {x: 5, y: -25}, equipments: [dominion_core], source: joined}
-    - {name: steel_ball, index: 1, position: {x: 105, y: -50}, source: joined}
-  south:
-    team: blue
-    variants:
-      hacker: [fortified]
-    units:
-    - {name: hacker, index: 0, position: {x: 5, y: -25}, level: 9, source: joined}
+blue:
+  perks:
+    hacker: [fortified]
+  units:
+  - {name: hacker, index: 0, position: {x: 5, y: -25}, level: 9, source: joined}
+red:
+  units:
+  - {name: hacker, index: 0, position: {x: 5, y: -25}, equipments: [dominion_core], source: joined}
+  - {name: steel_ball, index: 1, position: {x: 105, y: -50}, source: joined}
 outcome:
   blue:
     core_damage: 0

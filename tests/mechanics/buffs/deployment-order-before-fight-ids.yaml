@@ -7,34 +7,32 @@ source: game
 map: training_base
 seed: 738989961
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_targeting_system, defense_enhancement_ii, fortified_specialist, high_mobility, quick_teleport]
-    variants:
-      fang: [assault]
-    techs:
-      fang: [portable_shield, grenade_launcher, range_enhancement, mechanical_rage, armor_piercing_bullets, ignite]
-    units:
-    - {name: fang, index: 0, position: {x: 340, y: 165}, level: 7, equipments: [basic_amplifying_core], travelling: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    tactics:
-    - {name: lightning_storm, positions: [{x: 15, y: 145}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, defense_enhancement, high_mobility]
-    techs:
-      typhoon: [maintenance_array]
-    units:
-    - {name: typhoon, index: 0, position: {x: -190, y: -160}, level: 4, exp: 8756/8756, equipments: [basic_laser_sight]}
-    - {name: typhoon, index: 1, position: {x: -60, y: -280}, source: delivered}
-    - {name: rhino, index: 2, position: {x: 105, y: -175}, level: 8, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 255, y: -45}}
-    tactics:
-    - {name: rhino_assault, positions: [{x: 125, y: -100}]}
-structure_levels: {north_energy: 4, north_research: 3, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_offensive_tactics, defense_enhancement, high_mobility]
+    research_center: [fortification_iv]
+    typhoon: [maintenance_array]
+  units:
+  - {name: typhoon, index: 0, position: {x: -190, y: -160}, level: 4, exp: 8756/8756, equipments: [basic_laser_sight]}
+  - {name: typhoon, index: 1, position: {x: -60, y: -280}, source: delivered}
+  - {name: rhino, index: 2, position: {x: 105, y: -175}, level: 8, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 255, y: -45}}
+  tactics:
+  - {name: rhino_assault, positions: [{x: 125, y: -100}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    fang: [armor_piercing_bullets, assault, grenade_launcher, ignite, mechanical_rage, portable_shield, range_enhancement]
+    global: [advanced_targeting_system, defense_enhancement_ii, fortified_specialist, high_mobility, quick_teleport]
+    research_center: [fortification_iii]
+  units:
+  - {name: fang, index: 0, position: {x: 340, y: 165}, level: 7, equipments: [basic_amplifying_core], travelling: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  tactics:
+  - {name: lightning_storm, positions: [{x: 15, y: 145}]}
 outcome:
   blue:
     core_damage: 0

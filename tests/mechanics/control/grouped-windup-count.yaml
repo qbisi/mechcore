@@ -7,33 +7,27 @@ source: game
 map: training_base
 seed: 1020628181
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_targeting_system, attack_enhancement, fortified_specialist, quick_teleport]
-    variants:
-      melting_point: [mass_produced]
-    techs:
-      melting_point: [electromagnetic_barrage]
-    units:
-    - {name: melting_point, index: 0, position: {x: -330, y: 170}, level: 7, equipments: [mustang_production_line], travelling: true, source: joined}
-    - {name: farseer, index: 1, position: {x: 95, y: -295}, level: 2, source: joined}
-    tactics:
-    - {name: vulcans_descent, positions: [{x: -135, y: -75}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_power_system, defense_enhancement_ii, high_mobility]
-    variants:
-      hacker: [fortified]
-    techs:
-      hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
-    units:
-    - {name: hacker, index: 0, position: {x: -135, y: -25}, level: 9, exp: 3767/3767, equipments: [enhancement_module]}
-    - {name: fire_badger, index: 1, position: {x: -5, y: -70}, source: delivered}
-    - {name: vortex, index: 2, position: {x: -20, y: -240}, level: 9, source: joined}
-    tactics:
-    - {name: electromagnetic_blast, positions: [{x: 15, y: -75}]}
-structure_levels: {north_energy: 4, north_research: 4}
+blue:
+  perks:
+    global: [advanced_defensive_tactics, advanced_power_system, defense_enhancement_ii, high_mobility]
+    hacker: [barrier, electromagnetic_interference, enhanced_control, fortified, multi_control, range_enhancement]
+  units:
+  - {name: hacker, index: 0, position: {x: -135, y: -25}, level: 9, exp: 3767/3767, equipments: [enhancement_module]}
+  - {name: fire_badger, index: 1, position: {x: -5, y: -70}, source: delivered}
+  - {name: vortex, index: 2, position: {x: -20, y: -240}, level: 9, source: joined}
+  tactics:
+  - {name: electromagnetic_blast, positions: [{x: 15, y: -75}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_targeting_system, attack_enhancement, fortified_specialist, quick_teleport]
+    melting_point: [electromagnetic_barrage, mass_produced]
+    research_center: [fortification_iv]
+  units:
+  - {name: melting_point, index: 0, position: {x: -330, y: 170}, level: 7, equipments: [mustang_production_line], travelling: true, source: joined}
+  - {name: farseer, index: 1, position: {x: 95, y: -295}, level: 2, source: joined}
+  tactics:
+  - {name: vulcans_descent, positions: [{x: -135, y: -75}]}
 outcome:
   blue:
     core_damage: 374

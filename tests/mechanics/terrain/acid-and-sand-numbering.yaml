@@ -8,38 +8,32 @@ source: game
 map: training_base
 seed: 1650724649
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, aerial_specialist, defense_enhancement, high_mobility]
-    variants:
-      scorpion: [mass_produced]
-    techs:
-      scorpion: [doubleshot, field_maintenance, armor_enhancement, siege_mode, range_enhancement, convergent_fire, acid_attack]
-    units:
-    - {name: scorpion, index: 0, position: {x: -35, y: -95}, level: 5, exp: 3908/7816, rotated: true, equipments: [absorption_module]}
-    - {name: phoenix, index: 1, position: {x: -20, y: -220}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    tactics:
-    - {name: electromagnetic_blast, positions: [{x: -35, y: 85}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, enhanced_range, speed_specialist]
-    variants:
-      sandworm: [mass_produced]
-    techs:
-      sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
-    units:
-    - {name: sandworm, index: 0, position: {x: 250, y: -130}, level: 6, exp: 5799/11598, equipments: [steel_ball_production_line]}
-    - {name: sandworm, index: 1, position: {x: 150, y: -110}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -280, y: -150}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: 5, y: 60}]}
-structure_levels: {south_energy: 3, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_defensive_tactics, advanced_missile_device, enhanced_range, speed_specialist]
+    research_center: [fortification]
+    sandworm: [anti_aerial, armor_enhancement, burrow_maintenance, mass_produced, mechanical_division, mechanical_rage, replicate, sandstorm, strike]
+  units:
+  - {name: sandworm, index: 0, position: {x: 250, y: -130}, level: 6, exp: 5799/11598, equipments: [steel_ball_production_line]}
+  - {name: sandworm, index: 1, position: {x: 150, y: -110}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -280, y: -150}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: 5, y: 60}]}
+red:
+  perks:
+    global: [advanced_power_system, aerial_specialist, defense_enhancement, high_mobility]
+    scorpion: [acid_attack, armor_enhancement, convergent_fire, doubleshot, field_maintenance, mass_produced, range_enhancement, siege_mode]
+  units:
+  - {name: scorpion, index: 0, position: {x: -35, y: -95}, level: 5, exp: 3908/7816, rotated: true, equipments: [absorption_module]}
+  - {name: phoenix, index: 1, position: {x: -20, y: -220}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  tactics:
+  - {name: electromagnetic_blast, positions: [{x: -35, y: 85}]}
 outcome:
   blue:
     core_damage: 0

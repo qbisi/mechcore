@@ -7,38 +7,34 @@ source: game
 map: training_base
 seed: 1225453449
 round: 1
-sides:
-  north:
-    team: red
-    modifiers: [advanced_shield_device, advanced_targeting_system, enhanced_range, high_mobility]
-    variants:
-      farseer: [mass_produced]
-    techs:
-      farseer: [aerial_specialization]
-    units:
-    - {name: farseer, index: 0, position: {x: -125, y: -135}, level: 8, rotated: true, equipments: [photon_coating], source: joined}
-    - {name: mountain, index: 1, position: {x: 35, y: -55}, level: 9, source: joined}
-    constructions:
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -205, y: -185}}
-    tactics:
-    - {name: vulcans_descent, positions: [{x: -85, y: -250}]}
-  south:
-    team: blue
-    modifiers: [advanced_targeting_system, enhanced_range, high_mobility, speed_specialist]
-    techs:
-      mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
-    units:
-    - {name: mountain, index: 0, position: {x: 255, y: -205}, level: 7, rotated: true, source: joined}
-    - {name: sandworm, index: 1, position: {x: 230, y: -50}, level: 4, source: joined}
-    constructions:
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 185, y: -125}}
-    tactics:
-    - {name: orbital_javelin, positions: [{x: 80, y: -95}]}
-structure_levels: {south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_targeting_system, enhanced_range, high_mobility, speed_specialist]
+    mountain: [anti_aircraft_ammunition, extended_range_ammo, gun_launched_missile, mountain_plating, photon_loop, range_enhancement, saturation_bombardment, smoke_bomb]
+    research_center: [fortification_iv]
+  units:
+  - {name: mountain, index: 0, position: {x: 255, y: -205}, level: 7, rotated: true, source: joined}
+  - {name: sandworm, index: 1, position: {x: 230, y: -50}, level: 4, source: joined}
+  constructions:
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 185, y: -125}}
+  tactics:
+  - {name: orbital_javelin, positions: [{x: 80, y: -95}]}
+red:
+  perks:
+    farseer: [aerial_specialization, mass_produced]
+    global: [advanced_shield_device, advanced_targeting_system, enhanced_range, high_mobility]
+  units:
+  - {name: farseer, index: 0, position: {x: -125, y: -135}, level: 8, rotated: true, equipments: [photon_coating], source: joined}
+  - {name: mountain, index: 1, position: {x: 35, y: -55}, level: 9, source: joined}
+  constructions:
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -205, y: -185}}
+  tactics:
+  - {name: vulcans_descent, positions: [{x: -85, y: -250}]}
 outcome:
   blue:
     core_damage: 0

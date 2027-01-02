@@ -7,23 +7,20 @@ source: game
 map: training_base
 seed: 4242
 round: 2
-sides:
-  north:
-    team: red
-    techs:
-      sabertooth: [secondary_armament]
-    units:
-    - {name: sabertooth, index: 0, position: {x: -335, y: 205}, travelling: true, source: joined}
-    - {name: sabertooth, index: 1, position: {x: 335, y: 205}, travelling: true, source: joined}
-    - {name: sabertooth, index: 2, position: {x: 5, y: -95}, source: joined}
-  south:
-    team: blue
-    techs:
-      sabertooth: [secondary_armament]
-    units:
-    - {name: sabertooth, index: 0, position: {x: -335, y: 205}, travelling: true, source: joined}
-    - {name: sabertooth, index: 1, position: {x: 335, y: 205}, travelling: true, source: joined}
-    - {name: sabertooth, index: 2, position: {x: 5, y: -95}, source: joined}
+blue:
+  perks:
+    sabertooth: [secondary_armament]
+  units:
+  - {name: sabertooth, index: 0, position: {x: -335, y: 205}, travelling: true, source: joined}
+  - {name: sabertooth, index: 1, position: {x: 335, y: 205}, travelling: true, source: joined}
+  - {name: sabertooth, index: 2, position: {x: 5, y: -95}, source: joined}
+red:
+  perks:
+    sabertooth: [secondary_armament]
+  units:
+  - {name: sabertooth, index: 0, position: {x: -335, y: 205}, travelling: true, source: joined}
+  - {name: sabertooth, index: 1, position: {x: 335, y: 205}, travelling: true, source: joined}
+  - {name: sabertooth, index: 2, position: {x: 5, y: -95}, source: joined}
 outcome:
   blue:
     core_damage: 200

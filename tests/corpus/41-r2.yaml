@@ -6,37 +6,34 @@ source: game
 map: forest_eye
 seed: 222855119
 round: 2
-sides:
-  north:
-    team: red
-    units:
-    - {name: fang, index: 0, position: {x: 140, y: -225}, exp: 72/600, rotated: true}
-    - {name: fang, index: 1, position: {x: -140, y: -225}, exp: 108/600, rotated: true}
-    - {name: fang, index: 2, position: {x: 110, y: -105}, exp: 20/600, rotated: true}
-    - {name: sledgehammer, index: 3, position: {x: 55, y: -130}, exp: 762/1300, equipments: [basic_amplifying_core]}
-    - {name: sledgehammer, index: 4, position: {x: -65, y: -130}, exp: 609/1300}
-    - {name: crawler, index: 5, position: {x: 135, y: -190}}
-    - {name: crawler, index: 6, position: {x: -135, y: -190}, exp: 450/450}
-    - {name: mustang, index: 7, position: {x: -275, y: -70}, equipments: [basic_amplifying_core], source: joined}
-    - {name: mustang, index: 8, position: {x: 235, y: -190}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 162, y: -11}}
-  south:
-    team: blue
-    techs:
-      fang: [range_enhancement]
-    units:
-    - {name: void_eye, index: 0, position: {x: -120, y: -70}, exp: 111/650}
-    - {name: void_eye, index: 1, position: {x: -180, y: -70}, exp: 354/650, equipments: [dominion_core]}
-    - {name: void_eye, index: 2, position: {x: -270, y: -40}, exp: 406/650}
-    - {name: fang, index: 5, position: {x: -275, y: -20}, level: 2, exp: 533/1352}
-    - {name: fang, index: 6, position: {x: -225, y: -60}, level: 2, exp: 88/1352}
-    - {name: fang, index: 7, position: {x: -350, y: 135}, level: 2, travelling: true, source: joined}
-    - {name: fang, index: 8, position: {x: -350, y: 35}, level: 2, travelling: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+blue:
+  perks:
+    fang: [range_enhancement]
+  units:
+  - {name: void_eye, index: 0, position: {x: -120, y: -70}, exp: 111/650}
+  - {name: void_eye, index: 1, position: {x: -180, y: -70}, exp: 354/650, equipments: [dominion_core]}
+  - {name: void_eye, index: 2, position: {x: -270, y: -40}, exp: 406/650}
+  - {name: fang, index: 5, position: {x: -275, y: -20}, level: 2, exp: 533/1352}
+  - {name: fang, index: 6, position: {x: -225, y: -60}, level: 2, exp: 88/1352}
+  - {name: fang, index: 7, position: {x: -350, y: 135}, level: 2, travelling: true, source: joined}
+  - {name: fang, index: 8, position: {x: -350, y: 35}, level: 2, travelling: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+red:
+  units:
+  - {name: fang, index: 0, position: {x: 140, y: -225}, exp: 72/600, rotated: true}
+  - {name: fang, index: 1, position: {x: -140, y: -225}, exp: 108/600, rotated: true}
+  - {name: fang, index: 2, position: {x: 110, y: -105}, exp: 20/600, rotated: true}
+  - {name: sledgehammer, index: 3, position: {x: 55, y: -130}, exp: 762/1300, equipments: [basic_amplifying_core]}
+  - {name: sledgehammer, index: 4, position: {x: -65, y: -130}, exp: 609/1300}
+  - {name: crawler, index: 5, position: {x: 135, y: -190}}
+  - {name: crawler, index: 6, position: {x: -135, y: -190}, exp: 450/450}
+  - {name: mustang, index: 7, position: {x: -275, y: -70}, equipments: [basic_amplifying_core], source: joined}
+  - {name: mustang, index: 8, position: {x: 235, y: -190}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 162, y: -11}}
 outcome:
   blue: {core_damage: 1324}
   red:

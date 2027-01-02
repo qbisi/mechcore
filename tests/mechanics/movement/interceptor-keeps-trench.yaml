@@ -10,38 +10,32 @@ source: game
 map: training_base
 seed: 1966965990
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, attack_enhancement_ii]
-    variants:
-      melting_point: [assault]
-    techs:
-      melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
-    units:
-    - {name: melting_point, index: 0, position: {x: -150, y: -100}, level: 3, exp: 4987/4987, rotated: true, equipments: [explosive_ammo]}
-    - {name: fire_badger, index: 1, position: {x: 135, y: -230}, source: delivered}
-    - {name: rhino, index: 2, position: {x: -75, y: -55}, level: 8, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 255, y: -45}}
-    tactics:
-    - {name: wasp_swarm, positions: [{x: 5, y: -30}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, defense_enhancement_ii, enhanced_range, fortified_specialist, high_mobility]
-    variants:
-      sabertooth: [improved]
-    techs:
-      sabertooth: [doubleshot, missile_interceptor, field_entrenchment, range_enhancement, field_maintenance, secondary_armament, anti_air_missile]
-    units:
-    - {name: sabertooth, index: 0, position: {x: -345, y: 55}, level: 7, exp: 4092/8185, rotated: true, equipments: [basic_heavy_armor]}
-    - {name: mustang, index: 1, position: {x: -25, y: -110}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    tactics:
-    - {name: ion_blast, positions: [{x: 260, y: -240}, {x: 80, y: -257}]}
-structure_levels: {south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_offensive_tactics, defense_enhancement_ii, enhanced_range, fortified_specialist, high_mobility]
+    research_center: [fortification_iv]
+    sabertooth: [anti_air_missile, doubleshot, field_entrenchment, field_maintenance, improved, missile_interceptor, range_enhancement, secondary_armament]
+  units:
+  - {name: sabertooth, index: 0, position: {x: -345, y: 55}, level: 7, exp: 4092/8185, rotated: true, equipments: [basic_heavy_armor]}
+  - {name: mustang, index: 1, position: {x: -25, y: -110}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  tactics:
+  - {name: ion_blast, positions: [{x: 260, y: -240}, {x: 80, y: -257}]}
+red:
+  perks:
+    global: [advanced_offensive_tactics, attack_enhancement_ii]
+    melting_point: [armor_enhancement, assault, crawler_production, electromagnetic_barrage, energy_absorption, energy_diffraction, range_enhancement]
+  units:
+  - {name: melting_point, index: 0, position: {x: -150, y: -100}, level: 3, exp: 4987/4987, rotated: true, equipments: [explosive_ammo]}
+  - {name: fire_badger, index: 1, position: {x: 135, y: -230}, source: delivered}
+  - {name: rhino, index: 2, position: {x: -75, y: -55}, level: 8, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 255, y: -45}}
+  tactics:
+  - {name: wasp_swarm, positions: [{x: 5, y: -30}]}
 outcome:
   blue:
     core_damage: 561

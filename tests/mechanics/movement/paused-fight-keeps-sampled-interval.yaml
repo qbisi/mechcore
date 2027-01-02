@@ -9,37 +9,35 @@ source: game
 map: training_base
 seed: 885302884
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_shield_device, advanced_targeting_system]
-    variants:
-      arclight: [extended_range]
-    units:
-    - {name: marksman, index: 0, position: {x: 240, y: -100}, level: 3, source: delivered}
-    - {name: arclight, index: 1, position: {x: 30, y: -70}, equipments: [dominion_core], source: joined}
-    - {name: scorpion, index: 2, position: {x: 75, y: -255}, level: 9, source: joined}
-    constructions:
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -90, y: -240}}
-    tactics:
-    - {name: underground_threat, positions: [{x: -300, y: -200}]}
-  south:
-    team: blue
-    modifiers: [advanced_targeting_system, attack_enhancement, enhanced_range, high_mobility]
-    variants:
-      fortress: [extended_range]
-    units:
-    - {name: marksman, index: 0, position: {x: 60, y: -30}, level: 3, source: delivered}
-    - {name: fortress, index: 1, position: {x: -330, y: 280}, level: 9, equipments: [amplifying_core], travelling: true, source: joined}
-    - {name: wasp, index: 2, position: {x: 105, y: -130}, level: 9, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    tactics:
-    - {name: underground_threat, positions: [{x: 300, y: -110}]}
-structure_levels: {north_energy: 4, north_research: 2}
+blue:
+  perks:
+    fortress: [extended_range]
+    global: [advanced_targeting_system, attack_enhancement, enhanced_range, high_mobility]
+  units:
+  - {name: marksman, index: 0, position: {x: 60, y: -30}, level: 3, source: delivered}
+  - {name: fortress, index: 1, position: {x: -330, y: 280}, level: 9, equipments: [amplifying_core], travelling: true, source: joined}
+  - {name: wasp, index: 2, position: {x: 105, y: -130}, level: 9, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  tactics:
+  - {name: underground_threat, positions: [{x: 300, y: -110}]}
+red:
+  perks:
+    arclight: [extended_range]
+    energy_tower: [fortification_iv]
+    global: [advanced_shield_device, advanced_targeting_system]
+    research_center: [fortification_ii]
+  units:
+  - {name: marksman, index: 0, position: {x: 240, y: -100}, level: 3, source: delivered}
+  - {name: arclight, index: 1, position: {x: 30, y: -70}, equipments: [dominion_core], source: joined}
+  - {name: scorpion, index: 2, position: {x: 75, y: -255}, level: 9, source: joined}
+  constructions:
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -90, y: -240}}
+  tactics:
+  - {name: underground_threat, positions: [{x: -300, y: -200}]}
 outcome:
   blue:
     core_damage: 0

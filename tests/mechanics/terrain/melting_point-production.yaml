@@ -7,19 +7,16 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
-    - {name: marksman, index: 1, position: {x: 0, y: -150}, source: joined}
-  south:
-    team: blue
-    techs:
-      melting_point: [crawler_production]
-      crawler: [acidic_explosion]
-    units:
-    - {name: melting_point, index: 0, position: {x: 0, y: -150}, source: joined}
+blue:
+  perks:
+    crawler: [acidic_explosion]
+    melting_point: [crawler_production]
+  units:
+  - {name: melting_point, index: 0, position: {x: 0, y: -150}, source: joined}
+red:
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
+  - {name: marksman, index: 1, position: {x: 0, y: -150}, source: joined}
 outcome:
   blue:
     core_damage: 0

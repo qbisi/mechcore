@@ -6,34 +6,31 @@ source: game
 map: training_base
 seed: 797279619
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, high_mobility]
-    techs:
-      overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
-    units:
-    - {name: overlord, index: 0, position: {x: -125, y: -45}, exp: 875/1750, rotated: true, equipments: [mustang_production_line]}
-    - {name: rhino, index: 1, position: {x: -265, y: -165}, level: 4, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -220, y: -155}}
-    tactics:
-    - {name: shield_airdrop, positions: [{x: -125, y: -280}]}
-  south:
-    team: blue
-    modifiers: [enhanced_range, fortified_specialist]
-    techs:
-      typhoon: [field_entrenchment]
-    units:
-    - {name: typhoon, index: 0, position: {x: 330, y: 240}, level: 5, exp: 10160/10160, equipments: [photon_coating]}
-    - {name: vortex, index: 1, position: {x: -10, y: -130}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 5, y: -220}}
-    tactics:
-    - {name: nuke, positions: [{x: 225, y: -115}]}
+blue:
+  perks:
+    global: [enhanced_range, fortified_specialist]
+    typhoon: [field_entrenchment]
+  units:
+  - {name: typhoon, index: 0, position: {x: 330, y: 240}, level: 5, exp: 10160/10160, equipments: [photon_coating]}
+  - {name: vortex, index: 1, position: {x: -10, y: -130}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 5, y: -220}}
+  tactics:
+  - {name: nuke, positions: [{x: 225, y: -115}]}
+red:
+  perks:
+    global: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, high_mobility]
+    overlord: [armor_enhancement, field_maintenance, high_explosive_ammo, jump_drive, launcher_overload, mothership, overlord_artillery, photon_emission, range_enhancement]
+  units:
+  - {name: overlord, index: 0, position: {x: -125, y: -45}, exp: 875/1750, rotated: true, equipments: [mustang_production_line]}
+  - {name: rhino, index: 1, position: {x: -265, y: -165}, level: 4, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -220, y: -155}}
+  tactics:
+  - {name: shield_airdrop, positions: [{x: -125, y: -280}]}
 outcome:
   blue:
     core_damage: 644

@@ -9,23 +9,20 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: -20, y: -120}, source: joined}
-    - {name: sledgehammer, index: 1, position: {x: 25, y: -100}, source: joined}
-    - {name: fortress, index: 2, position: {x: 0, y: -150}, source: joined}
-    tactics:
-    - {name: smoke_bomb, positions: [{x: 60, y: -40}, {x: -100, y: -40}]}
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: -20, y: -150}, source: joined}
-    - {name: marksman, index: 1, position: {x: 20, y: -150}, source: joined}
-    - {name: arclight, index: 2, position: {x: 60, y: -150}, source: joined}
-    tactics:
-    - {name: smoke_bomb, positions: [{x: -60, y: -140}, {x: 100, y: -140}]}
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: -20, y: -150}, source: joined}
+  - {name: marksman, index: 1, position: {x: 20, y: -150}, source: joined}
+  - {name: arclight, index: 2, position: {x: 60, y: -150}, source: joined}
+  tactics:
+  - {name: smoke_bomb, positions: [{x: -60, y: -140}, {x: 100, y: -140}]}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: -20, y: -120}, source: joined}
+  - {name: sledgehammer, index: 1, position: {x: 25, y: -100}, source: joined}
+  - {name: fortress, index: 2, position: {x: 0, y: -150}, source: joined}
+  tactics:
+  - {name: smoke_bomb, positions: [{x: 60, y: -40}, {x: -100, y: -40}]}
 outcome:
   blue:
     core_damage: 470

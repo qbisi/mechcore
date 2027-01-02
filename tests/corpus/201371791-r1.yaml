@@ -9,31 +9,28 @@ source: game
 map: training_base
 seed: 802997336
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: void_eye, index: 0, position: {x: 110, y: -170}, source: joined}
-    - {name: void_eye, index: 1, position: {x: -110, y: -170}, source: joined}
-    - {name: void_eye, index: 2, position: {x: 0, y: -170}, source: joined}
-    - {name: mustang, index: 3, position: {x: 95, y: -280}, source: joined}
-    - {name: mustang, index: 4, position: {x: -65, y: -280}, exp: 1200/1200, source: joined}
-    - {name: crawler, index: 5, position: {x: 120, y: -225}, rotated: true, source: joined}
-    - {name: crawler, index: 6, position: {x: -120, y: -225}, rotated: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  south:
-    team: blue
-    units:
-    - {name: fang, index: 0, position: {x: 160, y: -175}, rotated: true, source: joined}
-    - {name: fang, index: 1, position: {x: -140, y: -225}, rotated: true, source: joined}
-    - {name: fang, index: 2, position: {x: -160, y: -35}, rotated: true, source: joined}
-    - {name: sabertooth, index: 3, position: {x: -165, y: -75}, source: joined}
-    - {name: sabertooth, index: 4, position: {x: -75, y: -75}, source: joined}
-    - {name: hound, index: 5, position: {x: -120, y: -80}, source: joined}
-    - {name: hound, index: 6, position: {x: -210, y: -80}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+blue:
+  units:
+  - {name: fang, index: 0, position: {x: 160, y: -175}, rotated: true, source: joined}
+  - {name: fang, index: 1, position: {x: -140, y: -225}, rotated: true, source: joined}
+  - {name: fang, index: 2, position: {x: -160, y: -35}, rotated: true, source: joined}
+  - {name: sabertooth, index: 3, position: {x: -165, y: -75}, source: joined}
+  - {name: sabertooth, index: 4, position: {x: -75, y: -75}, source: joined}
+  - {name: hound, index: 5, position: {x: -120, y: -80}, source: joined}
+  - {name: hound, index: 6, position: {x: -210, y: -80}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+red:
+  units:
+  - {name: void_eye, index: 0, position: {x: 110, y: -170}, source: joined}
+  - {name: void_eye, index: 1, position: {x: -110, y: -170}, source: joined}
+  - {name: void_eye, index: 2, position: {x: 0, y: -170}, source: joined}
+  - {name: mustang, index: 3, position: {x: 95, y: -280}, source: joined}
+  - {name: mustang, index: 4, position: {x: -65, y: -280}, exp: 1200/1200, source: joined}
+  - {name: crawler, index: 5, position: {x: 120, y: -225}, rotated: true, source: joined}
+  - {name: crawler, index: 6, position: {x: -120, y: -225}, rotated: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
 outcome:
   blue:
     core_damage: 570

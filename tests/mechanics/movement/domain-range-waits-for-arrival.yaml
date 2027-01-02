@@ -7,36 +7,34 @@ source: game
 map: training_base
 seed: 262436469
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, attack_enhancement, enhanced_range, high_mobility, quick_teleport]
-    variants:
-      phantom_ray: [extended_range]
-    techs:
-      phantom_ray: [energy_shield, high_explosive_ammo, burst_mode, armor_enhancement, ground_targeting, stealth_cloak, range_enhancement, sticky_oil_bomb]
-    units:
-    - {name: sabertooth, index: 0, position: {x: 255, y: -185}, source: delivered}
-    - {name: phantom_ray, index: 1, position: {x: 310, y: 215}, level: 8, equipments: [amplifying_core], travelling: true, source: joined}
-    - {name: fortress, index: 2, position: {x: -240, y: -60}, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -115, y: -155}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: 35, y: -125}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement, enhanced_range, high_mobility]
-    variants:
-      melting_point: [improved]
-    units:
-    - {name: melting_point, index: 0, position: {x: 110, y: -130}, level: 6, exp: 8118/8118, equipments: [heavy_armor]}
-    - {name: fire_badger, index: 1, position: {x: -195, y: -110}, source: delivered}
-    - {name: war_factory, index: 2, position: {x: -55, y: -45}, level: 2, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 230, y: -135}}
-    tactics:
-    - {name: ion_blast, positions: [{x: 290, y: -65}, {x: 117, y: -117}]}
-structure_levels: {north_energy: 4, north_research: 1, south_energy: 3, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_missile_device, advanced_targeting_system, attack_enhancement, enhanced_range, high_mobility]
+    melting_point: [improved]
+    research_center: [fortification_iv]
+  units:
+  - {name: melting_point, index: 0, position: {x: 110, y: -130}, level: 6, exp: 8118/8118, equipments: [heavy_armor]}
+  - {name: fire_badger, index: 1, position: {x: -195, y: -110}, source: delivered}
+  - {name: war_factory, index: 2, position: {x: -55, y: -45}, level: 2, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 230, y: -135}}
+  tactics:
+  - {name: ion_blast, positions: [{x: 290, y: -65}, {x: 117, y: -117}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, attack_enhancement, enhanced_range, high_mobility, quick_teleport]
+    phantom_ray: [armor_enhancement, burst_mode, energy_shield, extended_range, ground_targeting, high_explosive_ammo, range_enhancement, stealth_cloak, sticky_oil_bomb]
+    research_center: [fortification]
+  units:
+  - {name: sabertooth, index: 0, position: {x: 255, y: -185}, source: delivered}
+  - {name: phantom_ray, index: 1, position: {x: 310, y: 215}, level: 8, equipments: [amplifying_core], travelling: true, source: joined}
+  - {name: fortress, index: 2, position: {x: -240, y: -60}, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -115, y: -155}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: 35, y: -125}]}
 outcome:
   blue:
     core_damage: 134

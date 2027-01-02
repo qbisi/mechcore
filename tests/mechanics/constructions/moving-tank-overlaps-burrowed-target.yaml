@@ -7,36 +7,34 @@ source: game
 map: training_base
 seed: 2109840512
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, advanced_power_system, aerial_specialist]
-    techs:
-      raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
-    units:
-    - {name: raiden, index: 0, position: {x: -200, y: -90}, level: 2, exp: 2704/5408, rotated: true, equipments: [laser_sights]}
-    - {name: sandworm, index: 1, position: {x: -230, y: -150}, level: 5, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 240, y: -290}}
-    tactics:
-    - {name: lightning_storm, positions: [{x: 95, y: -200}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, defense_enhancement, high_mobility, speed_specialist]
-    variants:
-      raiden: [assault]
-    techs:
-      raiden: [range_enhancement]
-    units:
-    - {name: raiden, index: 0, position: {x: 190, y: -270}, level: 8, exp: 16146/16146, rotated: true, equipments: [tank_production_line]}
-    - {name: vulcan, index: 1, position: {x: -30, y: -210}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -50, y: -105}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: 80, y: -200}, {x: 177, y: -99}]}
-structure_levels: {north_energy: 4, north_research: 2, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, defense_enhancement, high_mobility, speed_specialist]
+    raiden: [assault, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: raiden, index: 0, position: {x: 190, y: -270}, level: 8, exp: 16146/16146, rotated: true, equipments: [tank_production_line]}
+  - {name: vulcan, index: 1, position: {x: -30, y: -210}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -50, y: -105}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: 80, y: -200}, {x: 177, y: -99}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, advanced_power_system, aerial_specialist]
+    raiden: [chain, electromagnetic_shot, energy_shield, fork, ionization, range_enhancement]
+    research_center: [fortification_ii]
+  units:
+  - {name: raiden, index: 0, position: {x: -200, y: -90}, level: 2, exp: 2704/5408, rotated: true, equipments: [laser_sights]}
+  - {name: sandworm, index: 1, position: {x: -230, y: -150}, level: 5, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 240, y: -290}}
+  tactics:
+  - {name: lightning_storm, positions: [{x: 95, y: -200}]}
 outcome:
   blue:
     core_damage: 0

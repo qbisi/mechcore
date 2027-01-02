@@ -15,38 +15,34 @@ source: game
 map: training_base
 seed: 1040414662
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, attack_enhancement, enhanced_range, quick_teleport, speed_specialist]
-    variants:
-      hacker: [fortified]
-    techs:
-      hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
-    units:
-    - {name: hacker, index: 0, position: {x: -335, y: 255}, level: 8, equipments: [basic_heavy_armor], travelling: true, source: joined}
-    - {name: hacker, index: 1, position: {x: 265, y: -55}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -270, y: -190}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: -70, y: -65}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, attack_enhancement_ii, cost_control_specialist, enhanced_range, high_mobility, quick_teleport]
-    techs:
-      tarantula: [high_explosive_ammo, field_maintenance, armor_enhancement, anti_aircraft_ammunition, range_enhancement, mechanical_rage, armor_piercing_bullets, spider_mine]
-    units:
-    - {name: tarantula, index: 0, position: {x: 335, y: 175}, level: 9, equipments: [haste_module], travelling: true, source: joined}
-    - {name: crawler, index: 1, position: {x: 125, y: -280}, level: 7, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 205, y: -275}}
-    tactics:
-    - {name: underground_threat, positions: [{x: -20, y: 20}]}
-structure_levels: {south_energy: 1, south_research: 3}
+blue:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_defensive_tactics, attack_enhancement_ii, cost_control_specialist, enhanced_range, high_mobility, quick_teleport]
+    research_center: [fortification_iii]
+    tarantula: [anti_aircraft_ammunition, armor_enhancement, armor_piercing_bullets, field_maintenance, high_explosive_ammo, mechanical_rage, range_enhancement, spider_mine]
+  units:
+  - {name: tarantula, index: 0, position: {x: 335, y: 175}, level: 9, equipments: [haste_module], travelling: true, source: joined}
+  - {name: crawler, index: 1, position: {x: 125, y: -280}, level: 7, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 205, y: -275}}
+  tactics:
+  - {name: underground_threat, positions: [{x: -20, y: 20}]}
+red:
+  perks:
+    global: [advanced_missile_device, attack_enhancement, enhanced_range, quick_teleport, speed_specialist]
+    hacker: [barrier, electromagnetic_interference, enhanced_control, fortified, multi_control, range_enhancement]
+  units:
+  - {name: hacker, index: 0, position: {x: -335, y: 255}, level: 8, equipments: [basic_heavy_armor], travelling: true, source: joined}
+  - {name: hacker, index: 1, position: {x: 265, y: -55}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -270, y: -190}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: -70, y: -65}]}
 outcome:
   blue:
     core_damage: 0

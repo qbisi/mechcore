@@ -8,60 +8,57 @@ source: game
 map: railway_town
 seed: 1749991361
 round: 5
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, high_mobility, speed_specialist]
-    techs:
-      sabertooth: [secondary_armament]
-      typhoon: [field_entrenchment]
-    units:
-    - {name: crawler, index: 0, position: {x: -70, y: -85}, exp: 374/450, rotated: true}
-    - {name: crawler, index: 1, position: {x: -150, y: -35}, exp: 354/450, rotated: true}
-    - {name: crawler, index: 2, position: {x: -230, y: -85}, exp: 298/450, rotated: true}
-    - {name: sabertooth, index: 3, position: {x: -185, y: -45}, exp: 921/1300}
-    - {name: sabertooth, index: 4, position: {x: -125, y: -45}, exp: 1285/1300}
-    - {name: hound, index: 5, position: {x: -220, y: -50}, exp: 438/750}
-    - {name: hound, index: 6, position: {x: -80, y: -50}, exp: 458/750}
-    - {name: crawler, index: 7, position: {x: 325, y: 300}, exp: 450/450, rotated: true}
-    - {name: hound, index: 8, position: {x: 200, y: -40}, exp: 491/750}
-    - {name: hound, index: 9, position: {x: 280, y: -40}, exp: 412/750}
-    - {name: typhoon, index: 10, position: {x: -100, y: -80}, exp: 354/1950, rotated: true}
-    - {name: typhoon, index: 11, position: {x: -190, y: -80}, exp: 932/1950, rotated: true}
-    - {name: sabertooth, index: 12, position: {x: -45, y: -45}, exp: 307/1300}
-    - {name: typhoon, index: 13, position: {x: -150, y: -80}, exp: 102/1950, rotated: true}
-    - {name: crawler, index: 14, position: {x: 240, y: -35}, exp: 44/450, rotated: true}
-    - {name: steel_ball, index: 15, position: {x: 240, y: -85}, rotated: true, source: joined}
-    - {name: fang, index: 16, position: {x: 160, y: -205}, rotated: true, source: joined}
-    - {name: fang, index: 17, position: {x: -150, y: -255}, rotated: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: 230, y: -54}, {x: 154, y: 131}, {x: -41, y: 171}]}
-  south:
-    team: blue
-    modifiers: [defense_enhancement]
-    techs:
-      fire_badger: [scorching_charge]
-      phantom_ray: [armor_enhancement]
-    units:
-    - {name: void_eye, index: 0, position: {x: 30, y: -100}, level: 2, exp: 978/1465}
-    - {name: void_eye, index: 1, position: {x: 250, y: -100}, level: 2, exp: 462/1465}
-    - {name: void_eye, index: 2, position: {x: 140, y: -100}, level: 2, exp: 101/1465}
-    - {name: fire_badger, index: 3, position: {x: 195, y: -100}, exp: 544/1400}
-    - {name: fire_badger, index: 4, position: {x: 85, y: -100}, exp: 1089/1400}
-    - {name: crawler, index: 5, position: {x: 140, y: -135}, exp: 423/450, rotated: true}
-    - {name: crawler, index: 6, position: {x: 140, y: -225}, exp: 450/450, rotated: true}
-    - {name: crawler, index: 8, position: {x: 290, y: -115}, exp: 194/450, rotated: true}
-    - {name: phantom_ray, index: 9, position: {x: 145, y: -190}, level: 2, exp: 1906/2479}
-    - {name: phantom_ray, index: 10, position: {x: 350, y: 35}, exp: 753/1100}
-    - {name: fire_badger, index: 12, position: {x: 275, y: -80}, exp: 868/1400}
-    - {name: rhino, index: 13, position: {x: -315, y: 245}, level: 2, exp: 618/2591, travelling: true}
-    - {name: void_eye, index: 14, position: {x: 310, y: 30}, level: 2, travelling: true, source: joined}
-    - {name: phantom_ray, index: 15, position: {x: 145, y: -60}, level: 2, source: joined}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: -318, y: 243}, {x: -140, y: 174}, {x: -127, y: 166}]}
-structure_levels: {south_energy: 2}
+blue:
+  perks:
+    energy_tower: [fortification_ii]
+    fire_badger: [scorching_charge]
+    global: [defense_enhancement]
+    phantom_ray: [armor_enhancement]
+  units:
+  - {name: void_eye, index: 0, position: {x: 30, y: -100}, level: 2, exp: 978/1465}
+  - {name: void_eye, index: 1, position: {x: 250, y: -100}, level: 2, exp: 462/1465}
+  - {name: void_eye, index: 2, position: {x: 140, y: -100}, level: 2, exp: 101/1465}
+  - {name: fire_badger, index: 3, position: {x: 195, y: -100}, exp: 544/1400}
+  - {name: fire_badger, index: 4, position: {x: 85, y: -100}, exp: 1089/1400}
+  - {name: crawler, index: 5, position: {x: 140, y: -135}, exp: 423/450, rotated: true}
+  - {name: crawler, index: 6, position: {x: 140, y: -225}, exp: 450/450, rotated: true}
+  - {name: crawler, index: 8, position: {x: 290, y: -115}, exp: 194/450, rotated: true}
+  - {name: phantom_ray, index: 9, position: {x: 145, y: -190}, level: 2, exp: 1906/2479}
+  - {name: phantom_ray, index: 10, position: {x: 350, y: 35}, exp: 753/1100}
+  - {name: fire_badger, index: 12, position: {x: 275, y: -80}, exp: 868/1400}
+  - {name: rhino, index: 13, position: {x: -315, y: 245}, level: 2, exp: 618/2591, travelling: true}
+  - {name: void_eye, index: 14, position: {x: 310, y: 30}, level: 2, travelling: true, source: joined}
+  - {name: phantom_ray, index: 15, position: {x: 145, y: -60}, level: 2, source: joined}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: -318, y: 243}, {x: -140, y: 174}, {x: -127, y: 166}]}
+red:
+  perks:
+    global: [advanced_power_system, high_mobility, speed_specialist]
+    sabertooth: [secondary_armament]
+    typhoon: [field_entrenchment]
+  units:
+  - {name: crawler, index: 0, position: {x: -70, y: -85}, exp: 374/450, rotated: true}
+  - {name: crawler, index: 1, position: {x: -150, y: -35}, exp: 354/450, rotated: true}
+  - {name: crawler, index: 2, position: {x: -230, y: -85}, exp: 298/450, rotated: true}
+  - {name: sabertooth, index: 3, position: {x: -185, y: -45}, exp: 921/1300}
+  - {name: sabertooth, index: 4, position: {x: -125, y: -45}, exp: 1285/1300}
+  - {name: hound, index: 5, position: {x: -220, y: -50}, exp: 438/750}
+  - {name: hound, index: 6, position: {x: -80, y: -50}, exp: 458/750}
+  - {name: crawler, index: 7, position: {x: 325, y: 300}, exp: 450/450, rotated: true}
+  - {name: hound, index: 8, position: {x: 200, y: -40}, exp: 491/750}
+  - {name: hound, index: 9, position: {x: 280, y: -40}, exp: 412/750}
+  - {name: typhoon, index: 10, position: {x: -100, y: -80}, exp: 354/1950, rotated: true}
+  - {name: typhoon, index: 11, position: {x: -190, y: -80}, exp: 932/1950, rotated: true}
+  - {name: sabertooth, index: 12, position: {x: -45, y: -45}, exp: 307/1300}
+  - {name: typhoon, index: 13, position: {x: -150, y: -80}, exp: 102/1950, rotated: true}
+  - {name: crawler, index: 14, position: {x: 240, y: -35}, exp: 44/450, rotated: true}
+  - {name: steel_ball, index: 15, position: {x: 240, y: -85}, rotated: true, source: joined}
+  - {name: fang, index: 16, position: {x: 160, y: -205}, rotated: true, source: joined}
+  - {name: fang, index: 17, position: {x: -150, y: -255}, rotated: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: 230, y: -54}, {x: 154, y: 131}, {x: -41, y: 171}]}
 outcome:
   blue:
     core_damage: 0

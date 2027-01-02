@@ -6,32 +6,30 @@ source: game
 map: training_base
 seed: 516022943
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, advanced_power_system, attack_enhancement, fortified_specialist, high_mobility]
-    techs:
-      phantom_ray: [stealth_cloak]
-    units:
-    - {name: phantom_ray, index: 0, position: {x: 210, y: -45}, level: 7, exp: 6926/6926, rotated: true, equipments: [haste_module]}
-    - {name: war_factory, index: 1, position: {x: -215, y: -135}, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -275, y: -245}}
-    tactics:
-    - {name: vulcans_descent, positions: [{x: -230, y: -235}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, cost_control_specialist, enhanced_range, high_mobility, quick_teleport]
-    variants:
-      steel_ball: [improved]
-    techs:
-      steel_ball: [energy_absorption, damage_sharing, mechanical_division, fortified_target_lock, armor_enhancement, range_enhancement, kinetic_charge]
-    units:
-    - {name: steel_ball, index: 0, position: {x: 335, y: 160}, level: 6, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
-    - {name: melting_point, index: 1, position: {x: 270, y: -170}, level: 2, source: joined}
-    tactics:
-    - {name: shield_airdrop, positions: [{x: 285, y: -25}]}
-structure_levels: {north_energy: 3, north_research: 3, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_defensive_tactics, cost_control_specialist, enhanced_range, high_mobility, quick_teleport]
+    research_center: [fortification_iv]
+    steel_ball: [armor_enhancement, damage_sharing, energy_absorption, fortified_target_lock, improved, kinetic_charge, mechanical_division, range_enhancement]
+  units:
+  - {name: steel_ball, index: 0, position: {x: 335, y: 160}, level: 6, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
+  - {name: melting_point, index: 1, position: {x: 270, y: -170}, level: 2, source: joined}
+  tactics:
+  - {name: shield_airdrop, positions: [{x: 285, y: -25}]}
+red:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_missile_device, advanced_power_system, attack_enhancement, fortified_specialist, high_mobility]
+    phantom_ray: [stealth_cloak]
+    research_center: [fortification_iii]
+  units:
+  - {name: phantom_ray, index: 0, position: {x: 210, y: -45}, level: 7, exp: 6926/6926, rotated: true, equipments: [haste_module]}
+  - {name: war_factory, index: 1, position: {x: -215, y: -135}, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -275, y: -245}}
+  tactics:
+  - {name: vulcans_descent, positions: [{x: -230, y: -235}]}
 outcome:
   blue:
     core_damage: 134

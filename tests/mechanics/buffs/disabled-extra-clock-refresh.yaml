@@ -8,34 +8,30 @@ source: game
 map: training_base
 seed: 577286730
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, cost_control_specialist, defense_enhancement_ii, enhanced_range, quick_teleport]
-    variants:
-      rhino: [mass_produced]
-    techs:
-      rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
-    units:
-    - {name: rhino, index: 0, position: {x: 325, y: 275}, level: 5, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
-    - {name: tarantula, index: 1, position: {x: 65, y: -205}, source: joined}
-    tactics:
-    - {name: sticky_oil_bomb, positions: [{x: 215, y: 225}, {x: 172, y: 129}]}
-  south:
-    team: blue
-    modifiers: [advanced_targeting_system, advanced_targeting_system, cost_control_specialist, defense_enhancement, enhanced_range]
-    variants:
-      raiden: [assault]
-    units:
-    - {name: raiden, index: 0, position: {x: 120, y: -50}, exp: 1200/2400, rotated: true, equipments: [enhancement_module]}
-    - {name: scorpion, index: 1, position: {x: 25, y: -55}, level: 8, source: joined}
-    constructions:
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -165, y: -225}}
-    tactics:
-    - {name: electromagnetic_blast, positions: [{x: -220, y: -225}]}
-structure_levels: {south_energy: 4, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_targeting_system, advanced_targeting_system, cost_control_specialist, defense_enhancement, enhanced_range]
+    raiden: [assault]
+    research_center: [fortification]
+  units:
+  - {name: raiden, index: 0, position: {x: 120, y: -50}, exp: 1200/2400, rotated: true, equipments: [enhancement_module]}
+  - {name: scorpion, index: 1, position: {x: 25, y: -55}, level: 8, source: joined}
+  constructions:
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -165, y: -225}}
+  tactics:
+  - {name: electromagnetic_blast, positions: [{x: -220, y: -225}]}
+red:
+  perks:
+    global: [advanced_defensive_tactics, cost_control_specialist, defense_enhancement_ii, enhanced_range, quick_teleport]
+    rhino: [armor_enhancement, combat_evolvement, field_maintenance, final_blitz, mass_produced, mechanical_rage, photon_coating, power_armor, whirlwind, wreckage_recycling]
+  units:
+  - {name: rhino, index: 0, position: {x: 325, y: 275}, level: 5, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
+  - {name: tarantula, index: 1, position: {x: 65, y: -205}, source: joined}
+  tactics:
+  - {name: sticky_oil_bomb, positions: [{x: 215, y: 225}, {x: 172, y: 129}]}
 outcome:
   blue:
     core_damage: 200

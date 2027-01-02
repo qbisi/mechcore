@@ -9,36 +9,35 @@ source: game
 map: training_base
 seed: 1580825055
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement, enhanced_range, high_mobility]
-    variants:
-      stormcaller: [extended_range]
-    units:
-    - {name: typhoon, index: 0, position: {x: -280, y: -130}, source: delivered}
-    - {name: stormcaller, index: 1, position: {x: -335, y: 240}, level: 4, rotated: true, equipments: [photon_coating], travelling: true, source: joined}
-    - {name: phantom_ray, index: 2, position: {x: 205, y: -60}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 145, y: -115}}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, defense_enhancement_ii, high_mobility, quick_teleport]
-    units:
-    - {name: typhoon, index: 0, position: {x: -270, y: -40}, source: delivered}
-    - {name: sabertooth, index: 1, position: {x: 315, y: 65}, level: 9, equipments: [basic_laser_sight], travelling: true, source: joined}
-    - {name: steel_ball, index: 2, position: {x: 275, y: -20}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 155, y: -195}}
-    tactics:
-    - {name: orbital_bombardment, positions: [{x: 195, y: -290}]}
-structure_levels: {north_energy: 1, north_research: 2}
+blue:
+  perks:
+    global: [advanced_power_system, defense_enhancement_ii, high_mobility, quick_teleport]
+  units:
+  - {name: typhoon, index: 0, position: {x: -270, y: -40}, source: delivered}
+  - {name: sabertooth, index: 1, position: {x: 315, y: 65}, level: 9, equipments: [basic_laser_sight], travelling: true, source: joined}
+  - {name: steel_ball, index: 2, position: {x: 275, y: -20}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 155, y: -195}}
+  tactics:
+  - {name: orbital_bombardment, positions: [{x: 195, y: -290}]}
+red:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement, enhanced_range, high_mobility]
+    research_center: [fortification_ii]
+    stormcaller: [extended_range]
+  units:
+  - {name: typhoon, index: 0, position: {x: -280, y: -130}, source: delivered}
+  - {name: stormcaller, index: 1, position: {x: -335, y: 240}, level: 4, rotated: true, equipments: [photon_coating], travelling: true, source: joined}
+  - {name: phantom_ray, index: 2, position: {x: 205, y: -60}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 145, y: -115}}
 outcome:
   blue:
     core_damage: 351

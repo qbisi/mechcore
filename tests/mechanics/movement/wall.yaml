@@ -12,19 +12,16 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: arclight, index: 0, position: {x: 280, y: -300}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  south:
-    team: blue
-    techs:
-      sabertooth: [field_entrenchment]
-    units:
-    - {name: sabertooth, index: 0, position: {x: 135, y: -25}, source: joined}
+blue:
+  perks:
+    sabertooth: [field_entrenchment]
+  units:
+  - {name: sabertooth, index: 0, position: {x: 135, y: -25}, source: joined}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: 280, y: -300}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
 outcome:
   blue:
     core_damage: 0

@@ -7,41 +7,37 @@ source: game
 map: training_base
 seed: 1578154819
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, advanced_power_system, attack_enhancement_ii, enhanced_range]
-    variants:
-      stormcaller: [extended_range]
-    techs:
-      stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
-    units:
-    - {name: typhoon, index: 0, position: {x: -50, y: -110}, source: delivered}
-    - {name: stormcaller, index: 1, position: {x: 245, y: -210}, level: 3, equipments: [portable_shield], source: joined}
-    - {name: wraith, index: 2, position: {x: 245, y: -185}, level: 4, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 285, y: -155}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: -15, y: 5}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, attack_enhancement_ii, enhanced_range, quick_teleport]
-    variants:
-      fortress: [extended_range]
-    techs:
-      fortress: [barrier]
-    units:
-    - {name: typhoon, index: 0, position: {x: -40, y: -70}, source: delivered}
-    - {name: fortress, index: 1, position: {x: -340, y: 270}, rotated: true, equipments: [barrier], travelling: true, source: joined}
-    - {name: tarantula, index: 2, position: {x: 25, y: -135}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 135, y: -215}}
-    tactics:
-    - {name: orbital_bombardment, positions: [{x: -180, y: 5}]}
-structure_levels: {north_energy: 2, north_research: 4, south_energy: 1, south_research: 3}
+blue:
+  perks:
+    energy_tower: [fortification]
+    fortress: [barrier, extended_range]
+    global: [advanced_defensive_tactics, attack_enhancement_ii, enhanced_range, quick_teleport]
+    research_center: [fortification_iii]
+  units:
+  - {name: typhoon, index: 0, position: {x: -40, y: -70}, source: delivered}
+  - {name: fortress, index: 1, position: {x: -340, y: 270}, rotated: true, equipments: [barrier], travelling: true, source: joined}
+  - {name: tarantula, index: 2, position: {x: 25, y: -135}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 135, y: -215}}
+  tactics:
+  - {name: orbital_bombardment, positions: [{x: -180, y: 5}]}
+red:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_offensive_tactics, advanced_power_system, attack_enhancement_ii, enhanced_range]
+    research_center: [fortification_iv]
+    stormcaller: [electromagnetic_explosion, extended_range, heavy_missile, high_explosive_ammo, incendiary_bomb, launcher_overload, range_enhancement]
+  units:
+  - {name: typhoon, index: 0, position: {x: -50, y: -110}, source: delivered}
+  - {name: stormcaller, index: 1, position: {x: 245, y: -210}, level: 3, equipments: [portable_shield], source: joined}
+  - {name: wraith, index: 2, position: {x: 245, y: -185}, level: 4, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 285, y: -155}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: -15, y: 5}]}
 outcome:
   blue:
     core_damage: 500

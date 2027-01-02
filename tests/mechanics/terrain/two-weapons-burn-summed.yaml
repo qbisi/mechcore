@@ -11,17 +11,14 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    techs:
-      vulcan: [incendiary_bomb, sticky_oil_bomb]
-    units:
-    - {name: vulcan, index: 0, position: {x: 170, y: -60}, source: joined}
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: -250, y: -280}, source: joined}
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: -250, y: -280}, source: joined}
+red:
+  perks:
+    vulcan: [incendiary_bomb, sticky_oil_bomb]
+  units:
+  - {name: vulcan, index: 0, position: {x: 170, y: -60}, source: joined}
 outcome:
   blue: {core_damage: 350}
   red:

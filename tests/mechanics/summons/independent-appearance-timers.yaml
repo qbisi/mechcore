@@ -7,35 +7,31 @@ source: game
 map: training_base
 seed: 1063822626
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement, enhanced_range]
-    variants:
-      fortress: [extended_range]
-    units:
-    - {name: fortress, index: 0, position: {x: -90, y: -150}, level: 5, exp: 4168/8337, equipments: [mustang_production_line]}
-    - {name: rhino, index: 1, position: {x: -5, y: -255}, level: 2, source: delivered}
-    - {name: typhoon, index: 2, position: {x: -270, y: -110}, level: 7, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 270, y: -255}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: 55, y: -305}, {x: 42, y: -165}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, advanced_targeting_system, attack_enhancement, high_mobility, speed_specialist]
-    variants:
-      tarantula: [improved]
-    techs:
-      tarantula: [high_explosive_ammo, field_maintenance, armor_enhancement, anti_aircraft_ammunition, range_enhancement, mechanical_rage, armor_piercing_bullets, spider_mine]
-    units:
-    - {name: tarantula, index: 0, position: {x: -335, y: 105}, level: 3, exp: 2671/5343, rotated: true, equipments: [photon_coating]}
-    - {name: hound, index: 1, position: {x: -270, y: -180}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    tactics:
-    - {name: nuke, positions: [{x: -230, y: -280}]}
-structure_levels: {north_energy: 1, north_research: 3}
+blue:
+  perks:
+    global: [advanced_power_system, advanced_targeting_system, attack_enhancement, high_mobility, speed_specialist]
+    tarantula: [anti_aircraft_ammunition, armor_enhancement, armor_piercing_bullets, field_maintenance, high_explosive_ammo, improved, mechanical_rage, range_enhancement, spider_mine]
+  units:
+  - {name: tarantula, index: 0, position: {x: -335, y: 105}, level: 3, exp: 2671/5343, rotated: true, equipments: [photon_coating]}
+  - {name: hound, index: 1, position: {x: -270, y: -180}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  tactics:
+  - {name: nuke, positions: [{x: -230, y: -280}]}
+red:
+  perks:
+    energy_tower: [fortification]
+    fortress: [extended_range]
+    global: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement, enhanced_range]
+    research_center: [fortification_iii]
+  units:
+  - {name: fortress, index: 0, position: {x: -90, y: -150}, level: 5, exp: 4168/8337, equipments: [mustang_production_line]}
+  - {name: rhino, index: 1, position: {x: -5, y: -255}, level: 2, source: delivered}
+  - {name: typhoon, index: 2, position: {x: -270, y: -110}, level: 7, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 270, y: -255}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: 55, y: -305}, {x: 42, y: -165}]}
 outcome:
   blue:
     core_damage: 868

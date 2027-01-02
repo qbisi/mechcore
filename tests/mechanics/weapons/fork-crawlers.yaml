@@ -12,19 +12,16 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
-  south:
-    team: blue
-    techs:
-      raiden: [fork]
-    units:
-    - {name: raiden, index: 0, position: {x: 0, y: -200}, source: joined}
-    - {name: raiden, index: 1, position: {x: 0, y: -150}, source: joined}
-    - {name: raiden, index: 2, position: {x: 0, y: -100}, source: joined}
+blue:
+  perks:
+    raiden: [fork]
+  units:
+  - {name: raiden, index: 0, position: {x: 0, y: -200}, source: joined}
+  - {name: raiden, index: 1, position: {x: 0, y: -150}, source: joined}
+  - {name: raiden, index: 2, position: {x: 0, y: -100}, source: joined}
+red:
+  units:
+  - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
 outcome:
   blue:
     core_damage: 0

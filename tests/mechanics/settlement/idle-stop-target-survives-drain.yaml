@@ -11,34 +11,33 @@ source: game
 map: training_base
 seed: 2053192937
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, attack_enhancement, cost_control_specialist, enhanced_range]
-    units:
-    - {name: vortex, index: 0, position: {x: -30, y: -20}, level: 6, exp: 2174/4349, equipments: [absorption_module]}
-    - {name: fire_badger, index: 1, position: {x: -85, y: -180}, level: 7, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    tactics:
-    - {name: lightning_storm, positions: [{x: -215, y: 0}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_power_system, defense_enhancement, enhanced_range]
-    variants:
-      wasp: [improved]
-    techs:
-      wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
-    units:
-    - {name: wasp, index: 0, position: {x: 275, y: -200}, level: 5, exp: 2344/4689, equipments: [basic_laser_sight]}
-    - {name: sabertooth, index: 1, position: {x: 165, y: -65}, source: delivered}
-    - {name: wasp, index: 2, position: {x: 5, y: -180}, level: 8, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 5, y: -235}}
-    tactics:
-    - {name: photon_emission, positions: [{x: 25, y: -305}]}
-structure_levels: {north_energy: 3, north_research: 1, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_defensive_tactics, advanced_power_system, defense_enhancement, enhanced_range]
+    research_center: [fortification_iv]
+    wasp: [aerial_specialization, armor_piercing_bullets, electromagnetic_shot, elite_marksman, energy_shield, ground_specialization, high_explosive_ammo, ignite, improved, jump_drive, range_enhancement]
+  units:
+  - {name: wasp, index: 0, position: {x: 275, y: -200}, level: 5, exp: 2344/4689, equipments: [basic_laser_sight]}
+  - {name: sabertooth, index: 1, position: {x: 165, y: -65}, source: delivered}
+  - {name: wasp, index: 2, position: {x: 5, y: -180}, level: 8, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 5, y: -235}}
+  tactics:
+  - {name: photon_emission, positions: [{x: 25, y: -305}]}
+red:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_offensive_tactics, attack_enhancement, cost_control_specialist, enhanced_range]
+    research_center: [fortification]
+  units:
+  - {name: vortex, index: 0, position: {x: -30, y: -20}, level: 6, exp: 2174/4349, equipments: [absorption_module]}
+  - {name: fire_badger, index: 1, position: {x: -85, y: -180}, level: 7, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  tactics:
+  - {name: lightning_storm, positions: [{x: -215, y: 0}]}
 outcome:
   blue:
     core_damage: 0

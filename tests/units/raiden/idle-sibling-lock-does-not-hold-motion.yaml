@@ -10,37 +10,33 @@ source: game
 map: training_base
 seed: 944981210
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, defense_enhancement_ii, high_mobility, quick_teleport]
-    variants:
-      rhino: [berserk]
-    techs:
-      rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
-    units:
-    - {name: rhino, index: 0, position: {x: -205, y: -265}, level: 2, source: delivered}
-    - {name: rhino, index: 1, position: {x: -315, y: 145}, rotated: true, equipments: [absorption_module], travelling: true, source: joined}
-    - {name: sabertooth, index: 2, position: {x: 105, y: -165}, level: 7, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 65, y: -175}}
-    tactics:
-    - {name: rhino_assault, positions: [{x: -235, y: -260}]}
-  south:
-    team: blue
-    modifiers: [advanced_shield_device, defense_enhancement, enhanced_range, fortified_specialist, quick_teleport]
-    techs:
-      phantom_ray: [energy_shield, high_explosive_ammo, burst_mode, armor_enhancement, ground_targeting, stealth_cloak, range_enhancement, sticky_oil_bomb]
-    units:
-    - {name: phantom_ray, index: 0, position: {x: -320, y: 55}, level: 7, equipments: [basic_laser_sight], travelling: true, source: joined}
-    - {name: raiden, index: 1, position: {x: -100, y: -70}, level: 9, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 5, y: -100}}
-    tactics:
-    - {name: heavy_missile_strike, positions: [{x: 110, y: 60}]}
-structure_levels: {north_energy: 3, north_research: 3}
+blue:
+  perks:
+    global: [advanced_shield_device, defense_enhancement, enhanced_range, fortified_specialist, quick_teleport]
+    phantom_ray: [armor_enhancement, burst_mode, energy_shield, ground_targeting, high_explosive_ammo, range_enhancement, stealth_cloak, sticky_oil_bomb]
+  units:
+  - {name: phantom_ray, index: 0, position: {x: -320, y: 55}, level: 7, equipments: [basic_laser_sight], travelling: true, source: joined}
+  - {name: raiden, index: 1, position: {x: -100, y: -70}, level: 9, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 5, y: -100}}
+  tactics:
+  - {name: heavy_missile_strike, positions: [{x: 110, y: 60}]}
+red:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_offensive_tactics, defense_enhancement_ii, high_mobility, quick_teleport]
+    research_center: [fortification_iii]
+    rhino: [armor_enhancement, berserk, combat_evolvement, field_maintenance, final_blitz, mechanical_rage, photon_coating, power_armor, whirlwind, wreckage_recycling]
+  units:
+  - {name: rhino, index: 0, position: {x: -205, y: -265}, level: 2, source: delivered}
+  - {name: rhino, index: 1, position: {x: -315, y: 145}, rotated: true, equipments: [absorption_module], travelling: true, source: joined}
+  - {name: sabertooth, index: 2, position: {x: 105, y: -165}, level: 7, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 65, y: -175}}
+  tactics:
+  - {name: rhino_assault, positions: [{x: -235, y: -260}]}
 outcome:
   blue:
     core_damage: 0

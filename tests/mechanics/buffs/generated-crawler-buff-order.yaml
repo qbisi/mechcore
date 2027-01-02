@@ -6,29 +6,28 @@ source: game
 map: training_base
 seed: 274363576
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, cost_control_specialist, defense_enhancement_ii, high_mobility]
-    units:
-    - {name: void_eye, index: 0, position: {x: 210, y: -280}, level: 3, exp: 2315/2315, rotated: true, equipments: [anti_interference_module]}
-    - {name: mustang, index: 1, position: {x: -45, y: -30}, level: 4, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -5, y: -90}}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_power_system, attack_enhancement, high_mobility]
-    techs:
-      crawler: [subterranean_blitz, acidic_explosion, loose_formation, mechanical_rage, impact_drill, replicate]
-    units:
-    - {name: fire_badger, index: 0, position: {x: -105, y: -240}, source: delivered}
-    - {name: crawler, index: 1, position: {x: -280, y: -185}, level: 6, rotated: true, equipments: [absorption_module], source: joined}
-    - {name: wasp, index: 2, position: {x: -25, y: -300}, level: 8, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -290, y: -295}}
-    tactics:
-    - {name: vulcans_descent, positions: [{x: 150, y: -135}]}
-structure_levels: {north_energy: 3, north_research: 2}
+blue:
+  perks:
+    crawler: [acidic_explosion, impact_drill, loose_formation, mechanical_rage, replicate, subterranean_blitz]
+    global: [advanced_missile_device, advanced_power_system, attack_enhancement, high_mobility]
+  units:
+  - {name: fire_badger, index: 0, position: {x: -105, y: -240}, source: delivered}
+  - {name: crawler, index: 1, position: {x: -280, y: -185}, level: 6, rotated: true, equipments: [absorption_module], source: joined}
+  - {name: wasp, index: 2, position: {x: -25, y: -300}, level: 8, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -290, y: -295}}
+  tactics:
+  - {name: vulcans_descent, positions: [{x: 150, y: -135}]}
+red:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_missile_device, advanced_offensive_tactics, cost_control_specialist, defense_enhancement_ii, high_mobility]
+    research_center: [fortification_ii]
+  units:
+  - {name: void_eye, index: 0, position: {x: 210, y: -280}, level: 3, exp: 2315/2315, rotated: true, equipments: [anti_interference_module]}
+  - {name: mustang, index: 1, position: {x: -45, y: -30}, level: 4, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -5, y: -90}}
 outcome:
   blue:
     core_damage: 0

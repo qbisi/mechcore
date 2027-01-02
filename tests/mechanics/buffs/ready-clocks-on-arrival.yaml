@@ -9,36 +9,34 @@ source: game
 map: training_base
 seed: 825431923
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, enhanced_range]
-    variants:
-      arclight: [fortified]
-    techs:
-      arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
-    units:
-    - {name: marksman, index: 0, position: {x: -20, y: -200}, level: 3, source: delivered}
-    - {name: arclight, index: 1, position: {x: 270, y: -70}, level: 2, equipments: [amplifying_core], source: joined}
-    - {name: hacker, index: 2, position: {x: 125, y: -255}, level: 4, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 125, y: -275}}
-    tactics:
-    - {name: vulcans_descent, positions: [{x: -85, y: -10}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, defense_enhancement_ii, enhanced_range, high_mobility, quick_teleport]
-    techs:
-      wraith: [high_explosive_ammo, field_maintenance, armor_enhancement, land_cruiser, range_enhancement, floating_artillery_array, degeneration_beam]
-    units:
-    - {name: marksman, index: 0, position: {x: -100, y: -270}, level: 3, source: delivered}
-    - {name: wraith, index: 1, position: {x: -345, y: 25}, level: 2, travelling: true, source: joined}
-    - {name: marksman, index: 2, position: {x: -80, y: -300}, level: 3, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -15, y: -180}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: 255, y: -50}]}
-structure_levels: {north_energy: 3, north_research: 3, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_offensive_tactics, defense_enhancement_ii, enhanced_range, high_mobility, quick_teleport]
+    research_center: [fortification_iv]
+    wraith: [armor_enhancement, degeneration_beam, field_maintenance, floating_artillery_array, high_explosive_ammo, land_cruiser, range_enhancement]
+  units:
+  - {name: marksman, index: 0, position: {x: -100, y: -270}, level: 3, source: delivered}
+  - {name: wraith, index: 1, position: {x: -345, y: 25}, level: 2, travelling: true, source: joined}
+  - {name: marksman, index: 2, position: {x: -80, y: -300}, level: 3, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -15, y: -180}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: 255, y: -50}]}
+red:
+  perks:
+    arclight: [anti_aircraft_ammunition, armor_enhancement, charged_shot, electromagnetic_shot, elite_marksman, fortified, range_enhancement, shockwave]
+    energy_tower: [fortification_iii]
+    global: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, enhanced_range]
+    research_center: [fortification_iii]
+  units:
+  - {name: marksman, index: 0, position: {x: -20, y: -200}, level: 3, source: delivered}
+  - {name: arclight, index: 1, position: {x: 270, y: -70}, level: 2, equipments: [amplifying_core], source: joined}
+  - {name: hacker, index: 2, position: {x: 125, y: -255}, level: 4, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 125, y: -275}}
+  tactics:
+  - {name: vulcans_descent, positions: [{x: -85, y: -10}]}
 outcome:
   blue:
     core_damage: 0

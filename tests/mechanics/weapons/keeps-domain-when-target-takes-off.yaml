@@ -8,41 +8,35 @@ source: game
 map: training_base
 seed: 1705539865
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, advanced_targeting_system]
-    variants:
-      stormcaller: [extended_range]
-    techs:
-      stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
-    units:
-    - {name: stormcaller, index: 0, position: {x: 135, y: -230}, level: 6, exp: 3189/6379, equipments: [basic_heavy_armor]}
-    - {name: sabertooth, index: 1, position: {x: 5, y: -175}, source: delivered}
-    - {name: hacker, index: 2, position: {x: 85, y: -215}, level: 3, source: joined}
-    constructions:
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    tactics:
-    - {name: photon_emission, positions: [{x: -210, y: -295}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, attack_enhancement, high_mobility, quick_teleport]
-    variants:
-      void_eye: [improved]
-    techs:
-      void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
-    units:
-    - {name: fire_badger, index: 0, position: {x: 275, y: -150}, source: delivered}
-    - {name: void_eye, index: 1, position: {x: -320, y: 260}, level: 3, equipments: [anti_interference_module], travelling: true, source: joined}
-    - {name: fire_badger, index: 2, position: {x: 225, y: -40}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 205, y: -10}}
-    tactics:
-    - {name: orbital_bombardment, positions: [{x: 20, y: -230}]}
-structure_levels: {north_energy: 2, north_research: 1}
+blue:
+  perks:
+    global: [advanced_defensive_tactics, attack_enhancement, high_mobility, quick_teleport]
+    void_eye: [aerial_mode, charged_shot, electromagnetic_armor, energy_absorption, energy_shield, improved, range_enhancement, suppression_shots]
+  units:
+  - {name: fire_badger, index: 0, position: {x: 275, y: -150}, source: delivered}
+  - {name: void_eye, index: 1, position: {x: -320, y: 260}, level: 3, equipments: [anti_interference_module], travelling: true, source: joined}
+  - {name: fire_badger, index: 2, position: {x: 225, y: -40}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 205, y: -10}}
+  tactics:
+  - {name: orbital_bombardment, positions: [{x: 20, y: -230}]}
+red:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_power_system, advanced_targeting_system]
+    research_center: [fortification]
+    stormcaller: [electromagnetic_explosion, extended_range, heavy_missile, high_explosive_ammo, incendiary_bomb, launcher_overload, range_enhancement]
+  units:
+  - {name: stormcaller, index: 0, position: {x: 135, y: -230}, level: 6, exp: 3189/6379, equipments: [basic_heavy_armor]}
+  - {name: sabertooth, index: 1, position: {x: 5, y: -175}, source: delivered}
+  - {name: hacker, index: 2, position: {x: 85, y: -215}, level: 3, source: joined}
+  constructions:
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  tactics:
+  - {name: photon_emission, positions: [{x: -210, y: -295}]}
 outcome:
   blue:
     core_damage: 0

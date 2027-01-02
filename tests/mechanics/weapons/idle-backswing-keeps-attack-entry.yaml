@@ -6,40 +6,36 @@ source: game
 map: training_base
 seed: 2025585308
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, enhanced_range, high_mobility]
-    variants:
-      fortress: [extended_range]
-    units:
-    - {name: fortress, index: 0, position: {x: 330, y: 40}, level: 6, exp: 4639/9278, rotated: true, equipments: [mustang_production_line]}
-    - {name: crawler, index: 1, position: {x: 55, y: -160}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -185, y: -105}}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: 185, y: -140}, {x: 221, y: 56}, {x: 115, y: -10}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, attack_enhancement, high_mobility]
-    variants:
-      wraith: [mass_produced]
-    techs:
-      wraith: [degeneration_beam]
-    units:
-    - {name: wraith, index: 0, position: {x: -185, y: -275}, level: 3, exp: 4007/8014, rotated: true, equipments: [enhancement_module]}
-    - {name: sabertooth, index: 1, position: {x: -185, y: -185}, source: delivered}
-    - {name: crawler, index: 2, position: {x: 5, y: -40}, level: 9, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -205, y: -90}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: -300, y: 95}]}
-structure_levels: {north_energy: 1, north_research: 3}
+blue:
+  perks:
+    global: [advanced_missile_device, advanced_offensive_tactics, attack_enhancement, high_mobility]
+    wraith: [degeneration_beam, mass_produced]
+  units:
+  - {name: wraith, index: 0, position: {x: -185, y: -275}, level: 3, exp: 4007/8014, rotated: true, equipments: [enhancement_module]}
+  - {name: sabertooth, index: 1, position: {x: -185, y: -185}, source: delivered}
+  - {name: crawler, index: 2, position: {x: 5, y: -40}, level: 9, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -205, y: -90}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: -300, y: 95}]}
+red:
+  perks:
+    energy_tower: [fortification]
+    fortress: [extended_range]
+    global: [advanced_power_system, enhanced_range, high_mobility]
+    research_center: [fortification_iii]
+  units:
+  - {name: fortress, index: 0, position: {x: 330, y: 40}, level: 6, exp: 4639/9278, rotated: true, equipments: [mustang_production_line]}
+  - {name: crawler, index: 1, position: {x: 55, y: -160}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -185, y: -105}}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: 185, y: -140}, {x: 221, y: 56}, {x: 115, y: -10}]}
 outcome:
   blue:
     core_damage: 0

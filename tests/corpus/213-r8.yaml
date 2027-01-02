@@ -7,102 +7,101 @@ source: game
 map: forest_eye
 seed: 338217654
 round: 8
-sides:
-  north:
-    team: red
-    modifiers: [attack_enhancement, defense_enhancement, enhanced_range, fortified_specialist, high_mobility]
-    techs:
-      mustang: [range_enhancement]
-      fire_badger: [range_enhancement, scorching_fire]
-      tarantula: [spider_mine]
-      void_eye: [range_enhancement, suppression_shots]
-    units:
-    - {name: void_eye, index: 0, position: {x: 30, y: -100}, level: 2}
-    - {name: void_eye, index: 1, position: {x: 140, y: -100}, level: 4}
-    - {name: void_eye, index: 2, position: {x: 250, y: -100}, level: 2, exp: 752/1465}
-    - {name: fire_badger, index: 3, position: {x: 85, y: -90}, level: 3}
-    - {name: fire_badger, index: 4, position: {x: 195, y: -90}, level: 2, exp: 1992/3154}
-    - {name: crawler, index: 5, position: {x: 140, y: -135}, exp: 450/450, rotated: true}
-    - {name: crawler, index: 6, position: {x: 30, y: -165}, exp: 450/450, rotated: true}
-    - {name: fang, index: 7, position: {x: 230, y: -225}, exp: 396/600, rotated: true}
-    - {name: fang, index: 8, position: {x: -170, y: -175}, exp: 600/600, rotated: true}
-    - {name: phoenix, index: 9, position: {x: 160, y: -130}, level: 3, exp: 2627/4630, rotated: true, equipments: [laser_sights]}
-    - {name: crawler, index: 10, position: {x: -325, y: 130}, exp: 22/450, rotated: true}
-    - {name: crawler, index: 11, position: {x: 90, y: -35}, exp: 172/450, rotated: true}
-    - {name: fire_badger, index: 12, position: {x: -105, y: -170}, level: 2, exp: 475/3154}
-    - {name: crawler, index: 13, position: {x: -120, y: -205}, exp: 279/450, rotated: true}
-    - {name: crawler, index: 14, position: {x: 220, y: -35}, exp: 129/450, rotated: true}
-    - {name: fire_badger, index: 15, position: {x: -15, y: -100}, level: 2}
-    - {name: crawler, index: 16, position: {x: -40, y: -65}, exp: 34/450, rotated: true}
-    - {name: rhino, index: 17, position: {x: 275, y: -295}, exp: 338/1150}
-    - {name: rhino, index: 18, position: {x: -275, y: -295}, exp: 717/1150}
-    - {name: crawler, index: 19, position: {x: 290, y: -255}, exp: 350/450, rotated: true}
-    - {name: phoenix, index: 20, position: {x: 200, y: -290}, level: 2, exp: 1087/2929, rotated: true}
-    - {name: mustang, index: 21, position: {x: 125, y: -190}, level: 2}
-    - {name: crawler, index: 22, position: {x: 325, y: 150}, exp: 36/450, rotated: true}
-    - {name: crawler, index: 23, position: {x: -5, y: -300}, exp: 20/450}
-    - {name: fire_badger, index: 24, position: {x: -225, y: -220}, level: 2}
-    - {name: crawler, index: 25, position: {x: -290, y: -255}, exp: 104/450, rotated: true}
-    - {name: void_eye, index: 26, position: {x: -200, y: -190}, exp: 316/650}
-    - {name: mustang, index: 27, position: {x: -125, y: -240}, level: 2}
-    - {name: tarantula, index: 28, position: {x: 285, y: -35}, source: joined}
-    - {name: tarantula, index: 29, position: {x: -115, y: -145}, source: joined}
-    - {name: tarantula, index: 30, position: {x: -235, y: -195}, source: joined}
-    - {name: crawler, index: 31, position: {x: -290, y: -125}, rotated: true, source: joined}
-    - {name: crawler, index: 32, position: {x: -5, y: -230}, source: joined}
-    - {name: void_eye, index: 33, position: {x: -80, y: -140}, source: joined}
-    contraptions:
-    - {name: missile, index: 3, position: {x: -109, y: -23}}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: 311, y: 130}, {x: 313, y: 259}, {x: 113, y: 255}]}
-  south:
-    team: blue
-    modifiers: [attack_enhancement_ii, defense_enhancement, enhanced_range, high_mobility]
-    techs:
-      overlord: [overlord_artillery]
-      arclight: [range_enhancement, charged_shot]
-      farseer: [scanning_radar]
-    units:
-    - {name: arclight, index: 0, position: {x: 10, y: -70}, level: 3, exp: 153/2671}
-    - {name: arclight, index: 1, position: {x: 150, y: -70}, level: 4}
-    - {name: arclight, index: 2, position: {x: 240, y: -70}, level: 3}
-    - {name: crawler, index: 5, position: {x: -145, y: -190}, exp: 301/450}
-    - {name: crawler, index: 6, position: {x: 145, y: -190}, exp: 450/450}
-    - {name: crawler, index: 7, position: {x: 150, y: -105}, level: 2, exp: 253/1014, rotated: true}
-    - {name: fang, index: 8, position: {x: -140, y: -135}, exp: 403/600, rotated: true}
-    - {name: fang, index: 9, position: {x: 140, y: -225}, exp: 600/600, rotated: true}
-    - {name: arclight, index: 10, position: {x: -190, y: -130}, level: 2, exp: 1376/1690}
-    - {name: arclight, index: 11, position: {x: -60, y: -100}, level: 2, exp: 1581/1690}
-    - {name: crawler, index: 12, position: {x: -60, y: -135}, exp: 214/450, rotated: true}
-    - {name: arclight, index: 13, position: {x: 50, y: -90}, level: 3, exp: 728/2671}
-    - {name: crawler, index: 14, position: {x: 10, y: -105}, exp: 120/450, rotated: true}
-    - {name: arclight, index: 15, position: {x: 260, y: -210}, level: 3}
-    - {name: arclight, index: 16, position: {x: -350, y: 300}, exp: 405/750}
-    - {name: crawler, index: 17, position: {x: -310, y: 265}, exp: 239/450}
-    - {name: wasp, index: 18, position: {x: 270, y: -175}, level: 2, exp: 1774/2028, rotated: true}
-    - {name: farseer, index: 19, position: {x: 215, y: -155}, level: 2, exp: 3582/4056}
-    - {name: farseer, index: 20, position: {x: -205, y: -295}, level: 2, exp: 490/4056}
-    - {name: crawler, index: 21, position: {x: -290, y: -285}, exp: 212/450, rotated: true}
-    - {name: crawler, index: 22, position: {x: -190, y: -165}, exp: 161/450, rotated: true}
-    - {name: arclight, index: 23, position: {x: 350, y: 180}, exp: 81/750}
-    - {name: arclight, index: 24, position: {x: 350, y: 300}, level: 2, exp: 81/1690, equipments: [heavy_armor]}
-    - {name: crawler, index: 25, position: {x: 210, y: -35}, exp: 47/450, rotated: true}
-    - {name: crawler, index: 26, position: {x: 310, y: 245}, exp: 39/450}
-    - {name: arclight, index: 27, position: {x: 350, y: 90}, exp: 22/750}
-    - {name: farseer, index: 28, position: {x: 345, y: 25}, exp: 88/1800}
-    - {name: overlord, index: 29, position: {x: 205, y: -85}, source: joined}
-    - {name: overlord, index: 30, position: {x: 275, y: -65}, source: joined}
-    - {name: overlord, index: 31, position: {x: 255, y: -115}, source: joined}
-    - {name: crawler, index: 32, position: {x: -150, y: -65}, rotated: true, source: joined}
-    contraptions:
-    - {name: missile, index: 2, position: {x: -283, y: -153}}
-    - {name: missile, index: 3, position: {x: 292, y: -130}}
-    - {name: missile, index: 4, position: {x: -140, y: -170}}
-    - {name: shield, index: 5, position: {x: 1, y: -106}}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: 242, y: -86}, {x: 171, y: 101}, {x: -17, y: 166}]}
-    - {name: sticky_oil_bomb, positions: [{x: -166, y: -40}, {x: -82, y: 23}]}
-structure_levels: {north_energy: 1, south_energy: 2, south_research: 1}
+blue:
+  perks:
+    arclight: [charged_shot, range_enhancement]
+    energy_tower: [fortification_ii]
+    farseer: [scanning_radar]
+    global: [attack_enhancement_ii, defense_enhancement, enhanced_range, high_mobility]
+    overlord: [overlord_artillery]
+    research_center: [fortification]
+  units:
+  - {name: arclight, index: 0, position: {x: 10, y: -70}, level: 3, exp: 153/2671}
+  - {name: arclight, index: 1, position: {x: 150, y: -70}, level: 4}
+  - {name: arclight, index: 2, position: {x: 240, y: -70}, level: 3}
+  - {name: crawler, index: 5, position: {x: -145, y: -190}, exp: 301/450}
+  - {name: crawler, index: 6, position: {x: 145, y: -190}, exp: 450/450}
+  - {name: crawler, index: 7, position: {x: 150, y: -105}, level: 2, exp: 253/1014, rotated: true}
+  - {name: fang, index: 8, position: {x: -140, y: -135}, exp: 403/600, rotated: true}
+  - {name: fang, index: 9, position: {x: 140, y: -225}, exp: 600/600, rotated: true}
+  - {name: arclight, index: 10, position: {x: -190, y: -130}, level: 2, exp: 1376/1690}
+  - {name: arclight, index: 11, position: {x: -60, y: -100}, level: 2, exp: 1581/1690}
+  - {name: crawler, index: 12, position: {x: -60, y: -135}, exp: 214/450, rotated: true}
+  - {name: arclight, index: 13, position: {x: 50, y: -90}, level: 3, exp: 728/2671}
+  - {name: crawler, index: 14, position: {x: 10, y: -105}, exp: 120/450, rotated: true}
+  - {name: arclight, index: 15, position: {x: 260, y: -210}, level: 3}
+  - {name: arclight, index: 16, position: {x: -350, y: 300}, exp: 405/750}
+  - {name: crawler, index: 17, position: {x: -310, y: 265}, exp: 239/450}
+  - {name: wasp, index: 18, position: {x: 270, y: -175}, level: 2, exp: 1774/2028, rotated: true}
+  - {name: farseer, index: 19, position: {x: 215, y: -155}, level: 2, exp: 3582/4056}
+  - {name: farseer, index: 20, position: {x: -205, y: -295}, level: 2, exp: 490/4056}
+  - {name: crawler, index: 21, position: {x: -290, y: -285}, exp: 212/450, rotated: true}
+  - {name: crawler, index: 22, position: {x: -190, y: -165}, exp: 161/450, rotated: true}
+  - {name: arclight, index: 23, position: {x: 350, y: 180}, exp: 81/750}
+  - {name: arclight, index: 24, position: {x: 350, y: 300}, level: 2, exp: 81/1690, equipments: [heavy_armor]}
+  - {name: crawler, index: 25, position: {x: 210, y: -35}, exp: 47/450, rotated: true}
+  - {name: crawler, index: 26, position: {x: 310, y: 245}, exp: 39/450}
+  - {name: arclight, index: 27, position: {x: 350, y: 90}, exp: 22/750}
+  - {name: farseer, index: 28, position: {x: 345, y: 25}, exp: 88/1800}
+  - {name: overlord, index: 29, position: {x: 205, y: -85}, source: joined}
+  - {name: overlord, index: 30, position: {x: 275, y: -65}, source: joined}
+  - {name: overlord, index: 31, position: {x: 255, y: -115}, source: joined}
+  - {name: crawler, index: 32, position: {x: -150, y: -65}, rotated: true, source: joined}
+  contraptions:
+  - {name: missile, index: 2, position: {x: -283, y: -153}}
+  - {name: missile, index: 3, position: {x: 292, y: -130}}
+  - {name: missile, index: 4, position: {x: -140, y: -170}}
+  - {name: shield, index: 5, position: {x: 1, y: -106}}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: 242, y: -86}, {x: 171, y: 101}, {x: -17, y: 166}]}
+  - {name: sticky_oil_bomb, positions: [{x: -166, y: -40}, {x: -82, y: 23}]}
+red:
+  perks:
+    energy_tower: [fortification]
+    fire_badger: [range_enhancement, scorching_fire]
+    global: [attack_enhancement, defense_enhancement, enhanced_range, fortified_specialist, high_mobility]
+    mustang: [range_enhancement]
+    tarantula: [spider_mine]
+    void_eye: [range_enhancement, suppression_shots]
+  units:
+  - {name: void_eye, index: 0, position: {x: 30, y: -100}, level: 2}
+  - {name: void_eye, index: 1, position: {x: 140, y: -100}, level: 4}
+  - {name: void_eye, index: 2, position: {x: 250, y: -100}, level: 2, exp: 752/1465}
+  - {name: fire_badger, index: 3, position: {x: 85, y: -90}, level: 3}
+  - {name: fire_badger, index: 4, position: {x: 195, y: -90}, level: 2, exp: 1992/3154}
+  - {name: crawler, index: 5, position: {x: 140, y: -135}, exp: 450/450, rotated: true}
+  - {name: crawler, index: 6, position: {x: 30, y: -165}, exp: 450/450, rotated: true}
+  - {name: fang, index: 7, position: {x: 230, y: -225}, exp: 396/600, rotated: true}
+  - {name: fang, index: 8, position: {x: -170, y: -175}, exp: 600/600, rotated: true}
+  - {name: phoenix, index: 9, position: {x: 160, y: -130}, level: 3, exp: 2627/4630, rotated: true, equipments: [laser_sights]}
+  - {name: crawler, index: 10, position: {x: -325, y: 130}, exp: 22/450, rotated: true}
+  - {name: crawler, index: 11, position: {x: 90, y: -35}, exp: 172/450, rotated: true}
+  - {name: fire_badger, index: 12, position: {x: -105, y: -170}, level: 2, exp: 475/3154}
+  - {name: crawler, index: 13, position: {x: -120, y: -205}, exp: 279/450, rotated: true}
+  - {name: crawler, index: 14, position: {x: 220, y: -35}, exp: 129/450, rotated: true}
+  - {name: fire_badger, index: 15, position: {x: -15, y: -100}, level: 2}
+  - {name: crawler, index: 16, position: {x: -40, y: -65}, exp: 34/450, rotated: true}
+  - {name: rhino, index: 17, position: {x: 275, y: -295}, exp: 338/1150}
+  - {name: rhino, index: 18, position: {x: -275, y: -295}, exp: 717/1150}
+  - {name: crawler, index: 19, position: {x: 290, y: -255}, exp: 350/450, rotated: true}
+  - {name: phoenix, index: 20, position: {x: 200, y: -290}, level: 2, exp: 1087/2929, rotated: true}
+  - {name: mustang, index: 21, position: {x: 125, y: -190}, level: 2}
+  - {name: crawler, index: 22, position: {x: 325, y: 150}, exp: 36/450, rotated: true}
+  - {name: crawler, index: 23, position: {x: -5, y: -300}, exp: 20/450}
+  - {name: fire_badger, index: 24, position: {x: -225, y: -220}, level: 2}
+  - {name: crawler, index: 25, position: {x: -290, y: -255}, exp: 104/450, rotated: true}
+  - {name: void_eye, index: 26, position: {x: -200, y: -190}, exp: 316/650}
+  - {name: mustang, index: 27, position: {x: -125, y: -240}, level: 2}
+  - {name: tarantula, index: 28, position: {x: 285, y: -35}, source: joined}
+  - {name: tarantula, index: 29, position: {x: -115, y: -145}, source: joined}
+  - {name: tarantula, index: 30, position: {x: -235, y: -195}, source: joined}
+  - {name: crawler, index: 31, position: {x: -290, y: -125}, rotated: true, source: joined}
+  - {name: crawler, index: 32, position: {x: -5, y: -230}, source: joined}
+  - {name: void_eye, index: 33, position: {x: -80, y: -140}, source: joined}
+  contraptions:
+  - {name: missile, index: 3, position: {x: -109, y: -23}}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: 311, y: 130}, {x: 313, y: 259}, {x: 113, y: 255}]}
 outcome:
   blue:
     core_damage: 437

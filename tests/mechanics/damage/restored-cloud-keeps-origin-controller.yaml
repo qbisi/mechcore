@@ -7,34 +7,32 @@ source: game
 map: training_base
 seed: 368138895
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, fortified_specialist]
-    techs:
-      vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
-    units:
-    - {name: vortex, index: 0, position: {x: 40, y: -220}, level: 8, exp: 5046/5046, rotated: true, equipments: [basic_amplifying_core]}
-    - {name: hound, index: 1, position: {x: 160, y: -200}, level: 9, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -225, y: -45}}
-    tactics:
-    - {name: orbital_bombardment, positions: [{x: 230, y: -150}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_power_system, enhanced_range, speed_specialist]
-    variants:
-      farseer: [fortified]
-    techs:
-      farseer: [burst_mode, electromagnetic_explosion, aerial_specialization, missile_interceptor, range_enhancement, photon_emission, scanning_radar]
-    units:
-    - {name: farseer, index: 0, position: {x: 165, y: -115}, level: 9, exp: 12109/12109, equipments: [heavy_armor]}
-    - {name: fortress, index: 1, position: {x: -150, y: -120}, level: 3, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 60, y: -55}}
-    tactics:
-    - {name: sticky_oil_bomb, positions: [{x: 75, y: 170}, {x: 13, y: 84}]}
-structure_levels: {north_energy: 4, north_research: 3, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    farseer: [aerial_specialization, burst_mode, electromagnetic_explosion, fortified, missile_interceptor, photon_emission, range_enhancement, scanning_radar]
+    global: [advanced_missile_device, advanced_power_system, enhanced_range, speed_specialist]
+    research_center: [fortification_iv]
+  units:
+  - {name: farseer, index: 0, position: {x: 165, y: -115}, level: 9, exp: 12109/12109, equipments: [heavy_armor]}
+  - {name: fortress, index: 1, position: {x: -150, y: -120}, level: 3, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 60, y: -55}}
+  tactics:
+  - {name: sticky_oil_bomb, positions: [{x: 75, y: 170}, {x: 13, y: 84}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_defensive_tactics, advanced_defensive_tactics, fortified_specialist]
+    research_center: [fortification_iii]
+    vortex: [accumulator_shield, electromagnetic_cloud, electromagnetic_twin, emergency_armor, field_maintenance, grid_integration, machine_learning, mobile_power_station, range_enhancement]
+  units:
+  - {name: vortex, index: 0, position: {x: 40, y: -220}, level: 8, exp: 5046/5046, rotated: true, equipments: [basic_amplifying_core]}
+  - {name: hound, index: 1, position: {x: 160, y: -200}, level: 9, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -225, y: -45}}
+  tactics:
+  - {name: orbital_bombardment, positions: [{x: 230, y: -150}]}
 outcome:
   blue:
     core_damage: 0

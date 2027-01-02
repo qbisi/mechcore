@@ -23,17 +23,14 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: arclight, index: 0, position: {x: -140, y: -50}, source: joined}
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: 140, y: -50}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 140, y: -50}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: -140, y: -50}, source: joined}
 outcome:
   blue: {core_damage: 100}
   red:
