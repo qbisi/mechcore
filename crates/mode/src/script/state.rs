@@ -251,6 +251,23 @@ fn check_recovered(unit: &Json, side: &str, index: u64) -> Result<()> {
 
 fn check_envelope(board: &Json) -> Result<()> {
     let header = board["kind"] == "match";
+    if header {
+        if let Some(source) = board.get("source") {
+            ensure!(
+                matches!(source.as_str(), Some("game" | "simulator")),
+                "invalid match source"
+            );
+        }
+        for slot in SIDES {
+            ensure!(
+                board[slot].get("name").is_none_or(Json::is_string)
+                    && board[slot]
+                        .get("elo_score")
+                        .is_none_or(|n| n.as_i64().is_some_and(|v| i32::try_from(v).is_ok())),
+                "invalid {slot} metadata"
+            );
+        }
+    }
     for key in board.as_object().context("expected document")?.keys() {
         ensure!(
             matches!(
@@ -476,6 +493,51 @@ impl ModeCatalog {
         let state = self.state_call("decode_state", &ctx, &data, &Json::Null)?;
         self.validate_snapshot(&ctx, &state)?;
         Ok(ModeSnapshot { board, state })
+    }
+
+    /// Let the mode select a physical map, resolve creation options and deal round zero.
+    /// # Errors
+    /// Rejects invalid seeds, map substitutions, malformed configuration or openings.
+    pub fn create_match(
+        &self,
+        seed: i32,
+        map: Option<&str>,
+        options: &Json,
+    ) -> Result<(ModeSnapshot, ModeSnapshot)> {
+        ensure!(
+            seed > 0 && options.is_object(),
+            "expected positive seed and mapping options"
+        );
+        let input = json!({"kind":"match","mode":self.slug,"seed":seed,"map":map});
+        let ctx = ContextData {
+            board: &input,
+            header: None,
+            expanded: false,
+        };
+        let mut header = self.state_call("create_match", &ctx, options, &Json::Null)?;
+        ensure!(
+            header.is_object() && map.is_none_or(|slug| header["map"] == slug),
+            "invalid selected map"
+        );
+        for key in ["kind", "mode", "seed"] {
+            ensure!(header.get(key).is_none(), "mode provided reserved {key}");
+            header[key] = input[key].clone();
+        }
+        let header = self.decode_state(header, None)?;
+        let ctx = ContextData {
+            board: &header.board,
+            header: None,
+            expanded: false,
+        };
+        let opening = self.state_call(
+            "initial_state",
+            &ctx,
+            &header.state,
+            &json!({"random_map":map.is_none()}),
+        )?;
+        ensure!(opening["round"] == 0, "expected round zero");
+        let snapshot = self.decode_state(opening, Some(&header))?;
+        Ok((header, snapshot))
     }
 
     /// Encode a snapshot. Pass the header only to write a match segment.

@@ -38,18 +38,15 @@ main_weapon:
     speed: 300
   splash_radius: 15
   damage: 10650
-technologies:
+perks:
   acid_attack:
+    template: technology
     supply: 250
     effects:
       - type: buff_trigger
         trigger: on_hit
         target: enemies
-        buff:
-          slug: acid_attack_marker
-          duration: 1
-          step_time: 0.5
-          clear_on_emp: true
+        buff: {slug: acid_attack_marker, duration: 1, step_time: 0.5, clear_on_emp: true}
         spawn_terrain:
           kind: acid
           radius: 15
@@ -63,35 +60,54 @@ technologies:
             amplify_damage_rate: 1.5
             life_change_rate: -0.015
   armor_enhancement:
+    template: technology
     supply: 100
     effects:
       - type: stat_modifiers
         max_life_rate: 0.5
         armor_add: [60, 120, 180, 240, 300, 360, 420, 480, 540]
+  assault:
+    template: variant
+    supply: 50
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.2, move_speed_add: 3, attack_range_add: -30, attack_interval_add: -1.5}
   convergent_fire:
+    template: technology
     supply: 100
     effects:
       - {type: stat_modifiers, attack_range_add: 30, attack_interval_add: -1, splash_range_add: -8}
   doubleshot:
+    template: technology
     supply: 100
     effects:
       - {type: stat_modifiers, attack_interval_rate: 0.12, projectile_count_add: 1}
   field_maintenance:
+    template: technology
     supply: 150
     effects:
       - {type: stat_modifiers, max_life_rate: 0.3}
       - type: behavior
         template: auto_recovery
-        params:
-          start_time: 0
-          interval: 0.1
-          life_rate: 0.0045
-          underground_only: false
+        params: {start_time: 0, interval: 0.1, life_rate: 0.0045, underground_only: false}
+  improved:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: 50}
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.15, damage_rate: 0.15, attack_range_add: 10}
+  mass_produced:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: -100}
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.2, damage_rate: -0.2, attack_range_add: -10}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
   siege_mode:
+    template: technology
     supply: 300
     effects:
       - type: stat_modifiers
@@ -101,24 +117,3 @@ technologies:
         min_attack_range_add: 75
         projectile_speed_add: -200
       - {type: targeting_rule, inverse_lock_target: true}
-variants:
-  assault:
-    supply: 50
-    effects:
-      - type: stat_modifiers
-        max_life_rate: 0.2
-        move_speed_add: 3
-        attack_range_add: -30
-        attack_interval_add: -1.5
-  improved:
-    supply: 0
-    economy:
-      unit_supply: 50
-    effects:
-      - {type: stat_modifiers, max_life_rate: 0.15, damage_rate: 0.15, attack_range_add: 10}
-  mass_produced:
-    supply: 0
-    economy:
-      unit_supply: -100
-    effects:
-      - {type: stat_modifiers, max_life_rate: -0.2, damage_rate: -0.2, attack_range_add: -10}

@@ -39,31 +39,33 @@ main_weapon:
     speed: 300
   splash_radius: 5
   damage: 6537
-technologies:
+perks:
   anti_air_missile:
+    template: technology
     supply: 100
-    weapon:
-      order: 10
-      mounts: [3]
-      targets: air
-      range:
-        main_plus: 0
-      attack_half_angle: 360
-      timing:
-        interval: 3
-      delivery:
-        type: projectile
-        release_interval: 1
-        speed: 150
-        interceptible: true
-        max_life: 168000
-      splash_radius: 3
-      damage: [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 18000]
+    effects:
+      - type: weapon
+        order: 10
+        mounts: [3]
+        targets: air
+        range: {main_plus: 0}
+        attack_half_angle: 360
+        timing: {interval: 3}
+        delivery: {type: projectile, release_interval: 1, speed: 150, interceptible: true, max_life: 168000}
+        splash_radius: 3
+        damage: [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 18000]
   doubleshot:
+    template: technology
     supply: 150
     effects:
       - {type: stat_modifiers, attack_interval_rate: 0.12, projectile_count_add: 1}
+  extended_range:
+    template: variant
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.4, damage_rate: -0.2, attack_range_add: 30}
   field_entrenchment:
+    template: technology
     supply: 200
     effects:
       - type: behavior
@@ -75,17 +77,27 @@ technologies:
           duration: 7
           animation_delay: 0.3
   field_maintenance:
+    template: technology
     supply: 200
     effects:
       - {type: stat_modifiers, max_life_rate: 0.3}
       - type: behavior
         template: auto_recovery
-        params:
-          start_time: 0
-          interval: 0.1
-          life_rate: 0.0045
-          underground_only: false
+        params: {start_time: 0, interval: 0.1, life_rate: 0.0045, underground_only: false}
+  improved:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: 50}
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.2, attack_interval_add: -0.9}
+  mass_produced:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: -100}
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.4, damage_rate: -0.4}
   missile_interceptor:
+    template: technology
     supply: 100
     effects:
       - type: intercept_missile
@@ -101,45 +113,28 @@ technologies:
         rise: 0.001
         probability: 1
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
   secondary_armament:
+    template: technology
     supply: 300
-    weapon:
-      order: 20
-      mounts:
-        layout: standalone
-        indices: [4, 5]
-        per_skill: 1
-        rotation_speed: 90
-        arcs:
-          - {default: 315, left: 135, right: 45}
-          - {default: 45, left: 45, right: 135}
-      targets: ground
-      range:
-        main_plus: 2
-      attack_half_angle: 1
-      timing:
-        interval: 4
-        interval_offset: 0.6
-      delivery: main
-      splash_radius: 3
-      damage: [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 18000]
-variants:
-  extended_range:
-    supply: 0
     effects:
-      - {type: stat_modifiers, max_life_rate: -0.4, damage_rate: -0.2, attack_range_add: 30}
-  improved:
-    supply: 0
-    economy:
-      unit_supply: 50
-    effects:
-      - {type: stat_modifiers, max_life_rate: 0.2, attack_interval_add: -0.9}
-  mass_produced:
-    supply: 0
-    economy:
-      unit_supply: -100
-    effects:
-      - {type: stat_modifiers, max_life_rate: -0.4, damage_rate: -0.4}
+      - type: weapon
+        order: 20
+        mounts:
+          layout: standalone
+          indices: [4, 5]
+          per_skill: 1
+          rotation_speed: 90
+          arcs:
+            - {default: 315, left: 135, right: 45}
+            - {default: 45, left: 45, right: 135}
+        targets: ground
+        range: {main_plus: 2}
+        attack_half_angle: 1
+        timing: {interval: 4, interval_offset: 0.6}
+        delivery: main
+        splash_radius: 3
+        damage: [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 18000]

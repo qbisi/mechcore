@@ -40,8 +40,9 @@ main_weapon:
     keeps_buffs: [scorching_charge_rush, combat_evolvement, kinetic_charge, chamber_compression]
   damage_multipliers: [0.001, 0.001, 0.001, 1]
   damage: 600
-technologies:
+perks:
   barrier:
+    template: technology
     supply: 400
     effects:
       - type: shield
@@ -49,6 +50,7 @@ technologies:
         radius: 50
         energy: [16000, 32000, 48000, 64000, 80000, 96000, 112000, 128000, 144000]
   electromagnetic_interference:
+    template: technology
     supply: 100
     effects:
       - type: buff_trigger
@@ -61,53 +63,42 @@ technologies:
           disable_technology: true
           clear_on_emp: true
           move_speed_rate: -0.4
+  elite:
+    template: variant
+    supply: 0
+    mode_data: {shop_unit_level: 2}
   enhanced_control:
+    template: technology
     supply: 300
     effects:
       - type: damage_rule
         trigger: on_control_converted
         skill_scope: all_skills
-        action:
-          kind: heal_converted_target
-          recovery_rate: 1
+        action: {kind: heal_converted_target, recovery_rate: 1}
+  fortified:
+    template: variant
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: 5, damage_rate: 0.2, move_speed_add: 5, attack_range_add: -35}
   multi_control:
+    template: technology
     supply: 250
     effects:
       - {type: stat_modifiers, damage_reduce_rate_base: -0.83, attack_range_add: -25}
-    weapon:
-      mounts:
-        layout: group
-        indices: [0, 1, 2, 3]
-        per_skill: 1
-        fusillade: false
-        allow_same_target: true
-      modifier_group: main
-      policy:
-        modifiers: main_corrected
-      targets: ground
-      range:
-        main_plus: 10
-      attack_half_angle: 360
-      quick_switch_target: false
-      timing: main
-      delivery: main
-      damage_multipliers: [0.001, 0.001, 0.001, 1]
-      damage:
-        rate_of_main: 1
+      - type: weapon
+        mounts: {layout: group, indices: [0, 1, 2, 3], per_skill: 1, fusillade: false, allow_same_target: true}
+        modifier_group: main
+        policy: {modifiers: main_corrected}
+        targets: ground
+        range: {main_plus: 10}
+        attack_half_angle: 360
+        quick_switch_target: false
+        timing: main
+        delivery: main
+        damage_multipliers: [0.001, 0.001, 0.001, 1]
+        damage: {rate_of_main: 1}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
-variants:
-  elite:
-    supply: 0
-    economy:
-      shop_unit_level: 2
-  fortified:
-    supply: 0
-    effects:
-      - type: stat_modifiers
-        max_life_rate: 5
-        damage_rate: 0.2
-        move_speed_add: 5
-        attack_range_add: -35

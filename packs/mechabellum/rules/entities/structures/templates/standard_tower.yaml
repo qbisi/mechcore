@@ -4,16 +4,33 @@ max_life: 3400
 exp: 100
 radius: 10
 collision_enabled: true
-levels:
-  - {life_add: 0, loss_buff: tower_loss_lv0, loss_duration: 9}
-  - {life_add: 20000, supply: 100, loss_buff: tower_loss_lv1, loss_duration: 7}
-  - {life_add: 36000, supply: 150, loss_buff: tower_loss_lv2, loss_duration: 5}
-  - {life_add: 72000, supply: 250, loss_buff: tower_loss_lv3, loss_duration: 3}
-  - {life_add: 104000, supply: 300, loss_buff: tower_loss_lv4, loss_duration: 1}
 destroyed_buff:
+  name: tower_loss_lv0
+  duration: 9
   divide: 1
   additive: true
   affects_structures: true
   move_speed_rate: -0.8
   damage_rate: -0.9
   amplify_damage_rate: 0.5
+singleton: true
+perks:
+  fortification:
+    template: tower_upgrade
+    supply: 100
+    params: {max_life_add: 20000, loss_buff: tower_loss_lv1, duration: 7}
+  fortification_ii:
+    template: tower_upgrade
+    supply: 150
+    mode_data: {replaces: fortification}
+    params: {max_life_add: 56000, loss_buff: tower_loss_lv2, duration: 5}
+  fortification_iii:
+    template: tower_upgrade
+    supply: 250
+    mode_data: {replaces: fortification_ii}
+    params: {max_life_add: 128000, loss_buff: tower_loss_lv3, duration: 3}
+  fortification_iv:
+    template: tower_upgrade
+    supply: 300
+    mode_data: {replaces: fortification_iii}
+    params: {max_life_add: 232000, loss_buff: tower_loss_lv4, duration: 1}

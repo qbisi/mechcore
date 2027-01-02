@@ -21,6 +21,7 @@ pub mod engine;
 pub mod error;
 mod outcome;
 pub mod perk_battle;
+pub mod session;
 pub mod side;
 pub mod simulate;
 pub mod state;

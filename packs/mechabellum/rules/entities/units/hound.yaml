@@ -37,14 +37,16 @@ main_weapon:
     speed: 300
   splash_radius: 6
   damage: 246
-technologies:
+perks:
   armor_enhancement:
+    template: technology
     supply: 250
     effects:
       - type: stat_modifiers
         max_life_rate: 0.2
         armor_add: [60, 120, 180, 240, 300, 360, 420, 480, 540]
   chamber_compression:
+    template: technology
     supply: 250
     effects:
       - {type: stat_modifiers, attack_interval_add: 0.6}
@@ -57,53 +59,51 @@ technologies:
           step_time: 0.1
           clear_on_emp: true
           damage_rate: 0.065
-          stacking:
-            condition: periodic_step
-            reset_condition: on_projectile_hit
+          stacking: {condition: periodic_step, reset_condition: on_projectile_hit}
   fire_extinguisher:
+    template: technology
     supply: 200
     effects:
       - type: behavior
         template: terrain_clear
-        params:
-          clear_radius: 40
-          add_collision_radius: true
+        params: {clear_radius: 40, add_collision_radius: true}
   incendiary_bomb:
+    template: technology
     supply: 300
-    weapon:
-      mounts: [0, 1]
-      targets: ground
-      min_range: 40
-      range: 160
-      attack_half_angle: 180
-      timing:
-        interval: 16
-      delivery:
-        type: projectile
-        count: 1
-        release_interval: 0.25
-        speed: 150
-        target_offset_radius: 10
-        pre_flight_height: 100
-        interceptible: true
-        max_life: 25920
-      splash_radius: 12
-      on_hit:
-        - type: damage
-          amount:
-            kind: flat
-            value: 0
-        - {type: spawn_terrain, kind: fire, radius: 12, life_time: 10}
+    effects:
+      - type: weapon
+        mounts: [0, 1]
+        targets: ground
+        min_range: 40
+        range: 160
+        attack_half_angle: 180
+        timing: {interval: 16}
+        delivery:
+          type: projectile
+          count: 1
+          release_interval: 0.25
+          speed: 150
+          target_offset_radius: 10
+          pre_flight_height: 100
+          interceptible: true
+          max_life: 25920
+        splash_radius: 12
+        on_hit:
+          - type: damage
+            amount: {kind: flat, value: 0}
+          - {type: spawn_terrain, kind: fire, radius: 12, life_time: 10}
   mechanical_rage:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, move_speed_add: 4, attack_interval_add: -0.8}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
-variants:
   strike:
+    template: variant
     supply: 0
     effects:
       - {type: stat_modifiers, damage_rate: 2.7, attack_interval_add: 2.6}

@@ -1,100 +1,104 @@
-_SINGLE_USE = [
-    "advanced_shield_device",
-    "advanced_missile_device",
-    "quick_teleport",
-    "equipment_expansion",
-    "mining_outpost",
-    "advanced_power_system",
-    "incendiary_bomb",
-    "electromagnetic_impact",
-    "electromagnetic_blast",
-    "orbital_bombardment",
-    "nuke",
-    "lightning_storm",
-    "ion_blast",
-    "orbital_javelin",
-    "acid_blast",
-    "redeployment",
-    "dominion_core",
-]
-
-_ABSENT = [
-    "fortress.improved",
-    "marksman.elite",
-    "melting_point.improved",
-    "rhino.elite",
-    "wasp.improved",
-    "wasp.elite",
-    "mustang.elite",
-    "steel_ball.improved",
-    "steel_ball.elite",
-    "overlord.improved",
-    "stormcaller.elite",
-    "sledgehammer.extended_range",
-    "sledgehammer.improved",
-    "sledgehammer.elite",
-    "hacker.fortified",
-    "hacker.elite",
-    "arclight.elite",
-    "phoenix.improved",
-    "phoenix.elite",
-    "war_factory.extended_range",
-    "war_factory.improved",
-    "wraith.improved",
-    "scorpion.improved",
-    "sabertooth.improved",
-    "sandworm.improved",
-    "tarantula.improved",
-    "tarantula.elite",
-    "farseer.mass_produced",
-    "farseer.fortified",
-    "raiden.assault",
-    "hound.strike",
-    "void_eye.improved",
-]
-
-# Inclusive bounds. Zero means no upper bound.
-_WINDOWS = {
-    "super_supply_enhancement": (0, 8),
-    "mining_outpost": (0, 6),
-    "supply_enhancement": (0, 5),
-    "marksman.extended_range": (0, 4),
-    "marksman.smart": (0, 4),
-    "marksman.subsidized": (0, 5),
-    "marksman.elite": (5, 0),
-    "wasp.elite": (4, 0),
-    "mustang.subsidized": (0, 5),
-    "steel_ball.subsidized": (0, 5),
-    "crawler.subsidized": (0, 5),
-    "crawler.elite": (4, 0),
-    "stormcaller.subsidized": (0, 5),
-    "arclight.subsidized": (0, 5),
-    "arclight.smart": (0, 4),
-    "arclight.extended_range": (0, 4),
-    "arclight.elite": (4, 0),
-    "underground_threat": (3, 0),
-    "rhino_assault": (3, 0),
-    "wasp_swarm": (3, 0),
-    "laser_sights": (3, 0),
-    "heavy_armor": (3, 0),
-    "improved_firepower_control_system": (3, 0),
+SINGLE_USE = {
+    "perks": {
+        "global": [
+            "advanced_shield_device",
+            "advanced_missile_device",
+            "quick_teleport",
+            "equipment_expansion",
+            "mining_outpost",
+            "advanced_power_system",
+        ],
+    },
+    "equipments": [
+        "dominion_core",
+    ],
+    "tactics": [
+        "incendiary_bomb",
+        "electromagnetic_impact",
+        "electromagnetic_blast",
+        "orbital_bombardment",
+        "nuke",
+        "lightning_storm",
+        "ion_blast",
+        "orbital_javelin",
+        "acid_blast",
+        "redeployment",
+    ],
 }
 
-def initialize(catalog):
-    for card in _SINGLE_USE:
-        catalog.override_repeatable(card, False)
-    for card in _ABSENT:
-        if not catalog.contains(card) or catalog.category(card) != "variant":
-            fail("expected a unit variant", card)
-    for card, (start, end) in _WINDOWS.items():
-        if not catalog.contains(card) or start < 0 or end < 0 or (end and start > end):
-            fail("invalid round window", card)
+ABSENT = {
+    "perks": {
+        "fortress": ["improved"],
+        "marksman": ["elite"],
+        "melting_point": ["improved"],
+        "rhino": ["elite"],
+        "wasp": ["improved", "elite"],
+        "mustang": ["elite"],
+        "steel_ball": ["improved", "elite"],
+        "overlord": ["improved"],
+        "stormcaller": ["elite"],
+        "sledgehammer": ["extended_range", "improved", "elite"],
+        "hacker": ["fortified", "elite"],
+        "arclight": ["elite"],
+        "phoenix": ["improved", "elite"],
+        "war_factory": ["extended_range", "improved"],
+        "wraith": ["improved"],
+        "scorpion": ["improved"],
+        "sabertooth": ["improved"],
+        "sandworm": ["improved"],
+        "tarantula": ["improved", "elite"],
+        "farseer": ["mass_produced", "fortified"],
+        "raiden": ["assault"],
+        "hound": ["strike"],
+        "void_eye": ["improved"],
+    },
+}
+
+# Inclusive bounds: [card_ref, start_round, end_round]. Zero means unbounded.
+WINDOWS = [
+    [{"type": "perk", "name": "super_supply_enhancement"}, 0, 8],
+    [{"type": "perk", "name": "mining_outpost"}, 0, 6],
+    [{"type": "perk", "name": "supply_enhancement"}, 0, 5],
+    [{"type": "perk", "scope": "marksman", "name": "extended_range"}, 0, 4],
+    [{"type": "perk", "scope": "marksman", "name": "smart"}, 0, 4],
+    [{"type": "perk", "scope": "marksman", "name": "subsidized"}, 0, 5],
+    [{"type": "perk", "scope": "marksman", "name": "elite"}, 5, 0],
+    [{"type": "perk", "scope": "wasp", "name": "elite"}, 4, 0],
+    [{"type": "perk", "scope": "mustang", "name": "subsidized"}, 0, 5],
+    [{"type": "perk", "scope": "steel_ball", "name": "subsidized"}, 0, 5],
+    [{"type": "perk", "scope": "crawler", "name": "subsidized"}, 0, 5],
+    [{"type": "perk", "scope": "crawler", "name": "elite"}, 4, 0],
+    [{"type": "perk", "scope": "stormcaller", "name": "subsidized"}, 0, 5],
+    [{"type": "perk", "scope": "arclight", "name": "subsidized"}, 0, 5],
+    [{"type": "perk", "scope": "arclight", "name": "smart"}, 0, 4],
+    [{"type": "perk", "scope": "arclight", "name": "extended_range"}, 0, 4],
+    [{"type": "perk", "scope": "arclight", "name": "elite"}, 4, 0],
+    [{"type": "commander_skill", "name": "underground_threat"}, 3, 0],
+    [{"type": "commander_skill", "name": "rhino_assault"}, 3, 0],
+    [{"type": "commander_skill", "name": "wasp_swarm"}, 3, 0],
+    [{"type": "equipment", "name": "laser_sights"}, 3, 0],
+    [{"type": "equipment", "name": "heavy_armor"}, 3, 0],
+    [{"type": "equipment", "name": "improved_firepower_control_system"}, 3, 0],
+]
+
+def configure(rules, index):
+    return {
+        "single_use": SINGLE_USE,
+        "absent": ABSENT,
+        "windows": WINDOWS,
+    }
+
+# Reference dynamic pool callbacks preserved from the baseline for Slice C migration.
+_WINDOW_LOOKUP = {
+    (ref["type"], ref.get("scope", "global"), ref["name"]): (start, end)
+    for ref, start, end in WINDOWS
+}
 
 def _admitted(catalog, players, card):
     if catalog.category(card) != "variant":
         return True
     unit = catalog.owner(card)
-    if card in _ABSENT:
+    if card.name in ABSENT["perks"].get(unit, []):
         return not any([p.has_unit(unit) for p in players])
     # Each player's share must independently stay at or below 15%.
     return all([100 * p.investment(unit) <= 15 * p.total_investment() for p in players])
@@ -112,7 +116,7 @@ def eligible_cards(catalog, cards, round, previous):
     block = ("tactic", 4) in previous
     result = []
     for card in cards:
-        start, end = _WINDOWS.get(card, (0, 0))
+        start, end = _WINDOW_LOOKUP.get((card.type, card.scope, card.name), (0, 0))
         if round < start or (end and round > end):
             continue
         if block and catalog.category(card) == "tactic" and catalog.level(card) == 4:

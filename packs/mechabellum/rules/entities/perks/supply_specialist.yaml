@@ -1,3 +1,2 @@
-core_hp_delta: -600
-economy:
-  round_supply: 50
+template: specialist
+mode_data: {core_hp_delta: -600, round_supply: 50}

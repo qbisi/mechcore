@@ -36,30 +36,37 @@ main_weapon:
     backswing: 0.4
   delivery: instant
   damage: 79
-technologies:
+perks:
   acidic_explosion:
+    template: technology
     supply: 100
     effects:
       - {type: behavior, template: acidic_explosion}
+  elite:
+    template: variant
+    supply: 0
+    mode_data: {shop_unit_level: 5}
   impact_drill:
+    template: technology
     supply: 150
     effects:
       - {type: stat_modifiers, damage_rate: 1.25}
   loose_formation:
+    template: technology
     supply: 250
     effects:
       - {type: stat_modifiers, max_life_rate: -0.4}
-      - {type: deployment_trait, trait: rvo_team_group}
+      - {type: rvo_team_group}
       - type: behavior
         template: dynamic_rvo_spacing
-        params:
-          move_radius: 3.4
-          near_target_threshold: 25
+        params: {move_radius: 3.4, near_target_threshold: 25}
   mechanical_rage:
+    template: technology
     supply: 100
     effects:
       - {type: stat_modifiers, move_speed_add: 5, attack_interval_add: -0.2}
   replicate:
+    template: technology
     supply: 200
     effects:
       - type: buff_trigger
@@ -69,23 +76,16 @@ technologies:
           slug: crawler_replicate
           duration: 1.5
           clear_on_emp: true
-          on_death_summon:
-            unit: self
+          on_death_summon: {unit: self}
+  subsidized:
+    template: variant
+    supply: 100
+    mode_data: {upgrade_supply: -50}
   subterranean_blitz:
+    template: technology
     supply: 350
     effects:
       - {type: stat_modifiers, move_speed_add: 3}
       - type: behavior
         template: subterranean_blitz
-        params:
-          amplify_damage_rate: -0.35
-          relieve_distance: 50
-variants:
-  elite:
-    supply: 0
-    economy:
-      shop_unit_level: 5
-  subsidized:
-    supply: 100
-    economy:
-      upgrade_supply: -50
+        params: {amplify_damage_rate: -0.35, relieve_distance: 50}

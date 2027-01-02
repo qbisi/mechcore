@@ -1,6 +1,4 @@
-card:
-  supply: 200
-economy:
-  upgrade_supply: -100
+supply: 200
+mode_data: {upgrade_supply: -100}
 effects:
   - {type: stat_modifiers, max_life_rate: 0.25, damage_rate: 0.25}

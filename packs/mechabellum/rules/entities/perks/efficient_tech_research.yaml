@@ -1,3 +1,3 @@
+template: officer
 supply: 100
-economy:
-  technology_supply: -50
+mode_data: {technology_supply: -50}

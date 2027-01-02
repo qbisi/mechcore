@@ -1,32 +1,42 @@
 template: standard_tower
-upgrades:
+perks:
   attack_enhancement:
+    template: blueprint
     supply: 100
-    successor: attack_enhancement_ii
     effects:
       - {type: stat_modifiers, damage_rate: 0.12}
   attack_enhancement_ii:
+    template: blueprint
     supply: 300
+    mode_data: {replaces: attack_enhancement}
     effects:
       - {type: stat_modifiers, damage_rate: 0.36}
   defense_enhancement:
+    template: blueprint
     supply: 100
-    successor: defense_enhancement_ii
     effects:
       - {type: stat_modifiers, max_life_rate: 0.15}
   defense_enhancement_ii:
+    template: blueprint
     supply: 300
+    mode_data: {replaces: defense_enhancement}
     effects:
       - {type: stat_modifiers, max_life_rate: 0.45}
   field_recovery:
+    template: blueprint
     supply: 100
-    grants:
-      - {on: acquire, tactic: field_recovery}
+    mode_data:
+      grants:
+        - {on: acquire, tactic: field_recovery}
   mobile_beacon:
+    template: blueprint
     supply: 100
-    grants:
-      - {on: acquire, tactic: mobile_beacon}
+    mode_data:
+      grants:
+        - {on: acquire, tactic: mobile_beacon}
   sticky_oil_bomb:
+    template: blueprint
     supply: 150
-    grants:
-      - {on: acquire, tactic: sticky_oil_bomb}
+    mode_data:
+      grants:
+        - {on: acquire, tactic: sticky_oil_bomb}

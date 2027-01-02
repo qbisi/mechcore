@@ -35,21 +35,23 @@ main_weapon:
     type: projectile
     speed: 600
   damage: 1087
-technologies:
+perks:
   aerial_mode:
+    template: technology
     supply: 150
     effects:
       - {type: stat_modifiers, move_speed_add: 3, attack_range_add: -15}
       - {type: targeting_rule, toggle_air_attack: true}
       - type: behavior
         template: domain_transition
-        params:
-          landing_duration: 1
+        params: {landing_duration: 1}
   charged_shot:
+    template: technology
     supply: 100
     effects:
       - {type: stat_modifiers, damage_rate: 1.2, attack_interval_rate: 0.25}
   electromagnetic_armor:
+    template: technology
     supply: 300
     effects:
       - type: buff_trigger
@@ -64,42 +66,37 @@ technologies:
           clear_on_emp: true
           move_speed_rate: -0.4
   energy_absorption:
+    template: technology
     supply: 50
     effects:
       - {type: stat_modifiers, max_life_rate: 0.6}
       - type: damage_rule
         trigger: on_damage_dealt
         skill_scope: all_skills
-        guard:
-          exclusivity_group: lifesteal
-          priority: 1
-        action:
-          kind: heal_attacker
-          ratio: 0.8
+        guard: {exclusivity_group: lifesteal, priority: 1}
+        action: {kind: heal_attacker, ratio: 0.8}
   energy_shield:
+    template: technology
     supply: 200
     effects:
       - {type: shield, kind: personal, life_rate: 1}
+  improved:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: 50}
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.4, damage_rate: 0.4, attack_range_add: 5}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
   suppression_shots:
+    template: technology
     supply: 150
     effects:
       - {type: stat_modifiers, attack_range_add: 10}
       - type: buff_trigger
         trigger: on_hit
         target: enemies
-        buff:
-          slug: suppression_shots
-          duration: 3.5
-          clear_on_emp: true
-          attack_range_rate: -0.3
-variants:
-  improved:
-    supply: 0
-    economy:
-      unit_supply: 50
-    effects:
-      - {type: stat_modifiers, max_life_rate: 0.4, damage_rate: 0.4, attack_range_add: 5}
+        buff: {slug: suppression_shots, duration: 3.5, clear_on_emp: true, attack_range_rate: -0.3}

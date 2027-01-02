@@ -1,5 +1,4 @@
+template: officer
 supply: 0
-filter:
-  non_unit: true
 effects:
-  - {type: stat_modifiers, shield_energy_rate: 0.4}
+  - {type: contraption_modifiers, shield_energy_rate: 0.4}

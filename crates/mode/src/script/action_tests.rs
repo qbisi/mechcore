@@ -33,7 +33,7 @@ def decode_state(ctx,data):
     return data
 
 def validate_state(ctx,state):
-    if 3 in [ctx.board[side]["supply"] for side in ["blue","red"]]:
+    if ctx.round != None and 3 in [ctx.board[side]["supply"] for side in ["blue","red"]]:
         fail("invalid balance")
 
 def encode_state(ctx,data):
@@ -344,4 +344,28 @@ def settle_round(ctx,state):
         let bad = compile(&source.replace(r#"{"stop":True}"#, invalid)).unwrap();
         assert!(bad.submit_slot(&start, "blue", &stop).is_err());
     }
+}
+
+#[test]
+fn creation_binds_the_selected_map_and_checks_the_opening() {
+    let src = format!(
+        "{MODE}\n{}",
+        r#"
+def create_match(ctx, options):
+    ctx.fields(options,["map"],"options")
+    return {"map":options.get("map","field"),"blue":{},"red":{}}
+def initial_state(ctx,state):
+    return {"kind":"state","round":0,"blue":{"supply":5},"red":{"supply":5}}
+"#
+    );
+    let mode = compile(&src).unwrap();
+    let (header, opening) = mode.create_match(17, None, &json!({})).unwrap();
+    assert_eq!(header.board()["map"], "field");
+    assert_eq!(opening.board()["seed"], 17);
+    assert!(mode.create_match(17, Some("field"), &json!({})).is_ok());
+    assert!(mode.create_match(17, Some("other"), &json!({})).is_err());
+    assert!(mode.create_match(17, None, &json!({"extra":1})).is_err());
+    assert!(mode.create_match(0, None, &json!({})).is_err());
+    let wrong = compile(&src.replace("\"round\":0", "\"round\":1")).unwrap();
+    assert!(wrong.create_match(17, None, &json!({})).is_err());
 }

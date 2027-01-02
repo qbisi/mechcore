@@ -1,3 +1,4 @@
+template: officer
 supply: 350
 effects:
   - {type: stat_modifiers, damage_rate: 0.3}

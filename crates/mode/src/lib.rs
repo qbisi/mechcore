@@ -15,7 +15,7 @@ pub mod project;
 pub mod reinforcement;
 pub mod rules;
 mod script;
-pub use script::catalog::{ModeCatalog, ModeSnapshot, RoundTransition};
+pub use script::catalog::{MatchRound, MatchStream, ModeCatalog, ModeSnapshot, RoundTransition};
 pub mod transition;
 
 #[cfg(test)]

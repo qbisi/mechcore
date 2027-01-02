@@ -747,7 +747,7 @@ def _check_rules_purity(data, label: str, fail) -> None:
             for key, value in obj.items():
                 if key in forbidden_keys:
                     fail(f"{label}:{path_str}.{key}: forbidden v1/i18n/numeric-ID field in rules/")
-                if key == "name":
+                if key == "name" and path_str != ".destroyed_buff" and obj.get("type") != "destroyed_buff":
                     fail(f"{label}:{path_str}.name: display name belongs in assets/i18n/, not rules/")
                 walk(value, f"{path_str}.{key}")
         elif isinstance(obj, list):
@@ -893,11 +893,12 @@ def _check_modpack_v3(
             for sid, slot in slots.items():
                 if isinstance(slot, dict):
                     weapon_entries.append((sid, slot))
-        techs = u_obj.get("technologies")
-        if isinstance(techs, dict):
-            for tid, tech in techs.items():
-                if isinstance(tech, dict) and isinstance(tech.get("weapon"), dict):
-                    weapon_entries.append((tid, tech["weapon"]))
+        if "technologies" in u_obj or "variants" in u_obj:
+            fail(f"{uf.name}: expected unit perks")
+        for perk, definition in (u_obj.get("perks") or {}).items():
+            for effect in definition.get("effects", []):
+                if effect.get("type") == "weapon":
+                    weapon_entries.append((perk, effect))
         for sid, slot in weapon_entries:
             for legacy_k in ("topology", "cadence", "impact", "effects", "initial_state", "overrides", "skill"):
                 if legacy_k in slot:
@@ -962,25 +963,12 @@ def _check_modpack_v3(
                     merged.update({k: v for k, v in s_obj.items() if k != "template"})
                     s_obj = merged
             if s_obj.get("kind") == "tower":
-                levels = s_obj.get("levels")
-                if not isinstance(levels, list) or not levels:
-                    fail(f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}: tower missing non-empty levels")
-                if not isinstance(s_obj.get("destroyed_buff"), dict):
-                    fail(f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}: tower missing destroyed_buff")
-                for act_slug, act in (s_obj.get("actions") or {}).items():
-                    if isinstance(act, dict):
-                        for retired in ("fight_visible", "mass_recruit"):
-                            if retired in act:
-                                fail(
-                                    f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}: "
-                                    f"action {act_slug!r} uses retired field {retired!r}"
-                                )
-                for upg_slug, upg in (s_obj.get("upgrades") or {}).items():
-                    if isinstance(upg, dict) and "grants_tactic" in upg:
-                        fail(
-                            f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}: "
-                            f"upgrade {upg_slug!r} uses retired field 'grants_tactic'"
-                        )
+                for retired in ("levels", "actions", "upgrades"):
+                    if retired in s_obj:
+                        fail(f"{sf.name}: tower {retired} must be declared as perks")
+                buff = s_obj.get("destroyed_buff")
+                if not isinstance(buff, dict) or not buff.get("name") or "duration" not in buff:
+                    fail(f"{sf.name}: tower missing base destruction buff name or duration")
             struct_by_slug[sf.stem] = s_obj
 
     # 4. rules/entities/contraptions/*.yaml (optional dir, validate if present)

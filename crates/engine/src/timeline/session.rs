@@ -59,8 +59,7 @@ pub struct ComputedRound {
 /// playable, the document is invalid, or no playable round exists, and
 /// [`crate::error::ErrorKind::Failed`] on internal errors.
 pub(crate) fn prepare_session_with(
-    simulation: &Arc<SimulationCatalog>,
-    mode: std::result::Result<&Arc<StandardMode>, &str>,
+    engine: &crate::MechEngine,
     kind: DocumentKind,
     input: &Path,
     bytes: &[u8],
@@ -83,13 +82,37 @@ pub(crate) fn prepare_session_with(
         },
         |stem| stem.to_string_lossy().into_owned(),
     );
+    let simulation = engine.simulation_catalog();
     let file_hash = blake3::hash(bytes).to_hex();
 
     match kind {
         DocumentKind::Layout => prepare_layout_session(simulation, title, &file_hash, bytes, seed),
         DocumentKind::Fight => prepare_fight_session(simulation, title, &file_hash, bytes),
         DocumentKind::Match => {
-            let mode = mode.map_err(|err| Error::refused(err.to_owned()))?;
+            if engine.rules().combat.is_some() {
+                let game = engine.read_stream(bytes)?;
+                let specs = engine
+                    .stream_layouts(&game, round_filter)?
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, layout)| RoundSpec {
+                        round: layout.round,
+                        key: spec_key("match", &file_hash, i, layout.round, None),
+                        simulation: Arc::clone(simulation),
+                        seed: layout.seed,
+                        layout: Box::new(layout),
+                        seed_source_override: Some("match"),
+                        allow_generated_seed: false,
+                    })
+                    .collect();
+                return Ok(PreparedSession {
+                    title,
+                    producer: "simulator",
+                    single_round: round_filter.is_some(),
+                    specs,
+                });
+            }
+            let mode = engine.mode()?;
             let stated = mode
                 .stated_match(bytes)
                 .map_err(Error::refused)?

@@ -36,16 +36,19 @@ main_weapon:
     type: projectile
     speed: 250
   damage: 202
-technologies:
+perks:
   aerial_specialization:
+    template: technology
     supply: 200
     effects:
       - {type: targeting_rule, air_range_add: 30, air_score_offset: -30, air_damage_rate: 0.9}
   armor_piercing_bullets:
+    template: technology
     supply: 100
     effects:
       - {type: stat_modifiers, damage_rate: 0.5}
   electromagnetic_shot:
+    template: technology
     supply: 100
     effects:
       - type: buff_trigger
@@ -58,25 +61,34 @@ technologies:
           disable_technology: true
           clear_on_emp: true
           move_speed_rate: -0.4
+  elite:
+    template: variant
+    supply: 0
+    mode_data: {shop_unit_level: 2}
   elite_marksman:
+    template: technology
     supply: 400
     effects:
       - type: stat_modifiers
         damage_rate: [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25]
         attack_range_add: [5, 10, 15, 20, 25, 30, 35, 40, 45]
   energy_shield:
+    template: technology
     supply: 300
     effects:
       - {type: shield, kind: personal, life_rate: 1}
   ground_specialization:
+    template: technology
     supply: 200
     effects:
       - {type: targeting_rule, ground_damage_rate: 2}
   high_explosive_ammo:
+    template: technology
     supply: 100
     effects:
       - {type: stat_modifiers, damage_rate: -0.3, splash_range_add: 7}
   ignite:
+    template: technology
     supply: 100
     effects:
       - type: buff_trigger
@@ -91,29 +103,26 @@ technologies:
           clear_on_emp: true
           life_change_rate: -0.03
         probability: 0.35
+  improved:
+    template: variant
+    supply: 50
+    mode_data: {unit_supply: 100}
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.6, damage_rate: 0.6, attack_range_add: 10}
   jump_drive:
+    template: technology
     supply: 100
+    mode_data: {free_redeploy: true}
     effects:
       - {type: stat_modifiers, move_speed_add: 5}
-      - {type: deployment_trait, trait: free_redeploy}
+  mass_produced:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: -100}
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.35, damage_rate: -0.35}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
-variants:
-  elite:
-    supply: 0
-    economy:
-      shop_unit_level: 2
-  improved:
-    supply: 50
-    economy:
-      unit_supply: 100
-    effects:
-      - {type: stat_modifiers, max_life_rate: 0.6, damage_rate: 0.6, attack_range_add: 10}
-  mass_produced:
-    supply: 0
-    economy:
-      unit_supply: -100
-    effects:
-      - {type: stat_modifiers, max_life_rate: -0.35, damage_rate: -0.35}

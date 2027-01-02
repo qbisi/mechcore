@@ -45,14 +45,16 @@ main_weapon:
     speed: 200
   splash_radius: 8
   damage: 381
-technologies:
+perks:
   armor_enhancement:
+    template: technology
     supply: 200
     effects:
       - type: stat_modifiers
         max_life_rate: 0.35
         armor_add: [60, 120, 180, 240, 300, 360, 420, 480, 540]
   degeneration_beam:
+    template: technology
     supply: 200
     effects:
       - type: buff_trigger
@@ -71,57 +73,56 @@ technologies:
           amplify_damage_rate: 0.3
           move_speed_rate: -0.4
   field_maintenance:
+    template: technology
     supply: 200
     effects:
       - {type: stat_modifiers, max_life_rate: 0.3}
       - type: behavior
         template: auto_recovery
-        params:
-          start_time: 0
-          interval: 0.1
-          life_rate: 0.0045
-          underground_only: false
+        params: {start_time: 0, interval: 0.1, life_rate: 0.0045, underground_only: false}
   floating_artillery_array:
+    template: technology
     supply: 400
-    weapon:
-      scheduling: join_group
-      mounts:
-        layout: group
-        indices: [4, 5, 6, 7]
-        per_skill: 1
-        fusillade: false
-        allow_same_target: true
-        rotation_speed: 90
-      range:
-        main_plus: 5
-      attack_half_angle: 360
+    effects:
+      - type: weapon
+        scheduling: join_group
+        mounts:
+          layout: group
+          indices: [4, 5, 6, 7]
+          per_skill: 1
+          fusillade: false
+          allow_same_target: true
+          rotation_speed: 90
+        range: {main_plus: 5}
+        attack_half_angle: 360
   high_explosive_ammo:
+    template: technology
     supply: 150
     effects:
       - {type: stat_modifiers, damage_rate: -0.3, splash_range_add: 7}
+  improved:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: 50}
+    effects:
+      - {type: stat_modifiers, damage_rate: 0.3, attack_range_add: 5}
   land_cruiser:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 50, attack_interval_add: 0.6}
       - {type: targeting_rule, skill_scope: all_skills, toggle_air_attack: true}
       - type: behavior
         template: domain_transition
-        params:
-          landing_duration: 1
+        params: {landing_duration: 1}
+  mass_produced:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: -100}
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.2, damage_rate: -0.2}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
-variants:
-  improved:
-    supply: 0
-    economy:
-      unit_supply: 50
-    effects:
-      - {type: stat_modifiers, damage_rate: 0.3, attack_range_add: 5}
-  mass_produced:
-    supply: 0
-    economy:
-      unit_supply: -100
-    effects:
-      - {type: stat_modifiers, max_life_rate: -0.2, damage_rate: -0.2}

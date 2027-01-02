@@ -1,3 +1,5 @@
+template: officer
 supply: 100
-grants:
-  - {on: acquire, equipment: basic_fire_control_system, count: 3}
+mode_data:
+  grants:
+    - {on: acquire, equipment: basic_fire_control_system, count: 3}

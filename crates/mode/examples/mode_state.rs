@@ -20,6 +20,17 @@ fn main() -> Result<()> {
     };
     let (rules, bindings) = PerkCatalog::load_bound(&[pack]).map_err(anyhow::Error::msg)?;
     let mode = ModeCatalog::compile(&rules, &bindings, &slug)?;
+    let request = if let Some(create) = request.get("create") {
+        let seed = i32::try_from(create["seed"].as_i64().context("expected seed")?)?;
+        let (header, opening) = mode.create_match(
+            seed,
+            create["map"].as_str(),
+            create.get("options").unwrap_or(&json!({})),
+        )?;
+        json!({"header":mode.encode_state(&header,None,false)?,"state":mode.encode_state(&opening,Some(&header),false)?})
+    } else {
+        request
+    };
     let header = request
         .get("header")
         .map(|doc| mode.decode_state(doc.clone(), None))

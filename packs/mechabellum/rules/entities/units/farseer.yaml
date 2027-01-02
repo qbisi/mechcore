@@ -41,12 +41,14 @@ main_weapon:
     max_life: 126360
   splash_radius: 8
   damage: 1348
-technologies:
+perks:
   aerial_specialization:
+    template: technology
     supply: 200
     effects:
       - {type: targeting_rule, air_range_add: 30, air_score_offset: -30, air_damage_rate: 0.9}
   burst_mode:
+    template: technology
     supply: 150
     effects:
       - type: stat_modifiers
@@ -55,6 +57,7 @@ technologies:
         projectile_release_interval_add: -0.1
         projectile_scatter_radius_add: 13
   electromagnetic_explosion:
+    template: technology
     supply: 100
     effects:
       - type: buff_trigger
@@ -67,7 +70,19 @@ technologies:
           disable_technology: true
           move_speed_rate: -0.4
           clear_on_emp: true
+  fortified:
+    template: variant
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.8, damage_rate: -0.3}
+  mass_produced:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: -100}
+    effects:
+      - {type: stat_modifiers, damage_rate: -0.4, attack_range_add: -20}
   missile_interceptor:
+    template: technology
     supply: 200
     effects:
       - type: intercept_missile
@@ -83,53 +98,32 @@ technologies:
         rise: 0.001
         probability: 1
   photon_emission:
+    template: technology
     supply: 400
     effects:
       - type: buff_trigger
         trigger: on_battle_start
         target: other_allies
-        filter:
-          domain: ground
+        filter: {domain: ground}
         range: 100
         include_target_radius: true
         delay: 0.6
-        buff:
-          slug: photon_emission
-          duration: 20
-          invincible: true
-          clear_on_emp: true
-          amplify_damage_rate: -0.3
+        buff: {slug: photon_emission, duration: 20, invincible: true, clear_on_emp: true, amplify_damage_rate: -0.3}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
   scanning_radar:
+    template: technology
     supply: 200
     effects:
       - type: buff_trigger
         trigger: periodic
         target: allies_and_self
-        filter:
-          domain: ground
-          attack_kind: ranged
+        filter: {domain: ground, attack_kind: ranged}
         range: 100
         include_target_radius: true
         interval: 2
         continuous: true
-        buff:
-          slug: scanning_radar_range
-          duration: 2
-          step_time: 0.5
-          clear_on_emp: true
-          attack_range_value: 10
-variants:
-  fortified:
-    supply: 0
-    effects:
-      - {type: stat_modifiers, max_life_rate: 0.8, damage_rate: -0.3}
-  mass_produced:
-    supply: 0
-    economy:
-      unit_supply: -100
-    effects:
-      - {type: stat_modifiers, damage_rate: -0.4, attack_range_add: -20}
+        buff: {slug: scanning_radar_range, duration: 2, step_time: 0.5, clear_on_emp: true, attack_range_value: 10}

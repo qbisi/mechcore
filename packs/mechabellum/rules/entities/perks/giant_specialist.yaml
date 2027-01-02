@@ -1,13 +1,4 @@
-core_hp_delta: 0
-economy:
+template: specialist
+mode_data:
   unlock_supply: -200
-  units:
-    - fortress
-    - vulcan
-    - melting_point
-    - overlord
-    - war_factory
-    - sandworm
-    - raiden
-    - abyss
-    - mountain
+  units: [fortress, vulcan, melting_point, overlord, war_factory, sandworm, raiden, abyss, mountain]

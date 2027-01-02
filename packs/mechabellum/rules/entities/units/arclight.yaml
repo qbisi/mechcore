@@ -35,22 +35,26 @@ main_weapon:
     speed: 300
   splash_radius: 7
   damage: 365
-technologies:
+perks:
   anti_aircraft_ammunition:
+    template: technology
     supply: 300
     effects:
       - {type: targeting_rule, toggle_air_attack: true}
   armor_enhancement:
+    template: technology
     supply: 100
     effects:
       - type: stat_modifiers
         max_life_rate: 0.5
         armor_add: [60, 120, 180, 240, 300, 360, 420, 480, 540]
   charged_shot:
+    template: technology
     supply: 100
     effects:
       - {type: stat_modifiers, damage_rate: 3, attack_interval_rate: 0.35}
   electromagnetic_shot:
+    template: technology
     supply: 400
     effects:
       - type: buff_trigger
@@ -63,47 +67,47 @@ technologies:
           disable_technology: true
           clear_on_emp: true
           move_speed_rate: -0.4
+  elite:
+    template: variant
+    supply: 0
+    mode_data: {shop_unit_level: 2}
   elite_marksman:
+    template: technology
     supply: 400
     effects:
       - type: stat_modifiers
         damage_rate: [0.17, 0.34, 0.51, 0.68, 0.85, 1.02, 1.19, 1.36, 1.53]
         attack_range_add: [5, 10, 15, 20, 25, 30, 35, 40, 45]
+  extended_range:
+    template: variant
+    supply: 50
+    effects:
+      - {type: stat_modifiers, damage_rate: -0.2, attack_range_add: 20}
+  fortified:
+    template: variant
+    supply: 100
+    effects:
+      - {type: stat_modifiers, max_life_rate: 1.8, attack_range_add: -15}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
   shockwave:
+    template: technology
     supply: 250
     effects:
       - {type: stat_modifiers, attack_range_add: -5}
       - type: damage_rule
         trigger: on_hit
-        guard:
-          primary_only: true
-        action:
-          kind: secondary_splash
-          damage: 75
-          splash_radius: 30
-          affected_by_buff: true
-variants:
-  elite:
-    supply: 0
-    economy:
-      shop_unit_level: 2
-  extended_range:
-    supply: 50
-    effects:
-      - {type: stat_modifiers, damage_rate: -0.2, attack_range_add: 20}
-  fortified:
-    supply: 100
-    effects:
-      - {type: stat_modifiers, max_life_rate: 1.8, attack_range_add: -15}
+        guard: {primary_only: true}
+        action: {kind: secondary_splash, damage: 75, splash_radius: 30, affected_by_buff: true}
   smart:
+    template: variant
     supply: 0
     effects:
       - {type: stat_modifiers, exp_rate: 0.75}
   subsidized:
+    template: variant
     supply: 100
-    economy:
-      unit_supply: -50
+    mode_data: {unit_supply: -50}

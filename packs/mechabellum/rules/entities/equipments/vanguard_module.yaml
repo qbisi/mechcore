@@ -1,9 +1,6 @@
-card:
-  supply: 0
+supply: 0
 effects:
   - type: stat_modifiers
-    condition:
-      kind: unit_squad_count_le
-      max_squads: 1
+    condition: {kind: unit_squad_count_le, max_squads: 1}
     max_life_rate: 0.35
     damage_rate: 0.35

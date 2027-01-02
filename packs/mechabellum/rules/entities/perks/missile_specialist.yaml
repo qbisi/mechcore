@@ -1,3 +1,5 @@
-core_hp_delta: 200
-grants:
-  - {round: 3, tactic: heavy_missile_strike}
+template: specialist
+mode_data:
+  core_hp_delta: 200
+  grants:
+    - {round: 3, tactic: heavy_missile_strike}

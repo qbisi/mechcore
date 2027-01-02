@@ -39,36 +39,44 @@ main_weapon:
     speed: 300
   splash_radius: 5
   damage: 6524
-technologies:
+perks:
   anti_air_barrage:
+    template: technology
     supply: 200
-    weapon:
-      order: 10
-      mounts: [2, 5]
-      targets: air
-      range: 170
-      attack_half_angle: 360
-      lock_target: false
-      timing:
-        interval: 10
-      delivery:
-        type: projectile
-        count: 16
-        release_interval: 0.12
-        speed: 160
-        target_offset_radius: 55
-        pre_flight_height: 60
-        interceptible: true
-        max_life: 58000
-      splash_radius: 7.5
-      damage: [900]
+    effects:
+      - type: weapon
+        order: 10
+        mounts: [2, 5]
+        targets: air
+        range: 170
+        attack_half_angle: 360
+        lock_target: false
+        timing: {interval: 10}
+        delivery:
+          type: projectile
+          count: 16
+          release_interval: 0.12
+          speed: 160
+          target_offset_radius: 55
+          pre_flight_height: 60
+          interceptible: true
+          max_life: 58000
+        splash_radius: 7.5
+        damage: [900]
   armor_enhancement:
+    template: technology
     supply: 150
     effects:
       - type: stat_modifiers
         max_life_rate: 0.5
         armor_add: [60, 120, 180, 240, 300, 360, 420, 480, 540]
+  assault:
+    template: variant
+    supply: 50
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.2, damage_rate: 0.2, move_speed_add: 3, attack_range_add: -10}
   barrier:
+    template: technology
     supply: 500
     effects:
       - type: shield
@@ -76,16 +84,24 @@ technologies:
         radius: 60
         energy: [40000, 80000, 120000, 160000, 200000, 240000, 280000, 320000, 360000]
   doubleshot:
+    template: technology
     supply: 100
     effects:
       - {type: stat_modifiers, attack_interval_rate: 0.12, projectile_count_add: 1}
   elite_marksman:
+    template: technology
     supply: 150
     effects:
       - type: stat_modifiers
         damage_rate: [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25]
         attack_range_add: [5, 10, 15, 20, 25, 30, 35, 40, 45]
+  extended_range:
+    template: variant
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.3, attack_range_add: 20}
   fang_production:
+    template: technology
     supply: 300
     effects:
       - type: production
@@ -99,63 +115,46 @@ technologies:
           appear: immediate_fx
           interval: 36
           frame: parent
+  improved:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: 100}
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.5, damage_rate: 0.3, move_speed_add: 3}
   launcher_overload:
+    template: technology
     supply: 150
     effects:
       - {type: stat_modifiers, attack_range_add: -20, attack_interval_rate: -0.5}
+  mass_produced:
+    template: variant
+    supply: 50
+    mode_data: {unit_supply: -100}
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.35, damage_rate: -0.35}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
   rocket_punch:
+    template: technology
     supply: 300
     effects:
       - {type: behavior, template: rocket_punch}
-    weapon:
-      order: 20
-      scheduling: transient_preemptive
-      mounts: [1, 4]
-      targets: ground
-      range: 180
-      attack_half_angle: 10
-      timing:
-        interval: 0.35
-        attack_point: 0.12
-        backswing: 0.2
-      delivery:
-        type: projectile
-        release_interval: 0.2
-        speed: 200
-        interceptible: true
-        max_life: 220800
-      splash_radius: 25
-      damage: [12000, 24000, 36000, 48000, 60000, 72000, 84000, 96000, 108000]
+      - type: weapon
+        order: 20
+        scheduling: transient_preemptive
+        mounts: [1, 4]
+        targets: ground
+        range: 180
+        attack_half_angle: 10
+        timing: {interval: 0.35, attack_point: 0.12, backswing: 0.2}
+        delivery: {type: projectile, release_interval: 0.2, speed: 200, interceptible: true, max_life: 220800}
+        splash_radius: 25
+        damage: [12000, 24000, 36000, 48000, 60000, 72000, 84000, 96000, 108000]
   solid_shot:
+    template: technology
     supply: 200
     effects:
       - {type: stat_modifiers, attack_range_add: 60, attack_interval_add: 0.7, splash_range_add: -2}
-variants:
-  assault:
-    supply: 50
-    effects:
-      - type: stat_modifiers
-        max_life_rate: 0.2
-        damage_rate: 0.2
-        move_speed_add: 3
-        attack_range_add: -10
-  extended_range:
-    supply: 0
-    effects:
-      - {type: stat_modifiers, max_life_rate: -0.3, attack_range_add: 20}
-  improved:
-    supply: 0
-    economy:
-      unit_supply: 100
-    effects:
-      - {type: stat_modifiers, max_life_rate: 0.5, damage_rate: 0.3, move_speed_add: 3}
-  mass_produced:
-    supply: 50
-    economy:
-      unit_supply: -100
-    effects:
-      - {type: stat_modifiers, max_life_rate: -0.35, damage_rate: -0.35}

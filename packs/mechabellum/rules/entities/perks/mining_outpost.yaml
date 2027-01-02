@@ -1,4 +1,3 @@
+template: officer
 supply: 50
-economy:
-  shop_buy_count: -1
-  round_supply: 100
+mode_data: {shop_buy_count: -1, round_supply: 100}

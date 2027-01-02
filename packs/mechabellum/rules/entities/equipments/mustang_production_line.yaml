@@ -1,7 +1,5 @@
-card:
-  supply: 200
-filter:
-  size: huge
+supply: 200
+filter: {size: huge}
 effects:
   - type: production
     trigger: periodic

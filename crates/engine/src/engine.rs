@@ -72,6 +72,8 @@ type ModeSelection = std::result::Result<Arc<StandardMode>, String>;
 pub struct MechEngine {
     simulation: Arc<SimulationCatalog>,
     mode: ModeSelection,
+    selected: String,
+    catalog: Arc<OnceLock<std::result::Result<Arc<mechcore_mode::ModeCatalog>, String>>>,
     assets: AssetSource,
 }
 
@@ -196,15 +198,52 @@ impl MechEngine {
         assets: AssetSource,
     ) -> Result<Self> {
         let rules = pack.try_compiled_rules().map_err(Error::refused)?;
-        let mode = Self::bind_mode(&rules, requested_mode).map_err(Error::refused)?;
+        let mode = Self::bind_mode(
+            &rules,
+            if rules.combat.is_some() {
+                None
+            } else {
+                requested_mode
+            },
+        )
+        .map_err(Error::refused)?;
         let simulation = SimulationCatalog::from_compiled_rules(rules)
             .map(Arc::new)
             .map_err(|error| Error::refused(error.to_string()))?;
-        Ok(Self {
+        let engine = Self {
             simulation,
             mode,
+            selected: requested_mode.unwrap_or(DEFAULT_MODE_SLUG).to_owned(),
+            catalog: Arc::default(),
             assets,
-        })
+        };
+        if engine.rules().combat.is_some() && requested_mode.is_some() {
+            engine.script_catalog()?;
+        }
+        Ok(engine)
+    }
+
+    /// Bind scripts only for mode operations, sharing the frozen module across clones.
+    /// # Errors
+    /// Rejects absent, invalid or ambiguous mode bindings.
+    pub fn script_catalog(&self) -> Result<&Arc<mechcore_mode::ModeCatalog>> {
+        self.catalog
+            .get_or_init(|| {
+                let source = self
+                    .rules()
+                    .combat
+                    .as_ref()
+                    .ok_or("missing scoped catalog")?;
+                mechcore_mode::ModeCatalog::compile(
+                    &source.catalog,
+                    &source.bindings,
+                    &self.selected,
+                )
+                .map(Arc::new)
+                .map_err(|e| format!("mode {}: {e:#}", self.selected))
+            })
+            .as_ref()
+            .map_err(|e| Error::refused(e.clone()))
     }
 
     // Bind the requested mode (or default `standard` if present). If `None` was
@@ -234,6 +273,8 @@ impl MechEngine {
         Self {
             simulation,
             mode,
+            selected: DEFAULT_MODE_SLUG.to_owned(),
+            catalog: Arc::default(),
             assets: AssetSource::Inline(None),
         }
     }
@@ -621,6 +662,13 @@ impl MechEngine {
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] on mode, parsing, or normalization errors.
     pub fn normalize_match_yaml(&self, bytes: &[u8], format: MatchFormat) -> Result<String> {
+        if self.rules().combat.is_some() {
+            let game = self.read_stream(bytes)?;
+            return self
+                .script_catalog()?
+                .write_match(&game, format == MatchFormat::Expanded)
+                .map_err(|e| Error::refused(format!("{e:#}")));
+        }
         self.mode()?
             .normalize_match_yaml(bytes, format)
             .map_err(Error::refused)
@@ -632,6 +680,13 @@ impl MechEngine {
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] on mode or projection errors.
     pub fn project_match_layout_bytes(&self, bytes: &[u8], round: Option<i32>) -> Result<Layout> {
+        if self.rules().combat.is_some() {
+            let game = self.read_stream(bytes)?;
+            return self
+                .stream_layouts(&game, round)?
+                .pop()
+                .ok_or_else(|| Error::refused("no playable round"));
+        }
         self.mode()?
             .project_match_layout_bytes(bytes, round)
             .map_err(Error::refused)
@@ -986,15 +1041,7 @@ impl MechEngine {
         seed: Option<i32>,
         round_filter: Option<i32>,
     ) -> Result<PreparedSession> {
-        timeline::prepare_session_with(
-            &self.simulation,
-            self.mode.as_ref().map_err(String::as_str),
-            kind,
-            input,
-            bytes,
-            seed,
-            round_filter,
-        )
+        timeline::prepare_session_with(self, kind, input, bytes, seed, round_filter)
     }
 
     /// Computes one round [`Timeline`] from a [`RoundSpec`].

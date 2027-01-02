@@ -38,12 +38,14 @@ main_weapon:
     release_interval: 0.2
     speed: 500
   damage: 2329
-technologies:
+perks:
   aerial_specialization:
+    template: technology
     supply: 250
     effects:
       - {type: targeting_rule, air_range_add: 30, air_score_offset: -30, air_damage_rate: 0.9}
   assault_mode:
+    template: technology
     supply: 200
     effects:
       - type: stat_modifiers
@@ -53,10 +55,12 @@ technologies:
         attack_range_add: -70
         splash_range_add: 9
   doubleshot:
+    template: technology
     supply: 250
     effects:
       - {type: stat_modifiers, attack_interval_rate: 0.15, projectile_count_add: 1}
   electromagnetic_shot:
+    template: technology
     supply: 250
     effects:
       - type: buff_trigger
@@ -69,21 +73,34 @@ technologies:
           disable_technology: true
           clear_on_emp: true
           move_speed_rate: -0.4
+  elite:
+    template: variant
+    supply: 0
+    mode_data: {shop_unit_level: 2}
   elite_marksman:
+    template: technology
     supply: 400
     effects:
       - type: stat_modifiers
         damage_rate: [0.17, 0.34, 0.51, 0.68, 0.85, 1.02, 1.19, 1.36, 1.53]
         attack_range_add: [5, 10, 15, 20, 25, 30, 35, 40, 45]
+  extended_range:
+    template: variant
+    supply: 50
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.2, damage_rate: -0.2, attack_range_add: 30}
   quick_reload:
+    template: technology
     supply: 150
     effects:
       - {type: stat_modifiers, damage_rate: -0.6, attack_interval_rate: -0.5}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
   shooting_squad:
+    template: technology
     supply: 300
     effects:
       - type: production
@@ -103,20 +120,12 @@ technologies:
             - {x: 0, z: 20}
             - {x: -10, z: 20}
             - {x: -20, z: 20}
-variants:
-  elite:
-    supply: 0
-    economy:
-      shop_unit_level: 2
-  extended_range:
-    supply: 50
-    effects:
-      - {type: stat_modifiers, max_life_rate: -0.2, damage_rate: -0.2, attack_range_add: 30}
   smart:
+    template: variant
     supply: 0
     effects:
       - {type: stat_modifiers, exp_rate: 0.75}
   subsidized:
+    template: variant
     supply: 100
-    economy:
-      unit_supply: -50
+    mode_data: {unit_supply: -50}

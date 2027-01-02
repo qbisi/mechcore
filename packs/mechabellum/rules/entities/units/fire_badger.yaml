@@ -40,31 +40,26 @@ main_weapon:
         kind: flat
         value: 27
       ignites_oil: true
-technologies:
+perks:
   counter_fire:
+    template: technology
     supply: 200
     effects:
       - {type: stat_modifiers, max_life_rate: 0.5}
       - type: buff_trigger
         trigger: on_damaged
         target: self
-        buff:
-          slug: counter_fire_buff
-          duration: 20
-          clear_on_emp: true
-          attack_range_value: 70
+        buff: {slug: counter_fire_buff, duration: 20, clear_on_emp: true, attack_range_value: 70}
   field_maintenance:
+    template: technology
     supply: 150
     effects:
       - {type: stat_modifiers, max_life_rate: 0.3}
       - type: behavior
         template: auto_recovery
-        params:
-          start_time: 0
-          interval: 0.1
-          life_rate: 0.0045
-          underground_only: false
+        params: {start_time: 0, interval: 0.1, life_rate: 0.0045, underground_only: false}
   ignite:
+    template: technology
     supply: 100
     effects:
       - type: buff_trigger
@@ -80,54 +75,51 @@ technologies:
           life_change_rate: -0.03
         probability: 0.7
   napalm:
+    template: technology
     supply: 250
     effects:
       - {type: stat_modifiers, max_life_rate: -0.3, fire_range_add: 12, fire_life_time_add: 8}
       - type: damage_rule
         trigger: on_hit
         skill_scope: main
-        action:
-          kind: spawn_ground_fire
+        action: {kind: spawn_ground_fire}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
   scorching_charge:
+    template: technology
     supply: 200
     effects:
       - {type: stat_modifiers, max_life_rate: 0.8}
       - {type: behavior, template: scorching_charge}
       - {type: behavior, template: scorching_charge_explosion}
-    weapon:
-      scheduling: fsm_controlled
-      initially_locked: true
-      mounts: [0]
-      modifier_group: main
-      policy:
-        modifiers: main_corrected_shared
-      targets: ground
-      range: 1
-      attack_half_angle: 360
-      melee: true
-      extra_shield_range: 5
-      lock_target: false
-      quick_switch_target: false
-      timing: {}
-      delivery: instant
-      splash_radius: 40
-      on_cast:
-        - type: self_destruct
-          explosion:
-            attack_base: 27
-            amount:
-              kind: owner_stat
-              basis: current_life
-              multiplier: 1
-            friendly_fire: true
-            dead_fire:
-              life_time: 7
-              radius: 40
+      - type: weapon
+        scheduling: fsm_controlled
+        initially_locked: true
+        mounts: [0]
+        modifier_group: main
+        policy: {modifiers: main_corrected_shared}
+        targets: ground
+        range: 1
+        attack_half_angle: 360
+        melee: true
+        extra_shield_range: 5
+        lock_target: false
+        quick_switch_target: false
+        timing: {}
+        delivery: instant
+        splash_radius: 40
+        on_cast:
+          - type: self_destruct
+            explosion:
+              attack_base: 27
+              amount: {kind: owner_stat, basis: current_life, multiplier: 1}
+              friendly_fire: true
+              dead_fire: {life_time: 7, radius: 40}
   scorching_fire:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, damage_rate: 0.85}

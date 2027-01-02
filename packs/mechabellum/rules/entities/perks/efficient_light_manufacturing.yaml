@@ -1,5 +1,6 @@
+template: officer
 supply: 300
-economy:
+mode_data:
   unit_supply: -50
   units:
     - marksman

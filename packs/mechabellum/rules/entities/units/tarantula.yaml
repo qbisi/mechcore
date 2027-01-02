@@ -35,78 +35,81 @@ main_weapon:
     speed: 420
   splash_radius: 5
   damage: 496
-technologies:
+perks:
   anti_aircraft_ammunition:
+    template: technology
     supply: 150
     effects:
       - {type: targeting_rule, skill_scope: all_skills, toggle_air_attack: true}
   armor_enhancement:
+    template: technology
     supply: 100
     effects:
       - type: stat_modifiers
         max_life_rate: 0.5
         armor_add: [60, 120, 180, 240, 300, 360, 420, 480, 540]
   armor_piercing_bullets:
+    template: technology
     supply: 150
     effects:
       - {type: stat_modifiers, damage_rate: 0.5}
+  elite:
+    template: variant
+    supply: 0
+    mode_data: {shop_unit_level: 2}
   field_maintenance:
+    template: technology
     supply: 200
     effects:
       - {type: stat_modifiers, max_life_rate: 0.3}
       - type: behavior
         template: auto_recovery
-        params:
-          start_time: 0
-          interval: 0.1
-          life_rate: 0.0045
-          underground_only: false
+        params: {start_time: 0, interval: 0.1, life_rate: 0.0045, underground_only: false}
   high_explosive_ammo:
+    template: technology
     supply: 350
     effects:
       - {type: stat_modifiers, damage_rate: -0.45, splash_range_add: 7}
+  improved:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: 50}
+    effects:
+      - {type: stat_modifiers, move_speed_add: 3, splash_range_add: 4}
   mechanical_rage:
+    template: technology
     supply: 400
     effects:
       - {type: stat_modifiers, move_speed_add: 4, attack_interval_add: -0.2}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
   spider_mine:
+    template: technology
     supply: 150
-    weapon:
-      scheduling: transient_preemptive
-      mounts: []
-      targets: none
-      range: 80
-      attack_half_angle: 360
-      lock_target: false
-      quick_switch_target: false
-      timing:
-        prepare: 1.5
-      delivery:
-        type: gate_production
-        line:
-          unit: spider_mine
-          level: parent
-          max_batch: 0
-          max_alive: 99
-          per_time: 2
-          interval: 15
-          appear: 2
-          frame: parent_body
-          offsets:
-            - {x: 20, y: 40}
-            - {x: -20, y: 40}
-variants:
-  elite:
-    supply: 0
-    economy:
-      shop_unit_level: 2
-  improved:
-    supply: 0
-    economy:
-      unit_supply: 50
     effects:
-      - {type: stat_modifiers, move_speed_add: 3, splash_range_add: 4}
+      - type: weapon
+        scheduling: transient_preemptive
+        mounts: []
+        targets: none
+        range: 80
+        attack_half_angle: 360
+        lock_target: false
+        quick_switch_target: false
+        timing: {prepare: 1.5}
+        delivery:
+          type: gate_production
+          line:
+            unit: spider_mine
+            level: parent
+            max_batch: 0
+            max_alive: 99
+            per_time: 2
+            interval: 15
+            appear: 2
+            frame: parent_body
+            offsets:
+              - {x: 20, y: 40}
+              - {x: -20, y: 40}
