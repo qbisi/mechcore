@@ -137,6 +137,20 @@ fn check_input(
     bytes: &[u8],
 ) -> Result<Report, String> {
     match kind {
+        Kind::Match if engine.rules().combat.is_some() => {
+            let game = engine.read_stream(bytes).map_err(|e| e.to_string())?;
+            let detail = engine
+                .verify_stream(&game, &std::sync::atomic::AtomicBool::new(false))
+                .map_err(|e| e.to_string())?;
+            Ok(Report {
+                schema: SCHEMA,
+                valid: true,
+                kind: "match",
+                path: path.display().to_string(),
+                error: None,
+                detail,
+            })
+        }
         Kind::Match => {
             let stated = engine
                 .stated_match(bytes)

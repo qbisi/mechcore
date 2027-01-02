@@ -143,141 +143,105 @@ pub fn mechcore_cmd() -> std::process::Command {
     cmd
 }
 
-#[allow(dead_code)]
-fn first_opening_action(
-    offers: &[mechcore_document::r#match::OpeningOffer],
-) -> Vec<mechcore_document::r#match::Action> {
-    let off = &offers[0];
-    vec![mechcore_document::r#match::Action::ChooseAdvanceTeam {
-        index: 0,
-        id: off.team,
-        specialist: off.specialist,
-    }]
+use mechcore_engine::MechEngine;
+use serde_json::{Value, json};
+
+pub fn engine() -> MechEngine {
+    MechEngine::from_simulation_catalog(std::sync::Arc::clone(
+        mechcore_engine::SimulationCatalog::test_mechabellum(),
+    ))
 }
 
-#[allow(dead_code)]
-fn refund_reinforce_action(
-    state: &mechcore_document::standalone::StandaloneRound,
-) -> Vec<mechcore_document::r#match::Action> {
-    state
-        .state
-        .reinforce_offers
-        .as_ref()
-        .map(|offers| {
-            vec![mechcore_document::r#match::Action::ChooseReinforceItem {
-                index: i32::try_from(offers.dealt.len()).unwrap(),
-                id: mechcore_document::r#match::ReinforceChoice::Refund(offers.refund),
-            }]
-        })
-        .unwrap_or_default()
-}
-
-#[allow(dead_code)]
-fn play_match_yaml(
-    seed: i32,
-    map: i32,
-    options: mechcore_engine::MatchOptions,
-    mut on_round: impl FnMut(
-        i32,
-        &mechcore_document::standalone::StandaloneRound,
-    ) -> mechcore_document::r#match::TurnActions,
-) -> String {
-    use mechcore_document::r#match::TurnActions;
-    use mechcore_document::standalone::StandaloneBody;
-    use mechcore_engine::{MatchGame, SimulationCatalog};
-    use std::sync::{Arc, atomic::AtomicBool};
-
-    let cancel = AtomicBool::new(false);
-    let mut game = MatchGame::new_match_with(
-        Arc::clone(SimulationCatalog::test_mechabellum()),
-        Some(seed),
-        Some(map),
-        options,
-    )
-    .expect("new_match_with");
-    while !game.over() {
-        let round = game.round();
-        let opening = game.standalone_opening().expect("standalone_opening");
-        let answers = match &opening.body {
-            StandaloneBody::Opening(op) => TurnActions {
-                blue: first_opening_action(&op.blue.offers),
-                red: first_opening_action(&op.red.offers),
-            },
-            StandaloneBody::Round(state) => on_round(round, state),
-        };
-        game.advance_round(answers, &cancel).expect("advance_round");
+pub fn submission(round: i32, state: &Value, slot: &str) -> Value {
+    if round == 0 {
+        let offer = &state[slot]["mode_state"]["offers"][0];
+        return json!([{"type":"choose_advance_team","index":0,"name":offer["team"],"specialist":offer["specialist"]}]);
     }
-    game.canonical_yaml().expect("canonical_yaml")
+    if let Some(offers) = state["mode_state"]["reinforce"]["offers"].as_array() {
+        let i = offers.len() - 1;
+        return json!([{"type":"choose_reinforce_item","index":i,"name":offers[i]["name"]}]);
+    }
+    json!([])
 }
 
-/// Plays a deterministic match in-process through `MatchGame` (choosing the
-/// first opening offer on round 0 and declining/refunding any later
-/// reinforcement offers) so CLI contract tests do not repeatedly spawn
-/// `mechcore arena new` + Python bots just to synthesize a fixture.
-#[allow(dead_code)]
+fn play_match_yaml(seed: i32, map: i32, max_round: i32, reinforce: bool, rpc: bool) -> String {
+    let engine = engine();
+    let mode = engine.script_catalog().unwrap();
+    let map = match map {
+        1001 => "railway_town",
+        1011 => "training_base",
+        _ => "forest_eye",
+    };
+    let mut game = engine
+        .start_stream(
+            seed,
+            Some(map),
+            &json!({"max_round":max_round,"reinforce":{"enabled":reinforce}}),
+        )
+        .unwrap();
+    while game.result.is_none() {
+        let state = mode
+            .encode_state(&game.rounds.last().unwrap().opening, None, true)
+            .unwrap();
+        let round = i32::try_from(state["round"].as_i64().unwrap()).unwrap();
+        let mut answers = json!({});
+        for slot in ["blue", "red"] {
+            let mut actions = submission(round, &state, slot);
+            if rpc && round == 1 {
+                let unlocked = state[slot]["mode_state"]["unlocked_units"]
+                    .as_array()
+                    .unwrap();
+                let name = ["crawler", "fang", "marksman", "arclight", "mustang"]
+                    .into_iter()
+                    .find(|n| !unlocked.contains(&json!(n)))
+                    .unwrap();
+                actions = json!([{"type":"unlock_unit","name":name}]);
+            }
+            if rpc && round == 2 && slot == "red" {
+                actions
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"type":"concede"}));
+            }
+            answers[slot] = actions;
+        }
+        engine
+            .play(
+                &mut game,
+                answers,
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .unwrap();
+    }
+    mode.write_match(&game, false).unwrap()
+}
+
 pub fn simple_match_yaml(
     seed: i32,
     map: i32,
     max_round: i32,
     reinforce: bool,
-    full_tech_loadout: bool,
+    _full: bool,
 ) -> String {
-    use mechcore_document::r#match::TurnActions;
-    use mechcore_engine::MatchOptions;
-
-    play_match_yaml(
-        seed,
-        map,
-        MatchOptions {
-            reinforce,
-            full_tech_loadout,
-            max_round: Some(max_round),
-            base_core: None,
-        },
-        |_, state| TurnActions {
-            blue: refund_reinforce_action(state),
-            red: refund_reinforce_action(state),
-        },
-    )
+    play_match_yaml(seed, map, max_round, reinforce, false)
 }
-
-/// Cached 2-round match fixture (seed 7, map 1011: opening chosen on round 0,
-/// one unit unlocked per side on round 1, reinforcement declined and red
-/// concedes on round 2) shared across `rpc_cli` and `solve_cli`.
-#[allow(dead_code)]
 pub fn sample_rpc_match_yaml() -> &'static str {
     static YAML: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    YAML.get_or_init(|| {
-        use mechcore_document::r#match::{Action, TurnActions};
-        use mechcore_engine::{MatchOptions, Side, SimulationCatalog};
+    YAML.get_or_init(|| play_match_yaml(7, 1011, 2, true, true))
+}
 
-        let catalog = SimulationCatalog::test_mechabellum();
-        play_match_yaml(7, 1011, MatchOptions::default(), |round, state| {
-            if round == 1 {
-                let pick = |side: Side| {
-                    let side_state = match side {
-                        Side::Blue => &state.state.blue,
-                        Side::Red => &state.state.red,
-                    };
-                    let unit_id = ["crawler", "fang", "marksman", "arclight", "mustang"]
-                        .into_iter()
-                        .map(|name| catalog.rules.unit_id_from_type(name).unwrap())
-                        .find(|id| !side_state.unlocked_units.contains(id))
-                        .expect("at least one candidate unit is locked");
-                    vec![Action::UnlockUnit { unit: unit_id }]
-                };
-                TurnActions {
-                    blue: pick(Side::Blue),
-                    red: pick(Side::Red),
-                }
-            } else {
-                let blue = refund_reinforce_action(state);
-                let mut red = refund_reinforce_action(state);
-                if round == 2 {
-                    red.push(Action::Concede);
-                }
-                TurnActions { blue, red }
-            }
-        })
-    })
+pub fn state(round: i32) -> Value {
+    let engine = engine();
+    let game = engine
+        .read_stream(sample_rpc_match_yaml().as_bytes())
+        .unwrap();
+    engine
+        .script_catalog()
+        .unwrap()
+        .encode_state(
+            &game.rounds[usize::try_from(round).unwrap()].opening,
+            None,
+            true,
+        )
+        .unwrap()
 }

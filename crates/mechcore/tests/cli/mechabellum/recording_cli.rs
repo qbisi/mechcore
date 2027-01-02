@@ -211,17 +211,14 @@ fn a_recording_and_its_layout_convert_to_one_fight_document() {
 kind: layout
 round: 1
 seed: 4242
-sides:
-  south:
-    team: blue
-    units:
-      - {name: marksman, index: 0, position: {x: -60, y: -100}}
-      - {name: marksman, index: 3, position: {x: 0, y: -100}}
-      - {name: marksman, index: 7, position: {x: 60, y: -100}}
-  north:
-    team: red
-    units:
-      - {name: arclight, index: 2, position: {x: 0, y: -60}}
+blue:
+  units:
+    - {name: marksman, index: 0, position: {x: -60, y: -100}}
+    - {name: marksman, index: 3, position: {x: 0, y: -100}}
+    - {name: marksman, index: 7, position: {x: 60, y: -100}}
+red:
+  units:
+    - {name: arclight, index: 2, position: {x: 0, y: -60}}
 ",
     )
     .unwrap();
@@ -325,30 +322,15 @@ fn a_formation_opens_the_simulated_fight_with_the_experience_its_layout_brings()
     // recording of this layout does: the Marksmen gain the Arclight's
     // experience, and the Arclight ends with what it opened with.
     let parsed: yaml_serde::Value = yaml_serde::from_str(&document).unwrap();
-    assert_eq!(
-        parsed["sides"]["south"]["units"][0]["level"].as_i64(),
-        Some(2)
-    );
-    assert_eq!(
-        parsed["sides"]["south"]["units"][0]["exp"].as_str(),
-        Some("700/1465")
-    );
+    assert_eq!(parsed["blue"]["units"][0]["level"].as_i64(), Some(2));
+    assert_eq!(parsed["blue"]["units"][0]["exp"].as_str(), Some("700/1465"));
     assert_eq!(
         parsed["outcome"]["blue"]["units"][0]["exp"].as_u64(),
         Some(900)
     );
-    assert_eq!(
-        parsed["sides"]["north"]["units"][0]["exp"].as_str(),
-        Some("300/750")
-    );
+    assert_eq!(parsed["red"]["units"][0]["exp"].as_str(), Some("300/750"));
     assert!(parsed["outcome"]["red"].get("units").is_none());
-    assert_eq!(
-        parsed["sides"]["south"]["units"]
-            .as_sequence()
-            .unwrap()
-            .len(),
-        1
-    );
+    assert_eq!(parsed["blue"]["units"].as_sequence().unwrap().len(), 1);
 }
 
 /// The fight document the simulator fights a small layout into, written by
@@ -364,16 +346,13 @@ fn simulated_fight() -> &'static str {
 kind: layout
 round: 1
 seed: 4242
-sides:
-  south:
-    team: blue
-    units:
-      - {name: marksman, index: 0, position: {x: -60, y: -100}}
-      - {name: marksman, index: 3, position: {x: 0, y: -100}}
-  north:
-    team: red
-    units:
-      - {name: arclight, index: 2, position: {x: 0, y: -60}}
+blue:
+  units:
+    - {name: marksman, index: 0, position: {x: -60, y: -100}}
+    - {name: marksman, index: 3, position: {x: 0, y: -100}}
+red:
+  units:
+    - {name: arclight, index: 2, position: {x: 0, y: -60}}
 ",
         )
         .unwrap();

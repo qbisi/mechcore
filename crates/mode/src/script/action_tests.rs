@@ -369,3 +369,39 @@ def initial_state(ctx,state):
     let wrong = compile(&src.replace("\"round\":0", "\"round\":1")).unwrap();
     assert!(wrong.create_match(17, None, &json!({})).is_err());
 }
+
+#[test]
+fn stream_replays_each_checkpoint_and_requires_list_winners() {
+    let mode = compile(MODE).unwrap();
+    let mut state = doc();
+    for k in ["seed", "map", "mode"] {
+        state.as_object_mut().unwrap().remove(k);
+    }
+    let header = json!({"kind":"match","mode":"sandbox","map":"field","seed":1,"blue":{},"red":{}});
+    let actions = json!({"kind":"action","round":2,"blue":[{"type":"pay","cost":2}],"red":[{"type":"pay","cost":1}]});
+    let prefix = format!("{header}\n---\n{state}");
+    let deployed = format!("{prefix}\n---\n{actions}");
+    let completed = format!("{deployed}\n---\nkind: result\nround: 2\nwinner: [blue]");
+    for text in [&prefix, &deployed, &completed] {
+        let game = mode.read_match(text.as_bytes()).unwrap();
+        for expanded in [false, true] {
+            let yaml = mode.write_match(&game, expanded).unwrap();
+            let restored = mode.read_match(yaml.as_bytes()).unwrap();
+            assert_eq!(restored.rounds[0].deployed, game.rounds[0].deployed);
+            assert_eq!(restored.result, game.result);
+        }
+    }
+    for invalid in ["blue", "null", "[blue, blue]", "[green]"] {
+        assert!(
+            mode.read_match(completed.replace("[blue]", invalid).as_bytes())
+                .is_err()
+        );
+    }
+    for bad in [
+        format!("{prefix}\n---\n{state}"),
+        format!("{deployed}\n---\n{actions}"),
+        format!("{completed}\n---\n{state}"),
+    ] {
+        assert!(mode.read_match(bad.as_bytes()).is_err());
+    }
+}

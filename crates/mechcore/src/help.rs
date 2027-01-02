@@ -272,12 +272,12 @@ OPTIONS:
 {program} solve — Ask a single bot process for one round's actions
 
 USAGE:
-  {program} solve <match.yaml|state.yaml> --side blue|red --bot <command>
+  {program} solve <match.yaml|state.yaml> --slot blue|red --bot <command>
                   [--round <n>] [--timeout <seconds>] [--parallel <n>]
                   [--log <file.jsonl>] [--format <fmt>]
 
 OPTIONS:
-  --side blue|red    Side the bot solves for (required)
+  --slot blue|red    Side the bot solves for (required)
   --bot <command>    Shell command launching the JSON-RPC 2.0 bot (required)
   --round <n>        Target round in a match document (default: last open round)
   --timeout <sec>    Timeout per initialize/solve in seconds (0 disables; default: 30)
@@ -293,8 +293,8 @@ NOTES:
 {program} arena — Run a full 1v1 match between two persistent bot processes
 
 USAGE:
-  {program} arena new --blue <cmd> --red <cmd> [OPTIONS]
-  {program} arena load <match.yaml> [--round <n>] --blue <cmd> --red <cmd> [OPTIONS]
+  {program} arena new --bot blue=<cmd> --bot red=<cmd> [OPTIONS]
+  {program} arena load <match.yaml> [--round <n>] --bot blue=<cmd> --bot red=<cmd> [OPTIONS]
 
 SUBCOMMANDS:
   new        Start a fresh 1v1 match from round 0 and write match.yaml to stdout
@@ -305,17 +305,15 @@ SUBCOMMANDS:
 {program} arena new — Run a fresh 1v1 match between two persistent bots
 
 USAGE:
-  {program} arena new --blue <cmd> --red <cmd> [OPTIONS]
+  {program} arena new --bot blue=<cmd> --bot red=<cmd> [OPTIONS]
 
 OPTIONS:
-  --blue <cmd>       Shell command launching the blue bot (required)
-  --red <cmd>        Shell command launching the red bot (required)
+  --bot slot=cmd     Bind one command per slot
+
   --seed <i32>       Deterministic match seed
-  --map <id>         Map identifier (defaults to pack default map)
-  --max-round <n>    Maximum round limit
-  --base-core <n>    Starting reactor core HP for both sides
-  --no-reinforce     Disable round reinforcement cards
-  --full-tech        Unlock full tech loadout on both sides
+  --map <slug>       Physical map
+  --options <file>   Mode creation parameters (YAML)
+
   --timeout <sec>    Per-turn timeout in seconds (0 disables; default: 30)
   --parallel <n>     Worker threads for bot reverse-RPC requests (default: CPU cores)
   --log <jsonl>      Record bidirectional JSON-RPC wire traffic to <jsonl>"
@@ -325,14 +323,13 @@ OPTIONS:
 {program} arena load — Reopen a match at a round and continue with two bots
 
 USAGE:
-  {program} arena load <match.yaml> [--round <n>] --blue <cmd> --red <cmd> [OPTIONS]
+  {program} arena load <match.yaml> [--round <n>] --bot blue=<cmd> --bot red=<cmd> [OPTIONS]
 
 OPTIONS:
-  --blue <cmd>       Shell command launching the blue bot (required)
-  --red <cmd>        Shell command launching the red bot (required)
+  --bot slot=cmd     Bind one command per slot
+
   --round <n>        Round to reopen from (default: 0)
-  --max-round <n>    Override maximum round limit
-  --base-core <n>    Override base reactor core HP
+
   --timeout <sec>    Per-turn timeout in seconds (0 disables; default: 30)
   --parallel <n>     Worker threads for bot reverse-RPC requests (default: CPU cores)
   --log <jsonl>      Record bidirectional JSON-RPC wire traffic to <jsonl>"

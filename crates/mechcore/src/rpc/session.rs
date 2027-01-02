@@ -70,13 +70,13 @@ impl WireLog {
     ) -> Result<(), Failure> {
         #[derive(serde::Serialize)]
         struct Entry<'a, M: ?Sized> {
-            side: Side,
+            slot: Side,
             direction: &'static str,
             phase: &'static str,
             message: &'a M,
         }
         let mut row = serde_json::to_vec(&Entry {
-            side,
+            slot: side,
             direction,
             phase,
             message,
@@ -309,7 +309,7 @@ impl<'a> BotProcess<'a> {
             "id": solve_id,
             "method": "solve",
             "params": {
-                "side": self.side,
+                "slot": self.side,
                 "problem": problem,
                 "limits": {
                     "timeout": timeout.map(|d| d.as_secs_f64()),

@@ -81,23 +81,7 @@ fn rpc_cli_rejects_invalid_arguments_as_usage() {
 }
 
 fn minimal_round1_state() -> Value {
-    json!({
-        "kind": "state",
-        "round": 1,
-        "seed": 7,
-        "blue": {
-            "reactor_core": 4500,
-            "supply": 200,
-            "next_index": {"unit": 1, "contraption": 0},
-            "units": [{"name": "marksman", "index": 0, "value": 100, "position": {"x": 0, "y": -50}}]
-        },
-        "red": {
-            "reactor_core": 4500,
-            "supply": 200,
-            "next_index": {"unit": 1, "contraption": 0},
-            "units": [{"name": "arclight", "index": 0, "value": 100, "position": {"x": 0, "y": -100}}]
-        }
-    })
+    support::state(1)
 }
 
 fn assert_rpc_initialize_response(init_output: &Value) {
@@ -205,7 +189,7 @@ fn rpc_initialize_framing_batching_and_cancel() {
     assert_eq!(p["tick"], 0);
     assert_eq!(p["settled"], false);
     let deaths = p["collect"]["deaths"].as_array().unwrap();
-    assert_eq!(deaths.len(), 2);
+    assert_eq!(deaths.len(), 32);
     assert!(deaths.iter().all(|row| row["first_death_tick"].is_null()));
     assert_eq!(by_id(json!(11))["error"]["code"], -32602);
 
@@ -273,7 +257,7 @@ fn rpc_pipelining_cancel_and_id_reuse() {
     reader.read_line(&mut last_line).unwrap();
     let reused: Value = serde_json::from_str(&last_line).unwrap();
     assert_eq!(reused["id"], "slot1");
-    assert!(reused["result"]["state"]["blue"]["shop"].is_object());
+    assert!(reused["result"]["state"]["blue"]["mode_state"]["shop"].is_object());
     assert!(child.wait().unwrap().success());
 }
 
@@ -300,24 +284,24 @@ fn rpc_convert_variants() {
     let s0_exp = &by_id(1)["result"]["state"];
     assert_eq!(by_id(1)["result"]["source_kind"], "match");
     assert_eq!(s0_exp["round"], 0);
-    assert!(s0_exp["mode_state"]["reinforce"]["pool"].is_array());
-    assert!(s0_exp["blue"]["tech_loadout"].is_object());
+    assert!(s0_exp["mode_state"]["reinforce"]["pool"].is_object());
+    assert!(s0_exp["blue"]["mode_state"]["tech_loadout"].is_object());
     assert!(s0_exp["blue"].get("name").is_none());
 
     let s0_cmp = &by_id(2)["result"]["state"];
-    assert!(s0_cmp.get("mode_state").is_none());
-    assert!(s0_cmp["blue"]["tech_loadout"].is_object());
+    assert!(s0_cmp["mode_state"]["reinforce"].get("pool").is_none());
+    assert!(s0_cmp["blue"]["mode_state"]["tech_loadout"] == "full");
 
     let s_last = &by_id(3)["result"]["state"];
     assert_eq!(s_last["round"], 2);
     assert!(s_last["mode_state"]["reinforce"]["offers"].is_array());
-    assert!(s_last["blue"]["tower_strengthen_levels"].is_array());
+    assert!(s_last["blue"].get("tower_strengthen_levels").is_none());
     assert!(s_last["blue"].get("towers").is_none());
     assert!(s_last["blue"]["units"][0].get("size").is_none());
 
     let s1_applied = &by_id(4)["result"]["state"];
     assert_eq!(s1_applied["round"], 1);
-    assert!(s1_applied["blue"]["shop"].is_object());
+    assert!(s1_applied["blue"]["mode_state"]["shop"].is_object());
     assert_ne!(
         s1_applied["blue"]["units"].as_array().unwrap().as_slice(),
         [] as [Value; 0]
@@ -334,39 +318,25 @@ kind: layout
 map: training_base
 seed: 4242
 round: 3
-sides:
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -150}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 290, y: -10}}
-    tactics:
-    - {name: lightning_storm, positions: [{x: 0, y: 100}]}
-  north:
-    team: red
-    units:
-    - {name: crawler, index: 0, position: {x: -275, y: -20}}
-    tactics:
-    - {name: shield_airdrop, standing: {position: {x: -255, y: -10}}}
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -150}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 290, y: -10}}
+  tactics:
+  - {name: lightning_storm, positions: [{x: 0, y: 100}]}
+red:
+  units:
+  - {name: crawler, index: 0, position: {x: -275, y: -20}}
+  tactics:
+  - {name: shield_airdrop, standing: {position: {x: -255, y: -10}}}
 ";
 
 #[test]
 fn rpc_convert_to_match_target() {
     let dir = TempDir::new().unwrap();
     let match_yaml = sample_match_yaml(dir.path());
-    let old_match_yaml = format!(
-        "{}\n",
-        match_yaml
-            .lines()
-            .map(|line| if line.starts_with("build:") {
-                "build: 0.0.0.0"
-            } else {
-                line
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
+    let old_match_yaml = match_yaml.replacen("kind: match", "kind: match\nbuild: 0.0.0.0", 1);
     let reqs = [
         json!({"jsonrpc": "2.0", "id": 1, "method": "convert", "params": {"input": match_yaml, "to": "match"}}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "convert", "params": {"input": match_yaml, "to": "match", "round": 1}}),
@@ -398,7 +368,7 @@ fn rpc_convert_to_match_target() {
     assert_eq!(m["rounds"][0]["state"]["build"], mechabellum_build());
     assert_eq!(m["rounds"][0]["state"]["seed"], m["header"]["seed"]);
     assert!(m["rounds"][0]["actions"].is_object());
-    assert_eq!(m["result"]["winner"], "blue");
+    assert_eq!(m["result"]["winner"], json!(["blue"]));
     assert_eq!(m["result"]["round"], 2);
 
     // `expanded: false` is supported on `to: "match"` and controls the standalone states.
@@ -473,21 +443,17 @@ fn rpc_convert_to_layout_target() {
     let l_exp = &by_id(1)["result"]["layout"];
     assert_eq!(by_id(1)["result"]["source_kind"], "layout");
     assert_eq!(
-        l_exp["sides"]["south"]["tactics"][0]["sub_effects"]
+        l_exp["blue"]["tactics"][0]["sub_effects"]
             .as_array()
             .unwrap()
             .len(),
         30
     );
     let l_cmp = &by_id(2)["result"]["layout"];
-    assert!(
-        l_cmp["sides"]["south"]["tactics"][0]
-            .get("sub_effects")
-            .is_none()
-    );
+    assert!(l_cmp["blue"]["tactics"][0].get("sub_effects").is_none());
     assert_eq!(by_id(3)["result"]["source_kind"], "fight");
     assert!(
-        by_id(3)["result"]["layout"]["sides"]["south"]["tactics"][0]
+        by_id(3)["result"]["layout"]["blue"]["tactics"][0]
             .get("sub_effects")
             .is_none()
     );
@@ -498,7 +464,7 @@ fn rpc_convert_to_layout_target() {
         json!({"jsonrpc": "2.0", "id": 101, "method": "convert", "params": {"input": l_cmp, "to": "layout"}}),
     ]);
     assert_eq!(
-        obj_replies[0]["result"]["layout"]["sides"]["south"]["tactics"][0]["sub_effects"]
+        obj_replies[0]["result"]["layout"]["blue"]["tactics"][0]["sub_effects"]
             .as_array()
             .unwrap()
             .len(),
@@ -522,7 +488,7 @@ fn rpc_convert_to_fight_target() {
     assert_eq!(f_exp["source_kind"], "fight");
     assert_eq!(f_exp["fight"]["kind"], "fight");
     assert_eq!(
-        f_exp["fight"]["sides"]["south"]["tactics"][0]["sub_effects"]
+        f_exp["fight"]["blue"]["tactics"][0]["sub_effects"]
             .as_array()
             .unwrap()
             .len(),
@@ -534,11 +500,7 @@ fn rpc_convert_to_fight_target() {
     );
 
     let f_cmp = &by_id(2)["result"]["fight"];
-    assert!(
-        f_cmp["sides"]["south"]["tactics"][0]
-            .get("sub_effects")
-            .is_none()
-    );
+    assert!(f_cmp["blue"]["tactics"][0].get("sub_effects").is_none());
     assert!(f_cmp["outcome"]["blue"].get("dynamic_score").is_none());
     assert_eq!(f_cmp["outcome"]["blue"]["missiles"][0]["retained"], false);
     assert!(
@@ -618,7 +580,7 @@ fn rpc_act_and_chained_simulate() {
     assert!(st2.success());
     let find2 = |id: i64| r2.iter().find(|r| r["id"] == id).unwrap().clone();
     assert_eq!(
-        find2(20)["result"]["state"]["blue"]["reinforce"]["choice"],
+        find2(20)["result"]["state"]["blue"]["mode_state"]["reinforce"]["choice"],
         s_last["mode_state"]["reinforce"]["offers"]
             .as_array()
             .unwrap()
@@ -626,14 +588,14 @@ fn rpc_act_and_chained_simulate() {
             - 1
     );
     assert_eq!(
-        find2(20)["result"]["state"]["red"]["reinforce"]["choice"],
+        find2(20)["result"]["state"]["red"]["mode_state"]["reinforce"]["choice"],
         -1
     );
     assert_eq!(find2(21)["error"]["code"], -32001);
     assert_eq!(find2(22)["error"]["code"], -32602);
     assert_eq!(
         find2(22)["error"]["data"]["details"],
-        json!({"side": "red", "action_index": 0})
+        json!({"slot": "red", "action_index": 0})
     );
     assert_eq!(find2(23)["result"]["stop"], "no_fight");
 
@@ -651,33 +613,21 @@ fn rpc_act_and_chained_simulate() {
     assert!(st3.success());
     let find3 = |id: i64| r3.iter().find(|r| r["id"] == id).unwrap().clone();
     assert_eq!(
-        find3(30)["result"]["state"]["blue"]["reinforce"]["choice"],
-        find2(20)["result"]["state"]["blue"]["reinforce"]["choice"]
+        find3(30)["result"]["state"]["blue"]["mode_state"]["reinforce"]["choice"],
+        find2(20)["result"]["state"]["blue"]["mode_state"]["reinforce"]["choice"]
     );
 }
 
 #[test]
 fn rpc_simulate_matches_for_equivalent_deployments() {
-    let cloak_state = json!({
-        "kind": "state",
-        "round": 5,
-        "seed": 7,
-        "blue": {
-            "tech_loadout": {"phantom_ray": ["stealth_cloak"]},
-            "reactor_core": 4500,
-            "supply": 10000,
-            "unlocked_units": ["phantom_ray"],
-            "next_index": {"unit": 0, "contraption": 0},
-            "units": []
-        },
-        "red": {
-            "reactor_core": 4500,
-            "supply": 200,
-            "unlocked_units": ["marksman"],
-            "next_index": {"unit": 1, "contraption": 0},
-            "units": [{"name": "marksman", "index": 0, "value": 100, "position": {"x": 0, "y": -100}}]
-        }
-    });
+    let mut cloak_state = minimal_round1_state();
+    cloak_state["round"] = json!(5);
+    cloak_state["mode_state"]["max_round"] = json!(10);
+    cloak_state["mode_state"]["reinforce"] = json!({"enabled":false});
+    cloak_state["blue"]["units"] = json!([]);
+    cloak_state["blue"]["supply"] = json!(10000);
+    cloak_state["blue"]["next_index"]["unit"] = json!(0);
+    cloak_state["blue"]["mode_state"]["unlocked_units"] = json!(["phantom_ray"]);
     let request = json!({
         "jsonrpc": "2.0",
         "id": 31,
@@ -688,7 +638,7 @@ fn rpc_simulate_matches_for_equivalent_deployments() {
                 "blue": [
                     {"type": "buy_unit", "name": "phantom_ray", "position": {"x": -105, "y": -160}},
                     {"type": "move_unit", "index": 0, "position": {"x": 320, "y": 55}},
-                    {"type": "upgrade_technology", "unit": "phantom_ray", "tech": "stealth_cloak"}
+                    {"type":"purchase_perk","scope":"phantom_ray","name": "stealth_cloak"}
                 ]
             }
         }
@@ -701,7 +651,11 @@ fn rpc_simulate_matches_for_equivalent_deployments() {
         .swap(1, 2);
     let (replies, _, st) = roundtrip(&[&request.to_string(), &reordered.to_string()], &[]);
     assert!(st.success());
-    assert!(replies[0]["result"]["settled"].as_bool().unwrap());
+    assert_eq!(
+        replies[0]["result"]["settled"], true,
+        "{}",
+        replies[0]["error"]
+    );
     assert!(replies[0]["result"].get("warnings").is_none());
     assert_eq!(replies[0]["result"], replies[1]["result"]);
 }
@@ -714,7 +668,7 @@ fn rpc_rejects_second_opening_choice_terminal_state_and_null_action_list() {
     let (conv_replies, _, st) = roundtrip(&[&conv0], &[]);
     assert!(st.success());
     let r0 = &conv_replies[0]["result"]["state"];
-    let offer0 = &r0["blue"]["offers"][0];
+    let offer0 = &r0["blue"]["mode_state"]["offers"][0];
     let blue_pick = json!({
         "type": "choose_advance_team",
         "index": 0,
@@ -729,7 +683,7 @@ fn rpc_rejects_second_opening_choice_terminal_state_and_null_action_list() {
     let r0_after_blue = &r1[0]["result"]["state"];
 
     // Step 2: chained blue double-pick -> refused; red first pick -> ok; null blue -> -32602
-    let red_off = &r0_after_blue["red"]["offers"][0];
+    let red_off = &r0_after_blue["red"]["mode_state"]["offers"][0];
     let red_pick = json!({
         "type": "choose_advance_team",
         "index": 0,
@@ -740,12 +694,8 @@ fn rpc_rejects_second_opening_choice_terminal_state_and_null_action_list() {
     let red_ok = json!({"jsonrpc": "2.0", "id": 4, "method": "act", "params": {"context": {"state": r0_after_blue}, "actions": {"red": [red_pick]}}});
     let null_side = json!({"jsonrpc": "2.0", "id": 5, "method": "act", "params": {"context": {"state": r0_after_blue}, "actions": {"blue": null}}});
 
-    let term_state = json!({
-        "kind": "state",
-        "round": 1,
-        "blue": {"reactor_core": 0, "supply": 200, "next_index": {"unit": 0, "contraption": 0}, "units": []},
-        "red": {"reactor_core": 4500, "supply": 200, "next_index": {"unit": 0, "contraption": 0}, "units": []}
-    });
+    let mut term_state = minimal_round1_state();
+    term_state["blue"]["mode_state"]["reactor_core"] = json!(0);
     let term_act = json!({"jsonrpc": "2.0", "id": 6, "method": "act", "params": {"context": {"state": term_state}, "actions": {"blue": []}}});
     let term_sim = json!({"jsonrpc": "2.0", "id": 7, "method": "simulate", "params": {"context": {"state": term_state}}});
 
@@ -759,7 +709,7 @@ fn rpc_rejects_second_opening_choice_terminal_state_and_null_action_list() {
     let by_id = |id: i64| r2.iter().find(|r| r["id"] == id).unwrap().clone();
     assert_eq!(by_id(3)["error"]["code"], -32001);
     assert!(
-        by_id(4)["result"]["state"]["red"].get("shop").is_some(),
+        by_id(4)["result"]["state"]["red"]["mode_state"]["advance_choice"] == 0,
         "{}",
         by_id(4)
     );
@@ -769,242 +719,71 @@ fn rpc_rejects_second_opening_choice_terminal_state_and_null_action_list() {
 }
 
 #[test]
-fn rpc_act_strengthen_tower_matches_when_tower_levels_omitted_or_expanded() {
-    let state = json!({
-        "kind": "state",
-        "round": 1,
-        "seed": 7,
-        "blue": {
-            "reactor_core": 4500,
-            "supply": 400,
-            "next_index": {"unit": 0, "contraption": 0},
-            "units": []
-        },
-        "red": {
-            "reactor_core": 4500,
-            "supply": 400,
-            "next_index": {"unit": 0, "contraption": 0},
-            "units": []
-        }
-    });
-    let state_yaml = format!(
-        "kind: state\nround: 1\nseed: 7\nblue: {}\nred: {}\n",
-        state["blue"], state["red"]
-    );
-
-    let conv = json!({"jsonrpc": "2.0", "id": 1, "method": "convert", "params": {"input": state_yaml, "to": "state"}});
-    let act_compact = json!({"jsonrpc": "2.0", "id": 2, "method": "act", "params": {"context": {"state": state}, "actions": {"blue": [{"type": "strengthen_tower", "tower": 0}]}}});
-    let (r1, _, st1) = roundtrip(&[&conv.to_string(), &act_compact.to_string()], &[]);
-    assert!(st1.success());
-    let find1 = |id: i64| r1.iter().find(|r| r["id"] == id).unwrap().clone();
-    let expanded_state = find1(1)["result"]["state"].clone();
-    assert!(expanded_state.is_object(), "convert failed: {}", find1(1));
-    let act_expanded = json!({"jsonrpc": "2.0", "id": 3, "method": "act", "params": {"context": {"state": expanded_state}, "actions": {"blue": [{"type": "strengthen_tower", "tower": 0}]}}});
-    let (r2, _, st2) = roundtrip(&[&act_expanded.to_string()], &[]);
-    assert!(st2.success());
-    let resp_compact = find1(2);
-    let resp_expanded = r2.iter().find(|r| r["id"] == 3).unwrap().clone();
-    assert!(
-        resp_compact.get("result").is_some(),
-        "compact act failed: {resp_compact}"
-    );
-    assert!(
-        resp_expanded.get("result").is_some(),
-        "expanded act failed: {resp_expanded} from {expanded_state}"
-    );
-
+fn rpc_act_tower_replacements_are_ordered_and_independent() {
+    let mut state = minimal_round1_state();
+    state["blue"]["supply"] = json!(5000);
+    let buy = |name| json!({"type":"purchase_perk","scope":"energy_tower","name":name});
+    let first = buy("fortification");
+    let second = buy("fortification_ii");
+    let request = |id, actions| json!({"jsonrpc":"2.0","id":id,"method":"act","params":{"context":{"state":state},"actions":{"blue":actions}}});
+    let replies = roundtrip_batch(&[
+        request(1, json!([first, second])),
+        request(2, json!([second])),
+        request(3, json!([first, first])),
+    ]);
+    let by_id = |id: i32| replies.iter().find(|r| r["id"] == id).unwrap();
     assert_eq!(
-        resp_compact["result"]["state"]["blue"]["tower_strengthen_levels"],
-        resp_expanded["result"]["state"]["blue"]["tower_strengthen_levels"]
+        by_id(1)["result"]["state"]["blue"]["perks"]["energy_tower"],
+        json!(["fortification_ii"])
     );
-    assert_eq!(
-        resp_compact["result"]["state"]["blue"]["tower_strengthen_levels"],
-        json!([1, 0])
-    );
-}
-
-fn build_restricted_legality_state(dir: &Path) -> (Value, String, Vec<String>, String) {
-    let mode = mechcore_engine::StandardMode::test_mechabellum();
-    let match_yaml = sample_match_yaml(dir);
-    let mut game = mode
-        .parse_match_yaml(match_yaml.as_bytes())
-        .unwrap()
-        .unwrap();
-    let available = mode.economy.unit_technologies();
-    let arclight_id = available
-        .keys()
-        .copied()
-        .find(|id| mode.rules.unit_type_from_id(*id).unwrap().0 == "arclight")
-        .unwrap();
-    let unit = game.turns[0]
-        .state
-        .blue
-        .units
-        .iter()
-        .filter_map(|u| {
-            available
-                .keys()
-                .copied()
-                .find(|id| mode.rules.unit_type_from_id(*id).unwrap().0 == u.type_name)
-        })
-        .find(|id| *id != arclight_id && available[id].len() > 4 && mode.research_limit(*id) == 4)
-        .unwrap();
-    let unit_name = mode.rules.unit_type_from_id(unit).unwrap().0.to_owned();
-    game.blue.tech_loadout = available.clone();
-    let full_prob = mode.match_problem_json(&game, 1, None).unwrap();
-    let unit_techs = full_prob["state"]["blue"]["tech_loadout"][&unit_name]
-        .as_array()
-        .unwrap();
-    let excluded_arclight_tech = full_prob["state"]["blue"]["tech_loadout"]["arclight"][1]
-        .as_str()
-        .unwrap()
-        .to_owned();
-
-    // Restricted arclight loadout in round-1 state rejects an unequipped technology.
-    let mut restricted_loadout = mode.economy.unit_technologies();
-    restricted_loadout.insert(arclight_id, vec![available[&arclight_id][0]]);
-    game.blue.tech_loadout = restricted_loadout;
-    if !game.turns[0]
-        .state
-        .blue
-        .unlocked_units
-        .contains(&arclight_id)
-    {
-        game.turns[0].state.blue.unlocked_units.push(arclight_id);
+    for i in [2, 3] {
+        assert_eq!(by_id(i)["error"]["code"], -32001);
     }
-    game.reinforce = false;
-    game.turns[0].state.blue.supply = 50_000;
-    game.turns[0].state.reinforce_offers = None;
-    game.turns[0].state.reinforce_pool = mechcore_document::r#match::PoolDelta::default();
-    let prob = mode.match_problem_json(&game, 1, None).unwrap();
-    (
-        prob["state"].clone(),
-        unit_name,
-        unit_techs
-            .iter()
-            .map(|t| t.as_str().unwrap().to_owned())
-            .collect(),
-        excluded_arclight_tech,
-    )
 }
 
 #[test]
 fn rpc_enforces_loadout_research_reinforcement_and_board_collisions() {
-    let dir = TempDir::new().unwrap();
-    let (state, unit_name, unit_techs, excluded_arclight_tech) =
-        build_restricted_legality_state(dir.path());
-    let first_tech = unit_techs[0].as_str();
-    let fifth_tech = unit_techs[4].as_str();
-
-    let mut four_and_fifth: Vec<Value> = unit_techs[..4]
-        .iter()
-        .map(|t| json!({"type": "upgrade_technology", "unit": &unit_name, "tech": t}))
-        .collect();
-    let four_only = four_and_fifth.clone();
-    four_and_fifth
-        .push(json!({"type": "upgrade_technology", "unit": &unit_name, "tech": fifth_tech}));
-
-    let pos0 = state["blue"]["units"][0]["position"].clone();
-    let unlocked0 = state["blue"]["unlocked_units"][0].clone();
-    let strengthen = json!({"type": "strengthen_tower", "tower": 0});
-    let collide = json!({"type": "buy_unit", "name": unlocked0, "position": pos0});
-    let invalid_move =
-        json!({"type": "move_unit", "index": 99999, "position": {"x": 40, "y": -200}});
-
-    let reqs = [
-        json!({"jsonrpc": "2.0", "id": 1, "method": "act", "params": {"context": {"state": &state}, "actions": {"blue": [{"type": "upgrade_technology", "unit": "arclight", "tech": excluded_arclight_tech}]}}}),
-        json!({"jsonrpc": "2.0", "id": 2, "method": "act", "params": {"context": {"state": &state}, "actions": {"blue": four_only}}}),
-        json!({"jsonrpc": "2.0", "id": 3, "method": "act", "params": {"context": {"state": &state}, "actions": {"blue": four_and_fifth}}}),
-        json!({"jsonrpc": "2.0", "id": 4, "method": "act", "params": {"context": {"state": &state}, "actions": {"blue": [{"type": "choose_reinforce_item", "index": 0, "name": "refund_50"}]}}}),
-        json!({"jsonrpc": "2.0", "id": 5, "method": "act", "params": {"context": {"state": &state}, "actions": {"blue": [collide]}}}),
-        json!({"jsonrpc": "2.0", "id": 6, "method": "act", "params": {"context": {"state": &state}, "actions": {"blue": [strengthen, invalid_move]}}}),
-    ];
-    let lines: Vec<String> = reqs.iter().map(Value::to_string).collect();
-    let payloads: Vec<&str> = lines.iter().map(String::as_str).collect();
-    let (replies, _, st) = roundtrip(&payloads, &[]);
-    assert!(st.success());
-    let by_id = |id: i64| replies.iter().find(|r| r["id"] == id).unwrap().clone();
-
-    assert_eq!(by_id(1)["error"]["code"], -32001);
-    assert!(
-        by_id(1)["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("loadout")
-    );
-    let r2_techs = &by_id(2)["result"]["state"]["blue"]["techs"][&unit_name];
-    assert_eq!(r2_techs.as_array().unwrap().len(), 4);
-    assert!(r2_techs.as_array().unwrap().iter().any(|t| t == first_tech));
-    assert_eq!(by_id(3)["error"]["code"], -32001);
-    assert!(
-        by_id(3)["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("research limit")
-    );
-    assert_eq!(by_id(4)["error"]["code"], -32001);
-    assert!(
-        by_id(4)["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("no reinforcement")
-    );
-    assert_eq!(by_id(5)["error"]["code"], -32001);
-    assert_eq!(by_id(6)["error"]["code"], -32001);
-    assert_eq!(
-        by_id(6)["error"]["data"]["details"],
-        json!({"side": "blue", "action_index": 1})
-    );
+    let mut state = minimal_round1_state();
+    state["blue"]["mode_state"]["tech_loadout"] = json!({});
+    state["blue"]["supply"] = json!(5000);
+    let unit = &state["blue"]["units"][0];
+    let request = |id, action| json!({"jsonrpc":"2.0","id":id,"method":"act","params":{"context":{"state":state},"actions":{"blue":[action]}}});
+    let bad = roundtrip_batch(&[
+        request(
+            1,
+            json!({"type":"purchase_perk","scope":"marksman","name":"range_enhancement"}),
+        ),
+        request(
+            2,
+            json!({"type":"choose_reinforce_item","index":0,"name":"absent"}),
+        ),
+        request(
+            3,
+            json!({"type":"buy_unit","name":unit["name"],"position":unit["position"]}),
+        ),
+        request(4, json!({"type":"unlock_unit","name":unit["name"]})),
+    ]);
+    assert_eq!(bad.len(), 4);
+    for r in bad {
+        assert_eq!(r["error"]["code"], -32001, "{r}");
+        assert_eq!(r["error"]["data"]["details"]["action_index"], 0);
+    }
 }
 
 fn skill_sub_effects_match_yaml() -> String {
-    let build = mechabellum_build();
-    format!(
-        r"kind: match
-source: simulator
-build: {build}
-reinforce: false
-max_round: 10
-map_id: 1021
-seed: 7
-blue:
-  name: blue
-  tech_loadout: full
-red:
-  name: red
-  tech_loadout: full
----
-kind: state
-round: 2
-random_state: [1, 2, 3, 4]
-blue:
-  random_state: [1, 2, 3, 4]
-  reactor_core: 4500
-  supply: 400
-  tower_strengthen_levels: [0, 0]
-  unlocked_units: [marksman]
-  battle_skills:
-  - {{index: 0, name: lightning_storm, cooldown: 0}}
-  next_index: {{unit: 1, contraption: 0}}
-  units:
-  - {{name: marksman, index: 0, value: 100, position: {{x: 0, y: -100}}}}
-red:
-  random_state: [5, 6, 7, 8]
-  reactor_core: 4500
-  supply: 400
-  tower_strengthen_levels: [0, 0]
-  unlocked_units: [marksman]
-  next_index: {{unit: 1, contraption: 0}}
-  units:
-  - {{name: marksman, index: 0, value: 100, position: {{x: 0, y: -100}}}}
----
-kind: action
-round: 2
-blue:
-- {{type: release_commander_skill, index: 0, name: lightning_storm, target: {{area: [{{x: 0, y: 100}}]}}}}
-red: []
-"
-    )
+    let engine = support::engine();
+    let mode = engine.script_catalog().unwrap();
+    let game = engine
+        .read_stream(support::sample_rpc_match_yaml().as_bytes())
+        .unwrap();
+    let header = mode.encode_state(&game.header, None, false).unwrap();
+    let mut state = mode
+        .encode_state(&game.rounds[1].opening, Some(&game.header), false)
+        .unwrap();
+    state["blue"]["mode_state"]["tactics"] =
+        json!([{"index":0,"name":"lightning_storm","cooldown":0}]);
+    let actions = json!({"kind":"action","round":1,"blue":[{"type":"release_commander_skill","index":0,"name":"lightning_storm","target":{"area":[{"x":0,"y":100}]}}],"red":[]});
+    format!("{header}\n---\n{state}\n---\n{actions}")
 }
 
 #[test]
@@ -1019,7 +798,7 @@ fn rpc_convert_act_and_simulate_round_trip_expanded_battle_skill_sub_effects() {
         "params": {
             "input": doc,
             "to": "state",
-            "round": 2,
+            "round": 1,
             "apply_actions": true,
             "expanded": true
         }
@@ -1031,7 +810,7 @@ fn rpc_convert_act_and_simulate_round_trip_expanded_battle_skill_sub_effects() {
         "unexpected convert reply: {replies:?} (stderr={stderr})"
     );
     let converted_state = replies[0]["result"]["state"].clone();
-    let sub_effects = converted_state["blue"]["battle_skills"][0]["release"]["sub_effects"]
+    let sub_effects = converted_state["blue"]["tactics"][0]["sub_effects"]
         .as_array()
         .unwrap_or_else(|| panic!("missing sub_effects in converted_state: {converted_state}"));
     assert_eq!(sub_effects.len(), 30);
@@ -1045,7 +824,7 @@ fn rpc_convert_act_and_simulate_round_trip_expanded_battle_skill_sub_effects() {
         "params": {
             "input": &doc,
             "to": "state",
-            "round": 2,
+            "round": 1,
             "apply_actions": false,
             "expanded": true
         }
@@ -1095,13 +874,13 @@ fn rpc_convert_act_and_simulate_round_trip_expanded_battle_skill_sub_effects() {
     let by_id = |id: i64| replies2.iter().find(|r| r["id"] == id).unwrap().clone();
 
     assert_eq!(
-        by_id(11)["result"]["state"]["blue"]["battle_skills"][0]["release"]["sub_effects"],
-        converted_state["blue"]["battle_skills"][0]["release"]["sub_effects"]
+        by_id(11)["result"]["state"]["blue"]["tactics"][0]["sub_effects"],
+        converted_state["blue"]["tactics"][0]["sub_effects"]
     );
     assert_eq!(by_id(12)["result"]["settled"], true);
     assert_eq!(
-        by_id(13)["result"]["state"]["blue"]["battle_skills"][0]["release"]["sub_effects"],
-        converted_state["blue"]["battle_skills"][0]["release"]["sub_effects"]
+        by_id(13)["result"]["state"]["blue"]["tactics"][0]["sub_effects"],
+        converted_state["blue"]["tactics"][0]["sub_effects"]
     );
 }
 
@@ -1114,7 +893,7 @@ fn rpc_simulate_defaults_to_outcome_collect() {
         "params": {
             "input": skill_sub_effects_match_yaml(),
             "to": "state",
-            "round": 2,
+            "round": 1,
             "apply_actions": true
         }
     });
@@ -1207,20 +986,16 @@ fn assert_exported_rules_entities(cat: &Value) {
         (
             tb["structures"].as_object().unwrap().len(),
             tb["slots"].as_object().unwrap().len(),
-            cat["structures"]["energy_tower"]["levels"]
-                .as_array()
-                .unwrap()
-                .len(),
-            cat["structures"]["energy_tower"]["actions"]
+            cat["structures"]["energy_tower"]["perks"]
                 .as_object()
                 .unwrap()
                 .len(),
-            cat["structures"]["research_center"]["upgrades"]
+            cat["structures"]["research_center"]["perks"]
                 .as_object()
                 .unwrap()
                 .len(),
         ),
-        (4, 2, 5, 5, 7)
+        (4, 2, 9, 11)
     );
     assert_eq!(
         cat["structures"]["defensive_wall"]["footprint"],
@@ -1235,8 +1010,8 @@ fn assert_exported_rules_entities(cat: &Value) {
         .as_object()
         .unwrap()
         .values()
-        .filter_map(|u| u.get("variants").and_then(|v| v.as_object()))
-        .map(serde_json::Map::len)
+        .filter_map(|u| u.get("perks").and_then(|v| v.as_object()))
+        .map(|m| m.values().filter(|d| d["template"] == "variant").count())
         .sum();
     assert_eq!(variant_count, 71);
     assert_eq!(cat["equipments"].as_object().unwrap().len(), 28);
@@ -1282,9 +1057,9 @@ fn rpc_rules_export_and_param_validation() {
     assert_eq!(cat1["units"]["fortress"]["price"]["supply"], 400);
     assert_eq!(
         cat1["units"]["crawler"]["formation"]["footprint"],
-        json!({"width": 50.0, "depth": 20.0})
+        json!({"width": 50, "depth": 20})
     );
-    assert_eq!(cat1["units"]["crawler"]["formation"]["slot_size"], 6.0);
+    assert_eq!(cat1["units"]["crawler"]["formation"]["slot_size"], 6);
     assert!(cat1["units"]["crawler"].get("footprint").is_none());
     assert_eq!(cat1["units"]["larva"]["deployable"], false);
     assert_eq!(
@@ -1330,53 +1105,32 @@ fn rpc_rules_export_and_param_validation() {
         cat1["tactics"]["sticky_oil_bomb"]["effect"]["category"],
         "terrain"
     );
-    let parsed: mechcore_modpack::PackRules =
-        serde_json::from_value(cat1.clone()).expect("RPC catalog parses losslessly");
-    assert_eq!(parsed.build.as_deref(), Some(mechabellum_build()));
+    let parsed = mechcore_modpack::ModPack::from_json(None, &cat1.to_string()).unwrap();
+    let compiled = parsed.try_compiled_rules().unwrap();
+    assert_eq!(compiled.compat_build(), Some(mechabellum_build()));
+    assert_eq!(compiled.export_json().unwrap(), *cat1);
 }
 
 fn layout_to_state(layout: &Value) -> Value {
-    let map_id = match layout.get("map").and_then(Value::as_str) {
-        Some("forest_eye") => 1011,
-        Some("railway_town") => 1001,
-        _ => 1021,
-    };
-    let mut state = json!({
-        "kind": "state",
-        "map_id": map_id,
-        "seed": layout["seed"],
-        "round": layout["round"],
-    });
-    for side_val in layout["sides"].as_object().unwrap().values() {
-        let team = side_val["team"].as_str().unwrap();
-        let mut s = side_val.as_object().unwrap().clone();
-        s.remove("team");
-        s.remove("modifiers");
-        s.insert("reactor_core".into(), json!(4500));
-        s.insert("supply".into(), json!(0));
-        s.insert(
-            "next_index".into(),
-            json!({"unit": 100, "contraption": 100}),
-        );
-        if let Some(skills) = s.remove("tactics").and_then(|v| v.as_array().cloned()) {
-            let mut release_order = 0_usize;
-            let panel: Vec<Value> = skills
-                .into_iter()
-                .enumerate()
-                .map(|(idx, entry)| {
-                    let name = entry["name"].clone();
-                    if let Some(st) = entry.get("standing") {
-                        json!({"index": idx, "name": name, "cooldown": 0, "standing": [st]})
-                    } else {
-                        let order = release_order;
-                        release_order += 1;
-                        json!({"index": idx, "name": name, "cooldown": 0, "release": {"order": order, "target": {"area": entry["positions"]}}})
-                    }
-                })
-                .collect();
-            s.insert("battle_skills".into(), Value::Array(panel));
+    let mut state = minimal_round1_state();
+    state["round"] = layout["round"].clone();
+    state["seed"] = layout["seed"].clone();
+    state["map"] = layout.get("map").cloned().unwrap_or(json!("training_base"));
+    state["mode_state"]["reinforce"] = json!({"enabled":false});
+    for slot in ["blue", "red"] {
+        let mut player = layout[slot].clone();
+        player.as_object_mut().unwrap().remove("team");
+        player["supply"] = json!(0);
+        player["next_index"] = json!({"unit":100,"contraption":100});
+        player["mode_state"] = json!({"random_state":[1,2,3,4],"reactor_core":4500});
+        let mut panel = vec![];
+        if let Some(skills) = player["tactics"].as_array() {
+            for skill in skills.iter().filter(|t| t.get("positions").is_some()) {
+                panel.push(json!({"index":panel.len(),"name":skill["name"],"cooldown":0,"release":panel.len()}));
+            }
         }
-        state[team] = Value::Object(s);
+        player["mode_state"]["tactics"] = json!(panel);
+        state[slot] = player;
     }
     state
 }
@@ -1473,23 +1227,20 @@ kind: layout
 map: training_base
 seed: 4242
 round: 2
-sides:
-  south:
-    team: blue
-    techs:
-      rhino: [combat_evolvement]
-      phoenix: [quantum_reassembly]
-      crawler: [replicate]
-    units:
-    - {name: rhino, index: 0, position: {x: 5, y: -35}}
-    - {name: phoenix, index: 1, position: {x: 0, y: -150}}
-    - {name: crawler, index: 2, position: {x: 5, y: -180}}
-  north:
-    team: red
-    units:
-    - {name: hacker, index: 0, position: {x: 5, y: -45}, equipments: [dominion_core]}
-    - {name: arclight, index: 1, position: {x: 0, y: -80}}
-    - {name: phoenix, index: 2, position: {x: 0, y: -220}}
+blue:
+  perks:
+    rhino: [combat_evolvement]
+    phoenix: [quantum_reassembly]
+    crawler: [replicate]
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -35}}
+  - {name: phoenix, index: 1, position: {x: 0, y: -150}}
+  - {name: crawler, index: 2, position: {x: 5, y: -180}}
+red:
+  units:
+  - {name: hacker, index: 0, position: {x: 5, y: -45}, equipments: [dominion_core]}
+  - {name: arclight, index: 1, position: {x: 0, y: -80}}
+  - {name: phoenix, index: 2, position: {x: 0, y: -220}}
 ";
     let (fight, fight_yaml) = assert_three_way_expanded_parity(dir.path(), layout);
     let outcome = &fight["outcome"];

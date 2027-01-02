@@ -12,17 +12,14 @@ fn verify_reports_shared_compiler_summary() {
 kind: layout
 seed: -17
 round: 1
-sides:
-  south:
-    team: blue
-    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
-    constructions: [{name: defensive_wall, index: 0, position: {x: 140, y: -105}}]
-    contraptions: [{name: interceptor, index: 0, position: {x: 35, y: -85}}]
-    tactics:
-    - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: 40}, {x: 45, y: 40}]}}
-  north:
-    team: red
-    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
+blue:
+  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
+  constructions: [{name: defensive_wall, index: 0, position: {x: 140, y: -105}}]
+  contraptions: [{name: interceptor, index: 0, position: {x: 35, y: -85}}]
+  tactics:
+  - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: 40}, {x: 45, y: 40}]}}
+red:
+  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
 ",
     )
     .unwrap();
@@ -55,7 +52,7 @@ fn verify_rejects_the_zero_seed_sentinel() {
     let layout = directory.path().join("layout.yaml");
     fs::write(
         &layout,
-        "kind: layout\nseed: 0\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\n  north:\n    team: red\n    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
+        "kind: layout\nseed: 0\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
     )
     .unwrap();
 
@@ -88,15 +85,12 @@ fn verify_rejects_contraptions_in_formations() {
         r"
 kind: layout
 round: 1
-sides:
-  south:
-    team: blue
-    units:
-      - {name: marksman, index: 0, position: {x: 0, y: -50}}
-      - {name: shield, index: 1, position: {x: 0, y: -100}}
-  north:
-    team: red
-    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
+blue:
+  units:
+    - {name: marksman, index: 0, position: {x: 0, y: -50}}
+    - {name: shield, index: 1, position: {x: 0, y: -100}}
+red:
+  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
 ",
     )
     .unwrap();
@@ -130,13 +124,10 @@ fn verify_reads_a_batch_of_paths_from_standard_input() {
         &good,
         "kind: layout
 round: 1
-sides:
-  south:
-    team: blue
-    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
-  north:
-    team: red
-    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
+blue:
+  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
+red:
+  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
 ",
     )
     .unwrap();
@@ -197,15 +188,12 @@ fn format_emits_canonical_defaults_and_supports_in_place_write() {
         r"
 kind: layout
 round: 1
-sides:
-  south:
-    team: blue
-    units: [{name: marksman, index: 0, position: {x: 0, y: -50}, level: 1, rotated: false}]
-    tactics:
-    - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: 40}, {x: 45, y: 40}]}}
-  north:
-    team: red
-    units: [{name: arclight, index: 0, position: {x: 0, y: -50}, travelling: false}]
+blue:
+  units: [{name: marksman, index: 0, position: {x: 0, y: -50}, level: 1, rotated: false}]
+  tactics:
+  - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: 40}, {x: 45, y: 40}]}}
+red:
+  units: [{name: arclight, index: 0, position: {x: 0, y: -50}, travelling: false}]
 ",
     )
     .unwrap();
@@ -223,10 +211,10 @@ sides:
     assert!(!canonical.contains("rotated:"));
     assert!(!canonical.contains("travelling:"));
     assert!(canonical.contains(
-        "tactics:\n    - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: 40}, {x: 45, y: 40}]}}\n"
+        "tactics:\n  - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: 40}, {x: 45, y: 40}]}}\n"
     ));
     assert!(
-        canonical.contains("    - {name: marksman, index: 0, position: {x: 0, y: -50}}\n"),
+        canonical.contains("  - {name: marksman, index: 0, position: {x: 0, y: -50}}\n"),
         "a unit stays on one line: {canonical}"
     );
     assert!(!canonical.contains("grid_rows:"));
@@ -262,7 +250,7 @@ fn format_preserves_layout_and_fight_comment_headers() {
             ""
         };
         let source = format!(
-            "{header}---\nkind: {kind}\nround: 1 # body comment\n{fields}sides:\n  north:\n    team: red\n    units: [{{name: arclight, index: 0, position: {{x: 0, y: -50}}}}]\n  south:\n    team: blue\n    units:\n      - name: marksman\n        index: 0\n        position: {{x: 0, y: -50}}\n{outcome}"
+            "{header}---\nkind: {kind}\nround: 1 # body comment\n{fields}red:\n  units: [{{name: arclight, index: 0, position: {{x: 0, y: -50}}}}]\nblue:\n  units:\n    - name: marksman\n      index: 0\n      position: {{x: 0, y: -50}}\n{outcome}"
         );
         let path = directory.path().join(format!("{kind}.yaml"));
         fs::write(&path, &source).unwrap();
@@ -313,12 +301,12 @@ fn diff_compares_normalized_fields() {
     let right = directory.path().join("right.yaml");
     fs::write(
         &left,
-        "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: marksman, index: 0, position: {x: 0, y: -50}, level: 1}]\n  north:\n    team: red\n    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
+        "kind: layout\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}, level: 1}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
     )
     .unwrap();
     fs::write(
         &right,
-        "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\n  north:\n    team: red\n    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
+        "kind: layout\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
     )
     .unwrap();
 
@@ -336,7 +324,7 @@ fn diff_compares_normalized_fields() {
 
     fs::write(
         &right,
-        "kind: layout\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: marksman, index: 0, position: {x: 20, y: -50}}]\n  north:\n    team: red\n    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
+        "kind: layout\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 20, y: -50}}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
     )
     .unwrap();
     let different = support::mechcore_cmd()
@@ -349,7 +337,7 @@ fn diff_compares_normalized_fields() {
     let report: serde_json::Value = serde_json::from_slice(&different.stdout).unwrap();
     assert_eq!(
         report["differences"][0]["path"],
-        "/sides/south/units/index=0/position/x"
+        "/blue/units/index=0/position/x"
     );
 }
 
@@ -369,7 +357,7 @@ fn fight_to_layout_reads_the_starting_position_without_running_the_fight() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("fight.yaml");
     let output = directory.path().join("layout.yaml");
-    let source = "kind: fight\nsource: game\nseed: 17\nround: 5\nsides:\n  south:\n    team: blue\n    units: [{name: marksman, index: 0, level: 2, position: {x: 0, y: -50}, exp: 700/1465}]\n  north:\n    team: red\n    units: [{name: arclight, index: 0, position: {x: 0, y: -50}, exp: 300/750}]\noutcome:\n  blue:\n    core_damage: 123\n    units: [{index: 0, exp: 800}]\n  red:\n    core_damage: 0\n    units: [{index: 0, exp: 350}]\nticks: 1\nhash: 23:0000000000000000000000000000000000000000000000000000000000000000\n";
+    let source = "kind: fight\nsource: game\nseed: 17\nround: 5\nblue:\n    units: [{name: marksman, index: 0, level: 2, position: {x: 0, y: -50}, exp: 700/1465}]\nred:\n    units: [{name: arclight, index: 0, position: {x: 0, y: -50}, exp: 300/750}]\noutcome:\n  blue:\n    core_damage: 123\n    units: [{index: 0, exp: 800}]\n  red:\n    core_damage: 0\n    units: [{index: 0, exp: 350}]\nticks: 1\nhash: 23:0000000000000000000000000000000000000000000000000000000000000000\n";
     fs::write(&input, source).unwrap();
     let expected = mechcore_document::fight::project(
         &mechcore_document::fight::parse_yaml(source.as_bytes()).unwrap(),
@@ -391,7 +379,7 @@ fn fight_to_layout_reads_the_starting_position_without_running_the_fight() {
     );
     let projected: yaml_serde::Value = yaml_serde::from_slice(&fs::read(&output).unwrap()).unwrap();
     assert_eq!(
-        projected["sides"]["south"]["units"][0]["exp"].as_str(),
+        projected["blue"]["units"][0]["exp"].as_str(),
         Some("700/1465")
     );
     assert!(projected.get("source").is_none());
@@ -516,7 +504,7 @@ fn format_sql_preserves_sqlite_results_and_is_idempotent() {
     let sql = r#"-- SELECT and FROM here are a comment
 with [values](n, [order]) as (values (1, 'FROM WHERE'), (2, 'a''b')) select n, [order], sum(n) over (order by n rows between unbounded preceding and current row) as total, hex(x'CAFE') as bytes, json_extract('{"SELECT":"FROM"}', '$.SELECT') as text from [values] where n between 1 and 2 order by n"#;
     let mut source: yaml_serde::Value = yaml_serde::from_str(
-        "kind: fight\nsource: game\nseed: 7\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\n  north:\n    team: red\n    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\noutcome:\n  blue: {core_damage: 0}\n  red: {core_damage: 0}\nticks: 1\nhash: 23:0000000000000000000000000000000000000000000000000000000000000000\n",
+        "kind: fight\nsource: game\nseed: 7\nround: 1\nblue:\n    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\noutcome:\n  blue: {core_damage: 0}\n  red: {core_damage: 0}\nticks: 1\nhash: 23:0000000000000000000000000000000000000000000000000000000000000000\n",
     ).unwrap();
     source["asserts"] =
         yaml_serde::to_value(serde_json::json!([{"sql": sql, "rows": []}])).unwrap();
@@ -617,13 +605,10 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
     let assert_expanded_round_trip =
         |path: &std::path::Path, compact_text: &str, expect_pool: bool| {
             let expanded_yaml = run_ok(&["format", "--expanded", path.to_str().unwrap()]);
-            assert!(
-                expanded_yaml.contains("tech_loadout:\n    fortress: ["),
-                "{expanded_yaml}"
-            );
+            assert!(expanded_yaml.contains("fortress: ["), "{expanded_yaml}");
             assert!(!expanded_yaml.contains("tech_loadout: full"));
             assert_eq!(
-                expanded_yaml.contains("round: 0\nmode_state:\n  reinforce:\n    pool: ["),
+                expanded_yaml.contains("pool:"),
                 expect_pool,
                 "{expanded_yaml}"
             );
@@ -637,8 +622,7 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
 
     let path = simple_arena_match(directory.path(), 7, 1001, 1, false, false, "match.yaml");
     let compact_text = fs::read_to_string(&path).unwrap();
-    assert!(!compact_text.contains("tech_loadout: full"));
-    assert!(compact_text.contains("tech_loadout:\n    fortress: ["));
+    assert!(compact_text.contains("tech_loadout: full"));
     assert_expanded_round_trip(&path, &compact_text, false);
 
     let full_path = simple_arena_match(directory.path(), 7, 1001, 1, true, true, "full.yaml");
@@ -647,7 +631,7 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
     assert_expanded_round_trip(&full_path, &full_text, true);
 
     let layout = directory.path().join("layout.yaml");
-    let compact_layout = "kind: layout\nround: 3\nsides:\n  north:\n    team: red\n    units:\n    - {name: arclight, index: 0, position: {x: 0, y: -50}}\n  south:\n    team: blue\n    units:\n    - {name: marksman, index: 0, position: {x: 0, y: -50}}\n    tactics:\n    - {name: orbital_bombardment, positions: [{x: 0, y: 120}]}\n    - {name: lightning_storm, positions: [{x: 30, y: 140}]}\n";
+    let compact_layout = "kind: layout\nround: 3\nred:\n  units:\n  - {name: arclight, index: 0, position: {x: 0, y: -50}}\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: 0, y: -50}}\n  tactics:\n  - {name: orbital_bombardment, positions: [{x: 0, y: 120}]}\n  - {name: lightning_storm, positions: [{x: 30, y: 140}]}\n";
     fs::write(&layout, compact_layout).unwrap();
     let expanded_layout = run_ok(&["format", "--expanded", layout.to_str().unwrap()]);
     assert_eq!(expanded_layout.matches("sub_effects:").count(), 2);
@@ -655,7 +639,7 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
     fs::write(&expanded_layout_path, &expanded_layout).unwrap();
     assert_eq!(
         run_ok(&["format", expanded_layout_path.to_str().unwrap()]),
-        compact_layout
+        run_ok(&["format", layout.to_str().unwrap()])
     );
 
     let fight_yaml = run_ok(&["convert", layout.to_str().unwrap(), "--to", "fight"]);
@@ -685,119 +669,43 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
 #[test]
 fn partial_and_opening_match_documents_verify() {
     let directory = tempfile::tempdir().unwrap();
-    let full_path = simple_arena_match(
-        directory.path(),
-        12345,
-        1011,
-        3,
-        true,
-        false,
-        "three_rounds.yaml",
-    );
-    let (ok, report) = verify_doc(&full_path);
-    assert!(ok, "{report}");
-    assert_eq!(report["valid"], true);
-    assert_eq!(report["coverage"]["total"]["unequal"], 0);
-    assert_eq!(report["coverage"]["total"]["unimplemented"], 0);
-
-    let mode = mechcore_engine::StandardMode::test_mechabellum();
-    let mut unchosen = mode
-        .parse_match_yaml(&fs::read(&full_path).unwrap())
-        .unwrap()
-        .unwrap();
-    unchosen.has_opening = true;
-    unchosen.result = None;
-    unchosen.turns.clear();
-    unchosen.blue.opening.choose = None;
-    unchosen.red.opening.choose = None;
-    let unchosen_path = directory.path().join("unchosen.yaml");
-    fs::write(
-        &unchosen_path,
-        mode.canonical_match_yaml(&unchosen).unwrap(),
-    )
-    .unwrap();
-    let (ok, r_unchosen) = verify_doc(&unchosen_path);
-    assert!(ok, "{r_unchosen}");
-    assert_eq!(r_unchosen["valid"], true);
-    assert_eq!(r_unchosen["kind"], "match");
-    assert_eq!(r_unchosen["map_id"], 1011);
-
-    let mut suffix = mode
-        .parse_match_yaml(&fs::read(&full_path).unwrap())
-        .unwrap()
-        .unwrap();
-    suffix.has_opening = false;
-    suffix.blue.opening.choose = None;
-    suffix.red.opening.choose = None;
-    suffix.turns.retain(|turn| turn.round >= 2);
-    let suffix_path = directory.path().join("suffix.yaml");
-    fs::write(&suffix_path, mode.canonical_match_yaml(&suffix).unwrap()).unwrap();
-    let (ok, r_suffix) = verify_doc(&suffix_path);
-    assert!(ok, "{r_suffix}");
-    assert_eq!(r_suffix["valid"], true);
-    assert_eq!(r_suffix["reinforcement_rounds"], 1, "{r_suffix}");
+    let full = support::sample_rpc_match_yaml();
+    let path = directory.path().join("partial.yaml");
+    for end in [
+        "kind: action\nround: 0",
+        "kind: state\nround: 1",
+        "kind: action\nround: 2",
+        "kind: result",
+    ] {
+        let (prefix, _) = full.split_once(&format!("---\n{end}")).unwrap();
+        fs::write(&path, prefix).unwrap();
+        let (ok, report) = verify_doc(&path);
+        assert!(ok, "{report}");
+    }
 }
 
 #[test]
 fn final_result_verifies_the_last_fight_without_a_next_state() {
-    let mode = mechcore_engine::StandardMode::test_mechabellum();
-    let directory = tempfile::tempdir().unwrap();
-    let base_path = simple_arena_match(directory.path(), 12345, 1011, 1, true, false, "base.yaml");
-    let mut weak = mode
-        .parse_match_yaml(&fs::read(&base_path).unwrap())
-        .unwrap()
-        .unwrap();
-    weak.has_opening = false;
-    weak.result = None;
-    weak.turns.truncate(1);
-    weak.turns[0].state.blue.reactor_core = 1;
-    weak.turns[0].state.blue.units.truncate(1);
-    let mut game = mechcore_engine::MatchGame::reopen_match_with(
-        std::sync::Arc::clone(mechcore_engine::SimulationCatalog::test_mechabellum()),
-        weak,
-        1,
-        None,
-        None,
-    )
-    .unwrap();
-    game.advance_round(
-        mechcore_document::r#match::TurnActions::default(),
-        &std::sync::atomic::AtomicBool::new(false),
-    )
-    .unwrap();
-    let terminal_yaml = game.canonical_yaml().unwrap();
-    let terminal_path = directory.path().join("terminal.yaml");
-    fs::write(&terminal_path, &terminal_yaml).unwrap();
-    let mut term = mode
-        .parse_match_yaml(terminal_yaml.as_bytes())
-        .unwrap()
-        .unwrap();
-    let result = term.result.as_ref().unwrap();
-    assert_eq!(result.round, 1);
-    assert!(result.blue.reactor_core <= 0);
-    assert_eq!(result.winner, mechcore_document::r#match::Winner::Red);
-    assert_eq!(verify_doc(&terminal_path).1["valid"], true);
-
-    term.turns.pop();
-    let yaml = mode.canonical_match_yaml(&term).unwrap();
-    fs::write(&terminal_path, &yaml).unwrap();
-    let (ok, report) = verify_doc(&terminal_path);
+    let dir = tempfile::tempdir().unwrap();
+    let path = simple_arena_match(dir.path(), 7, 1011, 1, true, true, "game.yaml");
+    let (ok, report) = verify_doc(&path);
     assert!(ok, "{report}");
-    assert_eq!(report["fights"]["rounds"][0]["result"], "equal", "{report}");
-    let fmt_out = support::mechcore_cmd()
-        .args(["format", terminal_path.to_str().unwrap(), "--write"])
-        .output()
-        .unwrap();
-    assert!(fmt_out.status.success());
-    assert_eq!(fs::read_to_string(&terminal_path).unwrap(), yaml);
-
-    term.result.as_mut().unwrap().blue.reactor_core -= 1;
-    fs::write(&terminal_path, mode.canonical_match_yaml(&term).unwrap()).unwrap();
-    let (ok, tampered) = verify_doc(&terminal_path);
-    assert!(!ok);
-    assert_eq!(tampered["valid"], false);
-    assert_eq!(
-        tampered["fights"]["rounds"][0]["differences"][0]["path"],
-        "reactor_core"
-    );
+    assert_eq!(report["battles"], 1);
+    let text = fs::read_to_string(&path).unwrap();
+    for bad in ["blue", "[blue]", "[red, blue]", "null"] {
+        let wrong = text.replace("winner: []", &format!("winner: {bad}"));
+        assert_ne!(wrong, text);
+        fs::write(&path, &wrong).unwrap();
+        assert!(!verify_doc(&path).0);
+        if bad != "[blue]" {
+            let out = support::mechcore_cmd()
+                .arg("format")
+                .arg(&path)
+                .arg("--write")
+                .output()
+                .unwrap();
+            assert!(!out.status.success());
+            assert_eq!(fs::read_to_string(&path).unwrap(), wrong);
+        }
+    }
 }

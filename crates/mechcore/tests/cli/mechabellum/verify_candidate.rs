@@ -23,13 +23,10 @@ const TEMPLATE: &str = "# Recording test\n\nkind: fight
 source: game
 seed: -7
 round: 1
-sides:
-  south:
-    team: blue
-    units: [{name: marksman, index: 0, position: {x: 0, y: -50}, source: joined}]
-  north:
-    team: red
-    units: [{name: marksman, index: 0, position: {x: 0, y: -50}, source: joined}]
+blue:
+  units: [{name: marksman, index: 0, position: {x: 0, y: -50}, source: joined}]
+red:
+  units: [{name: marksman, index: 0, position: {x: 0, y: -50}, source: joined}]
 outcome:
   blue: {core_damage: 0}
   red: {core_damage: 0}
@@ -161,7 +158,7 @@ fn refuses_non_game_templates_and_mismatched_recordings() {
     );
     verify(
         dir,
-        "kind: layout\nround: 1\nsides:\n  south: {team: blue, units: []}\n  north: {team: red, units: []}\n",
+        "kind: layout\nround: 1\nblue: {team: blue, units: []}\nred: {team: red, units: []}\n",
         false,
         false,
     );
@@ -243,7 +240,7 @@ fn worker_handles_simulate_compare_layout_probe_and_recovers_from_errors() {
     let layout_path = dir.join("probe.layout.yaml");
     fs::write(
         &layout_path,
-        "kind: layout\nseed: -7\nround: 1\nsides:\n  south:\n    team: blue\n    units: [{name: marksman, index: 0, position: {x: 0, y: -50}, source: joined}]\n  north:\n    team: red\n    units: [{name: marksman, index: 0, position: {x: 0, y: -50}, source: joined}]\n",
+        "kind: layout\nseed: -7\nround: 1\nblue:\n    team: blue\n    units: [{name: marksman, index: 0, position: {x: 0, y: -50}, source: joined}]\nred:\n    team: red\n    units: [{name: marksman, index: 0, position: {x: 0, y: -50}, source: joined}]\n",
     )
     .unwrap();
 

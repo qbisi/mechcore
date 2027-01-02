@@ -47,7 +47,7 @@ impl Side {
         match name {
             "blue" => Ok(Self::Blue),
             "red" => Ok(Self::Red),
-            other => Err(Error::usage(format!("side {other:?} is not blue or red"))),
+            other => Err(Error::usage(format!("slot {other:?} is not blue or red"))),
         }
     }
 }
