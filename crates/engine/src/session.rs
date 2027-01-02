@@ -67,8 +67,18 @@ impl MechEngine {
     /// # Errors
     /// Reports the first invalid continuation, illegal battle or cancellation.
     pub fn verify_stream(&self, game: &MatchStream, cancel: &AtomicBool) -> Result<Value> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::cancelled("cancelled before verification"));
+        }
+        let mode = self.script_catalog()?;
+        let battle = PerkBattle::from_engine(self.clone())?;
         let mut battles = 0;
         for (i, turn) in game.rounds.iter().enumerate() {
+            self.decision(turn.opening.clone(), true)?;
+            if let Some(map) = mode.opening_map(&turn.opening).map_err(refused)? {
+                let board = battle.project_board(&turn.opening, &map).map_err(refused)?;
+                battle.compile(board).map_err(refused)?;
+            }
             let Some(deployed) = &turn.deployed else {
                 break;
             };
@@ -114,6 +124,9 @@ impl MechEngine {
                 .map(|v| v.as_str().ok_or_else(|| refused("invalid build")))
                 .transpose()?,
         )?;
+        self.rules()
+            .map(doc["map"].as_str().unwrap_or_default())
+            .ok_or_else(|| refused("unknown map"))?;
         self.scope(|| mechcore_document::battle::checkpoint_tactics(&mut doc, false))
             .map_err(refused)?;
         self.script_catalog()?
@@ -369,17 +382,37 @@ impl MechEngine {
 
     /// # Errors
     /// Rejects invalid history or an unencodable state.
-    pub fn problem(&self, decision: &Decision, history: &[MatchRound], id: &str) -> Result<Value> {
+    pub fn problem(
+        &self,
+        decision: &Decision,
+        history: Option<(&ModeSnapshot, &[MatchRound])>,
+        id: &str,
+    ) -> Result<Value> {
         let mut past = vec![];
-        for turn in history {
+        let mut problem = json!({"ref":id,"state":self.encode_checkpoint(&decision.state,true)?});
+        let Some((header, turns)) = history else {
+            return Ok(problem);
+        };
+        let mode = self.script_catalog()?;
+        for turn in turns {
             let actions = turn
                 .actions
                 .as_ref()
                 .ok_or_else(|| refused("incomplete history"))?;
-            let state = self.encode_checkpoint(&turn.opening, true)?;
+            let actions = mode
+                .encode_actions(&turn.opening, actions, true)
+                .map_err(refused)?;
+            let mut state = mode
+                .encode_state(&turn.opening, Some(header), true)
+                .map_err(refused)?;
+            self.scope(|| mechcore_document::battle::checkpoint_tactics(&mut state, true))
+                .map_err(refused)?;
             past.push(json!({"round":state["round"],"state":state,"actions":{"blue":actions["blue"],"red":actions["red"]}}));
         }
-        Ok(json!({"ref":id,"state":self.encode_checkpoint(&decision.state,true)?,"history":past}))
+        if !past.is_empty() {
+            problem["history"] = Value::Array(past);
+        }
+        Ok(problem)
     }
 
     /// Commit only after settlement succeeds.

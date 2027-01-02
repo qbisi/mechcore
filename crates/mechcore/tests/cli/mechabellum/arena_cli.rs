@@ -124,12 +124,18 @@ for raw in sys.stdin:
         own = [{"type": "choose_advance_team", "index": idx, "name": own_offer["team"], "specialist": own_offer["specialist"]}]
         other_acts = [{"type": "choose_advance_team", "index": 1 if side == "blue" else 2, "name": other_offer["team"], "specialist": other_offer["specialist"]}]
 
-        # Refused act & no_fight simulate & valid act on ref
-        assert "error" in ask("act", {"context": {"ref": ref}, "actions": {"blue": []}})
-        assert ask("simulate", {"context": {"ref": ref}, "actions": {side: own, other: other_acts}})["result"]["stop"] == "no_fight"
-        assert "state" in ask("act", {"context": {"ref": ref}, "actions": {side: own}})["result"]
+        # The deadline test times the red deployment. Keep unrelated host trials
+        # in the protocol test so an overloaded worker cannot time out blue at R0.
+        if not pathlib.Path("clock-test").exists():
+            assert "error" in ask("act", {"context": {"ref": ref}, "actions": {"blue": []}})
+            assert ask("simulate", {"context": {"ref": ref}, "actions": {side: own, other: other_acts}})["result"]["stop"] == "no_fight"
+            assert "state" in ask("act", {"context": {"ref": ref}, "actions": {side: own}})["result"]
     elif n == 1:
         assert len(prob["history"]) == 1 and prob["history"][0]["round"] == 0
+        prior = prob["history"][0]
+        assert "map" not in prior["state"] and "build" not in prior["state"]
+        assert "tech_loadout" not in prior["state"]["blue"]["mode_state"]
+        assert prior["actions"]["blue"][0]["type"] == "choose_advance_team"
         if "stall" in flags and side == "red":
             time.sleep(5)
             break

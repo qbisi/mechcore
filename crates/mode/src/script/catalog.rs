@@ -200,6 +200,7 @@ fn rules_view(catalog: &PerkCatalog, bindings: &CatalogBindings) -> Result<Json>
 /// Initialized script with a private, immutable catalog. No game state is retained.
 #[derive(Debug, Clone)]
 pub struct ModeCatalog {
+    build: Option<String>,
     actions: BTreeMap<String, actions::Action>,
     handlers: Script,
     slug: String,
@@ -222,20 +223,23 @@ impl ModeCatalog {
     /// # Errors
     /// Rejects missing modes or failed initialization.
     pub fn bind(rules: &mechcore_modpack::CompiledRules, slug: &str) -> Result<Self> {
-        if let Some(source) = &rules.combat {
-            return Self::compile(&source.catalog, &source.bindings, slug);
-        }
-        let mode = rules.rules.modes.get(slug).with_context(|| {
-            format!(
-                "missing mode {slug}, available modes: {:?}",
-                rules.rules.modes.keys()
-            )
-        })?;
-        Self::initialize(
-            slug,
-            &mode.scripts,
-            &rules.export_json().map_err(anyhow::Error::msg)?,
-        )
+        let mut mode = if let Some(source) = &rules.combat {
+            Self::compile(&source.catalog, &source.bindings, slug)?
+        } else {
+            let mode = rules.rules.modes.get(slug).with_context(|| {
+                format!(
+                    "missing mode {slug}, available modes: {:?}",
+                    rules.rules.modes.keys()
+                )
+            })?;
+            Self::initialize(
+                slug,
+                &mode.scripts,
+                &rules.export_json().map_err(anyhow::Error::msg)?,
+            )?
+        };
+        mode.build = rules.compat_build().map(str::to_owned);
+        Ok(mode)
     }
 
     #[must_use]
@@ -278,6 +282,7 @@ impl ModeCatalog {
                 .map_err(|e| anyhow::anyhow!("freeze catalog: {e:?}"))
         })?;
         Ok(Self {
+            build: None,
             script,
             actions: tx.actions.into_inner(),
             handlers: Script(frozen.clone()),

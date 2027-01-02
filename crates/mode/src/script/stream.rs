@@ -99,6 +99,28 @@ impl ModeCatalog {
         Ok(game)
     }
 
+    /// Normalize only replay-equivalent moves, then materialize registered defaults on request.
+    /// # Errors
+    /// Rejects invalid decisions and operands.
+    pub fn encode_actions(
+        &self,
+        opening: &ModeSnapshot,
+        actions: &Json,
+        expanded: bool,
+    ) -> Result<Json> {
+        let mut doc = self.normalize_actions(opening, actions)?;
+        if expanded {
+            for slot in ["blue", "red"] {
+                for action in doc[slot].as_array_mut().context("expected actions")? {
+                    let (_, mut args) = self.operands(action, slot, false)?;
+                    args["type"] = action["type"].clone();
+                    *action = args;
+                }
+            }
+        }
+        Ok(doc)
+    }
+
     /// Emit canonical YAML, preserving checkpoints and validating all shortcuts.
     /// # Errors
     /// Rejects lossy checkpoint encodings and invalid decisions.
@@ -123,7 +145,7 @@ impl ModeCatalog {
                 &["kind", "round", "mode_state", "blue", "red"],
             )?);
             if let Some(actions) = &turn.actions {
-                let mut doc = self.normalize_actions(&turn.opening, actions)?;
+                let mut doc = self.encode_actions(&turn.opening, actions, expanded)?;
                 let registry = self.actions()?;
                 let mut part = ordered(doc.clone(), &["kind", "round", "blue", "red"])?;
                 for slot in ["blue", "red"] {
@@ -139,14 +161,7 @@ impl ModeCatalog {
                                 .iter()
                                 .filter_map(Json::as_str),
                         );
-                        let item = if expanded {
-                            let (_, mut args) = self.operands(action, slot, false)?;
-                            args["type"] = Json::from(name);
-                            args
-                        } else {
-                            action.take()
-                        };
-                        result.push(ordered(item, &keys)?);
+                        result.push(ordered(action.take(), &keys)?);
                     }
                     part[slot] = Yaml::Sequence(result);
                 }

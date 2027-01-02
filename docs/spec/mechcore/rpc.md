@@ -163,7 +163,7 @@ mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... rpc [
     - `to: "state"`：`true` 由模式输出完整配置及动态数据，并为适用的 `tactics` 展开 [sub_effects](../document/state.md#展开态战场技能与-sub_effects-字段)。`false` 输出可无损恢复的紧凑形式。
     - `to: "layout"`：`true` 为可展开的随机圆 `tactics` 附带 `sub_effects`（见 [layout.md](../document/layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded)）；`false` 省略 `sub_effects`；
     - `to: "fight"`：`true` 输出展开战前 `tactics`/`sub_effects` 与完整展开 `outcome`；`false` 裁剪 `sub_effects` 与展开战损统计，输出紧凑形态；
-    - `to: "match"`：控制输出的 `opening_state` 与每个 `rounds[].state` 独立状态对象的展开/紧凑形态（规则同 `to: "state"`）。
+    - `to: "match"`：控制输出的 `opening_state` 与每个 `rounds[].state` 独立状态对象的展开/紧凑形态（规则同 `to: "state"`）。动作使用模式注册的字段顺序与默认值，和 Match 格式化共享连续移动消冗与回退规则。
 - **转换与展开规则**：
   - **`match` → `state`**：按回合提取状态，保留模式、版本、地图和种子。调用模式解析头部继承，移除 `source`、展示名和评分。可导出已存在的终态，禁止向终态追加决策。
   - **`state` → `state`**：解析并校验独立断点，按 `expanded` 重新编码，不触发开局、发放或随机抽取。

@@ -10,8 +10,8 @@ use std::{
 };
 
 use mechcore_document::{Layout, r#match::MatchFormat};
+pub(crate) use mechcore_engine::Decision;
 use mechcore_engine::MechEngine;
-pub(crate) use mechcore_engine::session::Decision as StateContext;
 use mechcore_engine::timeline::{Timeline, TimelineView};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -26,7 +26,7 @@ use crate::{
     rpc::wire::{RequestId, RpcError, RpcOutput},
 };
 
-pub(crate) type RefStore = HashMap<String, Arc<StateContext>>;
+pub(crate) type RefStore = HashMap<String, Arc<Decision>>;
 
 fn engine_rpc_error(operation: &str, error: mechcore_engine::Error) -> RpcError {
     if error.kind() == mechcore_engine::ErrorKind::Cancelled {
@@ -38,7 +38,7 @@ fn engine_rpc_error(operation: &str, error: mechcore_engine::Error) -> RpcError 
 
 /// Resolved immutable combat context for `simulate` and `timeline`.
 enum SimContext {
-    State(Arc<StateContext>),
+    State(Arc<Decision>),
     Layout(Box<Layout>),
 }
 
@@ -153,7 +153,7 @@ fn resolve_context(
     context: Value,
     refs: &RefStore,
     operation: &str,
-) -> Result<Arc<StateContext>, RpcError> {
+) -> Result<Arc<Decision>, RpcError> {
     match resolve_context_inner(engine, context, refs, operation, false)? {
         SimContext::State(ctx) => Ok(ctx),
         SimContext::Layout(_) => unreachable!("allow_layout is false"),
@@ -532,11 +532,17 @@ fn convert_to_match(
         let state = engine
             .encode_checkpoint(&turn.opening, expanded)
             .map_err(|e| engine_rpc_error("convert", e))?;
+        let actions = turn
+            .actions
+            .as_ref()
+            .map(|doc| mode.encode_actions(&turn.opening, doc, expanded))
+            .transpose()
+            .map_err(|e| RpcError::from_failure("convert", Failure::refused(format!("{e:#}"))))?;
         if state["round"] == 0 {
             result["opening_state"] = state;
-            result["opening"] = json!(turn.actions);
+            result["opening"] = json!(actions);
         } else {
-            rounds.push(json!({"round":state["round"],"state":state,"actions":turn.actions}));
+            rounds.push(json!({"round":state["round"],"state":state,"actions":actions}));
         }
     }
     result["rounds"] = Value::Array(rounds);
