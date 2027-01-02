@@ -139,7 +139,7 @@ async fn play_round(
     let ctx = Arc::new(engine.decision(turn.opening.clone(), true)?);
     let round = ctx.round();
     let ref_id = format!("arena:r{round}");
-    let problem = engine.problem(&ctx, history, &ref_id)?;
+    let problem = engine.problem(&ctx, Some((&game.header, history)), &ref_id)?;
     let mut answers = json!({"blue":[],"red":[]});
     for side in Side::BOTH {
         let outcome = bots[side.seat()]

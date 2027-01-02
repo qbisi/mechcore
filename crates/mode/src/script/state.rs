@@ -487,6 +487,13 @@ impl ModeCatalog {
             }
             _ => bail!("expected kind match or state"),
         }
+        if let Some(build) = &self.build {
+            ensure!(
+                board.get("build").is_none_or(|b| b == build),
+                "build mismatch"
+            );
+            board["build"] = Json::from(build.clone());
+        }
         ensure!(board["mode"] == self.slug, "mode mismatch");
         ensure!(
             board["seed"]

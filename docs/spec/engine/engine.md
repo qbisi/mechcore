@@ -97,7 +97,7 @@
 
 ## 状态转移与对局推进（`session`）
 
-`checkpoint` 和 `encode_checkpoint` 在独立 State 与 `ModeSnapshot` 之间转换。引擎校验构建和地图，模式解释共享及席位数据。`decision` 从断点创建只读决策上下文。`problem` 组合当前状态和历史，`Decision::submit` 独立验证一个席位的完整提交并返回停止标志。`act` 支持部分动作试算，`layout` 投影可战斗的部署。
+`checkpoint` 和 `encode_checkpoint` 在独立 State 与 `ModeSnapshot` 之间转换。引擎校验构建和地图，模式解释共享及席位数据。`decision` 从断点创建只读决策上下文。`problem` 组合独立展开状态与按头部编码的历史回合，`Decision::submit` 独立验证一个席位的完整提交并返回停止标志。`act` 支持部分动作试算，`layout` 投影可战斗的部署。
 
 `deploy` 从共同开局处理所有提交。`resolve` 根据[模式生命周期](../mode/mode.md#回合与结算)按需模拟，将战果交回模式，返回下一开局或终局。没有战斗的回合仍须结算。
 

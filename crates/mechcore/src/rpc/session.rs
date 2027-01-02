@@ -15,7 +15,7 @@ use crate::{
     cli::Failure,
     rpc::{
         CancelParams,
-        engine::{ComputeJob, ComputePool, ComputeRuntime, RefStore, StateContext},
+        engine::{ComputeJob, ComputePool, ComputeRuntime, Decision, RefStore},
         wire::{IncomingMessage, ParsedFrame, RequestId, RpcError, ok_response_ref, parse_line},
     },
     side::Side,
@@ -298,7 +298,7 @@ impl<'a> BotProcess<'a> {
         &mut self,
         problem: &Value,
         ref_id: &str,
-        ctx: Arc<StateContext>,
+        ctx: Arc<Decision>,
         timeout: Option<Duration>,
         parallel: usize,
         runtime: ComputeRuntime,

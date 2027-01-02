@@ -10,7 +10,7 @@ use crate::{
     cli::{Args, Failure, Format, Outcome, PackSpec, Verdict, emit},
     kind::{Kind, KindExt},
     rpc::{
-        engine::{ComputeRuntime, StateContext},
+        engine::{ComputeRuntime, Decision},
         session::{BotProcess, SolveOutcome, WireLog},
     },
     side::Side,
@@ -65,35 +65,17 @@ pub(crate) fn run(mut args: Args, pack_spec: &PackSpec) -> Outcome {
     let child_env = loaded.child_env_value()?;
     let engine = &loaded.engine;
 
-    let (state, history) = if kind == Kind::State {
-        let doc: yaml_serde::Value =
-            yaml_serde::from_slice(&bytes).map_err(|e| Failure::refused(e.to_string()))?;
-        (
-            engine.checkpoint(
-                serde_json::to_value(doc).map_err(|e| Failure::refused(e.to_string()))?,
-            )?,
-            vec![],
-        )
-    } else {
-        let game = engine.read_stream(&bytes)?;
-        if requested_round.is_none() && game.result.is_some() {
-            return Err(Failure::refused("cannot solve an already-finished match"));
-        }
-        let round = requested_round
-            .or_else(|| {
-                game.rounds.last()?.opening.board()["round"]
-                    .as_i64()?
-                    .try_into()
-                    .ok()
-            })
-            .ok_or_else(|| Failure::refused("no playable round"))?;
-        let mut game = engine.resume_stream(game, round)?;
-        (game.rounds.pop().expect("resumed").opening, game.rounds)
-    };
+    let (state, history) = opening(engine, kind, &bytes, requested_round)?;
     let ctx = Arc::new(engine.decision(state, true)?);
     let target_round = ctx.round();
     let ref_id = format!("solve:r{target_round}");
-    let problem = engine.problem(&ctx, &history, &ref_id)?;
+    let problem = engine.problem(
+        &ctx,
+        history
+            .as_ref()
+            .map(|game| (&game.header, game.rounds.as_slice())),
+        &ref_id,
+    )?;
     let log = log_path.as_deref().map(WireLog::open).transpose()?;
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -145,7 +127,7 @@ async fn run_bot_solve(
     target_round: i32,
     problem: &Value,
     ref_id: &str,
-    ctx: Arc<StateContext>,
+    ctx: Arc<Decision>,
     timeout: Option<Duration>,
     parallel: usize,
     log: Option<&WireLog>,
@@ -211,5 +193,50 @@ async fn run_bot_solve(
         round: target_round,
         actions,
         meta,
+    })
+}
+
+fn opening(
+    engine: &MechEngine,
+    kind: Kind,
+    bytes: &[u8],
+    requested_round: Option<i32>,
+) -> Result<
+    (
+        mechcore_engine::ModeSnapshot,
+        Option<mechcore_engine::MatchStream>,
+    ),
+    Failure,
+> {
+    Ok(if kind == Kind::State {
+        let doc: yaml_serde::Value =
+            yaml_serde::from_slice(bytes).map_err(|e| Failure::refused(e.to_string()))?;
+        (
+            engine.checkpoint(
+                serde_json::to_value(doc).map_err(|e| Failure::refused(e.to_string()))?,
+            )?,
+            None,
+        )
+    } else {
+        let game = engine.read_stream(bytes)?;
+        if requested_round.is_none() && game.result.is_some() {
+            return Err(Failure::refused("cannot solve an already-finished match"));
+        }
+        let round = requested_round
+            .or_else(|| {
+                game.rounds.last()?.opening.board()["round"]
+                    .as_i64()?
+                    .try_into()
+                    .ok()
+            })
+            .ok_or_else(|| Failure::refused("no playable round"))?;
+        let mut game = engine.resume_stream(game, round)?;
+        (
+            game.rounds
+                .pop()
+                .ok_or_else(|| Failure::refused("no playable round"))?
+                .opening,
+            Some(game),
+        )
     })
 }

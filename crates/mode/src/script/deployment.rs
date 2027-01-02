@@ -17,6 +17,13 @@ impl ModeCatalog {
     /// Rejects incomplete choices and malformed bindings. None skips combat.
     pub fn battle_map(&self, deployed: &ModeSnapshot) -> Result<Option<String>> {
         self.check_submission(deployed)?;
+        self.opening_map(deployed)
+    }
+
+    /// Resolve a board before player submissions, including a pending reinforcement choice.
+    /// # Errors
+    /// Rejects invalid checkpoints and map bindings.
+    pub fn opening_map(&self, deployed: &ModeSnapshot) -> Result<Option<String>> {
         let ctx = ContextData {
             board: &deployed.board,
             header: None,

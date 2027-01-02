@@ -47,10 +47,14 @@ impl PerkBattle {
         let Some(slug) = mode.battle_map(state).map_err(|e| format!("{e:#}"))? else {
             return Ok(None);
         };
+        self.project_board(state, &slug).map(Some)
+    }
+
+    pub(crate) fn project_board(&self, state: &ModeSnapshot, slug: &str) -> Result<Value, String> {
         let map = self
             .engine
             .rules()
-            .map(&slug)
+            .map(slug)
             .ok_or("unknown physical map")?;
         if state.board()["map"] != slug
             || map.slots.len() != 2
@@ -81,7 +85,7 @@ impl PerkBattle {
                 .retain(|_, v| !v.as_array().is_some_and(Vec::is_empty));
             layout[slot] = side;
         }
-        Ok(Some(layout))
+        Ok(layout)
     }
 
     /// Run combat if requested by the mode, then settle from the same snapshot.

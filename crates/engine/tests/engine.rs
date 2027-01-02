@@ -183,12 +183,32 @@ fn stateless_advance_matches_match_game_across_opening_combat_and_reinforcements
             .write_match(&game, expanded)
             .unwrap();
         let stream = engine.read_stream(text.as_bytes()).unwrap();
+        assert_eq!(
+            stream.header.board()["build"],
+            engine.compat_build().unwrap()
+        );
+        assert_eq!(
+            engine
+                .script_catalog()
+                .unwrap()
+                .write_match(&stream, expanded)
+                .unwrap(),
+            text
+        );
         assert_eq!(stream.rounds[2].opening, *state);
         assert!(engine.verify_stream(&stream, &cancel).is_ok());
     }
     let decision = engine.decision(state.clone(), true).unwrap();
     assert!(decision.act(None, None, true).is_ok());
     assert!(decision.act(None, Some(&[]), true).is_err());
+    let wrong = json!({"type":"choose_reinforce_item","index":0,"name":"incorrect"});
+    assert!(
+        decision
+            .submit("blue", &[wrong])
+            .unwrap_err()
+            .to_string()
+            .contains("identity mismatch")
+    );
     engine
         .play(
             &mut game,
@@ -1450,6 +1470,68 @@ fn late_state(engine: &MechEngine) -> Value {
         state[slot]["next_index"]["unit"] = json!(0);
     }
     state
+}
+
+#[test]
+fn purchases_use_registered_defaults_and_immediate_tower_successors() {
+    let engine = engine();
+    let mut doc = late_state(&engine);
+    doc["blue"]["supply"] = json!(500);
+    let state = engine.checkpoint(doc).unwrap();
+    let mode = engine.script_catalog().unwrap();
+    let grant = json!({"type":"purchase_perk","name":"rapid_resupply"});
+    let level = json!({"type":"purchase_perk","scope":"energy_tower","name":"fortification"});
+    let second = json!({"name":"fortification_ii","type":"purchase_perk","scope":"energy_tower"});
+    let actions = json!({"kind":"action","round":3,"blue":[grant,level,second],"red":[]});
+    let expanded = mode.encode_actions(&state, &actions, true).unwrap();
+    assert_eq!(expanded["blue"][0]["scope"], "global");
+    assert_eq!(
+        mode.encode_actions(&state, &expanded, false).unwrap(),
+        actions
+    );
+    let deployed = mode.apply_actions(&state, &expanded).unwrap();
+    assert_eq!(deployed.board()["blue"]["supply"], 450);
+    assert_eq!(
+        deployed.board()["blue"]["perks"]["energy_tower"],
+        json!(["fortification_ii"])
+    );
+    for invalid in [
+        json!([second]),
+        json!([level, level]),
+        json!([grant, grant]),
+        json!([{"type":"purchase_perk","name":"rapid_resupply","owner":"energy_tower"}]),
+    ] {
+        assert!(
+            engine
+                .deploy(&state, &json!({"blue":invalid,"red":[]}))
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn area_replacement_preserves_release_order_and_checks_cooldown() {
+    let engine = engine();
+    let mut doc = late_state(&engine);
+    doc["blue"]["mode_state"]["tactics"] = json!([{"index":0,"name":"lightning_storm","cooldown":0},{"index":1,"name":"missile_strike","cooldown":0}]);
+    let cast = |index: usize, x: i32| json!({"type":"release_commander_skill","index":index,"name":(["lightning_storm","missile_strike"][index]),"target":{"area":[{"x":x,"y":50}]}});
+    let actions = json!({"blue":[cast(0,10),cast(1,0),cast(0,50)],"red":[]});
+    let state = engine.checkpoint(doc.clone()).unwrap();
+    let deployed = engine.deploy(&state, &actions).unwrap();
+    let board = &deployed.board()["blue"]["tactics"];
+    assert_eq!(board.as_array().unwrap().len(), 2);
+    assert_eq!(board[0]["name"], "missile_strike");
+    assert_eq!(board[1]["name"], "lightning_storm");
+    assert_eq!(deployed.mode_state()["blue"]["tactics"][0]["release"], 1);
+    doc["blue"]["mode_state"]["tactics"][0]["cooldown"] = json!(1);
+    let cooling = engine.checkpoint(doc).unwrap();
+    assert!(
+        engine
+            .deploy(&cooling, &actions)
+            .unwrap_err()
+            .to_string()
+            .contains("cooling")
+    );
 }
 
 #[test]
