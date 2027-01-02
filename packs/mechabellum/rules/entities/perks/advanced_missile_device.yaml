@@ -1,5 +1,4 @@
+template: officer
 supply: 0
-filter:
-  non_unit: true
 effects:
-  - {type: stat_modifiers, mine_damage_rate: 2}
+  - {type: contraption_modifiers, mine_damage_rate: 2}

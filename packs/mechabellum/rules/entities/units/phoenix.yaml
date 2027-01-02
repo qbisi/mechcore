@@ -36,12 +36,14 @@ main_weapon:
     type: projectile
     speed: 400
   damage: 2814
-technologies:
+perks:
   charged_shot:
+    template: technology
     supply: 200
     effects:
       - {type: stat_modifiers, damage_rate: 2, attack_range_add: -25}
   electromagnetic_shot:
+    template: technology
     supply: 200
     effects:
       - type: buff_trigger
@@ -54,26 +56,52 @@ technologies:
           disable_technology: true
           clear_on_emp: true
           move_speed_rate: -0.4
+  elite:
+    template: variant
+    supply: 0
+    mode_data: {shop_unit_level: 2}
   elite_marksman:
+    template: technology
     supply: 400
     effects:
       - type: stat_modifiers
         damage_rate: [0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.4, 1.6, 1.8]
         attack_range_add: [5, 10, 15, 20, 25, 30, 35, 40, 45]
   energy_shield:
+    template: technology
     supply: 200
     effects:
       - {type: shield, kind: personal, life_rate: 1}
+  extended_range:
+    template: variant
+    supply: 0
+    effects:
+      - {type: stat_modifiers, damage_rate: -0.2, attack_range_add: 20}
+  improved:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: 100}
+    effects:
+      - {type: stat_modifiers, max_life_rate: 2.5, damage_rate: 0.2}
   jump_drive:
+    template: technology
     supply: 100
+    mode_data: {free_redeploy: true}
     effects:
       - {type: stat_modifiers, move_speed_add: 5}
-      - {type: deployment_trait, trait: free_redeploy}
   launcher_overload:
+    template: technology
     supply: 200
     effects:
       - {type: stat_modifiers, attack_range_add: -25, attack_interval_rate: -0.5}
+  mass_produced:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: -100}
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.3, damage_rate: -0.3}
   quantum_reassembly:
+    template: technology
     supply: 150
     effects:
       - type: rebirth
@@ -91,27 +119,7 @@ technologies:
           per_r: 0.04
           follow_rate: 0.04
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
-variants:
-  elite:
-    supply: 0
-    economy:
-      shop_unit_level: 2
-  extended_range:
-    supply: 0
-    effects:
-      - {type: stat_modifiers, damage_rate: -0.2, attack_range_add: 20}
-  improved:
-    supply: 0
-    economy:
-      unit_supply: 100
-    effects:
-      - {type: stat_modifiers, max_life_rate: 2.5, damage_rate: 0.2}
-  mass_produced:
-    supply: 0
-    economy:
-      unit_supply: -100
-    effects:
-      - {type: stat_modifiers, max_life_rate: -0.3, damage_rate: -0.3}

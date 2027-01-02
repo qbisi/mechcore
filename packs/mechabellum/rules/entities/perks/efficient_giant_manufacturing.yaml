@@ -1,13 +1,5 @@
+template: officer
 supply: 100
-economy:
+mode_data:
   unit_supply: -50
-  units:
-    - fortress
-    - vulcan
-    - melting_point
-    - overlord
-    - war_factory
-    - sandworm
-    - raiden
-    - abyss
-    - mountain
+  units: [fortress, vulcan, melting_point, overlord, war_factory, sandworm, raiden, abyss, mountain]

@@ -1,3 +1,4 @@
-core_hp_delta: 300
+template: specialist
+mode_data: {core_hp_delta: 300}
 effects:
   - {type: stat_modifiers, move_speed_add: 3}

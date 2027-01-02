@@ -1,5 +1,4 @@
-card:
-  supply: 300
+supply: 300
 effects:
   - {type: stat_modifiers, max_life_rate: 0.5, damage_rate: 0.5}
   - type: buff_immunity
@@ -8,8 +7,4 @@ effects:
     ignore_tower_loss_buffs: true
     ignore_emp_buffs: true
     ignore_debuffs: true
-    ignore_buff_slugs:
-      - suppression_shots
-      - smoke_range_debuff
-      - sandstorm_range_debuff
-      - air_defense_mark
+    ignore_buff_slugs: [suppression_shots, smoke_range_debuff, sandstorm_range_debuff, air_defense_mark]

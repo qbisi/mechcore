@@ -37,51 +37,43 @@ main_weapon:
     simulated_motion: true
   splash_radius: 5
   damage: 93
-technologies:
+perks:
   air_defense_mark:
+    template: technology
     supply: 300
-    weapon:
-      mounts:
-        layout: standalone
-        indices: [1]
-        per_skill: 1
-      targets: air
-      range: 160
-      attack_half_angle: 360
-      lock_target: false
-      timing:
-        interval: 10
-      delivery:
-        type: projectile
-        speed: 140
-        interceptible: true
-        max_life: 120000
-      splash_radius: 100
-      on_hit:
-        - type: apply_buff
-          buff:
-            slug: air_defense_mark
-            duration: 10
-            step_time: 0.5
-            debuff: true
-            amplify_damage_rate: 0.3
-            attack_range_value: -20
+    effects:
+      - type: weapon
+        mounts: {layout: standalone, indices: [1], per_skill: 1}
+        targets: air
+        range: 160
+        attack_half_angle: 360
+        lock_target: false
+        timing: {interval: 10}
+        delivery: {type: projectile, speed: 140, interceptible: true, max_life: 120000}
+        splash_radius: 100
+        on_hit:
+          - type: apply_buff
+            buff:
+              slug: air_defense_mark
+              duration: 10
+              step_time: 0.5
+              debuff: true
+              amplify_damage_rate: 0.3
+              attack_range_value: -20
   field_entrenchment:
+    template: technology
     supply: 200
     effects:
       - type: behavior
         template: siege_mode
-        params:
-          max_life_rate: 0.7
-          attack_interval_rate: 0
-          attack_range_add: 30
-          duration: 7
-          animation_delay: 0.3
+        params: {max_life_rate: 0.7, attack_interval_rate: 0, attack_range_add: 30, duration: 7, animation_delay: 0.3}
   field_reassembly:
+    template: technology
     supply: 300
     effects:
       - {type: rebirth, count: 1, cost_time: 3, rebirthing_time: 1.5}
   maintenance_array:
+    template: technology
     supply: 200
     effects:
       - type: behavior
@@ -95,18 +87,19 @@ technologies:
           include_air: true
           include_enemies: false
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
   reactive_armor:
+    template: technology
     supply: 100
     effects:
       - type: behavior
         template: charged_damage_reduction
-        params:
-          charges: 5
-          damage_taken_rate: -0.8
+        params: {charges: 5, damage_taken_rate: -0.8}
   wreckage_detonation:
+    template: technology
     supply: 200
     effects:
       - type: behavior

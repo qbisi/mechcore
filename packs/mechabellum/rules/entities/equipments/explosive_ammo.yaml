@@ -1,4 +1,3 @@
-card:
-  supply: 100
+supply: 100
 effects:
   - {type: stat_modifiers, skill_scope: main, splash_range_add: 5}

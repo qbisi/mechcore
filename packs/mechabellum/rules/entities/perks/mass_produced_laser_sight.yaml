@@ -1,3 +1,5 @@
+template: officer
 supply: 100
-grants:
-  - {on: acquire, equipment: basic_laser_sight, count: 3}
+mode_data:
+  grants:
+    - {on: acquire, equipment: basic_laser_sight, count: 3}

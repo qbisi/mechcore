@@ -35,32 +35,45 @@ main_weapon:
     speed: 400
     simulated_motion: true
   damage: 36
-technologies:
+perks:
   aerial_specialization:
+    template: technology
     supply: 300
     effects:
       - {type: targeting_rule, air_range_add: 30, air_score_offset: -30, air_damage_rate: 0.9}
   armor_piercing_bullets:
+    template: technology
     supply: 250
     effects:
       - {type: stat_modifiers, damage_rate: 0.5}
   culling_rounds:
+    template: technology
     supply: 250
     effects:
       - {type: stat_modifiers, damage_rate: -0.35}
       - type: damage_rule
         trigger: on_pre_damage
-        guard:
-          target_kind: unit
+        guard: {target_kind: unit}
         action:
           kind: execute
           threshold: [320, 520, 720, 920, 1120, 1320, 1520, 1720, 1920]
           ignores_shield: true
+  elite:
+    template: variant
+    supply: 0
+    mode_data: {shop_unit_level: 2}
+  fortified:
+    template: variant
+    supply: 50
+    effects:
+      - {type: stat_modifiers, max_life_rate: 2, attack_range_add: -20}
   high_explosive_ammo:
+    template: technology
     supply: 50
     effects:
       - {type: stat_modifiers, damage_rate: -0.35, splash_range_add: 7}
   missile_interceptor:
+    template: technology
     supply: 200
     effects:
       - type: intercept_missile
@@ -77,19 +90,11 @@ technologies:
         probability: 1
         preemptive: true
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
-variants:
-  elite:
-    supply: 0
-    economy:
-      shop_unit_level: 2
-  fortified:
-    supply: 50
-    effects:
-      - {type: stat_modifiers, max_life_rate: 2, attack_range_add: -20}
   subsidized:
+    template: variant
     supply: 100
-    economy:
-      unit_supply: -50
+    mode_data: {unit_supply: -50}

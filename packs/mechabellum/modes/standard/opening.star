@@ -1,3 +1,24 @@
+DEFAULT_SCENARIO = "training_base"
+
+SCENARIO_DEFAULTS = {
+    "structure_groups": ["group_71"],
+    "centers": [[0, -160], [0, -160]],
+    "core_hp": [4500],
+    "max_round": 40,
+}
+
+SCENARIOS = [
+    {"name": "forest_eye", "map": "forest_eye"},
+    {"name": "railway_town", "map": "railway_town"},
+    {"name": "training_base", "map": "training_base"},
+]
+
+STRUCTURE_GROUPS = {
+    "group_71": [
+        {"structure": "defensive_wall", "x": 140, "y": 105},
+    ],
+}
+
 STARTERS = [
     ("arclight", "sabertooth", -300),
     ("arclight", "sledgehammer", -200),
@@ -49,23 +70,61 @@ SPECIALISTS = [
     "typhoon_specialist",
 ]
 
-def configure(mode):
-    mode.opening.set_default_scenario("training_base")
-    mode.opening.set_scenario_defaults(
-        slots = ["south", "north"],
-        structure_groups = ["group_71"],
-        centers = [(0, -160), (0, -160)],
-        core_hp = [4500],
-        max_round = 40,
-    )
-    mode.opening.add_scenario("forest_eye", map = "forest_eye")
-    mode.opening.add_scenario("forest_eye_tournament", map = "forest_eye", max_round = 13)
-    mode.opening.add_scenario("railway_town_day", map = "railway_town")
-    mode.opening.add_scenario("railway_town_dusk", map = "railway_town")
-    mode.opening.add_scenario("railway_town_night", map = "railway_town")
-    mode.opening.add_scenario("training_base", map = "training_base")
-    mode.opening.add_structure_group("group_71", [("defensive_wall", 140, 105)])
+def configure(rules, index):
+    scenario_names = {}
+    for scenario in SCENARIOS:
+        name = scenario["name"]
+        if name in scenario_names:
+            fail("duplicate scenario", name)
+        if scenario["map"] not in rules["maps"]:
+            fail("unknown scenario map", name, scenario["map"])
+        slots = rules["maps"][scenario["map"]]["slots"]
+        if sorted(slots.keys()) != ["blue","red"] or slots["blue"]["facing"] != "north" or slots["red"]["facing"] != "south":
+            fail("invalid Standard slots", name)
+        for slot in slots.values():
+            if len([r for r in slot["regions"] if rules["maps"][scenario["map"]]["regions"][r]["type"]=="main"]) != 1:
+                fail("expected one main region",name)
+        scenario_names[name] = True
+    if DEFAULT_SCENARIO not in scenario_names:
+        fail("unknown default scenario", DEFAULT_SCENARIO)
+
+    for group, placements in STRUCTURE_GROUPS.items():
+        for entry in placements:
+            kind = rules["structures"].get(entry["structure"], {}).get("kind")
+            if kind != "fortification":
+                fail("expected fortification in structure group", group, entry["structure"])
+    for group in SCENARIO_DEFAULTS["structure_groups"]:
+        if group not in STRUCTURE_GROUPS:
+            fail("unknown default structure group", group)
+
+    starters = []
+    seen_starters = {}
     for (u1, u2, delta) in STARTERS:
-        mode.opening.add_starter(u1 + "-" + u2, [u1, u1, u1, u2, u2], core_hp_delta = delta)
-    for spec in SPECIALISTS:
-        mode.opening.add_specialist(spec)
+        if u1 not in rules["units"] or u2 not in rules["units"]:
+            fail("unknown starter unit", u1, u2)
+        slug = u1 + "-" + u2
+        if slug in seen_starters:
+            fail("duplicate starter", slug)
+        seen_starters[slug] = True
+        starters.append({
+            "name": slug,
+            "units": [u1, u1, u1, u2, u2],
+            "core_hp_delta": delta,
+        })
+
+    seen_specs = {}
+    for name in SPECIALISTS:
+        if name in seen_specs:
+            fail("duplicate specialist", name)
+        if index["perks"]["global"].get(name, {}).get("group") != "specialist":
+            fail("not a specialist", name)
+        seen_specs[name] = True
+
+    return {
+        "default_scenario": DEFAULT_SCENARIO,
+        "scenario_defaults": SCENARIO_DEFAULTS,
+        "scenarios": SCENARIOS,
+        "structure_groups": STRUCTURE_GROUPS,
+        "starters": starters,
+        "specialists": SPECIALISTS,
+    }

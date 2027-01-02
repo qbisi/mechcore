@@ -1,4 +1,3 @@
-card:
-  supply: 150
+supply: 150
 effects:
   - {type: shield, kind: personal, life_rate: 1, priority: 1}

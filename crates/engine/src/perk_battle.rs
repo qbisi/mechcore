@@ -18,6 +18,10 @@ impl PerkBattle {
     pub fn load(paths: &[impl AsRef<Path>]) -> Result<Self, Error> {
         let pack = mechcore_modpack::ModPack::load_closure(paths).map_err(Error::refused)?;
         let engine = MechEngine::from_pack(&pack)?;
+        Self::from_engine(engine)
+    }
+
+    pub(crate) fn from_engine(engine: MechEngine) -> Result<Self, Error> {
         let source = engine
             .rules()
             .combat

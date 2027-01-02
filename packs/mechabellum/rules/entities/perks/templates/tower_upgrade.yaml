@@ -1,0 +1,8 @@
+scope: owner
+params:
+  max_life_add: integer
+  loss_buff: buff
+  duration: seconds
+effects:
+  - {type: stat_modifiers, max_life_add: {param: max_life_add}}
+  - {type: destroyed_buff, name: {param: loss_buff}, duration: {param: duration}}

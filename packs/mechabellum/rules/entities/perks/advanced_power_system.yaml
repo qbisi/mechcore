@@ -1,3 +1,4 @@
+template: officer
 supply: 100
 effects:
   - {type: stat_modifiers, move_speed_add: 3}

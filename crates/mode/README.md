@@ -17,7 +17,9 @@ economy, scenarios, opening setup and reinforcement tables.
   belongs to scripts. `query(catalog, request)` is read-only. Run
   `cargo run -p mechcore-mode --example mode_catalog -- <pack> <mode> [JSON]`
   to inspect all registrations or run a query against a catalog-enabled mode.
-  Queries do not advance random streams.
+  Queries do not advance random streams. `create_match` asks the mode to
+  select a map, validate options and build round zero through `initial_state`.
+  Pass `{"create":{"seed":12345}}` to the `mode_state` example to inspect it.
 - `ModeCatalog::decode_state` and `encode_state` exchange a `ModeSnapshot`
   with separate board and mode data. Decode a header once and supply it to
   segment calls. The script explicitly resolves inherited fields. Encoding

@@ -1,12 +1,6 @@
-card:
-  supply: 0
+supply: 0
 effects:
   - type: buff_trigger
     trigger: on_battle_start
     target: self
-    buff:
-      slug: photon_coating
-      duration: 30
-      invincible: true
-      clear_on_emp: true
-      amplify_damage_rate: -0.3
+    buff: {slug: photon_coating, duration: 30, invincible: true, clear_on_emp: true, amplify_damage_rate: -0.3}

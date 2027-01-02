@@ -1,4 +1,2 @@
-card:
-  supply: 0
-effects:
-  - {type: deployment_trait, trait: free_redeploy}
+supply: 0
+mode_data: {free_redeploy: true}

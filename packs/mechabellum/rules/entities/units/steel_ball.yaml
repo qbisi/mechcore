@@ -42,39 +42,49 @@ main_weapon:
     47.36329453462
   ]
   damage: 55
-technologies:
+perks:
   armor_enhancement:
+    template: technology
     supply: 300
     effects:
       - type: stat_modifiers
         max_life_rate: 0.35
         armor_add: [60, 120, 180, 240, 300, 360, 420, 480, 540]
   damage_sharing:
+    template: technology
     supply: 250
     effects:
       - {type: stat_modifiers, max_life_rate: 1.2}
       - type: squad_link
         link_distance: 25
-        mode:
-          kind: share_damage
+        mode: {kind: share_damage}
+  elite:
+    template: variant
+    supply: 0
+    mode_data: {shop_unit_level: 2}
   energy_absorption:
+    template: technology
     supply: 200
     effects:
       - {type: stat_modifiers, max_life_rate: 0.4}
       - type: damage_rule
         trigger: on_damage_dealt
         skill_scope: all_skills
-        guard:
-          exclusivity_group: lifesteal
-          priority: 1
-        action:
-          kind: heal_attacker
-          ratio: 0.8
+        guard: {exclusivity_group: lifesteal, priority: 1}
+        action: {kind: heal_attacker, ratio: 0.8}
   fortified_target_lock:
+    template: technology
     supply: 200
     effects:
       - {type: targeting_rule, priority: highest_life}
+  improved:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: 50}
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.3, damage_rate: 0.5, move_speed_add: 3, attack_range_add: 10}
   kinetic_charge:
+    template: technology
     supply: 150
     effects:
       - type: buff_trigger
@@ -86,38 +96,18 @@ technologies:
           step_time: 0.5
           clear_on_emp: true
           attack_range_value: 1
-          stacking:
-            condition: distance_moved
-            condition_param: 7
-            max_stacks: 100
+          stacking: {condition: distance_moved, condition_param: 7, max_stacks: 100}
   mechanical_division:
+    template: technology
     supply: 300
     effects:
-      - type: production
-        trigger: on_death
-        unit: crawler
-        count: 5
-        level: 1
+      - {type: production, trigger: on_death, unit: crawler, count: 5, level: 1}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
-variants:
-  elite:
-    supply: 0
-    economy:
-      shop_unit_level: 2
-  improved:
-    supply: 0
-    economy:
-      unit_supply: 50
-    effects:
-      - type: stat_modifiers
-        max_life_rate: 0.3
-        damage_rate: 0.5
-        move_speed_add: 3
-        attack_range_add: 10
   subsidized:
+    template: variant
     supply: 100
-    economy:
-      unit_supply: -50
+    mode_data: {unit_supply: -50}

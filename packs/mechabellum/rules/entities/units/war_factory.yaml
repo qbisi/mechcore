@@ -52,22 +52,37 @@ main_weapon:
     speed: 300
   splash_radius: 4.5
   damage: 7520
-technologies:
+perks:
   armor_enhancement:
+    template: technology
     supply: 350
     effects:
       - type: stat_modifiers
         max_life_rate: 0.5
         armor_add: [60, 120, 180, 240, 300, 360, 420, 480, 540]
+  extended_range:
+    template: variant
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.4, damage_rate: -0.2, attack_range_add: 20}
   high_explosive_ammo:
+    template: technology
     supply: 350
     effects:
       - {type: stat_modifiers, damage_rate: -0.4, splash_range_add: 7}
+  improved:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: 200}
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.4, damage_rate: 0.15, attack_range_add: 10, attack_interval_add: -0.2}
   launcher_overload:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: -20, attack_interval_rate: -0.5}
   missile_interceptor:
+    template: technology
     supply: 350
     effects:
       - type: intercept_missile
@@ -84,6 +99,7 @@ technologies:
         probability: 1
         weapon_count: 4
   phoenix_production:
+    template: technology
     supply: 500
     effects:
       - type: production
@@ -101,22 +117,20 @@ technologies:
           offsets:
             - {x: 0, z: 0}
   photon_coating:
+    template: technology
     supply: 200
     effects:
       - type: buff_trigger
         trigger: on_battle_start
         target: self
-        buff:
-          slug: photon_coating
-          duration: 30
-          invincible: true
-          clear_on_emp: true
-          amplify_damage_rate: -0.3
+        buff: {slug: photon_coating, duration: 30, invincible: true, clear_on_emp: true, amplify_damage_rate: -0.3}
   range_enhancement:
+    template: technology
     supply: 500
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
   sledgehammer_production:
+    template: technology
     supply: 400
     effects:
       - type: production
@@ -134,6 +148,7 @@ technologies:
           offsets:
             - {x: 0, z: 40}
   steel_ball_production:
+    template: technology
     supply: 450
     effects:
       - type: production
@@ -150,18 +165,3 @@ technologies:
           frame: parent
           offsets:
             - {x: 0, z: 40}
-variants:
-  extended_range:
-    supply: 0
-    effects:
-      - {type: stat_modifiers, max_life_rate: -0.4, damage_rate: -0.2, attack_range_add: 20}
-  improved:
-    supply: 0
-    economy:
-      unit_supply: 200
-    effects:
-      - type: stat_modifiers
-        max_life_rate: 0.4
-        damage_rate: 0.15
-        attack_range_add: 10
-        attack_interval_add: -0.2

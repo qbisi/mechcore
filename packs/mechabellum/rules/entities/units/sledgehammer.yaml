@@ -35,26 +35,29 @@ main_weapon:
     speed: 300
   splash_radius: 5
   damage: 608
-technologies:
+perks:
   armor_enhancement:
+    template: technology
     supply: 250
     effects:
       - type: stat_modifiers
         max_life_rate: 0.35
         armor_add: [60, 120, 180, 240, 300, 360, 420, 480, 540]
   armor_piercing_bullets:
+    template: technology
     supply: 150
     effects:
       - {type: stat_modifiers, damage_rate: 2.5, attack_interval_rate: 0.3}
   damage_sharing:
+    template: technology
     supply: 200
     effects:
       - {type: stat_modifiers, max_life_rate: 1.2}
       - type: squad_link
         link_distance: 25
-        mode:
-          kind: share_damage
+        mode: {kind: share_damage}
   electromagnetic_shot:
+    template: technology
     supply: 350
     effects:
       - type: buff_trigger
@@ -67,43 +70,42 @@ technologies:
           disable_technology: true
           clear_on_emp: true
           move_speed_rate: -0.4
+  elite:
+    template: variant
+    supply: 0
+    mode_data: {shop_unit_level: 2}
+  extended_range:
+    template: variant
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.2, damage_rate: -0.2, attack_range_add: 30}
   field_maintenance:
+    template: technology
     supply: 200
     effects:
       - {type: stat_modifiers, max_life_rate: 0.3}
       - type: behavior
         template: auto_recovery
-        params:
-          start_time: 0
-          interval: 0.1
-          life_rate: 0.0045
-          underground_only: false
+        params: {start_time: 0, interval: 0.1, life_rate: 0.0045, underground_only: false}
+  improved:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: 50}
+    effects:
+      - {type: stat_modifiers, damage_rate: 1, move_speed_add: 3}
+  mass_produced:
+    template: variant
+    supply: 0
+    mode_data: {unit_supply: -100}
+    effects:
+      - {type: stat_modifiers, max_life_rate: -0.3, damage_rate: -0.3}
   mechanical_rage:
+    template: technology
     supply: 150
     effects:
       - {type: stat_modifiers, move_speed_add: 6, attack_interval_add: -1}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
-variants:
-  elite:
-    supply: 0
-    economy:
-      shop_unit_level: 2
-  extended_range:
-    supply: 0
-    effects:
-      - {type: stat_modifiers, max_life_rate: -0.2, damage_rate: -0.2, attack_range_add: 30}
-  improved:
-    supply: 0
-    economy:
-      unit_supply: 50
-    effects:
-      - {type: stat_modifiers, damage_rate: 1, move_speed_add: 3}
-  mass_produced:
-    supply: 0
-    economy:
-      unit_supply: -100
-    effects:
-      - {type: stat_modifiers, max_life_rate: -0.3, damage_rate: -0.3}

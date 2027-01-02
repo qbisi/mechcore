@@ -1,5 +1,4 @@
-card:
-  supply: 100
+supply: 100
 effects:
   - {type: stat_modifiers, max_life_rate: 1, damage_rate: 1}
   - type: stat_modifiers

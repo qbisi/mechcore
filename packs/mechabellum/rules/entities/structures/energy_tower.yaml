@@ -1,25 +1,25 @@
 template: standard_tower
-actions:
+perks:
   elite_recruitment:
+    template: tower_skill
     supply: 100
-    economy:
-      shop_unit_level: 1
+    mode_data: {shop_unit_level: 1}
   enhanced_range:
+    template: tower_skill
     supply: 100
-    filter:
-      attack_kind: ranged
+    filter: {attack_kind: ranged}
     effects:
-      - {type: stat_modifiers, attack_range_add: 15}
+      - {type: stat_modifiers, skill_scope: all_skills, attack_range_add: 15}
   high_mobility:
+    template: tower_skill
     supply: 50
     effects:
       - {type: stat_modifiers, move_speed_add: 3}
   mass_recruitment:
+    template: tower_skill
     supply: 50
-    economy:
-      shop_buy_count: 1
+    mode_data: {shop_buy_count: 1}
   rapid_resupply:
+    template: tower_skill
     supply: 0
-    economy:
-      granted: 200
-      owed: 300
+    mode_data: {granted: 200, owed: 300}

@@ -1,10 +1,6 @@
-card:
-  supply: 50
-economy:
-  round_supply: 50
+supply: 50
+mode_data: {round_supply: 50}
 effects:
   - type: behavior
     template: team_collapse_on_loss
-    params:
-      max_life_rate: 1
-      damage_rate: 0.5
+    params: {max_life_rate: 1, damage_rate: 0.5}

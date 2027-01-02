@@ -35,20 +35,29 @@ main_weapon:
     type: projectile
     speed: 280
   damage: 63
-technologies:
+perks:
   armor_piercing_bullets:
+    template: technology
     supply: 100
     effects:
       - {type: stat_modifiers, damage_rate: 0.5}
+  assault:
+    template: variant
+    supply: 0
+    effects:
+      - {type: stat_modifiers, damage_rate: 0.5, move_speed_add: 3, attack_range_add: -15}
+  elite:
+    template: variant
+    supply: 0
+    mode_data: {shop_unit_level: 2}
   grenade_launcher:
+    template: technology
     supply: 100
     effects:
-      - type: stat_modifiers
-        attack_range_add: 10
-        splash_range_add: 7
-        projectile_speed_add: -140
+      - {type: stat_modifiers, attack_range_add: 10, splash_range_add: 7, projectile_speed_add: -140}
       - {type: targeting_rule, skill_scope: all_skills, toggle_air_attack: true}
   ignite:
+    template: technology
     supply: 100
     effects:
       - type: buff_trigger
@@ -64,23 +73,17 @@ technologies:
           life_change_rate: -0.03
         probability: 0.14
   mechanical_rage:
+    template: technology
     supply: 250
     effects:
       - {type: stat_modifiers, move_speed_add: 5, attack_interval_add: -0.5}
   portable_shield:
+    template: technology
     supply: 450
     effects:
       - {type: shield, kind: personal, life_rate: 1}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
-variants:
-  assault:
-    supply: 0
-    effects:
-      - {type: stat_modifiers, damage_rate: 0.5, move_speed_add: 3, attack_range_add: -15}
-  elite:
-    supply: 0
-    economy:
-      shop_unit_level: 2

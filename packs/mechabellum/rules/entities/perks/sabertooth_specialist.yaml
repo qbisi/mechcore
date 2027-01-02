@@ -1,7 +1,7 @@
-core_hp_delta: 0
-economy:
+template: specialist
+mode_data:
   technology_supply: -50
   units: [sabertooth]
-grants:
-  - {round: 1, unlock: sabertooth}
-  - {round: 3, unit: sabertooth}
+  grants:
+    - {round: 1, unlock: sabertooth}
+    - {round: 3, unit: sabertooth}

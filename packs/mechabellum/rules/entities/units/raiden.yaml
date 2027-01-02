@@ -40,15 +40,20 @@ main_weapon:
     cooling: 0.5
   delivery: instant
   damage: 5027
-technologies:
+perks:
+  assault:
+    template: variant
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: 0.8, move_speed_add: 3, attack_range_add: -20}
   chain:
+    template: technology
     supply: 200
     effects:
       - {type: stat_modifiers, attack_range_add: -20}
       - type: damage_rule
         trigger: on_hit
-        guard:
-          primary_only: true
+        guard: {primary_only: true}
         action:
           kind: chain_bounce
           select_range: 60
@@ -57,6 +62,7 @@ technologies:
           max_hops: 1
           damage_rate_per_hop: 0.35
   electromagnetic_shot:
+    template: technology
     supply: 300
     effects:
       - type: buff_trigger
@@ -70,43 +76,38 @@ technologies:
           clear_on_emp: true
           move_speed_rate: -0.4
   energy_shield:
+    template: technology
     supply: 150
     effects:
       - {type: shield, kind: personal, life_rate: 1}
   fork:
+    template: technology
     supply: 250
     effects:
       - {type: stat_modifiers, attack_range_add: -10}
-    weapon:
-      scheduling: join_group
-      mounts:
-        layout: group
-        indices: [3, 4]
-        per_skill: 1
-        fusillade: true
-        allow_same_target: false
-        fixed_to_body: true
-      range:
-        main_plus: 10
-      attack_half_angle: 360
+      - type: weapon
+        scheduling: join_group
+        mounts:
+          layout: group
+          indices: [3, 4]
+          per_skill: 1
+          fusillade: true
+          allow_same_target: false
+          fixed_to_body: true
+        range: {main_plus: 10}
+        attack_half_angle: 360
   ionization:
+    template: technology
     supply: 100
     effects:
       - {type: stat_modifiers, damage_rate: -0.7}
       - type: damage_rule
         trigger: on_hit
         skill_scope: all_skills
-        guard:
-          target_kind: any
-        action:
-          kind: percent_remaining_life
-          rate: 0.5
+        guard: {target_kind: any}
+        action: {kind: percent_remaining_life, rate: 0.5}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
-variants:
-  assault:
-    supply: 0
-    effects:
-      - {type: stat_modifiers, max_life_rate: 0.8, move_speed_add: 3, attack_range_add: -20}

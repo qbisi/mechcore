@@ -44,8 +44,14 @@ main_weapon:
     max_life: 42000
   splash_radius: 5.5
   damage: 772
-technologies:
+perks:
+  assault:
+    template: variant
+    supply: 0
+    effects:
+      - {type: stat_modifiers, max_life_rate: 3, move_speed_add: 5, attack_range_add: -30}
   electromagnetic_explosion:
+    template: technology
     supply: 300
     effects:
       - type: buff_trigger
@@ -58,48 +64,45 @@ technologies:
           disable_technology: true
           move_speed_rate: -0.4
           clear_on_emp: true
+  elite:
+    template: variant
+    supply: 0
+    mode_data: {shop_unit_level: 2}
+  extended_range:
+    template: variant
+    supply: 50
+    effects:
+      - {type: stat_modifiers, damage_rate: -0.3, attack_range_add: 35}
   heavy_missile:
+    template: technology
     supply: 200
     effects:
-      - type: stat_modifiers
-        damage_rate: 0.8
-        attack_interval_rate: 0.25
-        projectile_life_rate: 2
+      - {type: stat_modifiers, damage_rate: 0.8, attack_interval_rate: 0.25, projectile_life_rate: 2}
   high_explosive_ammo:
+    template: technology
     supply: 150
     effects:
       - {type: stat_modifiers, damage_rate: -0.5, splash_range_add: 5}
   incendiary_bomb:
+    template: technology
     supply: 250
     effects:
       - {type: stat_modifiers, attack_range_add: -15, fire_range_add: 5.5, fire_life_time_add: 15}
       - type: damage_rule
         trigger: on_hit
         skill_scope: main
-        action:
-          kind: spawn_ground_fire
+        action: {kind: spawn_ground_fire}
   launcher_overload:
+    template: technology
     supply: 250
     effects:
       - {type: stat_modifiers, move_speed_add: 5, attack_range_add: -30, attack_interval_rate: -0.5}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
-variants:
-  assault:
-    supply: 0
-    effects:
-      - {type: stat_modifiers, max_life_rate: 3, move_speed_add: 5, attack_range_add: -30}
-  elite:
-    supply: 0
-    economy:
-      shop_unit_level: 2
-  extended_range:
-    supply: 50
-    effects:
-      - {type: stat_modifiers, damage_rate: -0.3, attack_range_add: 35}
   subsidized:
+    template: variant
     supply: 50
-    economy:
-      unit_supply: -50
+    mode_data: {unit_supply: -50}

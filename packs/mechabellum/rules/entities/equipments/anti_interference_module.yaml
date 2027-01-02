@@ -1,7 +1,3 @@
-card:
-  supply: 0
+supply: 0
 effects:
-  - type: buff_immunity
-    ignore_control_beam: true
-    ignore_tower_loss_buffs: true
-    ignore_emp_buffs: true
+  - {type: buff_immunity, ignore_control_beam: true, ignore_tower_loss_buffs: true, ignore_emp_buffs: true}

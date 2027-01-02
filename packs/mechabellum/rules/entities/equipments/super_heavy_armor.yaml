@@ -1,4 +1,3 @@
-card:
-  supply: 200
+supply: 200
 effects:
   - {type: stat_modifiers, max_life_rate: 1.5}

@@ -24,6 +24,9 @@ mod state;
 #[path = "catalog_tests.rs"]
 mod tests;
 pub use state::{ModeSnapshot, RoundTransition};
+#[path = "stream.rs"]
+mod stream;
+pub use stream::{MatchRound, MatchStream};
 
 #[derive(ProvidesStaticType, Default)]
 struct Draft {

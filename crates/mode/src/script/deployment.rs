@@ -53,10 +53,7 @@ impl ModeCatalog {
             .context("expected one settlement branch")?;
         if let Some(result) = data.remove("result") {
             ensure!(
-                result["round"] == round
-                    && result["winner"].as_array().is_some_and(|w| w.len() <= 1
-                        && w.iter()
-                            .all(|v| v.as_str().is_some_and(|slot| SIDES.contains(&slot)))),
+                result["round"] == round && super::super::stream::valid_winner(&result["winner"]),
                 "invalid terminal result"
             );
             return Ok(RoundTransition::Finished(result));

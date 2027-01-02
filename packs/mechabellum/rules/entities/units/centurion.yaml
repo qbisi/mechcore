@@ -37,88 +37,75 @@ main_weapon:
     type: projectile
     speed: 500
   damage: 1813
-technologies:
+perks:
   dual_wield:
+    template: technology
     supply: 300
     emp_immune: true
     effects:
       - {type: stat_modifiers, attack_range_add: -25}
-    weapon:
-      order: 20
-      scheduling: join_group
-      mounts: [2]
-      group:
-        firing:
-          kind: alternating
-          fire_delay: 0.2
-        targeting:
-          kind: around_main_target
-          search_range: 40
-      policy:
-        modifiers: main_corrected_shared
-      attack_half_angle: 360
+      - type: weapon
+        order: 20
+        scheduling: join_group
+        mounts: [2]
+        group:
+          firing: {kind: alternating, fire_delay: 0.2}
+          targeting: {kind: around_main_target, search_range: 40}
+        policy: {modifiers: main_corrected_shared}
+        attack_half_angle: 360
   homing_missile:
+    template: technology
     supply: 250
-    weapon:
-      order: 30
-      mounts: [1]
-      targets: both
-      min_range: 45
-      range: 160
-      attack_half_angle: 360
-      timing:
-        interval: 5
-      delivery:
-        type: projectile
-        count: 2
-        release_interval: 0.25
-        speed: 200
-        interceptible: true
-        max_life: 46400
-      splash_radius: 5
-      damage: [2000]
+    effects:
+      - type: weapon
+        order: 30
+        mounts: [1]
+        targets: both
+        min_range: 45
+        range: 160
+        attack_half_angle: 360
+        timing: {interval: 5}
+        delivery: {type: projectile, count: 2, release_interval: 0.25, speed: 200, interceptible: true, max_life: 46400}
+        splash_radius: 5
+        damage: [2000]
   melee_mode:
+    template: technology
     supply: 100
     emp_immune: true
     effects:
       - {type: behavior, template: melee_mode}
-    weapon:
-      order: 10
-      scheduling: fsm_controlled
-      initially_locked: true
-      deferred_on_travel: true
-      mounts: [0]
-      modifier_group: main
-      policy:
-        modifiers: main_corrected_shared
-      targets: ground
-      range: 20
-      attack_half_angle: 360
-      melee: true
-      crosses_shields: true
-      quick_switch_target: false
-      timing:
-        interval: 1.6
-        prepare: 0.1
-        attack_point: 0.8
-        backswing: 0.2
-      delivery: instant
-      splash_radius: 9
-      damage:
-        rate_of_main: 1
+      - type: weapon
+        order: 10
+        scheduling: fsm_controlled
+        initially_locked: true
+        deferred_on_travel: true
+        mounts: [0]
+        modifier_group: main
+        policy: {modifiers: main_corrected_shared}
+        targets: ground
+        range: 20
+        attack_half_angle: 360
+        melee: true
+        crosses_shields: true
+        quick_switch_target: false
+        timing: {interval: 1.6, prepare: 0.1, attack_point: 0.8, backswing: 0.2}
+        delivery: instant
+        splash_radius: 9
+        damage: {rate_of_main: 1}
   range_enhancement:
+    template: technology
     supply: 300
     effects:
       - {type: stat_modifiers, attack_range_add: 40}
   reactive_armor:
+    template: technology
     supply: 150
     effects:
       - type: behavior
         template: charged_damage_reduction
-        params:
-          charges: 7
-          damage_taken_rate: -0.8
+        params: {charges: 7, damage_taken_rate: -0.8}
   summon_hounds:
+    template: technology
     supply: 200
     effects:
       - type: production
