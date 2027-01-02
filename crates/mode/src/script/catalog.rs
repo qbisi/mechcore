@@ -1,0 +1,216 @@
+//! Frozen rule inputs, transactional script registrations and read-only queries.
+use super::Script;
+use anyhow::{Context, Result, ensure};
+use mechcore_modpack::perks::{CatalogBindings, Identity, NativeSpace, PerkCatalog};
+use serde_json::{Value as Json, json};
+use starlark::any::ProvidesStaticType;
+use starlark::environment::{FrozenModule, Globals, GlobalsBuilder, Module};
+use starlark::eval::Evaluator;
+use starlark::starlark_module;
+use starlark::values::{Value, none::NoneType, structs::AllocStruct};
+use starlark::values::{dict::DictRef, list::ListRef, tuple::TupleRef};
+use std::cell::{Cell, RefCell};
+
+#[cfg(test)]
+#[path = "catalog_tests.rs"]
+mod tests;
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+#[derive(ProvidesStaticType, Default)]
+struct Draft {
+    data: RefCell<BTreeMap<String, Json>>,
+    size: Cell<usize>,
+}
+
+// Bound the expanded output too: repeated references to the same list in
+// Starlark can otherwise expand exponentially during JSON serialization.
+fn plain(value: Value, depth: u32, size: &Cell<usize>) -> Result<Json> {
+    ensure!(depth < 64, "catalog data nesting limit exceeded");
+    let charge = |n: usize| -> Result<()> {
+        let next = size.get().saturating_add(n);
+        ensure!(next <= 16 * 1024 * 1024, "catalog data limit exceeded");
+        size.set(next);
+        Ok(())
+    };
+    charge(std::mem::size_of::<Json>())?;
+    if let Some(dict) = DictRef::from_value(value) {
+        let mut obj = serde_json::Map::new();
+        for (key, item) in dict.iter() {
+            let k = key.unpack_str().context("catalog keys must be strings")?;
+            charge(k.len())?;
+            obj.insert(k.to_owned(), plain(item, depth + 1, size)?);
+        }
+        return Ok(Json::Object(obj));
+    }
+    if let Some(items) = ListRef::from_value(value)
+        .map(ListRef::content)
+        .or_else(|| TupleRef::from_value(value).map(TupleRef::content))
+    {
+        let mut out = Vec::new();
+        for &item in items {
+            out.push(plain(item, depth + 1, size)?);
+        }
+        return Ok(Json::Array(out));
+    }
+    if let Some(s) = value.unpack_str() {
+        charge(s.len())?;
+    }
+    ensure!(
+        value.is_none() || matches!(value.get_type(), "string" | "bool" | "int" | "float"),
+        "unsupported catalog value {}",
+        value.get_type()
+    );
+    let result = value.to_json_value()?;
+    ensure!(
+        value.is_none() || !result.is_null(),
+        "non-finite catalog number"
+    );
+    Ok(result)
+}
+
+#[starlark_module]
+fn registration(builder: &mut GlobalsBuilder) {
+    fn register(name: &str, value: Value, eval: &mut Evaluator) -> anyhow::Result<NoneType> {
+        let tx = eval
+            .extra
+            .and_then(|x| x.downcast_ref::<Draft>())
+            .context("registration outside initialize")?;
+        ensure!(
+            mechcore_modpack::skills::is_valid_skill_slug(name),
+            "invalid registration {name:?}"
+        );
+        let mut draft = tx.data.try_borrow_mut()?;
+        ensure!(!draft.contains_key(name), "duplicate registration {name}");
+        draft.insert(
+            name.to_owned(),
+            plain(value, 0, &tx.size).with_context(|| format!("invalid registration {name}"))?,
+        );
+        Ok(NoneType)
+    }
+}
+
+static API: LazyLock<Globals> = LazyLock::new(|| GlobalsBuilder::new().with(registration).build());
+
+fn rules_view(catalog: &PerkCatalog, bindings: &CatalogBindings) -> Result<Json> {
+    let root = catalog.expanded();
+    let mut rules =
+        json!({"perks":{},"equipments":{},"units":{},"structures":{},"tactics":{},"maps":{}});
+    for category in ["units", "structures", "tactics", "maps", "equipments"] {
+        if let Some(entries) = root[category].as_object() {
+            for (name, item) in entries {
+                let mut item = item.clone();
+                if let Some(obj) = item.as_object_mut() {
+                    obj.remove("perks");
+                }
+                rules[category][name] = item;
+            }
+        }
+    }
+    for (scope, name, def) in catalog.perks() {
+        let mut raw = match def.owner.as_deref() {
+            None => root["perks"][name].clone(),
+            Some(owner) => {
+                let category = if root["units"].get(owner).is_some() {
+                    "units"
+                } else {
+                    "structures"
+                };
+                root[category][owner]["perks"][name].clone()
+            }
+        };
+        raw["owner"] = json!(def.owner);
+        rules["perks"][scope][name] = raw;
+    }
+    rules["variant_groups"] = json!(bindings.variant_groups);
+    for (id, identity) in bindings.pins(NativeSpace::Card) {
+        let entry = match identity {
+            Identity::Perk { scope, name } => &mut rules["perks"][scope][name],
+            Identity::Equipment(name) => &mut rules["equipments"][name],
+            Identity::Tactic(name) => &mut rules["tactics"][name],
+        };
+        ensure!(
+            entry.is_object(),
+            "card binding belongs to a different rule catalog"
+        );
+        entry["card_id"] = Json::from(id);
+    }
+    Ok(rules)
+}
+
+/// Initialized script with a private, immutable catalog. No game state is retained.
+#[derive(Debug, Clone)]
+pub struct ModeCatalog {
+    script: Script,
+    frozen: FrozenModule,
+}
+
+impl ModeCatalog {
+    /// Run the mode entry point once. All registrations commit together.
+    /// # Errors
+    /// Rejects missing modules, invalid registrations and initialization failures.
+    pub fn compile(catalog: &PerkCatalog, bindings: &CatalogBindings, slug: &str) -> Result<Self> {
+        let scripts = &catalog.expanded()["modes"][slug]["scripts"];
+        let sources: BTreeMap<String, String> = serde_json::from_value(scripts.clone())
+            .with_context(|| format!("missing or invalid mode {slug}"))?;
+        let script = Script::compile(slug, &sources)?;
+        let rules = rules_view(catalog, bindings)?;
+        let tx = Draft::default();
+        let register = API
+            .iter()
+            .find(|(k, _)| *k == "register")
+            .context("missing register builtin")?
+            .1;
+        script.invoke(
+            "initialize",
+            &tx,
+            |module| {
+                let rules = module.frozen_heap().alloc(&rules).to_value();
+                vec![module.heap().alloc(AllocStruct([
+                    ("rules", rules),
+                    ("register", register.to_value()),
+                ]))]
+            },
+            |value| {
+                ensure!(value.is_none(), "initialize must return None");
+                Ok(())
+            },
+        )?;
+        let registrations = serde_json::to_value(tx.data.into_inner())?;
+        let frozen = Module::with_temp_heap(|module| {
+            module.set(
+                "catalog",
+                module.frozen_heap().alloc(&registrations).to_value(),
+            );
+            module
+                .freeze()
+                .map_err(|e| anyhow::anyhow!("freeze catalog: {e:?}"))
+        })?;
+        Ok(Self { script, frozen })
+    }
+
+    /// Inspect a copy of all registered data.
+    /// # Errors
+    /// Returns an error if the frozen registry cannot be serialized.
+    pub fn registrations(&self) -> Result<Json> {
+        self.frozen.get("catalog")?.value().to_json_value()
+    }
+
+    /// Evaluate the mode's pure `query(catalog, request)` hook.
+    /// # Errors
+    /// Rejects script failures, invalid output or resource limit violations.
+    pub fn query(&self, request: &Json) -> Result<Json> {
+        let frozen = self.frozen.get("catalog")?;
+        self.script.invoke(
+            "query",
+            &(),
+            |module| {
+                vec![
+                    module.frozen_heap().alloc(frozen).to_value(),
+                    module.frozen_heap().alloc(request).to_value(),
+                ]
+            },
+            |v| plain(v, 0, &Cell::new(0)),
+        )
+    }
+}
