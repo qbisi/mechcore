@@ -23,7 +23,9 @@ impl CombatPack {
         let mut levels = BTreeMap::new();
         for (owner, unit) in entries(&mut root["units"])? {
             for (name, raw) in take_perks(unit)? {
-                let kind = if pinned(&bindings, NativeSpace::Technology, owner, &name) {
+                let kind = if pinned(&bindings, NativeSpace::Technology, owner, &name)
+                    || (native.is_none() && raw["template"] == "technology")
+                {
                     "technologies"
                 } else {
                     "variants"
@@ -49,7 +51,9 @@ impl CombatPack {
                 if let Some(index) = indices.get(&name) {
                     levels.insert((owner.clone(), name), *index);
                 } else {
-                    let kind = if pinned(&bindings, NativeSpace::FacilityAction, "global", &name) {
+                    let kind = if pinned(&bindings, NativeSpace::FacilityAction, "global", &name)
+                        || (native.is_none() && raw["template"] == "tower_skill")
+                    {
                         "actions"
                     } else {
                         "upgrades"

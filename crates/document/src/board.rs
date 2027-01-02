@@ -280,7 +280,7 @@ pub(crate) fn normalize_expanded_layout_doc(root: &mut YamlValue) -> Result<(), 
     Ok(())
 }
 
-fn strip_layout_tactic_sub_effects(
+pub(crate) fn strip_layout_tactic_sub_effects(
     side_map: &mut YamlMap,
     side_name: &str,
     round: i32,

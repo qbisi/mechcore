@@ -2529,23 +2529,20 @@ mod tests {
 source: game
 seed: 4242
 round: 3
-sides:
-  north:
-    team: red
-    units:
-    - {name: arclight, index: 0, position: {x: 0, y: -100}}
-    tactics:
-    - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
-  south:
-    team: blue
-    variants:
-      marksman: [extended_range]
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 5, y: -95}}
-    tactics:
-    - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
+blue:
+  perks:
+    marksman: [extended_range]
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 5, y: -95}}
+  tactics:
+  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -100}}
+  tactics:
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
 outcome:
   blue:
     core_damage: 0
@@ -2650,20 +2647,17 @@ kind: fight
 source: game
 seed: 4242
 round: 3
-sides:
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
-    tactics:
-    - {name: shield_airdrop, standing: {position: {x: 150, y: -150}}}
-    - {name: shield_airdrop, positions: [{x: 0, y: -150}]}
-    - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
-    - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
-  north:
-    team: red
-    units:
-    - {name: arclight, index: 0, position: {x: 0, y: -100}}
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
+  tactics:
+  - {name: shield_airdrop, standing: {position: {x: 150, y: -150}}}
+  - {name: shield_airdrop, positions: [{x: 0, y: -150}]}
+  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -100}}
 outcome:
   blue:
     core_damage: 0
@@ -2801,29 +2795,26 @@ kind: fight
 source: simulator
 seed: 4242
 round: 3
-sides:
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -50}}
-    tactics:
-    - {name: orbital_bombardment, positions: [{x: -10, y: 120}]}
-    - {name: lightning_storm, positions: [{x: 20, y: 140}]}
-    - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
-    - {name: wasp_swarm, positions: [{x: 0, y: 80}]}
-    - {name: mobile_beacon, positions: [{x: 0, y: -50}, {x: 0, y: 0}, {x: 0, y: 50}]}
-  north:
-    team: red
-    units:
-    - {name: arclight, index: 0, position: {x: 0, y: -100}}
-    tactics:
-    - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
-    - name: sticky_oil_bomb
-      standing:
-        control_points: [{x: -24, y: 11}, {x: 80, y: 1}]
-        grid_rows:
-          0: []
-          2: [240, 1020, 2046, 2046, 4095, 4095, 1023, 511, 254, 126, 60, 48]
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}}
+  tactics:
+  - {name: orbital_bombardment, positions: [{x: -10, y: 120}]}
+  - {name: lightning_storm, positions: [{x: 20, y: 140}]}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
+  - {name: wasp_swarm, positions: [{x: 0, y: 80}]}
+  - {name: mobile_beacon, positions: [{x: 0, y: -50}, {x: 0, y: 0}, {x: 0, y: 50}]}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -100}}
+  tactics:
+  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
+  - name: sticky_oil_bomb
+    standing:
+      control_points: [{x: -24, y: 11}, {x: 80, y: 1}]
+      grid_rows:
+        0: []
+        2: [240, 1020, 2046, 2046, 4095, 4095, 1023, 511, 254, 126, 60, 48]
 outcome:
   blue:
     core_damage: 0
@@ -2857,26 +2848,26 @@ outcome:
         );
         let parsed_val: yaml_serde::Value = yaml_serde::from_str(&expanded_layout).unwrap();
         assert_eq!(
-            parsed_val["sides"]["south"]["tactics"][0]["sub_effects"]
+            parsed_val["blue"]["tactics"][0]["sub_effects"]
                 .as_sequence()
                 .unwrap()
                 .len(),
             15
         );
         assert_eq!(
-            parsed_val["sides"]["south"]["tactics"][1]["sub_effects"]
+            parsed_val["blue"]["tactics"][1]["sub_effects"]
                 .as_sequence()
                 .unwrap()
                 .len(),
             30
         );
         assert!(
-            parsed_val["sides"]["south"]["tactics"][2]
+            parsed_val["blue"]["tactics"][2]
                 .get("sub_effects")
                 .is_none()
         );
         assert!(
-            parsed_val["sides"]["north"]["tactics"][1]["standing"]
+            parsed_val["red"]["tactics"][1]["standing"]
                 .get("sub_effects")
                 .is_none()
         );
@@ -2970,28 +2961,25 @@ kind: fight
 source: simulator
 seed: 77
 round: 3
-sides:
-  south:
-    team: blue
-    units:
-    - {name: crawler, index: 0, position: {x: 5, y: -60}}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 0, y: -35}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -40, y: -90}}
-    - {name: interceptor, index: 1, position: {x: 45, y: -45}}
-    - {name: missile, index: 2, position: {x: 5, y: -45}}
-    tactics:
-    - {name: shield_airdrop, standing: {position: {x: 0, y: -80}}}
-    - {name: wasp_swarm, positions: [{x: 20, y: -70}]}
-    - {name: sticky_oil_bomb, positions: [{x: -30, y: 120}, {x: 75, y: 120}]}
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -80}}
-    tactics:
-    - {name: wasp_swarm, positions: [{x: 0, y: 70}]}
-    - {name: underground_threat, positions: [{x: -20, y: -20}]}
+blue:
+  units:
+  - {name: crawler, index: 0, position: {x: 5, y: -60}}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 0, y: -35}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -40, y: -90}}
+  - {name: interceptor, index: 1, position: {x: 45, y: -45}}
+  - {name: missile, index: 2, position: {x: 5, y: -45}}
+  tactics:
+  - {name: shield_airdrop, standing: {position: {x: 0, y: -80}}}
+  - {name: wasp_swarm, positions: [{x: 20, y: -70}]}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 120}, {x: 75, y: 120}]}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -80}}
+  tactics:
+  - {name: wasp_swarm, positions: [{x: 0, y: 70}]}
+  - {name: underground_threat, positions: [{x: -20, y: -20}]}
 outcome:
   blue:
     core_damage: 100

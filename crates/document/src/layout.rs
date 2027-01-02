@@ -1298,18 +1298,15 @@ mod recording_json {
             br"kind: layout
 seed: -42
 round: 1
-sides:
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 9, position: {x: 0, y: -250}, level: 1}
-    tactics:
-    - {name: missile_strike, positions: [{x: 25, y: 100}]}
-    - {name: missile_strike, positions: [{x: -25, y: 100}]}
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 4, position: {x: 150, y: -230}}
+blue:
+  units:
+  - {name: marksman, index: 9, position: {x: 0, y: -250}, level: 1}
+  tactics:
+  - {name: missile_strike, positions: [{x: 25, y: 100}]}
+  - {name: missile_strike, positions: [{x: -25, y: 100}]}
+red:
+  units:
+  - {name: marksman, index: 4, position: {x: 150, y: -230}}
 ",
         )
         .unwrap()
