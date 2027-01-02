@@ -54,7 +54,7 @@ fn parallel_conversion_preserves_the_recorded_fight() {
     - {name: crawler, index: 1, position: {x: 45, y: -30}}";
     fs::write(
         &input,
-        format!("kind: layout\nseed: 7\nround: 1\nsides:\n  south:\n    team: blue{side}\n  north:\n    team: red{side}\n"),
+        format!("kind: layout\nseed: 7\nround: 1\nblue:{side}\nred:{side}\n"),
     )
     .unwrap();
     let serial = converted(&input, "mcfr", None, &[]);
@@ -155,7 +155,7 @@ fn convert_expanded_writes_sub_effects_for_layout_and_fight_and_refuses_mcfr() {
     let input = dir.path().join("layout.yaml");
     fs::write(
         &input,
-        "kind: layout\nmap: training_base\nseed: 7\nround: 3\nsides:\n  south:\n    team: blue\n    units:\n    - {name: marksman, index: 0, position: {x: 0, y: -50}}\n    tactics:\n    - {name: orbital_bombardment, positions: [{x: 0, y: 120}]}\n  north:\n    team: red\n    units:\n    - {name: arclight, index: 0, position: {x: 0, y: -50}}\n",
+        "kind: layout\nmap: training_base\nseed: 7\nround: 3\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: 0, y: -50}}\n  tactics:\n  - {name: orbital_bombardment, positions: [{x: 0, y: 120}]}\nred:\n  units:\n  - {name: arclight, index: 0, position: {x: 0, y: -50}}\n",
     )
     .unwrap();
 
@@ -240,28 +240,19 @@ fn assert_round_conversion(path: &Path, round: Option<&str>, directory: &Path) {
 
 #[test]
 fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
-    let mode = mechcore_engine::StandardMode::test_mechabellum();
+    let engine = support::engine();
+    let mode = engine.script_catalog().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let path = generate_match(directory.path(), 12345, 1011, 2);
     let layout_path = directory.path().join("round.yaml");
 
-    let mut opening_only = mode
-        .parse_match_yaml(&fs::read(&path).unwrap())
-        .unwrap()
-        .unwrap();
-    opening_only.result = None;
-    opening_only.turns.clear();
-    opening_only.blue.opening.choose = None;
-    opening_only.red.opening.choose = None;
+    let game = engine.read_stream(&fs::read(&path).unwrap()).unwrap();
+    let opening_only = engine.resume_stream(game.clone(), 0).unwrap();
     let empty_path = directory.path().join("opening_only.yaml");
-    fs::write(
-        &empty_path,
-        mode.canonical_match_yaml(&opening_only).unwrap(),
-    )
-    .unwrap();
+    fs::write(&empty_path, mode.write_match(&opening_only, false).unwrap()).unwrap();
     let empty = run(&empty_path, "layout", Some(&layout_path), &[]);
     assert!(!empty.status.success());
-    assert!(String::from_utf8_lossy(&empty.stderr).contains("no deployment round"));
+    assert!(String::from_utf8_lossy(&empty.stderr).contains("no completed deployment"));
 
     let explicit = directory.path().join("explicit.yaml");
     converted(&path, "layout", Some(&layout_path), &[]);
@@ -272,22 +263,16 @@ fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
     );
     let missing = run(&path, "layout", None, &["--round", "99"]);
     assert!(!missing.status.success());
-    assert!(String::from_utf8_lossy(&missing.stderr).contains("no round 99"));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("no completed deployment"));
 
     // Verify full combat fight + mcfr parity on default last round and explicit --round 1.
     assert_round_conversion(&path, None, directory.path());
     assert_round_conversion(&path, Some("1"), directory.path());
 
     let direct = directory.path().join("direct.yaml");
-    let mut suffix = mode
-        .parse_match_yaml(&fs::read(&path).unwrap())
-        .unwrap()
-        .unwrap();
-    suffix.has_opening = false;
-    suffix.blue.opening.choose = None;
-    suffix.red.opening.choose = None;
-    suffix.turns.retain(|turn| turn.round == 2);
-    fs::write(&path, mode.canonical_match_yaml(&suffix).unwrap()).unwrap();
+    let mut suffix = game;
+    suffix.rounds.drain(..2);
+    fs::write(&path, mode.write_match(&suffix, false).unwrap()).unwrap();
     converted(&path, "fight", Some(&direct), &["--force"]);
     let report = converted(&direct, "layout", Some(&layout_path), &["--force"]);
     assert_eq!(report["round"], 2);
@@ -295,8 +280,9 @@ fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
 
 #[test]
 fn repeated_reinforcement_refused_and_paid_upgrade_order_preserved_on_format() {
-    use mechcore_document::r#match::Action;
-    let mode = mechcore_engine::StandardMode::test_mechabellum();
+    use serde_json::json;
+    let engine = support::engine();
+    let mode = engine.script_catalog().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let path = generate_match(directory.path(), 12345, 1011, 2);
 
@@ -311,36 +297,30 @@ fn repeated_reinforcement_refused_and_paid_upgrade_order_preserved_on_format() {
     let layout_out = directory.path().join("m.layout.yaml");
     let refused = run(&bad_path, "layout", Some(&layout_out), &[]);
     assert!(!refused.status.success());
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("one answer"));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("no pending reinforcement"));
     assert!(!layout_out.exists());
 
     // Paid UpgradeUnit before UseEquipment survives formatting idempotently.
-    let mut game = mode.parse_match_yaml(raw.as_bytes()).unwrap().unwrap();
-    let turn = &mut game.turns[0];
-    let unit = &mut turn.state.blue.units[0];
-    let index = unit.index;
-    let mut bar = unit.exp.unwrap();
-    bar.current = bar.maximum;
-    unit.exp = Some(bar);
-    turn.state.blue.equipments.push(13_030_004);
-    turn.actions.blue = vec![
-        Action::UpgradeUnit { index },
-        Action::UseEquipment {
-            equipment: 13_030_004,
-            index,
-        },
-    ];
-    let historical = turn.actions.blue.clone();
-    fs::write(&path, mode.canonical_match_yaml(&game).unwrap()).unwrap();
-
+    let game = engine.read_stream(raw.as_bytes()).unwrap();
+    let mut state = mode
+        .encode_state(&game.rounds[1].opening, Some(&game.header), false)
+        .unwrap();
+    let unit = &mut state["blue"]["units"][0];
+    let index = unit["index"].clone();
+    let rules = engine.export_catalog_json(None).unwrap();
+    let maximum = &rules["units"][unit["name"].as_str().unwrap()]["experience"]["upgrade_exp"][0];
+    unit["exp"] = json!(format!("{maximum}/{maximum}"));
+    state["blue"]["mode_state"]["equipments"] = json!(["enhancement_module"]);
+    let historical = json!([{"type":"upgrade_unit","index":index},{"type":"use_equipment","index":index,"name":"enhancement_module"}]);
+    let header = mode.encode_state(&game.header, None, false).unwrap();
+    let answer = json!({"kind":"action","round":1,"blue":historical,"red":[]});
+    fs::write(&path, format!("{header}\n---\n{state}\n---\n{answer}")).unwrap();
     let actions = |p: &Path| {
-        mode.parse_match_yaml(&fs::read(p).unwrap())
-            .unwrap()
-            .unwrap()
-            .turns
-            .remove(0)
+        engine.read_stream(&fs::read(p).unwrap()).unwrap().rounds[0]
             .actions
-            .blue
+            .as_ref()
+            .unwrap()["blue"]
+            .clone()
     };
     let format_write = |p: &Path| {
         let out = mechcore_cmd()

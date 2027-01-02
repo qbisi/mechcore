@@ -2,10 +2,6 @@
 
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
-use mechcore_document::{
-    r#match::{Action, Match},
-    standalone::StandaloneState,
-};
 use mechcore_engine::MechEngine;
 use serde::Serialize;
 use serde_json::Value;
@@ -24,19 +20,19 @@ use crate::{
 struct SolveResult {
     schema: &'static str,
     bot: String,
-    side: Side,
+    slot: Side,
     round: i32,
-    actions: Vec<Action>,
+    actions: Vec<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     meta: Option<Value>,
 }
 
-/// Runs `mechcore solve <match.yaml|state.yaml> --side blue|red --bot <command> ...`.
+/// Runs `mechcore solve <match.yaml|state.yaml> --slot blue|red --bot <command> ...`.
 pub(crate) fn run(mut args: Args, pack_spec: &PackSpec) -> Outcome {
     let format = args.format()?;
     let side_raw = args
-        .value("--side")?
-        .ok_or_else(|| Failure::usage("solve needs --side blue|red"))?;
+        .value("--slot")?
+        .ok_or_else(|| Failure::usage("solve needs --slot blue|red"))?;
     let side = Side::parse(&side_raw)?;
     let bot_cmd = args
         .value("--bot")?
@@ -69,36 +65,35 @@ pub(crate) fn run(mut args: Args, pack_spec: &PackSpec) -> Outcome {
     let child_env = loaded.child_env_value()?;
     let engine = &loaded.engine;
 
-    let (target_round, state, problem, ref_id) = match kind {
-        Kind::State => {
-            let standalone = engine
-                .parse_standalone_state_yaml(&bytes)
-                .map_err(Failure::from)?;
-            if standalone.is_terminal() {
-                return Err(Failure::refused(format!(
-                    "round {} is already terminal (reactor core <= 0)",
-                    standalone.round
-                )));
-            }
-            if !engine
-                .standalone_is_round_opening(&standalone)
-                .map_err(Failure::from)?
-            {
-                return Err(Failure::refused(
-                    "solve only accepts round-opening state documents, not deployment intermediate states",
-                ));
-            }
-            let ref_id = format!("solve:r{}", standalone.round);
-            let problem = engine
-                .standalone_problem_json(&standalone, Some(&ref_id))
-                .map_err(Failure::from)?;
-            (standalone.round, standalone, problem, ref_id)
+    let (state, history) = if kind == Kind::State {
+        let doc: yaml_serde::Value =
+            yaml_serde::from_slice(&bytes).map_err(|e| Failure::refused(e.to_string()))?;
+        (
+            engine.checkpoint(
+                serde_json::to_value(doc).map_err(|e| Failure::refused(e.to_string()))?,
+            )?,
+            vec![],
+        )
+    } else {
+        let game = engine.read_stream(&bytes)?;
+        if requested_round.is_none() && game.result.is_some() {
+            return Err(Failure::refused("cannot solve an already-finished match"));
         }
-        Kind::Match => prepare_match_problem(engine, &bytes, requested_round)?,
-        _ => unreachable!("kind table restricts solve inputs to match or state"),
+        let round = requested_round
+            .or_else(|| {
+                game.rounds.last()?.opening.board()["round"]
+                    .as_i64()?
+                    .try_into()
+                    .ok()
+            })
+            .ok_or_else(|| Failure::refused("no playable round"))?;
+        let mut game = engine.resume_stream(game, round)?;
+        (game.rounds.pop().expect("resumed").opening, game.rounds)
     };
-
-    let ctx = Arc::new(engine.state_context(state)?);
+    let ctx = Arc::new(engine.decision(state, true)?);
+    let target_round = ctx.round();
+    let ref_id = format!("solve:r{target_round}");
+    let problem = engine.problem(&ctx, &history, &ref_id)?;
     let log = log_path.as_deref().map(WireLog::open).transpose()?;
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -126,9 +121,9 @@ pub(crate) fn run(mut args: Args, pack_spec: &PackSpec) -> Outcome {
                 .map_err(|error| Failure::failed(format!("cannot format actions: {error}")))
         })?;
         println!(
-            "bot={} side={} round={} actions={}",
+            "bot={} slot={} round={} actions={}",
             result.bot,
-            result.side.name(),
+            result.slot.name(),
             result.round,
             result.actions.len()
         );
@@ -192,78 +187,29 @@ async fn run_bot_solve(
         }
     };
 
-    let (actions, _) = ctx
-        .validate_raw_side_actions(side, &raw_actions)
-        .map_err(|err| {
-            let failure = Failure::from(err);
-            let mut refused = Failure::refused(failure.reason().to_owned());
-            if let Some(details) = failure.object("solve").get("details").cloned() {
-                refused = refused.with_details(details);
-            }
-            refused
-        })?;
+    ctx.submit(side.name(), &raw_actions).map_err(|e| {
+        let mut error = Failure::refused(e.reason().to_owned());
+        if let Some(details) = e.details() {
+            error = error.with_details(details.clone());
+        }
+        error
+    })?;
+    let actions = raw_actions
+        .iter()
+        .map(|a| {
+            engine
+                .script_catalog()?
+                .canonical_action(a)
+                .map_err(|e| Failure::refused(e.to_string()))
+        })
+        .collect::<Result<Vec<_>, Failure>>()?;
 
     Ok(SolveResult {
         schema: "mechcore.solve-result",
         bot: bot_name,
-        side,
+        slot: side,
         round: target_round,
         actions,
         meta,
     })
-}
-
-fn prepare_match_problem(
-    engine: &Arc<MechEngine>,
-    bytes: &[u8],
-    requested_round: Option<i32>,
-) -> Result<(i32, StandaloneState, Value, String), Failure> {
-    let game: Match = engine
-        .parse_match_yaml(bytes)
-        .map_err(Failure::from)?
-        .ok_or_else(|| Failure::refused("input is not a valid match document"))?;
-
-    let target_round = if let Some(r) = requested_round {
-        if r == 0 {
-            if !game.has_opening {
-                return Err(Failure::refused("match has no round 0 opening state"));
-            }
-        } else if !game.turns.iter().any(|t| t.round == r) {
-            return Err(Failure::refused(format!("this match has no round {r}")));
-        }
-        r
-    } else {
-        if game.result.is_some() {
-            return Err(Failure::refused("cannot solve an already-finished match"));
-        }
-        if let Some(last) = game.turns.last() {
-            let conceded = last.actions.blue.contains(&Action::Concede)
-                || last.actions.red.contains(&Action::Concede);
-            if conceded || last.state.blue.reactor_core <= 0 || last.state.red.reactor_core <= 0 {
-                return Err(Failure::refused(format!(
-                    "round {} is already terminal",
-                    last.round
-                )));
-            }
-            last.round
-        } else if game.has_opening {
-            0
-        } else {
-            return Err(Failure::refused("match holds no playable round"));
-        }
-    };
-
-    let state = engine
-        .standalone_from_match_round(&game, target_round)
-        .map_err(Failure::from)?;
-    if state.is_terminal() {
-        return Err(Failure::refused(format!(
-            "round {target_round} opens with a finished match (reactor core <= 0)"
-        )));
-    }
-    let ref_id = format!("solve:r{target_round}");
-    let problem = engine
-        .match_problem_json(&game, target_round, Some(&ref_id))
-        .map_err(Failure::from)?;
-    Ok((target_round, state, problem, ref_id))
 }

@@ -3,7 +3,6 @@
 //! and standardized `--help` / `--version`.
 
 use std::{
-    fmt::Write as _,
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -298,54 +297,16 @@ fn pack_add_zip_bare_id_disambiguation_list_tree_and_remove_last_root() {
 fn write_survival_ext(root: &Path, base_dir: &Path) -> PathBuf {
     let surv_dir = root.join("survival");
     fs::create_dir_all(surv_dir.join("modes/survival")).unwrap();
-    fs::create_dir_all(surv_dir.join("rules/entities/perks")).unwrap();
-    fs::create_dir_all(surv_dir.join("rules/entities/units")).unwrap();
-    fs::write(
-        surv_dir.join("pack.yaml"),
-        "schema_version: 3\nid: survival\ndependencies:\n  reference: github:example/nonexistent\n",
-    )
-    .unwrap();
-    let sniper = fs::read_to_string(base_dir.join("rules/entities/units/sniper.yaml")).unwrap();
-    let mut extra_opening = String::new();
-    for i in 0..8 {
-        let u1 = format!("ext_a_{i}");
-        let u2 = format!("ext_b_{i}");
-        let spec = format!("spec_{i}");
-        fs::write(
-            surv_dir.join(format!("rules/entities/units/{u1}.yaml")),
-            &sniper,
-        )
-        .unwrap();
-        fs::write(
-            surv_dir.join(format!("rules/entities/units/{u2}.yaml")),
-            &sniper,
-        )
-        .unwrap();
-        fs::write(
-            surv_dir.join(format!("rules/entities/perks/{spec}.yaml")),
-            "core_hp_delta: 0\n",
-        )
-        .unwrap();
-        let _ = writeln!(
-            extra_opening,
-            "    mode.opening.add_starter(\"squad_{i}\", [\"{u1}\", \"{u2}\"], core_hp_delta = 0)\n\
-             \x20   mode.opening.add_specialist(\"{spec}\")"
-        );
-    }
+    fs::write(surv_dir.join("pack.yaml"),"schema_version: 3\nid: survival\ndependencies:\n  mechabellum: github:example/nonexistent\n").unwrap();
     for entry in fs::read_dir(base_dir.join("modes/standard")).unwrap() {
         let entry = entry.unwrap();
-        let mut text = fs::read_to_string(entry.path()).unwrap();
-        if entry.file_name() == "economy.star" {
-            text = text.replace("set_reinforce_decline(50)", "set_reinforce_decline(77)");
+        if entry.path().extension().is_some_and(|s| s == "star") {
+            fs::copy(
+                entry.path(),
+                surv_dir.join("modes/survival").join(entry.file_name()),
+            )
+            .unwrap();
         }
-        if entry.file_name() == "opening.star" {
-            text.push_str(&extra_opening);
-        }
-        fs::write(
-            surv_dir.join("modes/survival").join(entry.file_name()),
-            text,
-        )
-        .unwrap();
     }
     surv_dir
 }
@@ -355,16 +316,14 @@ fn ephemeral_override_input_mode_selection_and_bot_child_propagation() {
     let tmp = TempDir::new().unwrap();
     let home = tmp.path().join("unused_home");
 
-    // Local base `reference` + local mode extension `survival` declaring remote dependency on `reference`.
-    let base_dir = tmp.path().join("base_ref");
-    mechcore_modpack::testing::write_sandbox_dir(&base_dir).unwrap();
+    let base_dir = crate::support::mechabellum_pack();
     let surv_dir = write_survival_ext(tmp.path(), &base_dir);
 
-    // RPC over `--pack ./survival --override-input reference ./base_ref --mode survival`
+    // RPC over `--pack ./survival --override-input mechabellum ./base --mode survival`
     let mut rpc = mechcore_with_home(&home)
         .args(["--pack"])
         .arg(&surv_dir)
-        .args(["--override-input", "reference"])
+        .args(["--override-input", "mechabellum"])
         .arg(&base_dir)
         .args(["--mode", "survival", "rpc", "--parallel", "1"])
         .stdin(Stdio::piped())
@@ -390,7 +349,10 @@ fn ephemeral_override_input_mode_selection_and_bot_child_propagation() {
     let reply: Value = serde_json::from_slice(&rpc_out.stdout).unwrap();
     assert_eq!(reply["result"]["pack"]["id"], "survival");
     assert_eq!(reply["result"]["pack"]["rules_schema_version"], 2);
-    assert_eq!(reply["result"]["game_build"], "1.0.0");
+    assert_eq!(
+        reply["result"]["game_build"],
+        mechcore_document::test_mechabellum_rules().build_or_empty()
+    );
     assert!(!home.exists());
 
     // Arena spawns bot subprocesses and propagates `MECHCORE_EXEC_CLOSURE` so child
@@ -412,9 +374,9 @@ for line in sys.stdin:
         print(json.dumps({"jsonrpc":"2.0","id":msg["id"],"result":{"name":"bot"}}), flush=True)
     elif msg["method"] == "solve":
         st = msg["params"]["problem"]["state"]
-        side = msg["params"]["side"]
+        side = msg["params"]["slot"]
         if st["round"] == 0:
-            off = st[side]["offers"][0]
+            off = st[side]["mode_state"]["offers"][0]
             acts = [{"type":"choose_advance_team","index":0,"name":off["team"],"specialist":off["specialist"]}]
         else:
             acts = [{"type":"concede"}]
@@ -426,7 +388,7 @@ for line in sys.stdin:
     let arena = mechcore_with_home(&home)
         .arg("--pack")
         .arg(&surv_dir)
-        .args(["--override-input", "reference"])
+        .args(["--override-input", "mechabellum"])
         .arg(&base_dir)
         .args([
             "--mode",
@@ -435,11 +397,10 @@ for line in sys.stdin:
             "new",
             "--seed",
             "7",
-            "--no-reinforce",
-            "--blue",
-            &bot_cmd,
-            "--red",
-            &bot_cmd,
+            "--bot",
+            &format!("blue={bot_cmd}"),
+            "--bot",
+            &format!("red={bot_cmd}"),
             "--timeout",
             "10",
         ])

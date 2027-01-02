@@ -2,8 +2,8 @@
 """A pack-driven heuristic reference opponent for `mechcore arena` and `mechcore solve`.
 
     mechcore --pack ./packs/my-pack arena new \
-        --blue 'python3 scripts/arena/game-ai-player.py --seed 1' \
-        --red 'python3 scripts/arena/random-player.py --seed 2' > m.yaml
+        --bot blue='python3 scripts/arena/game-ai-player.py --seed 1' \
+        --bot red='python3 scripts/arena/random-player.py --seed 2' > m.yaml
 
 Communicates over bidirectional JSON-RPC 2.0 JSON Lines using only the Python 3
 standard library.
@@ -123,8 +123,8 @@ def blueprints(cat):
     for structure in cat.get("structures", {}).values():
         if structure.get("kind") != "tower":
             continue
-        for name, spec in structure.get("upgrades", {}).items():
-            if not spec.get("grants") and spec.get("effects"):
+        for name, spec in structure.get("perks", {}).items():
+            if spec.get("template") == "blueprint" and spec.get("effects"):
                 out.append(name)
     return sorted(out)
 
@@ -177,7 +177,7 @@ class Player:
     # The opening.
 
     def opening(self, view):
-        offers = view["state"][self.side]["offers"]
+        offers = view["state"][self.side]["mode_state"]["offers"]
         pick = self.draw.randrange(len(offers))
         self.problem.actions.append({
             "type": "choose_advance_team",
@@ -211,6 +211,8 @@ class Player:
             if name in self.skills or name in self.shunned_equipment:
                 continue
             decision = {"type": "choose_reinforce_item", "index": index, "name": name}
+            if "scope" in offer:
+                decision["scope"] = offer["scope"]
             if self.legal(decision):
                 cards.append(decision)
         decline = {"type": "choose_reinforce_item", "index": len(offers) - 1,
@@ -278,7 +280,7 @@ class Player:
 
     def unlock(self):
         position, flyers, anti_air = self.counts()
-        unlocked = set(position.get("unlocked_units", []))
+        unlocked = set(position["mode_state"].get("unlocked_units", []))
         locked = [name for name in self.units if name not in unlocked
                   and self.legal({"type": "unlock_unit", "name": name})]
         name = self.target(locked, flyers, anti_air)
@@ -287,7 +289,7 @@ class Player:
     def buy(self):
         position, flyers, anti_air = self.counts()
         supply = position.get("supply", 0)
-        names = [name for name in position.get("unlocked_units", [])
+        names = [name for name in position["mode_state"].get("unlocked_units", [])
                  if self.units.get(name, {}).get("supply", supply + 1) <= supply]
         name = self.target(names, flyers, anti_air)
         if name is None:
@@ -300,8 +302,8 @@ class Player:
 
     def research(self):
         position = self.view()
-        loadout = position.get("tech_loadout") or {}
-        held = {unit: set(techs) for unit, techs in (position.get("techs") or {}).items()}
+        loadout = position["mode_state"].get("tech_loadout") or {}
+        held = {unit: set(techs) for unit, techs in (position.get("perks") or {}).items()}
         types = {}
         for unit in position.get("units", []):
             types[unit["name"]] = types.get(unit["name"], 0) + 1
@@ -310,7 +312,7 @@ class Player:
             if count < 2 and self.round == 1:
                 continue
             techs = [tech for tech in loadout.get(name, []) if tech not in held.get(name, set())
-                     and self.legal({"type": "upgrade_technology", "unit": name, "tech": tech})]
+                     and self.legal({"type": "purchase_perk", "scope": name, "name": tech})]
             if techs:
                 candidates.append((name, techs))
                 weights.append(30 * self.round if count < 2
@@ -318,8 +320,8 @@ class Player:
         if not candidates:
             return False
         name, techs = self.draw.choices(candidates, weights)[0]
-        return self.take({"type": "upgrade_technology", "unit": name,
-                          "tech": self.draw.choice(techs)}) is not None
+        return self.take({"type": "purchase_perk", "scope": name,
+                          "name": self.draw.choice(techs)}) is not None
 
     def upgrade(self):
         position = self.view()
@@ -340,7 +342,7 @@ class Player:
 
     def equip(self):
         position = self.view()
-        items = [item for item in position.get("equipments", []) or []
+        items = [item for item in position["mode_state"].get("equipments", []) or []
                  if item not in self.shunned_equipment]
         self.draw.shuffle(items)
         for item in items:
@@ -352,10 +354,10 @@ class Player:
 
     def blueprint(self):
         names = [name for name in self.blueprints
-                 if self.legal({"type": "active_blueprint", "name": name})]
+                 if self.legal({"type": "purchase_perk", "name": name})]
         if not names:
             return False
-        return self.take({"type": "active_blueprint",
+        return self.take({"type": "purchase_perk",
                           "name": self.draw.choice(names)}) is not None
 
     # Placement.

@@ -34,17 +34,17 @@ for line in sys.stdin:
         continue
     assert msg["method"] == "solve"
     p = msg["params"]["problem"]
-    side = msg["params"]["side"]
+    side = msg["params"]["slot"]
     st = p["state"]
     r = st["round"]
     if r == 0:
-        assert "history" not in p
-        assert isinstance(st["mode_state"]["reinforce"]["pool"], list)
-        off = st[side]["offers"][0]
+        assert not p.get("history")
+        assert isinstance(st["mode_state"]["reinforce"]["pool"], dict)
+        off = st[side]["mode_state"]["offers"][0]
         acts = [{"type": "choose_advance_team", "index": 0, "name": off["team"], "specialist": off["specialist"]}]
         meta = {}
     else:
-        assert isinstance(st[side]["tech_loadout"], dict)
+        assert isinstance(st[side]["mode_state"]["tech_loadout"], dict)
         other = "red" if side == "blue" else "blue"
         offers = st.get("mode_state", {}).get("reinforce", {}).get("offers") or []
         acts = []
@@ -85,7 +85,7 @@ fn solve_round_zero_omits_empty_meta() {
         &[
             "solve",
             "m.yaml",
-            "--side",
+            "--slot",
             "blue",
             "--round",
             "0",
@@ -119,7 +119,7 @@ fn solve_open_match_with_reverse_rpc_and_wire_log() {
         &[
             "solve",
             "m_open.yaml",
-            "--side",
+            "--slot",
             "red",
             "--bot",
             "exec python3 solver.py",
@@ -152,7 +152,7 @@ fn solve_open_match_with_reverse_rpc_and_wire_log() {
         &[
             "solve",
             "m_open.yaml",
-            "--side",
+            "--slot",
             "red",
             "--bot",
             "exec python3 solver.py",
@@ -177,25 +177,7 @@ for line in sys.stdin:
         print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"actions": [], "meta": {"ok": True}}}), flush=True)
 "#;
     fs::write(dir.path().join("solver.py"), solver_bot).unwrap();
-    let state_yaml = json!({
-        "kind": "state",
-        "round": 1,
-        "seed": 7,
-        "blue": {
-            "reactor_core": 4500,
-            "supply": 200,
-            "unlocked_units": ["crawler"],
-            "next_index": {"unit": 1, "contraption": 0},
-            "units": [{"name": "marksman", "index": 0, "value": 100, "position": {"x": 0, "y": -50}}]
-        },
-        "red": {
-            "reactor_core": 4500,
-            "supply": 200,
-            "unlocked_units": ["arclight"],
-            "next_index": {"unit": 1, "contraption": 0},
-            "units": [{"name": "arclight", "index": 0, "value": 100, "position": {"x": 0, "y": -100}}]
-        }
-    });
+    let state_yaml = support::state(1);
     fs::write(dir.path().join("state.yaml"), state_yaml.to_string()).unwrap();
 
     let state_res = cli(
@@ -203,7 +185,7 @@ for line in sys.stdin:
         &[
             "solve",
             "state.yaml",
-            "--side",
+            "--slot",
             "blue",
             "--bot",
             "exec python3 solver.py",
@@ -223,24 +205,7 @@ for line in sys.stdin:
 #[test]
 fn solve_enforces_error_taxonomy_for_usage_and_refused() {
     let dir = TempDir::new().unwrap();
-    let mut state = json!({
-        "kind": "state",
-        "round": 1,
-        "seed": 7,
-        "blue": {
-            "reactor_core": 4500,
-            "supply": 200,
-            "unlocked_units": ["crawler"],
-            "next_index": {"unit": 1, "contraption": 0},
-            "units": [{"name": "marksman", "index": 0, "value": 100, "position": {"x": 0, "y": -50}}]
-        },
-        "red": {
-            "reactor_core": 4500,
-            "supply": 200,
-            "next_index": {"unit": 1, "contraption": 0},
-            "units": [{"name": "arclight", "index": 0, "value": 100, "position": {"x": 0, "y": -100}}]
-        }
-    });
+    let mut state = support::state(1);
     fs::write(dir.path().join("open.yaml"), state.to_string()).unwrap();
 
     let r_usage = cli(
@@ -248,7 +213,7 @@ fn solve_enforces_error_taxonomy_for_usage_and_refused() {
         &[
             "solve",
             "open.yaml",
-            "--side",
+            "--slot",
             "blue",
             "--round",
             "1",
@@ -258,20 +223,20 @@ fn solve_enforces_error_taxonomy_for_usage_and_refused() {
     );
     assert_eq!(r_usage.status.code(), Some(2));
 
-    state["blue"]["energy_tower_skills"] = json!(["rapid_resupply"]);
+    state["blue"]["mode_state"]["shop"]["buys_remaining"] = json!(0);
     fs::write(dir.path().join("mid.yaml"), state.to_string()).unwrap();
     let r_mid = cli(
         dir.path(),
-        &["solve", "mid.yaml", "--side", "blue", "--bot", "true"],
+        &["solve", "mid.yaml", "--slot", "blue", "--bot", "true"],
     );
     assert_eq!(r_mid.status.code(), Some(3));
 
-    state["blue"]["energy_tower_skills"] = json!([]);
-    state["blue"]["reactor_core"] = json!(0);
+    state = support::state(1);
+    state["blue"]["mode_state"]["reactor_core"] = json!(0);
     fs::write(dir.path().join("term.yaml"), state.to_string()).unwrap();
     let r_term = cli(
         dir.path(),
-        &["solve", "term.yaml", "--side", "blue", "--bot", "true"],
+        &["solve", "term.yaml", "--slot", "blue", "--bot", "true"],
     );
     assert_eq!(r_term.status.code(), Some(3));
 
@@ -289,7 +254,7 @@ for line in sys.stdin:
         &[
             "solve",
             "open.yaml",
-            "--side",
+            "--slot",
             "blue",
             "--bot",
             "exec python3 bad_act.py",
@@ -298,30 +263,13 @@ for line in sys.stdin:
     assert_eq!(r_illegal.status.code(), Some(3));
     let err: Value = serde_json::from_slice(&r_illegal.stderr).unwrap();
     assert_eq!(err["kind"], "refused");
-    assert_eq!(err["details"], json!({"side": "blue", "action_index": 0}));
+    assert_eq!(err["details"], json!({"slot": "blue", "action_index": 0}));
 }
 
 #[test]
 fn solve_enforces_error_taxonomy_for_failed_timeout_and_protocol() {
     let dir = TempDir::new().unwrap();
-    let state = json!({
-        "kind": "state",
-        "round": 1,
-        "seed": 7,
-        "blue": {
-            "reactor_core": 4500,
-            "supply": 200,
-            "unlocked_units": ["crawler"],
-            "next_index": {"unit": 1, "contraption": 0},
-            "units": [{"name": "marksman", "index": 0, "value": 100, "position": {"x": 0, "y": -50}}]
-        },
-        "red": {
-            "reactor_core": 4500,
-            "supply": 200,
-            "next_index": {"unit": 1, "contraption": 0},
-            "units": [{"name": "arclight", "index": 0, "value": 100, "position": {"x": 0, "y": -100}}]
-        }
-    });
+    let state = support::state(1);
     fs::write(dir.path().join("open.yaml"), state.to_string()).unwrap();
 
     let slow_bot = r#"import json, sys, time
@@ -338,7 +286,7 @@ for line in sys.stdin:
         &[
             "solve",
             "open.yaml",
-            "--side",
+            "--slot",
             "blue",
             "--timeout",
             "0.2",
@@ -362,7 +310,7 @@ for line in sys.stdin:
         &[
             "solve",
             "open.yaml",
-            "--side",
+            "--slot",
             "blue",
             "--bot",
             "exec python3 bad_meta.py",
@@ -374,24 +322,7 @@ for line in sys.stdin:
 #[test]
 fn solve_closes_stdin_promptly_and_times_out_if_stdin_blocks() {
     let dir = TempDir::new().unwrap();
-    let state = json!({
-        "kind": "state",
-        "round": 1,
-        "seed": 7,
-        "blue": {
-            "reactor_core": 4500,
-            "supply": 200,
-            "unlocked_units": ["crawler"],
-            "next_index": {"unit": 1, "contraption": 0},
-            "units": []
-        },
-        "red": {
-            "reactor_core": 4500,
-            "supply": 200,
-            "next_index": {"unit": 1, "contraption": 0},
-            "units": []
-        }
-    });
+    let state = support::state(1);
     fs::write(dir.path().join("open.yaml"), state.to_string()).unwrap();
 
     // Bot that exits only on stdin EOF; finish() must close the write fd immediately.
@@ -410,7 +341,7 @@ for line in sys.stdin:
         &[
             "solve",
             "open.yaml",
-            "--side",
+            "--slot",
             "blue",
             "--bot",
             "exec python3 eof_bot.py",
@@ -442,7 +373,7 @@ time.sleep(5)
         &[
             "solve",
             "open.yaml",
-            "--side",
+            "--slot",
             "blue",
             "--timeout",
             "0.2",

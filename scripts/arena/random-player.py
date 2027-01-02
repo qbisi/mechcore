@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Random player for `mechcore arena` and `mechcore solve` (pure stdlib Python 3).
 
-    mechcore arena new --blue 'python3 scripts/arena/game-ai-player.py --seed 1' \
-        --red 'python3 scripts/arena/random-player.py' > m.yaml
+    mechcore arena new --bot blue='python3 scripts/arena/game-ai-player.py --seed 1' \
+        --bot red='python3 scripts/arena/random-player.py' > m.yaml
 """
 
 import argparse
@@ -28,7 +28,7 @@ def deploy(problem, draw):
         for index in order + [len(offers) - 1]:
             if (
                 problem.try_action(
-                    {"type": "choose_reinforce_item", "index": index, "name": offers[index]["name"]},
+                    {"type": "choose_reinforce_item", "index": index, "name": offers[index]["name"], **({"scope": offers[index]["scope"]} if "scope" in offers[index] else {})},
                     keep=True,
                 )
                 is not None
@@ -36,7 +36,7 @@ def deploy(problem, draw):
                 break
     refused = 0
     while refused < PATIENCE:
-        unlocked = problem.state[problem.side].get("unlocked_units") or []
+        unlocked = problem.state[problem.side]["mode_state"].get("unlocked_units") or []
         if not unlocked:
             return
         state = problem.try_action(
@@ -54,7 +54,7 @@ def solve_round(problem, draw):
     if problem.number:
         deploy(problem, draw)
     else:
-        offers = problem.state[problem.side]["offers"]
+        offers = problem.state[problem.side]["mode_state"]["offers"]
         problem.actions.append(problem.choose_team(problem.side, draw.randrange(len(offers))))
 
 

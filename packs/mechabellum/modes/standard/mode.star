@@ -3,7 +3,7 @@ load("pool_state.star", _scenario="scenario")
 load("settlement.star",_settle="settle_round")
 load("placement.star", _region="region")
 load("decisions.star", _register_actions="register_actions", _finish="finish_actions", _merge="merge_shared")
-load("state.star", _decode="decode_state", _encode="encode_state", _check="validate_state")
+load("state.star", _shop="shop", _decode="decode_state", _encode="encode_state", _check="validate_state")
 load("grants.star", _open="open_round")
 load("catalog.star", _build = "build", _query = "query", _validate = "validate")
 load("economy.star", _economy = "configure")
@@ -71,3 +71,19 @@ def initial_state(ctx, header):
         player = {"seed":max(1,word%2147483647),"offers":offers[slot],"reactor_core":cores[i%len(cores)]}
         state[slot] = {"next_index":{"unit":0,"contraption":0},"constructions":_buildings(ctx,slot),"mode_state":player}
     return state
+
+def decision_policy(ctx, state):
+    if "failure" in ctx.options:
+        return [{"type":"concede"}] if ctx.round else None
+    for slot in ["blue","red"]:
+        p = state[slot]
+        if ctx.round:
+            board = ctx.board[slot]
+            if p["shop"] != _shop(ctx,board,p["tech_loadout"]) or any(["release" in t or "target" in t for t in p["tactics"]]):
+                return False
+            for name in board.get("perks",{}).get("global",[]):
+                if ctx.rules["perks"]["global"][name].get("template") == "tower_skill":
+                    return False
+        if p.get("conceded") or "advance_choice" in p or p.get("reinforce",{}).get("choice",-1) != -1:
+            return False
+    return True

@@ -9,14 +9,10 @@ use std::{
     },
 };
 
-use mechcore_document::{
-    Layout,
-    r#match::{Match, MatchFormat, TurnActions},
-    standalone::StandaloneState,
-};
-pub(crate) use mechcore_engine::StateContext;
+use mechcore_document::{Layout, r#match::MatchFormat};
+use mechcore_engine::MechEngine;
+pub(crate) use mechcore_engine::session::Decision as StateContext;
 use mechcore_engine::timeline::{Timeline, TimelineView};
-use mechcore_engine::{MechEngine, PreparedCombat, RawActActions};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::{
@@ -86,7 +82,8 @@ fn resolve_context_inner(
                 ));
             }
             engine
-                .state_context_from_json(&state_obj)
+                .checkpoint(state_obj)
+                .and_then(|state| engine.decision(state, false))
                 .map(|ctx| SimContext::State(Arc::new(ctx)))
                 .map_err(|e| engine_rpc_error(operation, e))
         }
@@ -267,63 +264,67 @@ fn convert_to_state(
     format: MatchFormat,
     cancel: &AtomicBool,
 ) -> Result<(&'static str, Value), RpcError> {
-    match &params.input {
-        Value::Object(obj) => {
-            if obj.get("kind").and_then(Value::as_str) != Some("state") {
-                return Err(RpcError::from_failure(
-                    "convert",
-                    Failure::refused("convert only accepts kind: match or kind: state"),
-                ));
-            }
-            reject_match_only_opts(params.round, params.apply_actions)?;
-            let standalone = engine
-                .parse_standalone_state_json(&params.input)
+    let refused = |e: String| RpcError::from_failure("convert", Failure::refused(e));
+    let expanded = matches!(format, MatchFormat::Expanded);
+    let (source, state) = match &params.input {
+        Value::String(text)
+            if mechcore_document::identify(text.as_bytes()).map_err(refused)? == Kind::Match =>
+        {
+            let game = engine
+                .read_stream(text.as_bytes())
                 .map_err(|e| engine_rpc_error("convert", e))?;
-            Ok((
+            let turn = game
+                .rounds
+                .into_iter()
+                .rfind(|turn| {
+                    params
+                        .round
+                        .is_none_or(|r| turn.opening.board()["round"] == r)
+                })
+                .ok_or_else(|| refused("match contains no such state".into()))?;
+            (
+                "match",
+                if params.apply_actions.unwrap_or(false) {
+                    turn.deployed
+                        .ok_or_else(|| refused("round has no action segment".into()))?
+                } else {
+                    turn.opening
+                },
+            )
+        }
+        input => {
+            reject_match_only_opts(params.round, params.apply_actions)?;
+            let doc = match input {
+                Value::Object(_) => input.clone(),
+                Value::String(text) => serde_json::to_value(
+                    yaml_serde::from_str::<yaml_serde::Value>(text)
+                        .map_err(|e| refused(e.to_string()))?,
+                )
+                .map_err(|e| refused(e.to_string()))?,
+                _ => {
+                    return Err(RpcError::invalid_params(
+                        "convert",
+                        Failure::usage("expected an object or YAML string"),
+                    ));
+                }
+            };
+            (
                 "state",
-                convert_standalone_state(engine, &standalone, format)?,
-            ))
+                engine
+                    .checkpoint(doc)
+                    .map_err(|e| engine_rpc_error("convert", e))?,
+            )
         }
-        Value::String(text) => {
-            let bytes = text.as_bytes();
-            let kind = mechcore_document::identify(bytes)
-                .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
-            match kind {
-                Kind::State => {
-                    reject_match_only_opts(params.round, params.apply_actions)?;
-                    let standalone = engine
-                        .parse_standalone_state_yaml(bytes)
-                        .map_err(|e| engine_rpc_error("convert", e))?;
-                    Ok((
-                        "state",
-                        convert_standalone_state(engine, &standalone, format)?,
-                    ))
-                }
-                Kind::Match => {
-                    let json_state = convert_match_to_state(
-                        engine,
-                        bytes,
-                        params.round,
-                        params.apply_actions.unwrap_or(false),
-                        format,
-                        cancel,
-                    )?;
-                    Ok(("match", json_state))
-                }
-                other => Err(RpcError::from_failure(
-                    "convert",
-                    Failure::refused(format!(
-                        "convert does not accept {} documents; expected match or state",
-                        other.name()
-                    )),
-                )),
-            }
-        }
-        _ => Err(RpcError::invalid_params(
-            "convert",
-            Failure::usage("convert input must be a string or JSON object"),
-        )),
+    };
+    if cancel.load(Ordering::Relaxed) {
+        return Err(RpcError::cancelled("convert"));
     }
+    Ok((
+        source,
+        engine
+            .encode_checkpoint(&state, expanded)
+            .map_err(|e| engine_rpc_error("convert", e))?,
+    ))
 }
 
 fn convert_to_layout(
@@ -511,56 +512,35 @@ fn convert_to_match(
     if cancel.load(Ordering::Relaxed) {
         return Err(RpcError::cancelled("convert"));
     }
-    let (game, segments) = engine
-        .parse_match_with_segments(bytes)
-        .map_err(|e| engine_rpc_error("convert", e))?
-        .ok_or_else(|| {
-            RpcError::from_failure("convert", Failure::refused("input is not a match document"))
-        })?;
-    if cancel.load(Ordering::Relaxed) {
-        return Err(RpcError::cancelled("convert"));
-    }
-
-    let opening_state = if segments.has_opening_state {
-        let standalone = engine
-            .standalone_from_match_round(&game, 0)
-            .map_err(|e| engine_rpc_error("convert", e))?;
-        Some(convert_standalone_state(engine, &standalone, format)?)
-    } else {
-        None
+    let game = engine
+        .read_stream(bytes)
+        .map_err(|e| engine_rpc_error("convert", e))?;
+    let mode = engine
+        .script_catalog()
+        .map_err(|e| engine_rpc_error("convert", e))?;
+    let expanded = matches!(format, MatchFormat::Expanded);
+    let encode = |state| {
+        mode.encode_state(state, None, expanded)
+            .map_err(|e| RpcError::from_failure("convert", Failure::refused(format!("{e:#}"))))
     };
-
-    let mut rounds = Vec::with_capacity(segments.rounds.len());
-    for r in segments.rounds {
+    let mut result = json!({"header":encode(&game.header)?,"opening_state":null,"opening":null,"rounds":[],"result":game.result});
+    let mut rounds = vec![];
+    for turn in &game.rounds {
         if cancel.load(Ordering::Relaxed) {
             return Err(RpcError::cancelled("convert"));
         }
-        let standalone = engine
-            .standalone_from_match_round(&game, r.round)
+        let state = engine
+            .encode_checkpoint(&turn.opening, expanded)
             .map_err(|e| engine_rpc_error("convert", e))?;
-        let state_json = convert_standalone_state(engine, &standalone, format)?;
-        rounds.push(json!({
-            "round": r.round,
-            "state": state_json,
-            "actions": r.actions,
-        }));
+        if state["round"] == 0 {
+            result["opening_state"] = state;
+            result["opening"] = json!(turn.actions);
+        } else {
+            rounds.push(json!({"round":state["round"],"state":state,"actions":turn.actions}));
+        }
     }
-    let result = segments
-        .result
-        .map(|res| serde_json::to_value(res).map_err(|e| e.to_string()))
-        .transpose()
-        .map_err(|e| RpcError::from_failure("convert", Failure::failed(e)))?;
-
-    Ok((
-        "match",
-        json!({
-            "header": segments.header,
-            "opening_state": opening_state,
-            "opening": segments.opening,
-            "rounds": rounds,
-            "result": result,
-        }),
-    ))
+    result["rounds"] = Value::Array(rounds);
+    Ok(("match", result))
 }
 
 fn reject_match_only_opts(round: Option<i32>, apply_actions: Option<bool>) -> Result<(), RpcError> {
@@ -571,122 +551,6 @@ fn reject_match_only_opts(round: Option<i32>, apply_actions: Option<bool>) -> Re
         ));
     }
     Ok(())
-}
-
-fn convert_standalone_state(
-    engine: &Arc<MechEngine>,
-    standalone: &StandaloneState,
-    format: MatchFormat,
-) -> Result<Value, RpcError> {
-    engine
-        .standalone_to_json_value(standalone, format, false)
-        .map_err(|e| engine_rpc_error("convert", e))
-}
-
-fn convert_match_to_state(
-    engine: &Arc<MechEngine>,
-    bytes: &[u8],
-    requested_round: Option<i32>,
-    apply_actions: bool,
-    format: MatchFormat,
-    cancel: &AtomicBool,
-) -> Result<Value, RpcError> {
-    if cancel.load(Ordering::Relaxed) {
-        return Err(RpcError::cancelled("convert"));
-    }
-    let (game, segments) = engine
-        .parse_match_with_segments(bytes)
-        .map_err(|e| engine_rpc_error("convert", e))?
-        .ok_or_else(|| {
-            RpcError::from_failure("convert", Failure::refused("input is not a match document"))
-        })?;
-    if cancel.load(Ordering::Relaxed) {
-        return Err(RpcError::cancelled("convert"));
-    }
-
-    let target_round = match requested_round {
-        Some(r) => r,
-        None => {
-            if let Some(last) = segments.rounds.last() {
-                last.round
-            } else if segments.has_opening_state {
-                0
-            } else {
-                return Err(RpcError::from_failure(
-                    "convert",
-                    Failure::refused("match stream contains no state segment"),
-                ));
-            }
-        }
-    };
-
-    let standalone = engine
-        .standalone_from_match_round(&game, target_round)
-        .map_err(|e| engine_rpc_error("convert", e))?;
-
-    if !apply_actions {
-        return convert_standalone_state(engine, &standalone, format);
-    }
-
-    let has_actions = if target_round == 0 {
-        segments.opening.is_some()
-    } else {
-        segments
-            .rounds
-            .iter()
-            .find(|r| r.round == target_round)
-            .is_some_and(|r| r.actions.is_some())
-    };
-    if !has_actions {
-        return Err(RpcError::from_failure(
-            "convert",
-            Failure::refused(format!(
-                "round {target_round} has no action segment to apply"
-            )),
-        ));
-    }
-    if standalone.is_terminal() {
-        return Err(RpcError::from_failure(
-            "convert",
-            Failure::refused(format!(
-                "round {target_round} is terminal and has no actions"
-            )),
-        ));
-    }
-
-    let turn_actions = extract_match_round_actions(&game, target_round)?;
-    let ctx = engine
-        .state_context(standalone)
-        .map_err(|e| engine_rpc_error("convert", e))?;
-    let acted = ctx
-        .act(
-            mechcore_engine::ActActions {
-                blue: Some(&turn_actions.blue),
-                red: Some(&turn_actions.red),
-            },
-            cancel,
-        )
-        .map_err(|e| engine_rpc_error("convert", e))?;
-    convert_standalone_state(engine, &acted.state, format)
-}
-
-fn extract_match_round_actions(game: &Match, target_round: i32) -> Result<TurnActions, RpcError> {
-    if target_round == 0 {
-        return Ok(TurnActions {
-            blue: game.blue.opening.action().into_iter().collect(),
-            red: game.red.opening.action().into_iter().collect(),
-        });
-    }
-    game.turns
-        .iter()
-        .find(|t| t.round == target_round)
-        .map(|t| t.actions.clone())
-        .ok_or_else(|| {
-            RpcError::from_failure(
-                "convert",
-                Failure::refused(format!("match has no round {target_round}")),
-            )
-        })
 }
 
 #[derive(Deserialize)]
@@ -734,24 +598,16 @@ pub(crate) fn run_act(
         .map_err(|e| RpcError::invalid_params("act", Failure::usage(e.to_string())))?;
     let ctx = resolve_context(engine, params.context, refs, "act")?;
     let actions = params.actions.unwrap_or_default();
-    let acted = ctx
-        .act_raw(
-            RawActActions {
-                blue: actions.blue.as_deref(),
-                red: actions.red.as_deref(),
-            },
-            cancel,
+    let state_json = ctx
+        .act(
+            actions.blue.as_deref(),
+            actions.red.as_deref(),
+            params.expanded.unwrap_or(true),
         )
         .map_err(|e| engine_rpc_error("act", e))?;
-    let format = if params.expanded.unwrap_or(true) {
-        MatchFormat::Expanded
-    } else {
-        MatchFormat::Compact
-    };
-    let state_json = engine
-        .standalone_to_json_value(&acted.state, format, true)
-        .map_err(|e| engine_rpc_error("act", e))?;
-
+    if cancel.load(Ordering::Relaxed) {
+        return Err(RpcError::cancelled("act"));
+    }
     Ok(json!({ "state": state_json }))
 }
 
@@ -829,10 +685,10 @@ pub(crate) fn run_simulate(
         SimContext::State(ctx) => {
             let actions = params.actions.unwrap_or_default();
             match ctx
-                .prepare_combat_raw(&actions.blue, &actions.red, params.seed, cancel)
+                .layout(&actions.blue, &actions.red, params.seed)
                 .map_err(|e| engine_rpc_error("simulate", e))?
             {
-                PreparedCombat::NoFight { .. } => {
+                None => {
                     return Ok(json!({
                         "tick": 0,
                         "stop": "no_fight",
@@ -840,7 +696,7 @@ pub(crate) fn run_simulate(
                         "collect": {},
                     }));
                 }
-                PreparedCombat::Fight(prepared) => prepared.layout,
+                Some(layout) => layout,
             }
         }
     };
@@ -932,30 +788,23 @@ pub(crate) fn run_timeline(
         SimContext::State(ctx) => {
             let actions = params.actions.unwrap_or_default();
             match ctx
-                .prepare_combat_raw(&actions.blue, &actions.red, params.seed, cancel)
+                .layout(&actions.blue, &actions.red, params.seed)
                 .map_err(|e| engine_rpc_error("timeline", e))?
             {
-                PreparedCombat::NoFight { conceded, .. } => {
-                    let reason = if conceded {
-                        "conceded round holds no combat to simulate"
-                    } else {
-                        "round 0 holds no combat to simulate"
-                    };
-                    return Err(RpcError::from_failure("timeline", Failure::refused(reason)));
+                None => {
+                    return Err(RpcError::from_failure(
+                        "timeline",
+                        Failure::refused("round holds no combat to simulate"),
+                    ));
                 }
-                PreparedCombat::Fight(prepared) => {
+                Some(layout) => {
                     let seed_source = if params.seed.is_some() {
                         "external"
                     } else {
                         "state"
                     };
                     let mut computed = engine
-                        .timeline_from_layout(
-                            &prepared.layout,
-                            Some(prepared.seed),
-                            parallelism,
-                            cancel,
-                        )
+                        .timeline_from_layout(&layout, layout.seed, parallelism, cancel)
                         .map_err(|e| engine_rpc_error("timeline", e))?;
                     computed.seed_source = Some(seed_source);
                     computed

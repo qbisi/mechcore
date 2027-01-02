@@ -3,7 +3,6 @@
 import json
 import sys
 
-
 def serve(name, solve_round):
     """Run the JSON-RPC 2.0 stdio loop for `mechcore solve` / `mechcore arena`."""
     for raw in sys.stdin:
@@ -18,7 +17,7 @@ def serve(name, solve_round):
         elif method == "solve":
             params = msg["params"]
             round_session = Round(
-                params["side"], params["problem"], params.get("limits") or {}
+                params["slot"], params["problem"], params.get("limits") or {}
             )
             solve_round(round_session)
             reply = {
@@ -33,7 +32,6 @@ def serve(name, solve_round):
                 "error": {"code": -32601, "message": f"unknown method {method!r}"},
             }
         print(json.dumps(reply), flush=True)
-
 
 class Round:
     """Single-round problem context with reverse stateless `act` and `simulate`."""
@@ -52,7 +50,7 @@ class Round:
         self.request_id = 0
 
     def choose_team(self, seat, index):
-        offer = self.state[seat]["offers"][index]
+        offer = self.state[seat]["mode_state"]["offers"][index]
         return {
             "type": "choose_advance_team",
             "index": index,

@@ -432,6 +432,19 @@ impl ModeCatalog {
             .with_context(|| format!("{} {hook}", ctx.kind()))
     }
 
+    /// Ask the selected mode for decision eligibility or a replacement submission.
+    /// # Errors
+    /// Rejects invalid checkpoints and failed policy hooks.
+    pub fn decision_policy(&self, snapshot: &ModeSnapshot, request: &Json) -> Result<Json> {
+        let ctx = ContextData {
+            board: &snapshot.board,
+            header: None,
+            expanded: false,
+        };
+        self.validate_snapshot(&ctx, &snapshot.state)?;
+        self.state_call("decision_policy", &ctx, &snapshot.state, request)
+    }
+
     fn validate_snapshot(&self, ctx: &ContextData, state: &Json) -> Result<()> {
         check_envelope(ctx.board)?;
         check_parts(state)?;
