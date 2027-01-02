@@ -225,6 +225,28 @@ fn split(mut doc: Json) -> Result<(Json, Json)> {
     Ok((doc, data))
 }
 
+fn check_recovered(unit: &Json, side: &str, index: u64) -> Result<()> {
+    let Some(flag) = unit.get("recovered") else {
+        return Ok(());
+    };
+    ensure!(
+        flag.is_boolean(),
+        "{side}.units[{index}].recovered must be boolean"
+    );
+    if flag == true {
+        for key in unit.as_object().context("expected formation")?.keys() {
+            ensure!(
+                matches!(
+                    key.as_str(),
+                    "name" | "index" | "value" | "level" | "source" | "recovered"
+                ),
+                "{side}.units[{index}] recovered formation cannot carry {key}"
+            );
+        }
+    }
+    Ok(())
+}
+
 fn check_envelope(board: &Json) -> Result<()> {
     let header = board["kind"] == "match";
     for key in board.as_object().context("expected document")?.keys() {
@@ -280,6 +302,9 @@ fn check_envelope(board: &Json) -> Result<()> {
                     seen.insert(id) && i32::try_from(id).is_ok(),
                     "invalid or duplicate {side}.{list} index"
                 );
+                if list == "units" {
+                    check_recovered(item, side, id)?;
+                }
                 if !counter.is_empty() {
                     ensure!(
                         board[side]["next_index"][counter]
