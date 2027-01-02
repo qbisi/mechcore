@@ -29,9 +29,8 @@ lives in [mechcore-mode](../mode/README.md).
 [fight.md](../../docs/spec/document/fight.md),
 [state.md](../../docs/spec/document/state.md),
 [action.md](../../docs/spec/document/action.md),
-[match.md](../../docs/spec/document/match.md), and
-[migrate.md](../../docs/spec/mechcore/migrate.md) hold the document format and
-migration contracts; `ModPack` loading, schemas, overlays, assets, and behavior
+and [match.md](../../docs/spec/document/match.md) hold the document format
+contracts; `ModPack` loading, schemas, overlays, assets, and behavior
 templates live in [`mechcore-modpack`](../modpack/README.md)
 ([pack.md](../../docs/spec/modpack/pack.md),
 [skills.md](../../docs/spec/modpack/skills.md),

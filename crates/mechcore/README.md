@@ -35,8 +35,7 @@ set worker limits at runtime.
 [cli.md](../../docs/spec/mechcore/cli.md),
 [rpc.md](../../docs/spec/mechcore/rpc.md),
 [solve.md](../../docs/spec/mechcore/solve.md),
-[arena.md](../../docs/spec/mechcore/arena.md), and
-[migrate.md](../../docs/spec/mechcore/migrate.md) hold the CLI and protocol
+and [arena.md](../../docs/spec/mechcore/arena.md) hold the CLI and protocol
 contracts.
 
 ## Boundaries

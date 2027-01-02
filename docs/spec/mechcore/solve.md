@@ -27,7 +27,7 @@
 ## 命令行入口
 
 ```sh
-mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
+mechcore solve <match.yaml|state.yaml> --slot <slot> --bot '<command>' \
   [--round <n>] [--timeout <seconds>] [--parallel <n>] [--log <file.jsonl>]
 ```
 
@@ -36,7 +36,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 | 参数 / 选项 | 要求 | 说明 |
 | --- | --- | --- |
 | `<file>` | 必填 | 只读输入文件，按内容识别文档类型，仅接受 `kind: match` 或独立 `kind: state`；其他类型按 `refused` 拒绝。命令不修改 `<file>`。 |
-| `--side blue\|red` | 必填 | 指定为哪一阵营求解本回合决策。 |
+| `--slot <slot>` | 必填 | 指定本回合可决策的地图席位名，Standard 使用 `blue` 或 `red`。 |
 | `--bot <command>` | 必填 | 非空 Shell 命令字符串，经 `sh -c` 启动单个 Bot 子进程。 |
 | `--round <n>` | 可选整数 | 仅在输入为 `kind: match` 时合法（对 `kind: state` 传入按 `usage` 拒绝）。指定提取第 `n` 回合的开局态（完整对局支持 `0`，截断对局支持流内存在的任意可玩回合）；省略时取流尾尚待决策的回合开局态。缺席回合、已终局状态（模式判终或流已由 `result` 闭合）均按 `refused` 拒绝。 |
 | `--timeout <seconds>` | 可选浮点数 | 有限非负墙上时钟秒数，默认 `30.0`；`0` 表示不限时（在线上映射为 `limits.timeout: null`）。分别约束 `initialize` 握手与本次 `solve` 求解（含期间全部反向 RPC 试算耗时）。 |
@@ -49,7 +49,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 {
   "schema": "mechcore.solve-result",
   "bot": "game-ai",
-  "side": "blue",
+  "slot": "blue",
   "round": 3,
   "actions": [
     { "type": "choose_reinforce_item", "index": 4, "name": "refund_400" },
@@ -126,7 +126,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 
 ## 问题表达（`problem`）
 
-`problem` 是中立于具体阵营的不可变局面描述（同一回合的蓝红双方收到的 `problem` 完全一致），全部以**纯 JSON 完整展开格式**表达，不在 JSON 字符串中嵌套多文档 YAML：
+`problem` 是中立于具体席位的不可变局面描述（同一回合的蓝红双方收到的 `problem` 完全一致），全部以**纯 JSON 完整展开格式**表达，不在 JSON 字符串中嵌套多文档 YAML：
 
 ```json
 {
@@ -134,7 +134,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
     "kind": "state",
     "build": "<compat_build>",
     "mode": "standard",
-    "map_id": 1001,
+    "map": "railway_town",
     "seed": 2038621361,
     "round": 2,
     "mode_state": {
@@ -200,7 +200,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 
 **完整展开格式约束**：
 
-- 模式的共享和阵营 `mode_state` 按展开契约编码。保留断点、牌面和有序字段，不依赖此前回合恢复状态。
+- 模式的共享和席位 `mode_state` 按展开契约编码。保留断点、牌面和有序字段，不依赖此前回合恢复状态。
 - `tactics` 的随机散射结果遵循[展开态校验](../document/state.md#展开态战场技能与-sub_effects-字段)。
 - **信息隔离不变量**：`problem` 仅包含当前回合开局态与已完成的历史回合，绝不暴露对手在本回合的任何未结算或已提交决策。
 
@@ -216,7 +216,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
   "id": "solve-2-blue",
   "method": "solve",
   "params": {
-    "side": "blue",
+    "slot": "blue",
     "problem": { "state": { ... }, "history": [ ... ], "ref": "solve:r2" },
     "limits": {
       "timeout": 30.0,
@@ -226,7 +226,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 }
 ```
 
-- `params.side`：必填，`"blue"` 或 `"red"`，声明 Bot 本次求解的己方阵营；
+- `params.slot` 必填，值为本次求解的席位名。求解器只请求该席位，按模式执行单席位提交校验。
 - `params.problem`：必填，符合[问题表达](#问题表达problem)的不可变展开态问题对象（回合号由 `problem.state.round` 唯一确定，不在外层重复声明）；
 - `params.limits`：必填对象：
   - `timeout`：正浮点数墙上时钟预算（秒，含反向 RPC 耗时），或 `null` 表示不限时；
@@ -261,7 +261,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 }
 ```
 
-- `result.actions`（必填数组）：本方在本回合执行的决策序列，严格遵循 [action.md](../document/action.md) 语法与顺序校验规则（`round: 0` 须为恰好一条匹配的 `choose_advance_team`；`round >= 1` 允许为空序列 `[]`、合法部署序列或包含 `{"type": "concede"}`）。宿主使用与无状态 `rpc` `act` 完全相同的校验路径核验 `result.actions`；
+- `result.actions`（必填数组）是所请求席位的有序动作，遵循 [action.md](../document/action.md)。宿主复用 RPC `act` 的单席位校验路径，由模式逐步检查并执行序列末检。
 - `result.meta`（可选 JSON 对象）：由 Bot 自由附加的诊断或评估元数据。宿主不读取其内容进行任何规则判定，也不将其写入对局文档，但会原样记录到 `--log` 并在 `mechcore solve` 的 `stdout` 结果中透传；若 `meta` 既非省略/`null` 也不是 JSON 对象，按协议错误处理。
 
 ---
@@ -276,25 +276,25 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 | --- | --- | --- | --- |
 | 非法命令行参数、空 `--bot`、非法 `--timeout`/`--parallel`、对 `state` 传入 `--round` | `usage` | `2` | 调用方修正命令行 |
 | 输入文件不是 `match`/`state`、目标回合不存在或已终局、输入 `state` 为部署中间态 | `refused` | `3` | 输入超出本契约接纳范围 |
-| Bot 返回的 `result.actions` 未通过动作解析或规则校验 | `refused` | `3` | `details` 携带 `{"side", "action_index"?}` 指出首个违规步骤 |
+| Bot 返回的 `result.actions` 未通过动作解析或规则校验 | `refused` | `3` | `details` 携带 `{"slot", "action_index"?}` 指出首个违规步骤 |
 | 日志文件已存在、子进程启动失败、`initialize` 失败或超时、`solve` 超时、Bot 断连/提前退出、畸形 JSON/非 UTF-8/协议错误、Bot 返回 JSON-RPC `error` | `failed` | `5` | 环境、进程或协议级失败 |
 
-> `mechcore arena` 在部署回合遇到超时或非法 `actions` 时采用按 `concede` 裁决策略，详见 [`arena.md`](arena.md#裁决与错误分类)。
+> 单题求解不代填回答。连续调度的规则见 [Arena 裁决](arena.md#裁决与错误分类)。
 
 ### 2. 线路日志格式（`--log <file.jsonl>`）
 
 启用 `--log` 时，宿主新建目标文件（若已存在则以 `failed` 拒绝，绝不覆盖），按事件发生的时间顺序每行写入一条 JSON 对象：
 
 ```jsonl
-{"side":"blue","direction":"host_to_bot","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocol":"mechcore-rpc","version":"<mechcore_version>","game_build":"<pack.compat_build>","pack":{"id":"<pack.id>","rules_schema_version":2,"fingerprint":"<blake3-hex>"},"capabilities":{"methods":["rules","convert","act","simulate"],"parallel":8}}}}
-{"side":"blue","direction":"bot_to_host","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","result":{"name":"game-ai"}}}
-{"side":"blue","direction":"host_to_bot","phase":"solve","message":{"jsonrpc":"2.0","id":"solve-1-blue","method":"solve","params":{...}}}
-{"side":"blue","direction":"bot_to_host","phase":"solve","message":{"jsonrpc":"2.0","id":"solve-1-blue","result":{"actions":[]}}}
+{"slot":"blue","direction":"host_to_bot","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocol":"mechcore-rpc","version":"<mechcore_version>","game_build":"<pack.compat_build>","pack":{"id":"<pack.id>","rules_schema_version":2,"fingerprint":"<blake3-hex>"},"capabilities":{"methods":["rules","convert","act","simulate"],"parallel":8}}}}
+{"slot":"blue","direction":"bot_to_host","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","result":{"name":"game-ai"}}}
+{"slot":"blue","direction":"host_to_bot","phase":"solve","message":{"jsonrpc":"2.0","id":"solve-1-blue","method":"solve","params":{...}}}
+{"slot":"blue","direction":"bot_to_host","phase":"solve","message":{"jsonrpc":"2.0","id":"solve-1-blue","result":{"actions":[]}}}
 ```
 
 记录规则：
 
-- 每行包含 `side`（`"blue"` | `"red"`）、`direction`（`"host_to_bot"` | `"bot_to_host"`）、`phase`（`"initialize"` | `"solve"`）与 `message`；
+- 每行包含 `slot`（`"blue"` | `"red"`）、`direction`（`"host_to_bot"` | `"bot_to_host"`）、`phase`（`"initialize"` | `"solve"`）与 `message`；
 - 合法 JSON 报文（含批量数组）以结构化 JSON 直接写入 `message`；畸形 JSON 文本以原始字符串写入；非 UTF-8 字节流写作 `{"bytes": [<u8>, ...]}`；
 - 每次收发即时落盘；若求解或对局中途失败，此前已记录的全部日志行均完整保留。
 

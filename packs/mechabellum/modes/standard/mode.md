@@ -2,15 +2,19 @@
 
 ## Scope
 
-[The mode entry point](mode.star) defines `standard`, a two-player match with advance teams, buildings and reactor damage. These rules describe player decisions and persistent state. A standalone combat layout needs no shop, card pool, skill panel or script. The map template `standard_1v1` describes physical seats and deployment space.
+[The mode entry point](mode.star) defines `standard`, a two-player match with advance teams, buildings and reactor damage. These rules describe player decisions and persistent state. A standalone combat layout needs no shop, card pool, skill panel or script. The map template `standard_1v1` describes physical slots and deployment space.
 
 ## Match configuration and opening
 
-The match header selects `mode: standard`, a scenario (`map_id`), and a shared `seed`. Header `mode_state` holds `max_round` (positive, defaults to the scenario limit) and `reinforce.enabled` (default true). Each player's header `mode_state.tech_loadout` is `full` (expanded as the complete mapping) or a map from unit type to allowed technologies. Reject duplicate entries, unknown units and technologies belonging to another type. An omitted type in an explicit map allows no research. Variants do not consume research slots.
+The match header selects `mode: standard`, a physical `map` such as `training_base`, and a shared `seed`. Header `mode_state` holds `max_round` (positive, default 40) and `reinforce.enabled` (default true). Each player's header `mode_state.tech_loadout` is `full` (expanded as the complete mapping) or a map from unit type to allowed technologies. Reject duplicate entries, unknown units and technologies belonging to another type. An omitted type in an explicit map allows no research. Variants do not consume research slots.
 
-A round segment inherits those fields explicitly. A standalone snapshot carries the resolved configuration. Reject a second declaration of header-only fields inside a round segment. Use [opening.star](opening.star) for scenario defaults, building groups, core values and starting teams. Special match modifiers are outside Standard. A standard fight lasts up to 120 seconds including preparation, with a timeout at 2360 logic ticks. The deployment clock defaults to 100 seconds and belongs to the host.
+The map declares `blue` facing north and `red` facing south. Each slot owns its board, economy, perks and decisions. Resolve placement through the slot's regions and facing. Assign each slot to the combat team of the same name. The compact layout omits both redundant team fields. The `team` inside an opening offer identifies an advance team and has no bearing on combat allegiance.
 
-At round zero each side records its positive initial `reactor_core`, player `seed` and four ordered team `offers` of the form `{team, specialist, core_modify}` in its own `mode_state`. The board holds the initial constructions. An opening offer contains `team`, `specialist` and `core_modify`. The final field combines the two core adjustments and must not be applied twice. Verify the offers, building groups and reflected positions against the scenario and seed. Each side chooses exactly one team. Match its zero-based index, name and specialist. Apply the combined adjustment once, grant the specialist, unlock and deploy the starting formations, then open round one without a fight.
+Creation options are `max_round` and `base_core` (positive integers), `reinforce` and `full_tech` (booleans). The default base core is 4500 before opening adjustments. Reinforcements are enabled and the standard loadout applies unless overridden. Persist the resulting configuration in the header and opening state. A short tournament on `forest_eye` uses `mode_state.max_round: 13`. All lighting variants of `railway_town` use that physical map.
+
+A round segment inherits those fields explicitly. A standalone snapshot carries the resolved configuration. Reject a second declaration of header-only fields inside a round segment. Use [opening.star](opening.star) for map defaults, building groups, core values and starting teams. Special match modifiers are outside Standard. A standard fight lasts up to 120 seconds including preparation, with a timeout at 2360 logic ticks. The deployment clock defaults to 100 seconds and belongs to the host.
+
+At round zero each slot records its positive initial `reactor_core`, player `seed` and four ordered team `offers` of the form `{team, specialist, core_modify}` in its own `mode_state`. The board holds the initial constructions. An opening offer contains `team`, `specialist` and `core_modify`. The final field combines the two core adjustments and must not be applied twice. Verify the offers, building groups and reflected positions against the physical map and seed. Each slot chooses exactly one team. Match its zero-based index, name and specialist. Apply the combined adjustment once, grant the specialist, unlock and deploy the starting formations, then open round one without a fight.
 
 ## Mode state and random streams
 
@@ -174,7 +178,11 @@ All indices are zero-based. Brackets mark optional operands. Keep readable names
 
 ## Settlement and victory
 
-Concession ends the player's sequence and awards the match to the opponent without combat or core damage. Reject simultaneous concessions. Otherwise apply experience, survivors and retained objects, then subtract each side's `core_damage` from its own `reactor_core`. A sole surviving core wins. Simultaneous destruction draws. If both survive the last allowed round, the match draws. Report signed final core values, including negative values, for both players in the result. Do not manufacture another opening to report the last fight.
+Collect decisions from `blue` then `red` using the same opening snapshot. On a legal concession stop collecting, record an empty list for any unrequested slot and skip its opening or reinforcement choice check. Enforce this rule during replay as well. In Arena a timeout or illegal answer at round zero aborts the match. In later rounds replace that answer with a validated `concede` action. Process and protocol failures abort in every round.
+
+Concession ends the player's sequence and awards the match to the opponent without combat or core damage. Reject simultaneous concessions. Otherwise apply experience, survivors and retained objects, then subtract each slot's `core_damage` from its own `reactor_core`. A sole surviving core wins. Simultaneous destruction draws. If both survive the last allowed round, the match draws. Report signed final core values, including negative values, for both players in the result. Both compact and expanded results require `winner: [blue]`, `winner: [red]` or `winner: []` for a draw. Reject scalars and shared victories. Do not manufacture another opening to report the last fight.
+
+Resolve compact outcome entries against their original slot and index. An unchanged experience value is a no-op. Omit `exp` when the resulting experience is zero.
 
 Verify persistent unlocks, allowed stacks, unbroken replacement chains, ordered panel slots, monotone allocators and the exact supply ledger across rounds. A battle-dependent field must agree with the corresponding combat outcome.
 
@@ -267,7 +275,7 @@ These excerpts use a constructed hand with the ordinary 50-supply refund to illu
 kind: match
 mode: standard
 source: simulator
-map_id: 1021
+map: training_base
 seed: 12345
 mode_state:
   max_round: 13
@@ -335,7 +343,7 @@ Blue has `1200 − 50 − 300 − 300 − 150 − 100 − 50 + 200 = 450` supply
 ```yaml
 kind: state
 mode: standard
-map_id: 1021
+map: training_base
 seed: 12345
 round: 4
 mode_state:
@@ -382,19 +390,16 @@ kind: layout
 map: training_base
 seed: 12345
 round: 4
-sides:
-  south:
-    team: blue
-    perks:
-      energy_tower: [fortification_ii]
-      global: [attack_enhancement_ii, enhanced_range]
-      marksman: [extended_range, range_enhancement]
-    units:
-      - {name: marksman, index: 0, position: {x: 40, y: -100}}
-  north:
-    team: red
-    units:
-      - {name: marksman, index: 0, position: {x: 0, y: -100}}
+blue:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [attack_enhancement_ii, enhanced_range]
+    marksman: [extended_range, range_enhancement]
+  units:
+    - {name: marksman, index: 0, position: {x: 40, y: -100}}
+red:
+  units:
+    - {name: marksman, index: 0, position: {x: 0, y: -100}}
 ```
 
 Mass Recruitment and Rapid Resupply have no combat effects. Enhanced Range still applies this round. The tower has 59400 life and a five-second loss effect. At settlement account for the 300 debt and clear all three temporary perks.

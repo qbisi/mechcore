@@ -16,7 +16,7 @@
 - [`solve.md`](solve.md)：复用同一双向 JSON-RPC 2.0 传输层，定义面向单题求解的宿主-Bot 会话握手、纯 JSON 展开态 `problem` 格式与 `solve` 请求/响应契约；
 - [`arena.md`](arena.md)：定义 `mechcore arena` 作为连续 `solve` 问题分发者的整场对局调度与裁决规则；
 - [`state.md`](../document/state.md)、[`action.md`](../document/action.md)、[`layout.md`](../document/layout.md)、[`match.md`](../document/match.md) 与 [`fight.md`](../document/fight.md)：定义各文档形态、模式注册的决策转移、布局投影与战斗结算语义；
-- [`cli.md`](cli.md)：定义文件级命令行操作（`verify`、`convert`、`diff`、`query`、`format`、`migrate`）、单题求解 `solve` 与连续对战 `arena` 命令。
+- [`cli.md`](cli.md)：定义文件级命令行操作（`verify`、`convert`、`diff`、`query`、`format`）、单题求解 `solve` 与连续对战 `arena` 命令。
 
 明确不在本契约范围内的内容：
 
@@ -76,7 +76,7 @@ mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... rpc [
 
 原始 YAML 文档字符串（`match`、`state`、`layout` 或 `fight` 文本）不直接进入 `context`，统一通过 [`convert`](#convert请求) 导出为标准 JSON `state` 或 `layout` 对象，使 Bot 与上层工具无需依赖 YAML 解析库即可直接消费与构造 `context`。
 
-**版本处理规则**：`state` 或 `layout` 声明 `build` 时（缺省取当前已加载数据包的 `game_build`），必须等于当前已加载数据包的 `game_build`；若声明了不同或空 `build`，直接按 `-32001`（`refused`）严格拒绝（历史版本文档须先经 [`migrate.md`](migrate.md) 迁移）。
+**版本处理规则**：`state.build` 和 `layout.game_build` 按各自的格式契约解析。显式空值或与当前包不匹配的版本按 `-32001`（`refused`）拒绝。
 
 ---
 
@@ -159,7 +159,7 @@ mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... rpc [
     - `to: "state"`：提取第 `round` 回合（完整对局支持 `0`，截断对局支持流内存在的任意回合）；省略时选取流中最后一个 `state` 段（无论流止于 `state`、`action` 还是 `result`）；
     - `to: "layout"`：将对局第 `round`（须 `>= 1` 且已满足该模式的战斗前提）部署终态投影为独立布局；省略时选取流中最后一个正回合的完整回合。
   - `apply_actions`（可选布尔值，默认 `false`）：仅当 `input` 为 `kind: match` 且 `to: "state"` 时合法（其他组合按 `-32602` `usage` 拒绝）。`false` 导出所选回合的**开局态**；`true` 将所选回合已记录的 `action` 序列应用于该回合开局态，导出**部署终态**（若所选回合尚无 `action` 段或决策不合法按 `refused` 拒绝）；
-  - `expanded`（可选布尔值，默认 `true`）：适用于所有 `to` 目标（`"state"`、`"layout"`、`"fight"` 与 `"match"`）。
+  - `expanded`（可选布尔值，默认 `true`）：适用于所有 `to` 目标（`"state"`、`"layout"`、`"fight"` 与 `"match"`）。布局与战斗展开时显式写出 `team`，紧凑时仅省略与席位同名的阵营。
     - `to: "state"`：`true` 由模式输出完整配置及动态数据，并为适用的 `tactics` 展开 [sub_effects](../document/state.md#展开态战场技能与-sub_effects-字段)。`false` 输出可无损恢复的紧凑形式。
     - `to: "layout"`：`true` 为可展开的随机圆 `tactics` 附带 `sub_effects`（见 [layout.md](../document/layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded)）；`false` 省略 `sub_effects`；
     - `to: "fight"`：`true` 输出展开战前 `tactics`/`sub_effects` 与完整展开 `outcome`；`false` 裁剪 `sub_effects` 与展开战损统计，输出紧凑形态；
@@ -174,8 +174,8 @@ mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... rpc [
     - `opening_state`：若流中存在第 0 回合 `state` 段则为按 `expanded` 导出的独立 `kind: state` 开局态对象，否则为 `null`；
     - `opening`：若流中存在第 0 回合 `action` 段则为该对象，否则为 `null`；
     - `rounds`：正回合数组，元素按回合顺序列出 `{"round": <i32>, "state": <standalone state object>, "actions": <object | null>}`；
-    - `result`：流末存在结果时返回 `round`、`winner` 及模式规定的结果数据，否则为 `null`。
-  - **构建校验**：对所有 `to` 目标生效——输入声明的 `build` 缺省视为当前加载规则包的 `compat_build`，若显式声明其他构建或空字符串，按 `-32001`（`refused`）拒绝（历史版本须先经 [`migrate.md`](migrate.md) 迁移）。
+    - `result`：流末存在结果时返回 `round`、`winner` 席位名数组（包括单胜，平局为 `[]`）及模式规定的结果数据，否则为 `null`。
+  - **构建校验**：对所有 `to` 目标生效——输入声明的 `build` 或 `game_build` 缺省视为当前加载规则包的 `compat_build`，若显式声明其他构建或空字符串，按 `-32001`（`refused`）拒绝。
 - **Result**：
   ```json
   {
@@ -184,7 +184,7 @@ mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... rpc [
       "kind": "state",
       "build": "<compat_build>",
       "mode": "standard",
-      "map_id": 1001,
+      "map": "railway_town",
       "seed": 2038621361,
       "round": 3,
       "mode_state": {"max_round": 40, "random_state": [1, 2, 3, 4], "reinforce": {"enabled": true, "pool": {"equipments": ["laser_sights"]}}},
@@ -214,9 +214,9 @@ mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... rpc [
 - **Params**：
   - `context`（必填）：`{"state": <JSON object>}` 或 `{"ref": "<string>"}`；
   - `actions`（可选，默认 `{}`）：`{"blue"?: [Action, ...], "red"?: [Action, ...]}`。
-    - 对显式提交的各方执行[动作解析与序列末检查](../document/action.md)，包括空列表。
-    - 对**省略**的阵营键，保持 `context` 中的原有状态不变且不对其执行空序列末检；若显式传入 `"red": []` 则按空序列校验红方（例如在有增援牌面回合传入空数组会被拒绝）；
-    - 当双边同时出现且双方均包含 `concede` 时返回 `refused`（一回合在首个认输处终止）；
+    - 对显式提交的席位执行[动作解析与序列末检查](../document/action.md)，包括空列表。若模式提前停止收集，未请求的后续席位只能省略或传空列表，跳过其末检。
+    - 对**省略**的席位键，保持 `context` 中的原有状态不变且不对其执行空序列末检；若显式传入 `"red": []` 则按空序列校验红方（例如在有增援牌面回合传入空数组会被拒绝）；
+    - 拒绝停止收集后提交的非空序列，保留触发停止前已完成的合法决策。
   - `expanded`（可选布尔值，默认 `true`）：选择展开或紧凑的独立状态编码，规则与 `convert` 的 `to: "state"` 相同。
 - **Result**：
   ```json
@@ -234,11 +234,12 @@ mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... rpc [
     }
   }
   ```
-  `result.state` 为完整独立断点，包含已提交动作造成的资源、棋盘、持有关系及共享和阵营 `mode_state` 的变化。
+  `result.state` 为完整独立断点，包含已提交动作造成的资源、棋盘、持有关系及共享和席位 `mode_state` 的变化。
 - **拒绝与错误**：
-  - 决策 JSON 格式或操作数类型错误：返回 `-32602`（`usage`），`data.details` 携带 `{"side": "blue"|"red", "action_index": <usize>}`；
-  - 单步规则拒绝（补给不足、越界、碰撞、未解锁、缺少移动权限等）：返回 `-32001`（`refused`），`data.details` 携带 `{"side": "blue"|"red", "action_index": <usize>}`；
-  - 序列末校验拒绝（如缺失开局选队或缺失增援选择）：返回 `-32001`（`refused`），`data.details` 携带 `{"side": "blue"|"red"}`。
+  - 决策 JSON 格式或操作数类型错误：返回 `-32602`（`usage`），`data.details` 携带 `{"slot": "blue"|"red", "action_index": <usize>}`；
+  - 模式可在 `details` 中提供稳定的错误码与附加字段，不能覆盖 `slot` 和 `action_index`。观测接口中的 `side` 仍表示归档事件的战斗归属。
+  - 单步规则拒绝（补给不足、越界、碰撞、未解锁、缺少移动权限等）：返回 `-32001`（`refused`），`data.details` 携带 `{"slot": "blue"|"red", "action_index": <usize>}`；
+  - 序列末校验拒绝（如缺失开局选队或缺失增援选择）：返回 `-32001`（`refused`），`data.details` 携带 `{"slot": "blue"|"red"}`。
 
 ### `simulate`（请求）
 
@@ -246,7 +247,7 @@ mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... rpc [
 
 - **Params**：
   - `context`（必填）：`{"state": <JSON object>}`、`{"ref": "<string>"}` 或 `{"layout": <JSON object>}`；
-  - `actions`（可选，默认 `{}`）：`{"blue"?: [Action, ...], "red"?: [Action, ...]}`；仅当 `context` 为 `state` 或 `ref` 时合法（对 `layout` 传入 `actions` 按 `-32602` `usage` 拒绝）。省略的阵营视作空序列 `[]`，服务端按 [action.md](../document/action.md) 同时校验双方序列合法性；
+  - `actions`（可选，默认 `{}`）：`{"blue"?: [Action, ...], "red"?: [Action, ...]}`；仅当 `context` 为 `state` 或 `ref` 时合法（对 `layout` 传入 `actions` 按 `-32602` `usage` 拒绝）。省略的席位视作空序列 `[]`，服务端按 [action.md](../document/action.md) 同时校验双方序列合法性；
   - `seed`（可选 `i32`）：显式指定战斗随机种子（禁止传入 `0`，`0` 返回 `-32602` `usage`）。覆盖优先级为 `params.seed` → 上下文 `state.seed` / `layout.seed`（`layout` 均缺失时按 `-32001` `refused` 拒绝）；
   - `until`（可选，默认 `"fight_end"`）：停止条件谓词（见[有限战斗模拟](#有限战斗模拟until-与-collect)）；
   - `collect`（可选，默认 `{"outcome": "outcome"}`）：命名采集投影映射（见[有限战斗模拟](#有限战斗模拟until-与-collect)）。
@@ -313,7 +314,7 @@ mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... rpc [
 **请求示例**：
 
 ```json
-{"jsonrpc":"2.0","id":10,"method":"simulate","params":{"context":{"state":{"kind":"state","mode":"standard","map_id":1021,"round":1,"seed":7,"mode_state":{"max_round":13,"random_state":[1,2,3,4],"reinforce":{"enabled":false}},"blue":{"mode_state":{"reactor_core":4500,"random_state":[5,6,7,8],"tech_loadout":"full"},"supply":200,"next_index":{"unit":1,"contraption":0},"units":[{"name":"marksman","index":0,"value":100,"position":{"x":0,"y":-50}}]},"red":{"mode_state":{"reactor_core":4500,"random_state":[9,10,11,12],"tech_loadout":"full"},"supply":200,"next_index":{"unit":1,"contraption":0},"units":[{"name":"arclight","index":0,"value":100,"position":{"x":0,"y":-100}}]}}},"until":{"tick":0},"collect":{"alive":{"at_stop":"alive_members","group_by":"side"},"opening":"opening_deaths"}}}
+{"jsonrpc":"2.0","id":10,"method":"simulate","params":{"context":{"state":{"kind":"state","mode":"standard","map":"training_base","round":1,"seed":7,"mode_state":{"max_round":13,"random_state":[1,2,3,4],"reinforce":{"enabled":false}},"blue":{"mode_state":{"reactor_core":4500,"random_state":[5,6,7,8],"tech_loadout":"full"},"supply":200,"next_index":{"unit":1,"contraption":0},"units":[{"name":"marksman","index":0,"value":100,"position":{"x":0,"y":-50}}]},"red":{"mode_state":{"reactor_core":4500,"random_state":[9,10,11,12],"tech_loadout":"full"},"supply":200,"next_index":{"unit":1,"contraption":0},"units":[{"name":"arclight","index":0,"value":100,"position":{"x":0,"y":-100}}]}}},"until":{"tick":0},"collect":{"alive":{"at_stop":"alive_members","group_by":"side"},"opening":"opening_deaths"}}}
 {"jsonrpc":"2.0","id":11,"method":"simulate","params":{"context":{"ref":"arena:r1"},"actions":{"blue":[{"type":"buy_unit","name":"crawler"}]},"until":"fight_end","collect":{"deaths":{"from":"events","where":{"type":{"in":["unit_died","building_destroyed"]}},"select":["tick","ordinal","type","object","side","formation","position","last_hit"]},"alive":{"at_stop":"alive_members","group_by":"side"},"outcome":"outcome"}}}
 ```
 
@@ -385,7 +386,7 @@ mechcore [--pack <ref>] [--mode <slug>] [--override-input <id> <local>]... rpc [
       "kind": "refused",
       "operation": "act",
       "reason": "insufficient supply",
-      "details": { "side": "blue", "action_index": 2 }
+      "details": { "slot": "blue", "action_index": 2 }
     }
   }
 }

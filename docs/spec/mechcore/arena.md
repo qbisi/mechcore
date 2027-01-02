@@ -21,32 +21,30 @@
 ## 命令行入口
 
 ```sh
-mechcore arena new --blue '<command>' --red '<command>' \
-  [--seed <i32>] [--map <id>] [--max-round <n>] [--base-core <n>] \
-  [--no-reinforce] [--full-tech] [--timeout <seconds>] [--parallel <n>] [--log <file.jsonl>]
+mechcore arena new --bot blue='<command>' --bot red='<command>' \
+  [--seed <i32>] [--map <slug>] [--options <file.yaml>] \
+  [--timeout <seconds>] [--parallel <n>] [--log <file.jsonl>]
 
-mechcore arena load <match.yaml> [--round <n>] --blue '<command>' --red '<command>' \
-  [--max-round <n>] [--base-core <n>] [--timeout <seconds>] [--parallel <n>] [--log <file.jsonl>]
+mechcore arena load <match.yaml> [--round <n>] --bot blue='<command>' --bot red='<command>' \
+  [--timeout <seconds>] [--parallel <n>] [--log <file.jsonl>]
 ```
 
 ### 1. 子命令专属参数
 
 - **`arena new`**（新开对局）：
   - `--seed <i32>`：可选正整数对局种子（`<= 0` 按 `refused` 拒绝）；省略时随机抽取正整数种子，固定种子确定性地复现地图抽签、开局发牌与双方玩家种子；
-  - `--map <id>`：可选地图 ID；省略时从支持开局初始化的地图中由种子抽取；
-  - `--max-round <n>`：可选正整数（`>= 1`），覆盖地图默认最大回合数；
-  - `--base-core <n>`：可选正整数（`> 0`），覆盖地图默认第 0 回合初始反应堆核心血量；
-  - `--no-reinforce`：关闭增援发牌（Standard 头写入 `mode_state.reinforce.enabled: false`；默认开启）；
-  - `--full-tech`：双方均采用全科技配置（默认使用 CLI 内嵌的标准科技配置）。
+  - `--map <slug>` 选择物理地图。省略时由模式依据种子和可用地图决定，保存选中的 `map`。
+  - `--options <file.yaml>` 以映射提供模式创建参数。模式校验键、值和组合并将生效配置写入对局。
+
 - **`arena load`**（从既有对局续跑）：
   - `<match.yaml>`：必填，只读加载既有 `kind: match` 文档（非 `match` 文档按 `refused` 拒绝）；
-  - `--round <n>`：可选整数，默认 `0`。保留第 `n` 回合之前的所有历史回合与第 `n` 回合开局态，并从第 `n` 回合起由两名新 Bot 接管双方决策（支持从截断对局流内任意可玩检查点起步）。目标回合不存在或该检查点已因核心归零而终局时按 `refused` 拒绝；
-  - `--max-round <n>` 与 `--base-core <n>`：可选正整数覆写；对局地图、种子、模式配置与双方私有配置 均沿用源文档；
+  - `--round <n>`：可选整数，默认 `0`。保留第 `n` 回合之前的所有历史回合与第 `n` 回合开局态，并从第 `n` 回合起由两名新 Bot 接管双方决策（支持从截断对局流内任意可玩检查点起步）。目标回合不存在或该检查点已由模式判终时按 `refused` 拒绝；
+  - 只使用文档的地图、种子、模式配置和随机断点。续跑不接受新建参数。
   - 产出对局头写入两方新 Bot 在 `initialize` 中上报的 `name`，并清除源文档中历史玩家的 `elo_score`。
 
 ### 2. 公共选项与输出
 
-- `--blue <command>`、`--red <command>`：均为必填非空 Shell 命令，分别经 `sh -c` 启动蓝方与红方常驻 Bot 进程；
+- `--bot <slot>=<command>` 可重复，按首个 `=` 分隔。对模式要求的每个外部席位恰好绑定一个非空 Shell 命令，经 `sh -c` 启动独立常驻进程。缺少、重复、未知或多余绑定在启动子进程前拒绝。
 - `--timeout <seconds>`：每方单次 `initialize` 或单回合 `solve` 的墙上时钟秒数上限（含反向 RPC 耗时），默认 `30.0`，`0` 表示不限时（在线上映射为 `limits.timeout: null`）；
 - `--parallel <n>` 限制反向 `convert`、`act` 与 `simulate` 共享的并发计算槽位数，默认逻辑 CPU 核心数（无法获取时为 `1`）。`rules` 不占用计算槽位。
 - `--log <file.jsonl>`：可选新文件路径，按时间顺序交叉记录蓝红双方全对局线路日志；
@@ -64,10 +62,10 @@ mechcore arena load <match.yaml> [--round <n>] --blue '<command>' --red '<comman
    - 依次对蓝方、红方发起 [`initialize`](solve.md#会话握手initialize) 握手，收集双方 `name` 写入对局头。
 3. **回合循环（连续 `solve` 分发）**：当对局尚未终结时重复以下步骤：
    - **构造不可变问题**：以当前回合开局态构建一份中立的完整展开态 [`problem`](solve.md#问题表达problem)（包含展开态模式数据的 `state`、前序已完成回合 `history` 以及指向当回合内存中只读 `Game` 的不可变 `ref`）；
-   - **先蓝后红串行求解**：
-     1. 向蓝方发送 `solve` 请求（`side: "blue"`）并挂载反向 [`rpc.md`](rpc.md) 服务（此时红方进程保持存活并在 `stdin` 上空闲等待）；收到蓝方响应或超时后，立即取消蓝方在途反向试算并执行裁决；
-     2. 若蓝方本回合的最终有效动作包含 `concede`（无论由 Bot 主动返回，还是由部署期超时/非法提交折算而来），立即结束本回合分发，不再向红方发送本回合 `solve` 请求；
-     3. 否则以同一份 `problem` 向红方发送 `solve` 请求（`side: "red"`）并执行同等反向服务与裁决；
+   - **按模式给出的席位顺序串行求解**（Standard 为 `blue`、`red`）
+     1. 向蓝方发送 `solve` 请求（`slot: "blue"`）并挂载反向 [`rpc.md`](rpc.md) 服务（此时红方进程保持存活并在 `stdin` 上空闲等待）；收到蓝方响应或超时后，立即取消蓝方在途反向试算并执行裁决；
+     2. 提交后若模式要求停止收集，则跳过剩余席位，按[动作契约](../document/action.md)记录空列表，免除未请求席位的末检。
+     3. 否则以同一份 `problem` 向红方发送 `solve` 请求（`slot: "red"`）并执行同等反向服务与裁决；
    - **官方结算与推进**：释放本回合 `problem.ref`；由[模式](../mode/mode.md#回合与结算)决定是否进入战斗。需要战斗时将双方合法动作投影为布局并由模拟器执行，随后按模式结果推进至下一开局态或写入终局 `result`。
 4. **收尾与输出**：向蓝红双方依次关闭 `stdin`（发送 EOF）并执行最多 2 秒优雅等待与超时进程组 `SIGKILL` 清理，最后将完整规范 `match` 文档写至 `stdout`。
 
@@ -75,18 +73,18 @@ mechcore arena load <match.yaml> [--round <n>] --blue '<command>' --red '<comman
 
 ## 裁决与错误分类
 
-Bot 在回复 `solve` 之前随时可通过同一管道上的反向无状态 `act` 干跑校验候选序列合法性。为保证连续对战在常规回合的稳健收敛，同时避免掩盖开局失败与底层协议故障，`arena` 按下表区分「判负终局（折算 `concede`）」与「命令异常中止（非零退出）」：
+Bot 可用反向 `act` 校验候选序列。宿主取消超时请求并记录错误，模式决定超时或非法回答的替代动作。替代动作须通过普通提交校验。通信或进程故障不进入模式裁决。
 
 | 场景 | 发生阶段 | `arena` 裁决行为 | 退出码与输出 |
 | --- | --- | --- | --- |
 | Bot 返回合法 `result.actions` | 任意回合 | 采纳该序列并继续调度 | 继续对局 |
-| Bot 超过 `limits.timeout` 未回复 | 部署回合（`round >= 1`） | 取消在途反向试算，向 `stderr` 记录告警，将该阵营本回合有效动作折算为 `[{"type": "concede"}]` 并结束对局 | `0`；`stdout` 输出含终局 `result` 的规范 `match` 文档 |
-| Bot 返回非法 `result.actions`（动作解析错误或规则校验被拒） | 部署回合（`round >= 1`） | 在 `--log` 中保留原始响应（若启用），向 `stderr` 输出具体违规原因与 `action_index` 告警，将该阵营本回合有效动作折算为 `[{"type": "concede"}]` 并结束对局 | `0`；`stdout` 输出含终局 `result` 的规范 `match` 文档 |
-| Bot 超时或返回非法 `result.actions` | 开局回合（`round == 0`） | 无法生成合法的首回合局面，中止对局并清理双方进程组 | `5`（`failed`）；`stderr` 输出错误对象，`stdout` 为空 |
+| 超时或非法回答，模式给出合法替代动作 | 求解 | 保留原始日志并告警，提交替代动作 | 按正常流程继续或结算 |
+| 超时或非法回答，模式无裁决或替代动作无效 | 求解 | 中止并清理进程 | `5`（`failed`），`stdout` 为空 |
+
 | 子进程启动失败、`initialize` 失败/超时/非法名称、Bot 进程崩溃或提前 EOF、畸形 JSON/非 UTF-8/协议错误、Bot 返回 JSON-RPC `error` | 任意阶段 | 中止对局并向双方进程组发送 `SIGKILL` | `5`（`failed`）；`stderr` 输出错误对象，`stdout` 为空 |
 | 官方战斗结算被模拟器拒绝（未建模机制） | 回合结算 | 中止对局并报告未解原因与 `sites` | `5`（`failed`）；`stderr` 输出错误对象，`stdout` 为空 |
-| 未知子命令（非 `new`/`load`）、缺失 `--blue`/`--red`、非法 `--timeout`/`--parallel` | 启动解析 | 拒绝启动 | `2`（`usage`）；`stderr` 输出错误对象，`stdout` 为空 |
-| 非正数 `--seed`/`--max-round`/`--base-core`、`arena load` 输入非 `match`、目标回合不存在或已终局 | 启动校验 | 拒绝启动 | `3`（`refused`）；`stderr` 输出错误对象，`stdout` 为空 |
+| 未知子命令（非 `new`/`load`）、`--bot` 绑定错误、非法 `--timeout`/`--parallel` | 启动解析 | 拒绝启动 | `2`（`usage`）；`stderr` 输出错误对象，`stdout` 为空 |
+| 非正数 `--seed`、未知地图、模式拒绝选项、`arena load` 输入非 `match`、目标回合不存在或已终局 | 启动校验 | 拒绝启动 | `3`（`refused`）；`stderr` 输出错误对象，`stdout` 为空 |
 
 ---
 
@@ -97,7 +95,7 @@ Bot 在回复 `solve` 之前随时可通过同一管道上的反向无状态 `ac
 日志与对局文档的职责分工：
 
 - Bot 在 `solve` 响应中附带的 `result.meta` 完整保留于 `--log`，永不写入 `stdout` 的 `match` 文档；
-- 当某方在部署回合因提交非法 `actions` 被折算为 `concede` 时，`--log` 原样保留 Bot 实际发出的非法响应以便事后复盘，而 `stdout` 输出的 `match` 文档按规则记录该方当回合动作为 `[{"type": "concede"}]`。
+- 裁决时保留原始响应，输出的对局只记录校验通过的有效动作。
 
 ---
 

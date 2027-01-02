@@ -8,11 +8,13 @@
 kind: match
 mode: standard
 source: simulator
-map_id: 1021
+map: training_base
 seed: 12345
 blue: {name: blue}
 red: {name: red}
 ```
+
+对局头、状态、动作、结果及对应布局按地图席位名直接写顶层字段，不接受 `slots` 或 `sides` 包装。`blue`、`red` 是标准地图的席位名。玩家名称只是展示信息。模式投影时决定战斗阵营，Match 不记录阵营绑定。
 
 ## 多段流语法与终局结果
 
@@ -38,7 +40,17 @@ match, state(N), action(N), state(N+1), action(N+1), ... [, result]
 
 ### 2. 终局判定与 `result` 段
 
-`result` 可选且至多出现一次，必须位于流末，紧接最后一次决策或其产生的终态。`round` 指结束对局的决策回合，`winner` 为 `blue`、`red` 或 `draw`。模式定义附加结果字段并验证其完整性。缺少该段只表示没有记录最终结果。校验器直接对照模式返回的结果，不为末回合虚构下一回合开局。
+`result` 至多出现一次，位于流末，紧接最后一次决策或其产生的终态。缺少该段只表示没有记录最终结果。`round` 为终局决策回合。校验器按模式结果验证，不能为末回合虚构下一开局。
+
+`winner` 必填且只能是席位名列表。`[red]` 表示单胜，`[]` 表示平局，多个不同席位表示共同获胜。拒绝标量（包括 `red` 和 `draw`）、空值、重复或未知席位。模式校验获胜组合，Standard 只允许零或一个胜者。比较时忽略顺序，紧凑与展开形式均按席位名字典序输出列表。其余结果数据由模式解释，席位记录直接使用根键。
+
+```yaml
+kind: result
+round: 8
+winner: [red]
+blue: {reactor_core: 0}
+red: {reactor_core: 1350}
+```
 
 ## 对局头文件（`kind: match`）
 
@@ -52,11 +64,11 @@ match, state(N), action(N), state(N+1), action(N+1), ... [, result]
 | 根级 | `build` | 规则不变量 | 文档所依据的规则包兼容构建版本（对齐当前加载 [`ModPack`](../modpack/pack.md#内容指纹与版本匹配) 的 `compat_build`） |
 | 根级 | `source` | 溯源元信息 | 产生对局战斗结果的后端：`game` 或 `simulator` |
 | 根级 | `mode` | 规则不变量 | 绑定的模式入口名，须与外部显式选择一致 |
-| 根级及阵营级 | `mode_state` | 模式静态配置 | 脚本按位置校验，回合段通过只读头显式继承 |
-| 根级 | `map_id` | 规则不变量 | 地图标识，来源同 `BattleInfo.MapID` |
+| 根级及席位级 | `mode_state` | 模式静态配置 | 脚本按位置校验，回合段通过只读头显式继承 |
+| 根级 | `map` | 规则不变量 | 物理地图 slug，与独立 State 和 Layout 一致，段内继承。模式差异写在 `mode_state` |
 | 根级 | `seed` | 规则不变量 | 共享随机种子，来源同 `BattleInfo.SystemSeed` |
-| 阵营级 | `blue`/`red.name` | 溯源元信息 | 玩家或 Bot 展示名（来自 `PlayerRecord.name`，省略默认 `blue`/`red`，规范输出恒写出） |
-| 阵营级 | `blue`/`red.elo_score` | 溯源元信息 | 可选整数，来自原始服务端开局快照 `PlayerBaseInfo.eloScore` |
+| 席位级 | `blue`/`red.name` | 溯源元信息 | 玩家或 Bot 展示名（来自 `PlayerRecord.name`，省略默认 `blue`/`red`，规范输出恒写出） |
+| 席位级 | `blue`/`red.elo_score` | 溯源元信息 | 可选整数，来自原始服务端开局快照 `PlayerBaseInfo.eloScore` |
 
 展示信息不参与规则判定。提取独立状态时携带规则上下文和解析后的模式配置。禁止自动合并头部和段内同名嵌套映射。
 
@@ -65,7 +77,7 @@ match, state(N), action(N), state(N+1), action(N+1), ... [, result]
 - **`source`（必填）**：只能为 `game` 或 `simulator`，记录产生该对局战斗结果的执行后端——它只是**来源事实标记**，绝不用于反向决定后续命令的执行后端：
   - 外部参考实录采集写 `source: game`；由当前执行产生的新战斗（如 `arena` 或本地推进）写入实际承担战斗计算的后端；格式化与截断在未重新执行战斗时保留原 `source`；
   - 缺少 `source`、未知取值或畸形来源元数据一律拒绝。若基于异后端前缀继续模拟后续新回合，产出文档的 `source` 改写为本次执行战斗的后端，不单独逐回合认证来源。
-- **`build`（规范输出必填）**：与 [layout.md](layout.md#文档结构与根级字段) 的 `game_build` 同义，新生成与转换产出的对局均写入当前加载 `ModPack` 的 `compat_build`（见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）。若输入头文件省略 `build` 则视作当前已加载包的兼容构建版本；严格校验、投影与模拟仅接受与当前加载包一致的构建标识，其他构建或空字符串一律拒绝（历史构建的跨版本迁移与兼容播放由 [`migrate.md`](../mechcore/migrate.md) 定义）。
+- **`build`（规范输出必填）**：与 [layout.md](layout.md#文档结构与根级字段) 的 `game_build` 同义，新生成与转换产出的对局均写入当前加载 `ModPack` 的 `compat_build`（见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）。若输入头文件省略 `build` 则视作当前已加载包的兼容构建版本；严格校验、投影与模拟仅接受与当前加载包一致的构建标识，其他构建或空字符串一律拒绝。
 
 ## 跨回合演进、不变式与端到端验证
 
@@ -90,7 +102,7 @@ state(R) ──[action(R)]──▶ 部署终态 ──[project → fight]──
 
 此外，`verify` 会将每一回合的开局态及部署终态各自投影为 `layout` 并经由布局编译器检验合法性（每常规回合共 2 份 `layout`），并同步执行战斗对比与终局结果一致性校验。
 
-跨回合验证索引单调且不复用、绑定关系合法、模式状态完整、终止和结果一致。模式负责核对资源守恒、替换和随机抽取。对战场滞留物按阵营、名称及完整负载逐件比较，保留重复数量。候选来源只包括原滞留物及最终有效释放，逐项和战果对应，不要求来源槽位相同。
+跨回合验证索引单调且不复用、绑定关系合法、模式状态完整、终止和结果一致。模式负责核对资源守恒、替换和随机抽取。对战场滞留物按席位、名称及完整负载逐件比较，保留重复数量。候选来源只包括原滞留物及最终有效释放，逐项和战果对应，不要求来源槽位相同。
 
 ## 规范形式
 
@@ -99,7 +111,7 @@ state(R) ──[action(R)]──▶ 部署终态 ──[project → fight]──
 | 对象 / 集合 | 规范顺序 |
 | --- | --- |
 | 文档流段序 | `match` →（完整局）`state(0)` → `action(0)` → `state(R)` → `action(R)` 升序递增 → 可选 `result` |
-| 头文件根级键序 | `kind` → `mode` → `build` → `source` → `map_id` → `seed` → `mode_state` → `blue` → `red` |
+| 头文件根级键序 | `kind` → `mode` → `build` → `source` → `map` → `seed` → `mode_state` → `blue` → `red` |
 | 其余段前两个键 | `kind`、`round` |
 | 模式配置 | 由模式给出确定顺序，保留所有有序列表 |
 

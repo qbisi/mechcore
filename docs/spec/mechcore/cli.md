@@ -4,11 +4,11 @@
 
 本契约定义 `mechcore` 可执行文件的命令行表面：它面向文件提供的所有动词、每项操作的输入与输出、结果写出的格式以及退出码的含义。
 
-各操作背后的规则与静态目录结构不归本文档定义。数据包容器与目录分片见 [pack.md](../modpack/pack.md)，单条决策对局面的影响见[决策段规范](../document/action.md)与[状态规范](../document/state.md)，布局结构见 [layout.md](../document/layout.md)，无状态 JSON-RPC 引擎协议见 [rpc.md](rpc.md)，单题 Bot 求解见 [solve.md](solve.md)，连续对战调度见 [arena.md](arena.md)，跨版本文档迁移见 [migrate.md](migrate.md)。本文档只规定各项操作如何调用以及返回何种结果。
+各操作背后的规则与静态目录结构不归本文档定义。数据包容器与目录分片见 [pack.md](../modpack/pack.md)，单条决策对局面的影响见[决策段规范](../document/action.md)与[状态规范](../document/state.md)，布局结构见 [layout.md](../document/layout.md)，无状态 JSON-RPC 引擎协议见 [rpc.md](rpc.md)，单题 Bot 求解见 [solve.md](solve.md)，连续对战调度见 [arena.md](arena.md)。本文档只规定各项操作如何调用以及返回何种结果。
 
 本二进制执行的对局均指文档定义的标准 1v1 对局，遵循运行时显式加载的 [ModPack 数据包](../modpack/pack.md) 与模拟器规则。
 
-对局文档头文件始终以 `build` 记录规则包兼容构建版本；布局与战斗文档仅在其版本不同于活跃数据包声明的 `compat_build` 时写出 `game_build`。每个数据包按固定路径发现 `rules/`、`modes/<mode>/*.star`（默认模式为 `standard`，含 `retired = True` 的退役单位增援卡）、`compat/`（`compat/aliases.yaml` 与 `compat/native_ids.yaml`）与 `assets/manifest.yaml`。严格模式命令（`verify`、`rpc`、`solve`、`arena`）仅接受当前数据包的兼容构建版本（或省略构建号）；`format` 对旧构建文档仅做纯语法规范化而不改写其 `build` 或实体名称；`migrate` 对旧构建的 `layout` 与 `match` 文档执行纯静态版本迁移而不运行战斗模拟（[migrate.md](migrate.md)）；`convert` 在接收到旧构建输入时透明应用同一套静态迁移投影（包括为重放决策补齐回合开局补给差额，以及对旧版 `fight` 文档投影起始布局）。
+对局头使用 `build`，战斗与布局使用 `game_build`。文档只接受当前格式和匹配的规则包，省略版本时按各文档的缺省规则处理。构建冲突一律拒绝。格式化、转换和回放不改写旧身份、补偿补给或推断缺失规则。MCFR 归档读取遵循[归档契约](../mcfr/mcfr.md)。
 
 本二进制不包含匹配系统、账号体系或持久化对局协调状态：双人对局在 [`arena`](#arena) 中于内存内运行，或由外部工具经由 [`rpc`](#rpc) 驱动。
 
@@ -34,7 +34,7 @@ mechcore --version
   - 临时 `github:owner/repo[/branch][#subdir]` 引用：复用已锁源的 `rev`，新源仅在本次运行临时解析 HEAD 并在退出后清理。
 - `--mode <slug>`（或环境变量 `MECHCORE_MODE`，CLI 优先）：选择要绑定的对局模式；需要模式且未显式指定时固定选择 `standard`（不因安装其他模式或唯一候选而静默切换）。在已安装环境中按声明该模式的包的传递依赖闭包构造上下文；与 `--pack` 同用时仅允许该根包闭包内声明的模式。
 - `--override-input <id> <local-ref>`（可重复，不同 ID）：按 Package ID 在本次可达图上全局改写指向 `<id>` 的依赖边为本地目录、`path:` 或 `.zip[#subdir]`，在冲突检查与下载之前生效，避免拉取已被替换的远程源；替换后仍执行循环、来源唯一性、模式冲突与内容校验。禁止重复 ID、未命中可达依赖或目标实际 ID 不符。
-- **默认环境与自动初始化**：未传 `--pack` 且执行需要规则包的命令（`verify`、`convert`、`format`、`migrate`、`arena`、`rpc`、`solve` 以及 YAML `diff`）时使用 `<pack_home>`（见 [用户环境与依赖锁](../modpack/pack.md#用户环境与依赖锁pack_home)）。全新环境（缺 `packs.lock`）自动初始化 [default-profile](../../../crates/mechcore/default-profile) 指定的默认根包；合法空锁保持空并提示先安装。
+- **默认环境与自动初始化**：未传 `--pack` 且执行需要规则包的命令（`verify`、`convert`、`format`、`arena`、`rpc`、`solve` 以及 YAML `diff`）时使用 `<pack_home>`（见 [用户环境与依赖锁](../modpack/pack.md#用户环境与依赖锁pack_home)）。全新环境（缺 `packs.lock`）自动初始化 [default-profile](../../../crates/mechcore/default-profile) 指定的默认根包；合法空锁保持空并提示先安装。
 - **自包含命令免初始化**：`help`、`--version`、`pack list`、静态 `pack inspect <本地路径>` 以及仅操作 `.mcfr` 录制档案的 `diff`、`query` 不初始化默认环境、不联网。
 - **子进程透传**：`arena` 与 `solve` 会向启动的 Bot 子进程环境注入 `MECHCORE_EXEC_CLOSURE`（JSON 序列化后的已解析闭包绝对路径与模式），保证子进程与父进程共享同一快照而不受工作目录影响或重新查询 HEAD。
 - **其他环境变量**：`MECHCORE_PACK_HOME` 覆写用户环境根目录，`MECHCORE_QUERY_CACHE` 指定 `query` 的 SQLite 缓存目录。
@@ -62,14 +62,14 @@ mechcore --version
 
 未声明 `kind` 或声明了本二进制不支持类型的 YAML 文档一律拒绝，不做猜测。
 
-| 类型 | `verify` | `convert --to` | `diff` | `query` | `format` | `migrate` |
-| --- | --- | --- | --- | --- | --- | --- |
-| `layout` | 支持 | `mcfr`（计算）、`fight`（计算） | 支持 | — | 支持 | 支持 |
-| `fight` | 支持 | `layout`（投影）、`mcfr` 与 `fight`（计算） | 支持 | — | 支持 | — |
-| `match` | 支持 | `layout`（投影）、`fight` 与 `mcfr`（计算） | — | — | 支持 | 支持 |
-| `state` | — | — | — | — | — | — |
-| `action` | — | — | — | — | — | — |
-| `mcfr` | 支持 | `fight` 与 `layout`（投影） | 支持 | 支持 | — | — |
+| 类型 | `verify` | `convert --to` | `diff` | `query` | `format` |
+| --- | --- | --- | --- | --- | --- |
+| `layout` | 支持 | `mcfr`（计算）、`fight`（计算） | 支持 | — | 支持 |
+| `fight` | 支持 | `layout`（投影）、`mcfr` 与 `fight`（计算） | 支持 | — | 支持 |
+| `match` | 支持 | `layout`（投影）、`fight` 与 `mcfr`（计算） | — | — | 支持 |
+| `state` | — | — | — | — | — |
+| `action` | — | — | — | — | — |
+| `mcfr` | 支持 | `fight` 与 `layout`（投影） | 支持 | 支持 | — |
 
 `state` 与 `action` 在 `match` 内部随对局一起校验。独立 `state` 文档同时支持 `solve` 以及无状态 `rpc` 操作。
 
@@ -153,7 +153,7 @@ mechcore --version
 
 性能剖析数据用于跨改动追踪模拟器耗时，包含总耗时、相对战斗游戏时间的倍率，以及可加总至总耗时的五个阶段耗时：`prepare`（构建场景）、`step`（逐帧推进规则）、`snapshot`（读出每帧状态）、`record`（对每帧计算哈希并在留存录制时写入）和 `finish`（关闭录制并在落盘时回读各帧哈希校核结果哈希）。此外还报告战斗规模指标 `unit_ticks`（每帧存活机甲数累计之和）、`peak_live_units`（峰值存活机甲数）、单帧与单 `unit_tick` 的 `step` 耗时，以及 `step` 耗时最长的帧号与其当时机甲数。需要函数级火焰图采样时，可使用 `cargo build --profile profiling -p mechcore` 构建保留符号表的优化版本，并配合外部采样器（如 `samply` 或 `cargo flamegraph`）。
 
-**`fight` 转 `mcfr` 或 `fight`（计算）。** 以战斗文档自身声明的种子模拟其投影起始布局，因此不接受 `--seed`。转换为 `fight` 时产出重新模拟的 `source: simulator` 战斗文档（并对旧构建起始布局经由当前 `ModPack` 的 `compat/aliases.yaml` 执行透明静态迁移）。
+**`fight` 转 `mcfr` 或 `fight`（计算）。** 以战斗文档自身声明的种子模拟其投影起始布局，因此不接受 `--seed`。转换为 `fight` 时产出重新模拟的 `source: simulator` 战斗文档。
 
 **`mcfr` 转 `layout`（投影）。** 从通过校验的 MCFR 档案中读取 `layout.json` 并输出标准布局文档；即使该录制的战果无法映射为战斗文档，仍可导出其起始布局，并保留原始种子与回合号。输入为 `layout`、`fight` 或 `mcfr` 时拒绝 `--round`；仅 `match` 在选取单回合导出 `layout`、`fight` 或 `mcfr` 时接受 `--round`。除 `layout` 外的输入均拒绝 `--seed`。
 
@@ -213,19 +213,11 @@ SQL 可包含一条或多条由分号 `;`（位于字符串与注释之外）分
 
 ## `format`
 
-`format <document>` 将文档按规范形式写出，传入 `--write` 时原地覆写。支持 `layout`、`fight` 与 `match` 三种类型。文档顶部的连续注释块及其中的空行原样保留，文档内部的注释不予保留；无顶部注释块时的前导空行会被移除。对于声明了与当前加载 `ModPack` 的 `compat_build` 不一致的旧构建号（`build` / `game_build`）的文档，`format` 仅做语法级规范拼写（以及战斗断言的 SQL 格式化），不改动 `build`、实体名或动作序列，且拒绝 `--expanded`（旧版本文档请使用 [`migrate`](#migrate) 迁移）。对当前版本对局文档，`--expanded` 调用模式的展开编码，保持完整逻辑状态和随机断点。对当前版本布局或战斗文档，`--expanded` 为双方随机圆散布类 `tactics`（`orbital_bombardment`、`lightning_storm`）展开 `sub_effects`（存续型 `sticky_oil_bomb` 与静态几何技能保持紧凑，其几何、落地时间表与油污模板位于静态目录）；此外，`convert --to fight --expanded` 会同时输出完整的展开战果（[fight.md](../document/fight.md#展开战果expanded)），而 `format --expanded` 对战斗文档会规范化并保留已有的展开战果，不会为紧凑战果重新模拟。不传 `--expanded` 时，展开态输入（含 `sub_effects` 与展开战果）经校验后统一收口回紧凑规范形式。
+`format <document>` 将文档按规范形式写出，传入 `--write` 时原地覆写。支持 `layout`、`fight` 与 `match` 三种类型。文档顶部的连续注释块及其中的空行原样保留，文档内部的注释不予保留；无顶部注释块时的前导空行会被移除。构建不匹配时拒绝且不写回。对当前版本对局文档，`--expanded` 调用模式的展开编码，保持完整逻辑状态和随机断点。对当前版本布局或战斗文档，`--expanded` 显式写出各席位的 `team`，并为双方随机圆散布类 `tactics`（`orbital_bombardment`、`lightning_storm`）展开 `sub_effects`（存续型 `sticky_oil_bomb` 与静态几何技能保持紧凑，其几何、落地时间表与油污模板位于静态目录）；此外，`convert --to fight --expanded` 会同时输出完整的展开战果（[fight.md](../document/fight.md#展开战果expanded)），而 `format --expanded` 对战斗文档会规范化并保留已有的展开战果，不会为紧凑战果重新模拟。不传 `--expanded` 时，展开态输入（含 `sub_effects` 与展开战果）经校验后统一收口回紧凑规范形式。
 
 战斗断言中的 SQL 使用 `syntaqlite` 内置的 SQLite 方言与默认样式格式化：80 列行宽、2 空格缩进、关键字大写并以分号结尾，同时正确处理 SQL 字符串与注释。存在语法解析错误的断言会在写出文件前被拒绝。普通读取与规范序列化原样保留 SQL 文本，SQL 重写仅发生于 `format`。
 
 对局格式化保留原动作顺序和购买落点，仅按 [action.md](../document/action.md#2-连续同区移动消冗) 折叠同一编队连续的同区移动。原序列非法时报错，折叠后无法合法复现完整部署状态和投降标记时保留原序列。格式化不改变已记录的状态值，也不运行战斗模拟。
-
-## `migrate`
-
-```sh
-mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report <path>]
-```
-
-使用当前加载 `ModPack` 的 `compat/aliases.yaml` 与规则内标记 `retired: true` 的退役增援卡表对旧构建版本的 `layout` 或 `match` 文档执行纯静态迁移至当前规则包兼容构建版本（`compat_build`），向标准输出写出规范 YAML（传入 `--write` 时原子原地覆写），并可通过 `--report <path>` 写出结构化 JSON 报告 `mechcore.migrate-report`。`migrate` 从不执行战斗模拟，且拒绝 `kind: fight`（如需在当前模拟器下重算 `source: simulator` 战果，使用 `convert <fight.yaml> --to fight`；如需更新 `source: game` 夹具，须在目标版本参考执行器上重新录制）。对 `layout` 执行别名映射、刷新单位 `exp` 并校验编译；对 `match` 提取单个可玩回合（`--round <n>`，默认取最后一个非终局回合）为截断 `kind: match`，携带该回合 `state` 与校验后的 `action`，保留原始 `source`，并在新版本涨价导致补给缺口时补齐回合开局 `supply`。完整规范见 [migrate.md](migrate.md)。
 
 ## `rpc`
 
@@ -238,7 +230,7 @@ mechcore rpc [--parallel <N>]
 ## `solve`
 
 ```sh
-mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
+mechcore solve <match.yaml|state.yaml> --slot <slot> --bot '<command>' \
   [--round <n>] [--timeout <seconds>] [--parallel <n>] [--log <file.jsonl>]
 ```
 
@@ -265,13 +257,13 @@ mechcore pack inspect <id | dir | file.zip[#subdir] | github:...> [--format json
 ## `arena`
 
 ```sh
-mechcore arena new --blue 'python3 blue.py' --red 'python3 red.py' \
-  --seed 7 --no-reinforce --full-tech --timeout 0 >match.yaml
-mechcore arena load match.yaml --round 3 --blue 'python3 blue.py' --red 'python3 red.py' \
+mechcore arena new --bot blue='python3 blue.py' --bot red='python3 red.py' \
+  --seed 7 --map training_base --options standard.yaml --timeout 0 >match.yaml
+mechcore arena load match.yaml --round 3 --bot blue='python3 blue.py' --bot red='python3 red.py' \
   --timeout 0 --log continuation.jsonl >continuation.yaml
 ```
 
-在内存中通过共享双向 JSON-RPC 2.0 协议（[rpc.md](rpc.md)）向两个常驻 Bot 子进程连续派发回合开局 `solve` 问题（[solve.md](solve.md)）以推进整场 1v1 对局，并在终局后向标准输出写出最终规范对局文档。完整命令行选项、调度顺序、部署回合超时与非法动作判负（`concede`）裁决以及日志格式见 [arena.md](arena.md)。
+在内存中通过共享双向 JSON-RPC 2.0 协议（[rpc.md](rpc.md)）向两个常驻 Bot 子进程连续派发回合开局 `solve` 问题（[solve.md](solve.md)）以推进整场 1v1 对局，并在终局后向标准输出写出最终规范对局文档。完整命令行选项、调度顺序、模式裁决以及日志格式见 [arena.md](arena.md)。
 
 ## 待决问题
 
