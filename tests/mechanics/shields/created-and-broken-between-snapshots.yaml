@@ -8,38 +8,34 @@ source: game
 map: training_base
 seed: 481488675
 round: 1
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, advanced_power_system, defense_enhancement, enhanced_range, fortified_specialist]
-    techs:
-      vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
-    units:
-    - {name: vortex, index: 0, position: {x: 240, y: -260}, level: 3, equipments: [basic_heavy_armor], source: joined}
-    - {name: farseer, index: 1, position: {x: 285, y: -115}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -280, y: -85}}
-    tactics:
-    - {name: ion_blast, positions: [{x: -170, y: -285}, {x: -4, y: -214}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, advanced_targeting_system, defense_enhancement_ii, speed_specialist]
-    variants:
-      stormcaller: [assault]
-    techs:
-      stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
-    units:
-    - {name: stormcaller, index: 0, position: {x: -125, y: -130}, level: 5, equipments: [nano_repair_kit], source: joined}
-    - {name: crawler, index: 1, position: {x: -105, y: -240}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 195, y: -195}}
-    tactics:
-    - {name: photon_emission, positions: [{x: 205, y: -75}]}
-structure_levels: {south_energy: 2, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_power_system, advanced_targeting_system, defense_enhancement_ii, speed_specialist]
+    research_center: [fortification_iv]
+    stormcaller: [assault, electromagnetic_explosion, heavy_missile, high_explosive_ammo, incendiary_bomb, launcher_overload, range_enhancement]
+  units:
+  - {name: stormcaller, index: 0, position: {x: -125, y: -130}, level: 5, equipments: [nano_repair_kit], source: joined}
+  - {name: crawler, index: 1, position: {x: -105, y: -240}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 195, y: -195}}
+  tactics:
+  - {name: photon_emission, positions: [{x: 205, y: -75}]}
+red:
+  perks:
+    global: [advanced_missile_device, advanced_power_system, defense_enhancement, enhanced_range, fortified_specialist]
+    vortex: [accumulator_shield, electromagnetic_cloud, electromagnetic_twin, emergency_armor, field_maintenance, grid_integration, machine_learning, mobile_power_station, range_enhancement]
+  units:
+  - {name: vortex, index: 0, position: {x: 240, y: -260}, level: 3, equipments: [basic_heavy_armor], source: joined}
+  - {name: farseer, index: 1, position: {x: 285, y: -115}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -280, y: -85}}
+  tactics:
+  - {name: ion_blast, positions: [{x: -170, y: -285}, {x: -4, y: -214}]}
 outcome:
   blue:
     core_damage: 0

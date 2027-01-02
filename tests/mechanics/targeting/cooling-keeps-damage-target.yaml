@@ -7,38 +7,34 @@ source: game
 map: training_base
 seed: 1251059645
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_missile_device, enhanced_range]
-    variants:
-      marksman: [smart]
-    techs:
-      marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
-    units:
-    - {name: fire_badger, index: 0, position: {x: 265, y: -140}, source: delivered}
-    - {name: marksman, index: 1, position: {x: -190, y: -300}, level: 8, rotated: true, equipments: [laser_sights], source: joined}
-    - {name: farseer, index: 2, position: {x: -175, y: -35}, level: 9, source: joined}
-    constructions:
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -170, y: -145}}
-    tactics:
-    - {name: rhino_assault, positions: [{x: 40, y: -230}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, defense_enhancement_ii, enhanced_range, quick_teleport, speed_specialist]
-    variants:
-      fortress: [extended_range]
-    units:
-    - {name: fortress, index: 0, position: {x: 320, y: 250}, rotated: true, equipments: [portable_shield], travelling: true, source: joined}
-    - {name: wraith, index: 1, position: {x: -45, y: -45}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 280, y: -115}}
-structure_levels: {south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    fortress: [extended_range]
+    global: [advanced_missile_device, defense_enhancement_ii, enhanced_range, quick_teleport, speed_specialist]
+    research_center: [fortification_iv]
+  units:
+  - {name: fortress, index: 0, position: {x: 320, y: 250}, rotated: true, equipments: [portable_shield], travelling: true, source: joined}
+  - {name: wraith, index: 1, position: {x: -45, y: -45}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 280, y: -115}}
+red:
+  perks:
+    global: [advanced_defensive_tactics, advanced_missile_device, enhanced_range]
+    marksman: [aerial_specialization, assault_mode, doubleshot, electromagnetic_shot, elite_marksman, quick_reload, range_enhancement, shooting_squad, smart]
+  units:
+  - {name: fire_badger, index: 0, position: {x: 265, y: -140}, source: delivered}
+  - {name: marksman, index: 1, position: {x: -190, y: -300}, level: 8, rotated: true, equipments: [laser_sights], source: joined}
+  - {name: farseer, index: 2, position: {x: -175, y: -35}, level: 9, source: joined}
+  constructions:
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -170, y: -145}}
+  tactics:
+  - {name: rhino_assault, positions: [{x: 40, y: -230}]}
 outcome:
   blue:
     core_damage: 354

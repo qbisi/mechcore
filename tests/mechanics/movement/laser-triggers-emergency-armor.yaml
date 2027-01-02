@@ -11,31 +11,32 @@ source: game
 map: training_base
 seed: 1294468039
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, defense_enhancement_ii, high_mobility]
-    units:
-    - {name: fire_badger, index: 0, position: {x: -265, y: -200}, source: delivered}
-    - {name: crawler, index: 1, position: {x: -95, y: -100}, level: 7, equipments: [absorption_module], source: joined}
-    - {name: steel_ball, index: 2, position: {x: -205, y: -100}, level: 4, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 25, y: -140}}
-    tactics:
-    - {name: nuke, positions: [{x: -280, y: -150}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, cost_control_specialist]
-    techs:
-      vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
-    units:
-    - {name: vortex, index: 0, position: {x: 200, y: -20}, level: 9, exp: 5046/5046, rotated: true, equipments: [anti_interference_module]}
-    - {name: mustang, index: 1, position: {x: 195, y: -120}, level: 6, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -100, y: -240}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: 205, y: 155}, {x: 130, y: 36}]}
-structure_levels: {north_energy: 4, north_research: 2, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, advanced_targeting_system, cost_control_specialist]
+    research_center: [fortification_iv]
+    vortex: [accumulator_shield, electromagnetic_cloud, electromagnetic_twin, emergency_armor, field_maintenance, grid_integration, machine_learning, mobile_power_station, range_enhancement]
+  units:
+  - {name: vortex, index: 0, position: {x: 200, y: -20}, level: 9, exp: 5046/5046, rotated: true, equipments: [anti_interference_module]}
+  - {name: mustang, index: 1, position: {x: 195, y: -120}, level: 6, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -100, y: -240}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: 205, y: 155}, {x: 130, y: 36}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_defensive_tactics, advanced_offensive_tactics, defense_enhancement_ii, high_mobility]
+    research_center: [fortification_ii]
+  units:
+  - {name: fire_badger, index: 0, position: {x: -265, y: -200}, source: delivered}
+  - {name: crawler, index: 1, position: {x: -95, y: -100}, level: 7, equipments: [absorption_module], source: joined}
+  - {name: steel_ball, index: 2, position: {x: -205, y: -100}, level: 4, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 25, y: -140}}
+  tactics:
+  - {name: nuke, positions: [{x: -280, y: -150}]}
 outcome:
   blue:
     core_damage: 0

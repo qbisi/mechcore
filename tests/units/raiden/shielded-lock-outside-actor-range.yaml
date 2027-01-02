@@ -9,38 +9,32 @@ source: game
 map: training_base
 seed: 1020950127
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement_ii, enhanced_range]
-    variants:
-      raiden: [assault]
-    techs:
-      raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
-    units:
-    - {name: raiden, index: 0, position: {x: -10, y: -60}, level: 4, exp: 5388/10777, rotated: true, equipments: [mustang_production_line]}
-    - {name: mountain, index: 1, position: {x: -45, y: -195}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    tactics:
-    - {name: mobile_beacon_card, positions: [{x: -285, y: 260}, {x: -157, y: 106}, {x: -120, y: -40}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, advanced_shield_device, fortified_specialist]
-    variants:
-      fortress: [extended_range]
-    techs:
-      fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
-    units:
-    - {name: fortress, index: 0, position: {x: 340, y: 200}, level: 6, rotated: true, equipments: [portable_shield], travelling: true, source: joined}
-    - {name: phoenix, index: 1, position: {x: -100, y: -240}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 175, y: -125}}
-    tactics:
-    - {name: acid_blast, positions: [{x: -10, y: 310}, {x: -65, y: 181}]}
-structure_levels: {south_energy: 3, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    fortress: [anti_air_barrage, armor_enhancement, barrier, doubleshot, elite_marksman, extended_range, fang_production, launcher_overload, range_enhancement, rocket_punch, solid_shot]
+    global: [advanced_power_system, advanced_shield_device, fortified_specialist]
+    research_center: [fortification_iv]
+  units:
+  - {name: fortress, index: 0, position: {x: 340, y: 200}, level: 6, rotated: true, equipments: [portable_shield], travelling: true, source: joined}
+  - {name: phoenix, index: 1, position: {x: -100, y: -240}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 175, y: -125}}
+  tactics:
+  - {name: acid_blast, positions: [{x: -10, y: 310}, {x: -65, y: 181}]}
+red:
+  perks:
+    global: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement_ii, enhanced_range]
+    raiden: [assault, chain, electromagnetic_shot, energy_shield, fork, ionization, range_enhancement]
+  units:
+  - {name: raiden, index: 0, position: {x: -10, y: -60}, level: 4, exp: 5388/10777, rotated: true, equipments: [mustang_production_line]}
+  - {name: mountain, index: 1, position: {x: -45, y: -195}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  tactics:
+  - {name: mobile_beacon_card, positions: [{x: -285, y: 260}, {x: -157, y: 106}, {x: -120, y: -40}]}
 outcome:
   blue:
     core_damage: 350

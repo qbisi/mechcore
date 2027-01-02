@@ -11,19 +11,16 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: 150, y: -230}, source: joined}
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: 100, y: -250}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -145}}
-    tactics:
-    - {name: rhino_assault, positions: [{x: -140, y: -155}]}
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 100, y: -250}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -145}}
+  tactics:
+  - {name: rhino_assault, positions: [{x: -140, y: -155}]}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: 150, y: -230}, source: joined}
 outcome:
   blue: {core_damage: 0}
   red:

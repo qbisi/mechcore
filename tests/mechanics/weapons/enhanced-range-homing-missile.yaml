@@ -12,18 +12,15 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: rhino, index: 0, position: {x: 5, y: -295}, source: joined}
-  south:
-    team: blue
-    modifiers: [enhanced_range]
-    techs:
-      centurion: [homing_missile]
-    units:
-    - {name: centurion, index: 0, position: {x: 5, y: -295}, source: joined}
+blue:
+  perks:
+    centurion: [homing_missile]
+    global: [enhanced_range]
+  units:
+  - {name: centurion, index: 0, position: {x: 5, y: -295}, source: joined}
+red:
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -295}, source: joined}
 outcome:
   blue:
     core_damage: 0

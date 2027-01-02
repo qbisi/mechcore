@@ -7,40 +7,36 @@ source: game
 map: training_base
 seed: 2112852330
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement, enhanced_range, high_mobility]
-    variants:
-      phoenix: [extended_range]
-    techs:
-      phoenix: [energy_shield, jump_drive, electromagnetic_shot, quantum_reassembly, range_enhancement, launcher_overload, elite_marksman, charged_shot]
-    units:
-    - {name: phoenix, index: 0, position: {x: 220, y: -160}, level: 6, exp: 7539/7539, equipments: [deployment_module]}
-    - {name: marksman, index: 1, position: {x: -80, y: -240}, level: 3, source: delivered}
-    - {name: sledgehammer, index: 2, position: {x: -115, y: -60}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 170, y: -80}}
-    tactics:
-    - {name: heavy_missile_strike, positions: [{x: 120, y: -205}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, advanced_shield_device, speed_specialist]
-    variants:
-      scorpion: [improved]
-    techs:
-      scorpion: [doubleshot, field_maintenance, armor_enhancement, siege_mode, range_enhancement, convergent_fire, acid_attack]
-    units:
-    - {name: scorpion, index: 0, position: {x: -125, y: -135}, level: 3, rotated: true, equipments: [dominion_core], source: joined}
-    - {name: fire_badger, index: 1, position: {x: 45, y: -140}, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -145, y: -235}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: 115, y: 85}, {x: -7, y: 17}]}
-structure_levels: {north_energy: 1, north_research: 2, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, advanced_shield_device, speed_specialist]
+    research_center: [fortification_iv]
+    scorpion: [acid_attack, armor_enhancement, convergent_fire, doubleshot, field_maintenance, improved, range_enhancement, siege_mode]
+  units:
+  - {name: scorpion, index: 0, position: {x: -125, y: -135}, level: 3, rotated: true, equipments: [dominion_core], source: joined}
+  - {name: fire_badger, index: 1, position: {x: 45, y: -140}, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -145, y: -235}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: 115, y: 85}, {x: -7, y: 17}]}
+red:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement, enhanced_range, high_mobility]
+    phoenix: [charged_shot, electromagnetic_shot, elite_marksman, energy_shield, extended_range, jump_drive, launcher_overload, quantum_reassembly, range_enhancement]
+    research_center: [fortification_ii]
+  units:
+  - {name: phoenix, index: 0, position: {x: 220, y: -160}, level: 6, exp: 7539/7539}
+  - {name: marksman, index: 1, position: {x: -80, y: -240}, level: 3, source: delivered}
+  - {name: sledgehammer, index: 2, position: {x: -115, y: -60}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 170, y: -80}}
+  tactics:
+  - {name: heavy_missile_strike, positions: [{x: 120, y: -205}]}
 outcome:
   blue: {core_damage: 460}
   red:

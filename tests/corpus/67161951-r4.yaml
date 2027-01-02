@@ -11,47 +11,46 @@ source: game
 map: forest_eye
 seed: 167380757
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [fortified_specialist]
-    units:
-    - {name: vortex, index: 0, position: {x: -240, y: -70}, level: 2}
-    - {name: vortex, index: 1, position: {x: -80, y: -90}, exp: 318/750}
-    - {name: vortex, index: 2, position: {x: -140, y: -70}, exp: 718/750}
-    - {name: sledgehammer, index: 3, position: {x: -85, y: -70}, exp: 770/1300}
-    - {name: sledgehammer, index: 4, position: {x: -195, y: -70}, exp: 872/1300}
-    - {name: crawler, index: 5, position: {x: -120, y: -175}, exp: 400/450, rotated: true}
-    - {name: crawler, index: 6, position: {x: -190, y: -105}, exp: 124/450, rotated: true}
-    - {name: fire_badger, index: 7, position: {x: -265, y: -90}, exp: 974/1400}
-    - {name: crawler, index: 8, position: {x: -210, y: -255}, exp: 450/450, rotated: true}
-    - {name: centurion, index: 9, position: {x: -165, y: -95}, level: 2, exp: 2620/5070}
-    - {name: marksman, index: 10, position: {x: -230, y: -100}, level: 3, source: joined}
-    - {name: marksman, index: 11, position: {x: -40, y: -110}, level: 3, source: joined}
-    - {name: fang, index: 12, position: {x: -70, y: -35}, rotated: true, source: joined}
-    - {name: fang, index: 13, position: {x: 140, y: -205}, rotated: true, source: joined}
-    - {name: crawler, index: 14, position: {x: -290, y: -205}, rotated: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  south:
-    team: blue
-    techs:
-      abyss: [disintegration]
-    units:
-    - {name: hound, index: 0, position: {x: 140, y: -60}, exp: 56/750, rotated: true}
-    - {name: hound, index: 1, position: {x: -180, y: -170}, exp: 200/750}
-    - {name: hound, index: 2, position: {x: 220, y: -60}, exp: 197/750, rotated: true}
-    - {name: mustang, index: 3, position: {x: 255, y: -100}, exp: 308/1200}
-    - {name: mustang, index: 4, position: {x: 50, y: -115}, exp: 364/1200, rotated: true}
-    - {name: crawler, index: 5, position: {x: 275, y: -20}, exp: 80/450}
-    - {name: crawler, index: 6, position: {x: 145, y: -190}, exp: 109/450}
-    - {name: crawler, index: 8, position: {x: 290, y: -285}, exp: 10/450, rotated: true}
-    - {name: crawler, index: 9, position: {x: 95, y: -20}, exp: 98/450}
-    - {name: tarantula, index: 10, position: {x: 25, y: -25}, level: 3, equipments: [anti_interference_module], source: joined}
-    - {name: abyss, index: 11, position: {x: 95, y: -85}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-structure_levels: {north_research: 1, south_energy: 1}
+blue:
+  perks:
+    abyss: [disintegration]
+    energy_tower: [fortification]
+  units:
+  - {name: hound, index: 0, position: {x: 140, y: -60}, exp: 56/750, rotated: true}
+  - {name: hound, index: 1, position: {x: -180, y: -170}, exp: 200/750}
+  - {name: hound, index: 2, position: {x: 220, y: -60}, exp: 197/750, rotated: true}
+  - {name: mustang, index: 3, position: {x: 255, y: -100}, exp: 308/1200}
+  - {name: mustang, index: 4, position: {x: 50, y: -115}, exp: 364/1200, rotated: true}
+  - {name: crawler, index: 5, position: {x: 275, y: -20}, exp: 80/450}
+  - {name: crawler, index: 6, position: {x: 145, y: -190}, exp: 109/450}
+  - {name: crawler, index: 8, position: {x: 290, y: -285}, exp: 10/450, rotated: true}
+  - {name: crawler, index: 9, position: {x: 95, y: -20}, exp: 98/450}
+  - {name: tarantula, index: 10, position: {x: 25, y: -25}, level: 3, equipments: [anti_interference_module], source: joined}
+  - {name: abyss, index: 11, position: {x: 95, y: -85}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+red:
+  perks:
+    global: [fortified_specialist]
+    research_center: [fortification]
+  units:
+  - {name: vortex, index: 0, position: {x: -240, y: -70}, level: 2}
+  - {name: vortex, index: 1, position: {x: -80, y: -90}, exp: 318/750}
+  - {name: vortex, index: 2, position: {x: -140, y: -70}, exp: 718/750}
+  - {name: sledgehammer, index: 3, position: {x: -85, y: -70}, exp: 770/1300}
+  - {name: sledgehammer, index: 4, position: {x: -195, y: -70}, exp: 872/1300}
+  - {name: crawler, index: 5, position: {x: -120, y: -175}, exp: 400/450, rotated: true}
+  - {name: crawler, index: 6, position: {x: -190, y: -105}, exp: 124/450, rotated: true}
+  - {name: fire_badger, index: 7, position: {x: -265, y: -90}, exp: 974/1400}
+  - {name: crawler, index: 8, position: {x: -210, y: -255}, exp: 450/450, rotated: true}
+  - {name: centurion, index: 9, position: {x: -165, y: -95}, level: 2, exp: 2620/5070}
+  - {name: marksman, index: 10, position: {x: -230, y: -100}, level: 3, source: joined}
+  - {name: marksman, index: 11, position: {x: -40, y: -110}, level: 3, source: joined}
+  - {name: fang, index: 12, position: {x: -70, y: -35}, rotated: true, source: joined}
+  - {name: fang, index: 13, position: {x: 140, y: -205}, rotated: true, source: joined}
+  - {name: crawler, index: 14, position: {x: -290, y: -205}, rotated: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
 outcome:
   blue:
     core_damage: 892

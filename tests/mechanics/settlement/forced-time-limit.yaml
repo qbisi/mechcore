@@ -5,37 +5,34 @@ source: game
 map: training_base
 seed: 1635247472
 round: 1
-sides:
-  north:
-    team: red
-    modifiers: [advanced_targeting_system, advanced_targeting_system, aerial_specialist, attack_enhancement, enhanced_range, high_mobility]
-    units:
-    - {name: phantom_ray, index: 0, position: {x: -95, y: -50}, level: 6, equipments: [absorption_module]}
-    - {name: tarantula, index: 1, position: {x: -55, y: -85}, level: 9}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -150, y: -125}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: -75, y: 0}, {x: -190, y: -79}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, defense_enhancement, fortified_specialist]
-    variants:
-      wraith: [improved]
-    techs:
-      wraith: [high_explosive_ammo, field_maintenance, armor_enhancement, land_cruiser, range_enhancement, floating_artillery_array, degeneration_beam]
-    units:
-    - {name: wraith, index: 0, position: {x: -15, y: -55}, level: 8, exp: 7568/15137, rotated: true, equipments: [haste_module]}
-    - {name: fire_badger, index: 1, position: {x: 205, y: -270}, level: 6}
-    constructions:
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 95, y: -205}}
-    tactics:
-    - {name: ion_blast, positions: [{x: 0, y: 255}, {x: 88, y: 98}]}
-structure_levels: {south_energy: 1, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_offensive_tactics, advanced_shield_device, defense_enhancement, fortified_specialist]
+    research_center: [fortification]
+    wraith: [armor_enhancement, degeneration_beam, field_maintenance, floating_artillery_array, high_explosive_ammo, improved, land_cruiser, range_enhancement]
+  units:
+  - {name: wraith, index: 0, position: {x: -15, y: -55}, level: 8, exp: 7568/15137, rotated: true, equipments: [haste_module]}
+  - {name: fire_badger, index: 1, position: {x: 205, y: -270}, level: 6}
+  constructions:
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 95, y: -205}}
+  tactics:
+  - {name: ion_blast, positions: [{x: 0, y: 255}, {x: 88, y: 98}]}
+red:
+  perks:
+    global: [advanced_targeting_system, advanced_targeting_system, aerial_specialist, attack_enhancement, enhanced_range, high_mobility]
+  units:
+  - {name: phantom_ray, index: 0, position: {x: -95, y: -50}, level: 6, equipments: [absorption_module]}
+  - {name: tarantula, index: 1, position: {x: -55, y: -85}, level: 9}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -150, y: -125}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: -75, y: 0}, {x: -190, y: -79}]}
 outcome:
   blue:
     core_damage: 201

@@ -8,20 +8,17 @@ source: game
 map: training_base
 seed: 4242
 round: 2
-sides:
-  north:
-    team: red
-    units:
-    - {name: fortress, index: 0, position: {x: 0, y: -150}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: 230, y: -40}, {x: 370, y: -40}]}
-  south:
-    team: blue
-    techs:
-      hound: [fire_extinguisher]
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -150}}
-    - {name: hound, index: 1, position: {x: -310, y: 40}, travelling: true, source: joined}
+blue:
+  perks:
+    hound: [fire_extinguisher]
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -150}}
+  - {name: hound, index: 1, position: {x: -310, y: 40}, travelling: true, source: joined}
+red:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -150}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: 230, y: -40}, {x: 370, y: -40}]}
 outcome:
   blue: {core_damage: 350}
   red:

@@ -10,17 +10,14 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
-    tactics:
-    - {name: electromagnetic_impact, positions: [{x: -69, y: 7}]}
-  south:
-    team: blue
-    units:
-    - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
+blue:
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
+  tactics:
+  - {name: electromagnetic_impact, positions: [{x: -69, y: 7}]}
 outcome:
   blue:
     core_damage: 0

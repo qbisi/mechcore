@@ -7,37 +7,33 @@ source: game
 map: training_base
 seed: 1168208166
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, advanced_targeting_system, aerial_specialist, attack_enhancement, enhanced_range]
-    variants:
-      vulcan: [assault]
-    techs:
-      vulcan: [incendiary_bomb, best_partner, armor_enhancement, range_enhancement, scorching_fire, sticky_oil_bomb, ignite]
-    units:
-    - {name: vulcan, index: 0, position: {x: -80, y: -30}, level: 5, exp: 12609/12609, rotated: true, equipments: [basic_fire_control_system]}
-    - {name: wasp, index: 1, position: {x: 195, y: -100}, level: 5, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 300, y: -175}}
-    tactics:
-    - {name: vulcans_descent, positions: [{x: 0, y: 45}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, cost_control_specialist, enhanced_range]
-    techs:
-      melting_point: [energy_diffraction]
-    units:
-    - {name: melting_point, index: 0, position: {x: -340, y: 90}, level: 6, exp: 8118/8118, equipments: [mustang_production_line]}
-    - {name: sandworm, index: 1, position: {x: -240, y: -250}, level: 5, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -45, y: -95}}
-    tactics:
-    - {name: electromagnetic_blast, positions: [{x: 220, y: -160}]}
-structure_levels: {south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, cost_control_specialist, enhanced_range]
+    melting_point: [energy_diffraction]
+    research_center: [fortification_iv]
+  units:
+  - {name: melting_point, index: 0, position: {x: -340, y: 90}, level: 6, exp: 8118/8118, equipments: [mustang_production_line]}
+  - {name: sandworm, index: 1, position: {x: -240, y: -250}, level: 5, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -45, y: -95}}
+  tactics:
+  - {name: electromagnetic_blast, positions: [{x: 220, y: -160}]}
+red:
+  perks:
+    global: [advanced_missile_device, advanced_targeting_system, aerial_specialist, attack_enhancement, enhanced_range]
+    vulcan: [armor_enhancement, assault, best_partner, ignite, incendiary_bomb, range_enhancement, scorching_fire, sticky_oil_bomb]
+  units:
+  - {name: vulcan, index: 0, position: {x: -80, y: -30}, level: 5, exp: 12609/12609, rotated: true, equipments: [basic_fire_control_system]}
+  - {name: wasp, index: 1, position: {x: 195, y: -100}, level: 5, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 300, y: -175}}
+  tactics:
+  - {name: vulcans_descent, positions: [{x: 0, y: 45}]}
 outcome:
   blue:
     core_damage: 0

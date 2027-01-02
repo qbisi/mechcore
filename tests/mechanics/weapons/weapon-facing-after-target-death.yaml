@@ -10,40 +10,36 @@ source: game
 map: training_base
 seed: 1389744615
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_shield_device, attack_enhancement_ii, fortified_specialist, high_mobility]
-    variants:
-      overlord: [improved]
-    techs:
-      overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
-    units:
-    - {name: overlord, index: 0, position: {x: 95, y: -155}, level: 7, exp: 11019/11019, rotated: true, equipments: [mustang_production_line]}
-    - {name: sledgehammer, index: 1, position: {x: 45, y: -240}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -230, y: -80}}
-    tactics:
-    - {name: mobile_beacon_card, positions: [{x: 5, y: -210}, {x: 107, y: -40}, {x: -56, y: -153}]}
-  south:
-    team: blue
-    modifiers: [advanced_shield_device, aerial_specialist, attack_enhancement, enhanced_range, quick_teleport]
-    variants:
-      sandworm: [mass_produced]
-    techs:
-      sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
-    units:
-    - {name: sandworm, index: 0, position: {x: -320, y: 180}, level: 9, rotated: true, equipments: [barrier], travelling: true, source: joined}
-    - {name: raiden, index: 1, position: {x: 270, y: -130}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -175, y: -150}}
-    tactics:
-    - {name: acid_blast, positions: [{x: -290, y: 240}, {x: -150, y: 246}]}
-structure_levels: {north_energy: 3, north_research: 1, south_energy: 4, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_shield_device, aerial_specialist, attack_enhancement, enhanced_range, quick_teleport]
+    research_center: [fortification]
+    sandworm: [anti_aerial, armor_enhancement, burrow_maintenance, mass_produced, mechanical_division, mechanical_rage, replicate, sandstorm, strike]
+  units:
+  - {name: sandworm, index: 0, position: {x: -320, y: 180}, level: 9, rotated: true, equipments: [barrier], travelling: true, source: joined}
+  - {name: raiden, index: 1, position: {x: 270, y: -130}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -175, y: -150}}
+  tactics:
+  - {name: acid_blast, positions: [{x: -290, y: 240}, {x: -150, y: 246}]}
+red:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_shield_device, attack_enhancement_ii, fortified_specialist, high_mobility]
+    overlord: [armor_enhancement, field_maintenance, high_explosive_ammo, improved, jump_drive, launcher_overload, mothership, overlord_artillery, photon_emission, range_enhancement]
+    research_center: [fortification]
+  units:
+  - {name: overlord, index: 0, position: {x: 95, y: -155}, level: 7, exp: 11019/11019, rotated: true, equipments: [mustang_production_line]}
+  - {name: sledgehammer, index: 1, position: {x: 45, y: -240}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -230, y: -80}}
+  tactics:
+  - {name: mobile_beacon_card, positions: [{x: 5, y: -210}, {x: 107, y: -40}, {x: -56, y: -153}]}
 outcome:
   blue:
     core_damage: 612

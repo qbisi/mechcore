@@ -8,15 +8,12 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: vulcan, index: 0, position: {x: 0, y: -120}, equipments: [barrier]}
-  south:
-    team: blue
-    units:
-    - {name: sandworm, index: 0, position: {x: 0, y: -120}}
+blue:
+  units:
+  - {name: sandworm, index: 0, position: {x: 0, y: -120}}
+red:
+  units:
+  - {name: vulcan, index: 0, position: {x: 0, y: -120}, equipments: [barrier]}
 outcome:
   blue:
     core_damage: 0

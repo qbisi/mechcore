@@ -7,40 +7,34 @@ source: game
 map: training_base
 seed: 984540180
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, advanced_shield_device, attack_enhancement_ii, enhanced_range]
-    variants:
-      hacker: [fortified]
-    techs:
-      hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
-    units:
-    - {name: hacker, index: 0, position: {x: 135, y: -285}, level: 9, rotated: true}
-    - {name: marksman, index: 1, position: {x: 270, y: -280}, level: 3, source: delivered}
-    - {name: war_factory, index: 2, position: {x: -65, y: -95}, level: 6, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 10, y: -125}}
-    tactics:
-    - {name: ion_blast, positions: [{x: 30, y: -240}, {x: 3, y: -61}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, advanced_targeting_system, attack_enhancement_ii, enhanced_range, high_mobility]
-    variants:
-      fang: [assault]
-    techs:
-      fang: [portable_shield, grenade_launcher, range_enhancement, mechanical_rage, armor_piercing_bullets, ignite]
-    units:
-    - {name: fang, index: 0, position: {x: 210, y: -285}, exp: 600/600, rotated: true, equipments: [basic_amplifying_core]}
-    - {name: marksman, index: 1, position: {x: -20, y: -70}, level: 3, source: delivered}
-    - {name: hacker, index: 2, position: {x: 65, y: -195}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -115, y: -135}}
-    tactics:
-    - {name: underground_threat, positions: [{x: 95, y: -230}]}
-structure_levels: {south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    fang: [armor_piercing_bullets, assault, grenade_launcher, ignite, mechanical_rage, portable_shield, range_enhancement]
+    global: [advanced_offensive_tactics, advanced_targeting_system, attack_enhancement_ii, enhanced_range, high_mobility]
+    research_center: [fortification_iv]
+  units:
+  - {name: fang, index: 0, position: {x: 210, y: -285}, exp: 600/600, rotated: true, equipments: [basic_amplifying_core]}
+  - {name: marksman, index: 1, position: {x: -20, y: -70}, level: 3, source: delivered}
+  - {name: hacker, index: 2, position: {x: 65, y: -195}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -115, y: -135}}
+  tactics:
+  - {name: underground_threat, positions: [{x: 95, y: -230}]}
+red:
+  perks:
+    global: [advanced_power_system, advanced_shield_device, attack_enhancement_ii, enhanced_range]
+    hacker: [barrier, electromagnetic_interference, enhanced_control, fortified, multi_control, range_enhancement]
+  units:
+  - {name: hacker, index: 0, position: {x: 135, y: -285}, level: 9, rotated: true}
+  - {name: marksman, index: 1, position: {x: 270, y: -280}, level: 3, source: delivered}
+  - {name: war_factory, index: 2, position: {x: -65, y: -95}, level: 6, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 10, y: -125}}
+  tactics:
+  - {name: ion_blast, positions: [{x: 30, y: -240}, {x: 3, y: -61}]}
 outcome:
   blue:
     core_damage: 0

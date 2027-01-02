@@ -10,36 +10,29 @@ source: game
 map: training_base
 seed: 1766066050
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_shield_device, attack_enhancement, fortified_specialist, quick_teleport]
-    variants:
-      fortress: [extended_range]
-    techs:
-      fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
-    units:
-    - {name: fortress, index: 0, position: {x: 320, y: 70}, level: 7, equipments: [photon_coating], travelling: true, source: joined}
-    - {name: fortress, index: 1, position: {x: 180, y: -120}, level: 6, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 155, y: -130}}
-    tactics:
-    - {name: wasp_swarm, positions: [{x: 245, y: -165}]}
-  south:
-    team: blue
-    modifiers: [advanced_shield_device, advanced_targeting_system, defense_enhancement, enhanced_range, high_mobility]
-    variants:
-      farseer: [fortified]
-    techs:
-      farseer: [burst_mode, electromagnetic_explosion, aerial_specialization, missile_interceptor, range_enhancement, photon_emission, scanning_radar]
-    units:
-    - {name: farseer, index: 0, position: {x: -285, y: -275}, level: 9, exp: 6054/12109, equipments: [haste_module]}
-    - {name: sabertooth, index: 1, position: {x: 165, y: -55}, source: delivered}
-    - {name: crawler, index: 2, position: {x: 115, y: -270}, level: 8, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -80, y: -150}}
-    tactics:
-    - {name: shield_airdrop, positions: [{x: 295, y: -60}]}
+blue:
+  perks:
+    farseer: [aerial_specialization, burst_mode, electromagnetic_explosion, fortified, missile_interceptor, photon_emission, range_enhancement, scanning_radar]
+    global: [advanced_shield_device, advanced_targeting_system, defense_enhancement, enhanced_range, high_mobility]
+  units:
+  - {name: farseer, index: 0, position: {x: -285, y: -275}, level: 9, exp: 6054/12109, equipments: [haste_module]}
+  - {name: sabertooth, index: 1, position: {x: 165, y: -55}, source: delivered}
+  - {name: crawler, index: 2, position: {x: 115, y: -270}, level: 8, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -80, y: -150}}
+  tactics:
+  - {name: shield_airdrop, positions: [{x: 295, y: -60}]}
+red:
+  perks:
+    fortress: [anti_air_barrage, armor_enhancement, barrier, doubleshot, elite_marksman, extended_range, fang_production, launcher_overload, range_enhancement, rocket_punch, solid_shot]
+    global: [advanced_shield_device, attack_enhancement, fortified_specialist, quick_teleport]
+  units:
+  - {name: fortress, index: 0, position: {x: 320, y: 70}, level: 7, equipments: [photon_coating], travelling: true, source: joined}
+  - {name: fortress, index: 1, position: {x: 180, y: -120}, level: 6, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 155, y: -130}}
+  tactics:
+  - {name: wasp_swarm, positions: [{x: 245, y: -165}]}
 outcome:
   blue:
     core_damage: 771

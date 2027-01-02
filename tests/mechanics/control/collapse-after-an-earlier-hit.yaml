@@ -7,35 +7,31 @@ source: game
 map: training_base
 seed: 176233926
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, attack_enhancement_ii, enhanced_range, high_mobility]
-    variants:
-      sledgehammer: [extended_range]
-    units:
-    - {name: sledgehammer, index: 0, position: {x: -245, y: -210}, level: 4, exp: 5837/5837, equipments: [dominion_core]}
-    - {name: rhino, index: 1, position: {x: 155, y: -195}, level: 2, source: delivered}
-    - {name: melting_point, index: 2, position: {x: -50, y: -130}, level: 2, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -30, y: -150}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: 10, y: 40}, {x: -118, y: -15}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, attack_enhancement_ii, high_mobility]
-    variants:
-      phoenix: [improved]
-    techs:
-      phoenix: [energy_shield]
-    units:
-    - {name: phoenix, index: 0, position: {x: -20, y: -280}, level: 2, exp: 1464/2929, rotated: true, equipments: [deployment_module]}
-    - {name: sabertooth, index: 1, position: {x: -235, y: -85}, level: 9, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 295, y: -35}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: 30, y: -130}]}
-structure_levels: {south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, attack_enhancement_ii, high_mobility]
+    phoenix: [energy_shield, improved]
+    research_center: [fortification_iv]
+  units:
+  - {name: phoenix, index: 0, position: {x: -20, y: -280}, level: 2, exp: 1464/2929, rotated: true}
+  - {name: sabertooth, index: 1, position: {x: -235, y: -85}, level: 9, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 295, y: -35}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: 30, y: -130}]}
+red:
+  perks:
+    global: [advanced_offensive_tactics, attack_enhancement_ii, enhanced_range, high_mobility]
+    sledgehammer: [extended_range]
+  units:
+  - {name: sledgehammer, index: 0, position: {x: -245, y: -210}, level: 4, exp: 5837/5837, equipments: [dominion_core]}
+  - {name: rhino, index: 1, position: {x: 155, y: -195}, level: 2, source: delivered}
+  - {name: melting_point, index: 2, position: {x: -50, y: -130}, level: 2, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -30, y: -150}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: 10, y: 40}, {x: -118, y: -15}]}
 outcome:
   blue:
     core_damage: 0

@@ -7,35 +7,33 @@
 kind: layout
 seed: 1559675080
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, enhanced_range]
-    variants:
-      steel_ball: [improved]
-    techs:
-      steel_ball: [energy_absorption, damage_sharing, mechanical_division, fortified_target_lock, armor_enhancement, range_enhancement, kinetic_charge]
-    units:
-    - {name: sabertooth, index: 0, position: {x: 285, y: -245}, source: delivered}
-    - {name: steel_ball, index: 1, position: {x: -280, y: -55}, level: 2, rotated: true, equipments: [absorption_module], source: joined}
-    - {name: scorpion, index: 2, position: {x: 5, y: -65}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    tactics:
-    - {name: sticky_oil_bomb, positions: [{x: -270, y: 160}, {x: -274, y: 264}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_shield_device, attack_enhancement, enhanced_range, high_mobility]
-    techs:
-      mountain: [anti_aircraft_ammunition]
-    units:
-    - {name: fire_badger, index: 0, position: {x: 95, y: -160}, source: delivered}
-    - {name: mountain, index: 1, position: {x: -175, y: -45}, source: joined}
-    - {name: farseer, index: 2, position: {x: 145, y: -105}, level: 5, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 110, y: -200}}
-    tactics:
-    - {name: vulcans_descent, positions: [{x: -220, y: -55}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_defensive_tactics, advanced_shield_device, attack_enhancement, enhanced_range, high_mobility]
+    mountain: [anti_aircraft_ammunition]
+    research_center: [fortification_iv]
+  units:
+  - {name: fire_badger, index: 0, position: {x: 95, y: -160}, source: delivered}
+  - {name: mountain, index: 1, position: {x: -175, y: -45}, source: joined}
+  - {name: farseer, index: 2, position: {x: 145, y: -105}, level: 5, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 110, y: -200}}
+  tactics:
+  - {name: vulcans_descent, positions: [{x: -220, y: -55}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_defensive_tactics, advanced_defensive_tactics, enhanced_range]
+    research_center: [fortification_iv]
+    steel_ball: [armor_enhancement, damage_sharing, energy_absorption, fortified_target_lock, improved, kinetic_charge, mechanical_division, range_enhancement]
+  units:
+  - {name: sabertooth, index: 0, position: {x: 285, y: -245}, source: delivered}
+  - {name: steel_ball, index: 1, position: {x: -280, y: -55}, level: 2, rotated: true, equipments: [absorption_module], source: joined}
+  - {name: scorpion, index: 2, position: {x: 5, y: -65}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  tactics:
+  - {name: sticky_oil_bomb, positions: [{x: -270, y: 160}, {x: -274, y: 264}]}

@@ -9,38 +9,36 @@ source: game
 map: training_base
 seed: 931771128
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [defense_enhancement, high_mobility, quick_teleport]
-    variants:
-      rhino: [mass_produced]
-    techs:
-      rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
-    units:
-    - {name: marksman, index: 0, position: {x: 20, y: -80}, level: 3, source: delivered}
-    - {name: rhino, index: 1, position: {x: -315, y: 185}, level: 5, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
-    - {name: overlord, index: 2, position: {x: 195, y: -35}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: 270, y: 220}, {x: 123, y: 83}, {x: -60, y: 162}]}
-  south:
-    team: blue
-    modifiers: [attack_enhancement_ii, enhanced_range, high_mobility, quick_teleport]
-    techs:
-      vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
-    units:
-    - {name: marksman, index: 0, position: {x: -30, y: -60}, level: 3, source: delivered}
-    - {name: vortex, index: 1, position: {x: 340, y: 250}, equipments: [absorption_module], travelling: true, source: joined}
-    - {name: mustang, index: 2, position: {x: 185, y: -110}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -230, y: -130}}
-    tactics:
-    - {name: wasp_swarm, positions: [{x: 45, y: -235}]}
-structure_levels: {north_energy: 1, north_research: 4, south_energy: 2, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [attack_enhancement_ii, enhanced_range, high_mobility, quick_teleport]
+    research_center: [fortification]
+    vortex: [accumulator_shield, electromagnetic_cloud, electromagnetic_twin, emergency_armor, field_maintenance, grid_integration, machine_learning, mobile_power_station, range_enhancement]
+  units:
+  - {name: marksman, index: 0, position: {x: -30, y: -60}, level: 3, source: delivered}
+  - {name: vortex, index: 1, position: {x: 340, y: 250}, equipments: [absorption_module], travelling: true, source: joined}
+  - {name: mustang, index: 2, position: {x: 185, y: -110}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -230, y: -130}}
+  tactics:
+  - {name: wasp_swarm, positions: [{x: 45, y: -235}]}
+red:
+  perks:
+    energy_tower: [fortification]
+    global: [defense_enhancement, high_mobility, quick_teleport]
+    research_center: [fortification_iv]
+    rhino: [armor_enhancement, combat_evolvement, field_maintenance, final_blitz, mass_produced, mechanical_rage, photon_coating, power_armor, whirlwind, wreckage_recycling]
+  units:
+  - {name: marksman, index: 0, position: {x: 20, y: -80}, level: 3, source: delivered}
+  - {name: rhino, index: 1, position: {x: -315, y: 185}, level: 5, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
+  - {name: overlord, index: 2, position: {x: 195, y: -35}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: 270, y: 220}, {x: 123, y: 83}, {x: -60, y: 162}]}
 outcome:
   blue:
     core_damage: 600

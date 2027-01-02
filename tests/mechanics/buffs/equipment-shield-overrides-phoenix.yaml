@@ -6,32 +6,30 @@ source: game
 map: training_base
 seed: 196259920
 round: 1
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, attack_enhancement, cost_control_specialist, enhanced_range]
-    variants:
-      void_eye: [improved]
-    techs:
-      void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
-    units:
-    - {name: void_eye, index: 0, position: {x: -200, y: -110}, level: 4, equipments: [improved_firepower_control_system]}
-    - {name: sledgehammer, index: 1, position: {x: -85, y: -140}, level: 8}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 235, y: -15}}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: 240, y: 115}, {x: 46, y: 63}, {x: 155, y: -35}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, aerial_specialist, defense_enhancement_ii, enhanced_range, high_mobility]
-    techs:
-      phoenix: [energy_shield]
-    units:
-    - {name: phoenix, index: 0, position: {x: 250, y: -220}, level: 9, exp: 4373/8746, equipments: [portable_shield]}
-    - {name: typhoon, index: 1, position: {x: -240, y: -110}, level: 8}
-    tactics:
-    - {name: orbital_javelin, positions: [{x: 240, y: -270}]}
-structure_levels: {north_energy: 1, north_research: 3, south_energy: 2, south_research: 2}
+blue:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_power_system, aerial_specialist, defense_enhancement_ii, enhanced_range, high_mobility]
+    phoenix: [energy_shield]
+    research_center: [fortification_ii]
+  units:
+  - {name: phoenix, index: 0, position: {x: 250, y: -220}, level: 9, exp: 4373/8746, equipments: [portable_shield]}
+  - {name: typhoon, index: 1, position: {x: -240, y: -110}, level: 8}
+  tactics:
+  - {name: orbital_javelin, positions: [{x: 240, y: -270}]}
+red:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_missile_device, attack_enhancement, cost_control_specialist, enhanced_range]
+    research_center: [fortification_iii]
+    void_eye: [aerial_mode, charged_shot, electromagnetic_armor, energy_absorption, energy_shield, improved, range_enhancement, suppression_shots]
+  units:
+  - {name: void_eye, index: 0, position: {x: -200, y: -110}, level: 4, equipments: [improved_firepower_control_system]}
+  - {name: sledgehammer, index: 1, position: {x: -85, y: -140}, level: 8}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 235, y: -15}}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: 240, y: 115}, {x: 46, y: 63}, {x: 155, y: -35}]}
 outcome:
   blue:
     core_damage: 33

@@ -10,37 +10,33 @@ source: game
 map: training_base
 seed: 264490959
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, enhanced_range, high_mobility]
-    techs:
-      crawler: [subterranean_blitz, acidic_explosion, loose_formation, mechanical_rage, impact_drill, replicate]
-    units:
-    - {name: crawler, index: 0, position: {x: -325, y: 210}, level: 4, exp: 1010/2021, rotated: true, equipments: [super_heavy_armor]}
-    - {name: typhoon, index: 1, position: {x: 10, y: -50}, source: delivered}
-    - {name: hound, index: 2, position: {x: 60, y: -180}, level: 3, source: joined}
-    constructions:
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -85, y: -205}}
-    tactics:
-    - {name: shield_airdrop, positions: [{x: -5, y: -195}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, attack_enhancement, enhanced_range, high_mobility, quick_teleport, speed_specialist]
-    variants:
-      hound: [strike]
-    techs:
-      hound: [armor_enhancement, fire_extinguisher, range_enhancement, mechanical_rage, incendiary_bomb, chamber_compression]
-    units:
-    - {name: hound, index: 0, position: {x: 340, y: 150}, level: 8, equipments: [explosive_ammo], travelling: true, source: joined}
-    - {name: scorpion, index: 1, position: {x: -5, y: -135}, level: 6, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -185, y: -250}}
-    tactics:
-    - {name: rhino_assault, positions: [{x: -70, y: -120}]}
-structure_levels: {south_energy: 2, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_missile_device, attack_enhancement, enhanced_range, high_mobility, quick_teleport, speed_specialist]
+    hound: [armor_enhancement, chamber_compression, fire_extinguisher, incendiary_bomb, mechanical_rage, range_enhancement, strike]
+    research_center: [fortification]
+  units:
+  - {name: hound, index: 0, position: {x: 340, y: 150}, level: 8, equipments: [explosive_ammo], travelling: true, source: joined}
+  - {name: scorpion, index: 1, position: {x: -5, y: -135}, level: 6, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -185, y: -250}}
+  tactics:
+  - {name: rhino_assault, positions: [{x: -70, y: -120}]}
+red:
+  perks:
+    crawler: [acidic_explosion, impact_drill, loose_formation, mechanical_rage, replicate, subterranean_blitz]
+    global: [advanced_power_system, enhanced_range, high_mobility]
+  units:
+  - {name: crawler, index: 0, position: {x: -325, y: 210}, level: 4, exp: 1010/2021, rotated: true, equipments: [super_heavy_armor]}
+  - {name: typhoon, index: 1, position: {x: 10, y: -50}, source: delivered}
+  - {name: hound, index: 2, position: {x: 60, y: -180}, level: 3, source: joined}
+  constructions:
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -85, y: -205}}
+  tactics:
+  - {name: shield_airdrop, positions: [{x: -5, y: -195}]}
 outcome:
   blue:
     core_damage: 0

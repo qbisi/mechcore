@@ -8,42 +8,40 @@ source: game
 map: training_base
 seed: 107583946
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_targeting_system, enhanced_range, high_mobility, quick_teleport]
-    variants:
-      fortress: [extended_range]
-    units:
-    - {name: typhoon, index: 0, position: {x: 180, y: -160}, source: delivered}
-    - {name: fortress, index: 1, position: {x: 330, y: 80}, level: 8, rotated: true, equipments: [explosive_ammo], travelling: true, source: joined}
-    - {name: sledgehammer, index: 2, position: {x: 85, y: -180}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 205, y: -190}}
-    tactics:
-    - {name: orbital_bombardment, positions: [{x: -205, y: 115}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement, enhanced_range, high_mobility]
-    variants:
-      overlord: [mass_produced]
-    techs:
-      overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
-    units:
-    - {name: overlord, index: 0, position: {x: 115, y: -265}, level: 8, exp: 5886/11773, equipments: [steel_ball_production_line]}
-    - {name: typhoon, index: 1, position: {x: 40, y: -120}, source: delivered}
-    - {name: war_factory, index: 2, position: {x: -95, y: -165}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 65, y: -190}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: -25, y: -145}, {x: -9, y: -5}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 2}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement, enhanced_range, high_mobility]
+    overlord: [armor_enhancement, field_maintenance, high_explosive_ammo, jump_drive, launcher_overload, mass_produced, mothership, overlord_artillery, photon_emission, range_enhancement]
+    research_center: [fortification_ii]
+  units:
+  - {name: overlord, index: 0, position: {x: 115, y: -265}, level: 8, exp: 5886/11773, equipments: [steel_ball_production_line]}
+  - {name: typhoon, index: 1, position: {x: 40, y: -120}, source: delivered}
+  - {name: war_factory, index: 2, position: {x: -95, y: -165}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 65, y: -190}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: -25, y: -145}, {x: -9, y: -5}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    fortress: [extended_range]
+    global: [advanced_targeting_system, enhanced_range, high_mobility, quick_teleport]
+    research_center: [fortification_iv]
+  units:
+  - {name: typhoon, index: 0, position: {x: 180, y: -160}, source: delivered}
+  - {name: fortress, index: 1, position: {x: 330, y: 80}, level: 8, rotated: true, equipments: [explosive_ammo], travelling: true, source: joined}
+  - {name: sledgehammer, index: 2, position: {x: 85, y: -180}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 205, y: -190}}
+  tactics:
+  - {name: orbital_bombardment, positions: [{x: -205, y: 115}]}
 outcome:
   blue:
     core_damage: 0

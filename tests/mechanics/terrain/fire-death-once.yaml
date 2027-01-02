@@ -7,34 +7,34 @@ source: game
 map: training_base
 seed: 1682070975
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [defense_enhancement, high_mobility, quick_teleport]
-    variants:
-      sledgehammer: [extended_range]
-    units:
-    - {name: sledgehammer, index: 0, position: {x: 310, y: 255}, level: 9, equipments: [explosive_ammo], travelling: true, source: joined}
-    - {name: crawler, index: 1, position: {x: -265, y: -260}, level: 4, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -185, y: -295}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: -50, y: -125}, {x: -180, y: -74}]}
-  south:
-    team: blue
-    modifiers: [advanced_shield_device, attack_enhancement_ii, fortified_specialist, high_mobility]
-    techs:
-      fire_badger: [napalm, field_maintenance, range_enhancement, scorching_fire, scorching_charge, ignite, counter_fire]
-    units:
-    - {name: fire_badger, index: 0, position: {x: -65, y: -100}, level: 9, exp: 4709/9418, equipments: [improved_firepower_control_system]}
-    - {name: vulcan, index: 1, position: {x: -150, y: -100}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 220, y: -235}}
-    tactics:
-    - {name: heavy_missile_strike, positions: [{x: 265, y: -245}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 1, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification]
+    fire_badger: [counter_fire, field_maintenance, ignite, napalm, range_enhancement, scorching_charge, scorching_fire]
+    global: [advanced_shield_device, attack_enhancement_ii, fortified_specialist, high_mobility]
+    research_center: [fortification]
+  units:
+  - {name: fire_badger, index: 0, position: {x: -65, y: -100}, level: 9, exp: 4709/9418, equipments: [improved_firepower_control_system]}
+  - {name: vulcan, index: 1, position: {x: -150, y: -100}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 220, y: -235}}
+  tactics:
+  - {name: heavy_missile_strike, positions: [{x: 265, y: -245}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [defense_enhancement, high_mobility, quick_teleport]
+    research_center: [fortification_iv]
+    sledgehammer: [extended_range]
+  units:
+  - {name: sledgehammer, index: 0, position: {x: 310, y: 255}, level: 9, equipments: [explosive_ammo], travelling: true, source: joined}
+  - {name: crawler, index: 1, position: {x: -265, y: -260}, level: 4, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -185, y: -295}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: -50, y: -125}, {x: -180, y: -74}]}
 outcome:
   blue:
     core_damage: 0

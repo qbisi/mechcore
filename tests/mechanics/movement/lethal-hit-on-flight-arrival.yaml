@@ -3,41 +3,37 @@ source: game
 map: training_base
 seed: 505318910
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, attack_enhancement, quick_teleport]
-    techs:
-      void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
-    units:
-    - {name: typhoon, index: 0, position: {x: -80, y: -90}, source: delivered}
-    - {name: void_eye, index: 1, position: {x: -340, y: 110}, level: 4, rotated: true, equipments: [explosive_ammo], travelling: true, source: joined}
-    - {name: mountain, index: 2, position: {x: 245, y: -85}, level: 7, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 175, y: -50}}
-    tactics:
-    - {name: wasp_swarm, positions: [{x: 185, y: -270}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, defense_enhancement_ii, enhanced_range]
-    variants:
-      marksman: [smart]
-    techs:
-      marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
-    units:
-    - {name: marksman, index: 0, position: {x: 270, y: -40}, level: 7, exp: 4093/4093, rotated: true, equipments: [haste_module]}
-    - {name: typhoon, index: 1, position: {x: 110, y: -90}, source: delivered}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -120, y: -210}}
-    tactics:
-    - {name: wasp_swarm, positions: [{x: 15, y: 35}]}
-structure_levels: {south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, defense_enhancement_ii, enhanced_range]
+    marksman: [aerial_specialization, assault_mode, doubleshot, electromagnetic_shot, elite_marksman, quick_reload, range_enhancement, shooting_squad, smart]
+    research_center: [fortification_iv]
+  units:
+  - {name: marksman, index: 0, position: {x: 270, y: -40}, level: 7, exp: 4093/4093, rotated: true, equipments: [haste_module]}
+  - {name: typhoon, index: 1, position: {x: 110, y: -90}, source: delivered}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -120, y: -210}}
+  tactics:
+  - {name: wasp_swarm, positions: [{x: 15, y: 35}]}
+red:
+  perks:
+    global: [advanced_missile_device, attack_enhancement, quick_teleport]
+    void_eye: [aerial_mode, charged_shot, electromagnetic_armor, energy_absorption, energy_shield, range_enhancement, suppression_shots]
+  units:
+  - {name: typhoon, index: 0, position: {x: -80, y: -90}, source: delivered}
+  - {name: void_eye, index: 1, position: {x: -340, y: 110}, level: 4, rotated: true, equipments: [explosive_ammo], travelling: true, source: joined}
+  - {name: mountain, index: 2, position: {x: 245, y: -85}, level: 7, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 175, y: -50}}
+  tactics:
+  - {name: wasp_swarm, positions: [{x: 185, y: -270}]}
 outcome:
   blue:
     core_damage: 500

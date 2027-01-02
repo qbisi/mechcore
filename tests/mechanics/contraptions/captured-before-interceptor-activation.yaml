@@ -8,39 +8,37 @@ source: game
 map: training_base
 seed: 638478574
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, cost_control_specialist, defense_enhancement_ii, high_mobility, quick_teleport]
-    techs:
-      mustang: [high_explosive_ammo, aerial_specialization, missile_interceptor, culling_rounds, range_enhancement, armor_piercing_bullets]
-    units:
-    - {name: mustang, index: 0, position: {x: 340, y: 35}, level: 3, equipments: [improved_firepower_control_system], travelling: true, source: joined}
-    - {name: phantom_ray, index: 1, position: {x: 275, y: -210}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -65, y: -160}}
-    tactics:
-    - {name: mobile_beacon_card, positions: [{x: -150, y: -35}, {x: 49, y: -16}, {x: -137, y: -87}]}
-  south:
-    team: blue
-    modifiers: [advanced_shield_device, attack_enhancement]
-    variants:
-      hacker: [fortified]
-    techs:
-      hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
-    units:
-    - {name: hacker, index: 0, position: {x: -315, y: 75}, level: 7, exp: 1763/3526, rotated: true, equipments: [super_heavy_armor]}
-    - {name: fire_badger, index: 1, position: {x: -245, y: -110}, source: delivered}
-    - {name: steel_ball, index: 2, position: {x: 45, y: -250}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -25, y: -120}}
-    tactics:
-    - {name: sticky_oil_bomb, positions: [{x: 135, y: -105}, {x: 55, y: -36}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 1, south_research: 2}
+blue:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_shield_device, attack_enhancement]
+    hacker: [barrier, electromagnetic_interference, enhanced_control, fortified, multi_control, range_enhancement]
+    research_center: [fortification_ii]
+  units:
+  - {name: hacker, index: 0, position: {x: -315, y: 75}, level: 7, exp: 1763/3526, rotated: true, equipments: [super_heavy_armor]}
+  - {name: fire_badger, index: 1, position: {x: -245, y: -110}, source: delivered}
+  - {name: steel_ball, index: 2, position: {x: 45, y: -250}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -25, y: -120}}
+  tactics:
+  - {name: sticky_oil_bomb, positions: [{x: 135, y: -105}, {x: 55, y: -36}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, cost_control_specialist, defense_enhancement_ii, high_mobility, quick_teleport]
+    mustang: [aerial_specialization, armor_piercing_bullets, culling_rounds, high_explosive_ammo, missile_interceptor, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: mustang, index: 0, position: {x: 340, y: 35}, level: 3, equipments: [improved_firepower_control_system], travelling: true, source: joined}
+  - {name: phantom_ray, index: 1, position: {x: 275, y: -210}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -65, y: -160}}
+  tactics:
+  - {name: mobile_beacon_card, positions: [{x: -150, y: -35}, {x: 49, y: -16}, {x: -137, y: -87}]}
 outcome:
   blue:
     core_damage: 201

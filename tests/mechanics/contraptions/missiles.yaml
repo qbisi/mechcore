@@ -11,21 +11,18 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: stormcaller, index: 0, position: {x: 5, y: -40}, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 5, y: -85}}
-    - {name: missile, index: 1, position: {x: 1, y: -11}}
-  south:
-    team: blue
-    units:
-    - {name: stormcaller, index: 0, position: {x: 5, y: -40}, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 5, y: -85}}
-    - {name: missile, index: 1, position: {x: 1, y: -11}}
+blue:
+  units:
+  - {name: stormcaller, index: 0, position: {x: 5, y: -40}, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 5, y: -85}}
+  - {name: missile, index: 1, position: {x: 1, y: -11}}
+red:
+  units:
+  - {name: stormcaller, index: 0, position: {x: 5, y: -40}, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 5, y: -85}}
+  - {name: missile, index: 1, position: {x: 1, y: -11}}
 outcome:
   blue:
     core_damage: 0

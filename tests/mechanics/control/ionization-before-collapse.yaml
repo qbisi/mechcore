@@ -8,38 +8,34 @@ source: game
 map: training_base
 seed: 1263596988
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_targeting_system, advanced_targeting_system, enhanced_range, speed_specialist]
-    variants:
-      mustang: [fortified]
-    techs:
-      mustang: [culling_rounds]
-    units:
-    - {name: mustang, index: 0, position: {x: 200, y: -55}, level: 5, exp: 3126/6253, rotated: true, equipments: [dominion_core]}
-    - {name: scorpion, index: 1, position: {x: 245, y: -45}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    tactics:
-    - {name: nuke, positions: [{x: 185, y: -190}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, cost_control_specialist, enhanced_range, high_mobility]
-    variants:
-      raiden: [assault]
-    techs:
-      raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
-    units:
-    - {name: raiden, index: 0, position: {x: -190, y: -170}, level: 8, exp: 8073/16146, equipments: [mustang_production_line]}
-    - {name: hacker, index: 1, position: {x: 25, y: -75}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 190, y: -60}}
-    tactics:
-    - {name: lightning_storm, positions: [{x: 290, y: 240}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, cost_control_specialist, enhanced_range, high_mobility]
+    raiden: [assault, chain, electromagnetic_shot, energy_shield, fork, ionization, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: raiden, index: 0, position: {x: -190, y: -170}, level: 8, exp: 8073/16146, equipments: [mustang_production_line]}
+  - {name: hacker, index: 1, position: {x: 25, y: -75}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 190, y: -60}}
+  tactics:
+  - {name: lightning_storm, positions: [{x: 290, y: 240}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_targeting_system, advanced_targeting_system, enhanced_range, speed_specialist]
+    mustang: [culling_rounds, fortified]
+    research_center: [fortification_iv]
+  units:
+  - {name: mustang, index: 0, position: {x: 200, y: -55}, level: 5, exp: 3126/6253, rotated: true, equipments: [dominion_core]}
+  - {name: scorpion, index: 1, position: {x: 245, y: -45}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  tactics:
+  - {name: nuke, positions: [{x: 185, y: -190}]}
 outcome:
   blue:
     core_damage: 0

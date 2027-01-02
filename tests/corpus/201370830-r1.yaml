@@ -7,32 +7,30 @@ source: game
 map: forest_eye
 seed: 865572396
 round: 1
-sides:
-  north:
-    team: red
-    modifiers: [fortified_specialist]
-    units:
-    - {name: void_eye, index: 0, position: {x: 80, y: -70}, source: joined}
-    - {name: void_eye, index: 1, position: {x: 180, y: -70}, source: joined}
-    - {name: void_eye, index: 2, position: {x: 280, y: -70}, source: joined}
-    - {name: tarantula, index: 3, position: {x: 85, y: -115}, source: joined}
-    - {name: tarantula, index: 4, position: {x: 185, y: -115}, source: joined}
-    - {name: vortex, index: 5, position: {x: 110, y: -130}, source: joined}
-    - {name: vortex, index: 6, position: {x: 150, y: -130}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  south:
-    team: blue
-    units:
-    - {name: arclight, index: 0, position: {x: -90, y: -60}, source: joined}
-    - {name: arclight, index: 1, position: {x: -190, y: -60}, source: joined}
-    - {name: arclight, index: 2, position: {x: 180, y: -210}, source: joined}
-    - {name: steel_ball, index: 3, position: {x: -225, y: -50}, source: joined}
-    - {name: steel_ball, index: 4, position: {x: -125, y: -70}, source: joined}
-    - {name: crawler, index: 5, position: {x: -125, y: -50}, level: 2, source: joined}
-    - {name: crawler, index: 6, position: {x: -225, y: -70}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+blue:
+  units:
+  - {name: arclight, index: 0, position: {x: -90, y: -60}, source: joined}
+  - {name: arclight, index: 1, position: {x: -190, y: -60}, source: joined}
+  - {name: arclight, index: 2, position: {x: 180, y: -210}, source: joined}
+  - {name: steel_ball, index: 3, position: {x: -225, y: -50}, source: joined}
+  - {name: steel_ball, index: 4, position: {x: -125, y: -70}, source: joined}
+  - {name: crawler, index: 5, position: {x: -125, y: -50}, level: 2, source: joined}
+  - {name: crawler, index: 6, position: {x: -225, y: -70}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+red:
+  perks:
+    global: [fortified_specialist]
+  units:
+  - {name: void_eye, index: 0, position: {x: 80, y: -70}, source: joined}
+  - {name: void_eye, index: 1, position: {x: 180, y: -70}, source: joined}
+  - {name: void_eye, index: 2, position: {x: 280, y: -70}, source: joined}
+  - {name: tarantula, index: 3, position: {x: 85, y: -115}, source: joined}
+  - {name: tarantula, index: 4, position: {x: 185, y: -115}, source: joined}
+  - {name: vortex, index: 5, position: {x: 110, y: -130}, source: joined}
+  - {name: vortex, index: 6, position: {x: 150, y: -130}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
 outcome:
   blue:
     core_damage: 300

@@ -12,18 +12,15 @@ source: game
 map: training_base
 seed: 4242
 round: 2
-sides:
-  north:
-    team: red
-    units:
-    - {name: wasp, index: 0, position: {x: 275, y: -60}}
-  south:
-    team: blue
-    techs:
-      typhoon: [reactive_armor]
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -150}}
-    - {name: typhoon, index: 1, position: {x: -310, y: 40}, level: 4, travelling: true, source: joined}
+blue:
+  perks:
+    typhoon: [reactive_armor]
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -150}}
+  - {name: typhoon, index: 1, position: {x: -310, y: 40}, level: 4, travelling: true, source: joined}
+red:
+  units:
+  - {name: wasp, index: 0, position: {x: 275, y: -60}}
 outcome:
   blue:
     core_damage: 0

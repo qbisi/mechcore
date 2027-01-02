@@ -13,25 +13,22 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: rhino, index: 0, position: {x: -45, y: -105}, source: joined}
-    - {name: rhino, index: 1, position: {x: 5, y: -105}, source: joined}
-    - {name: melting_point, index: 2, position: {x: 0, y: -200}, source: joined}
-    tactics:
-    - {name: electromagnetic_impact, positions: [{x: 75, y: 62}]}
-  south:
-    team: blue
-    techs:
-      vortex: [grid_integration]
-    units:
-    - {name: vortex, index: 0, position: {x: -60, y: -100}, source: joined}
-    - {name: vortex, index: 1, position: {x: -30, y: -100}, source: joined}
-    - {name: vortex, index: 2, position: {x: 0, y: -100}, source: joined}
-    - {name: vortex, index: 3, position: {x: 30, y: -100}, source: joined}
-    - {name: vortex, index: 4, position: {x: 60, y: -100}, source: joined}
+blue:
+  perks:
+    vortex: [grid_integration]
+  units:
+  - {name: vortex, index: 0, position: {x: -60, y: -100}, source: joined}
+  - {name: vortex, index: 1, position: {x: -30, y: -100}, source: joined}
+  - {name: vortex, index: 2, position: {x: 0, y: -100}, source: joined}
+  - {name: vortex, index: 3, position: {x: 30, y: -100}, source: joined}
+  - {name: vortex, index: 4, position: {x: 60, y: -100}, source: joined}
+red:
+  units:
+  - {name: rhino, index: 0, position: {x: -45, y: -105}, source: joined}
+  - {name: rhino, index: 1, position: {x: 5, y: -105}, source: joined}
+  - {name: melting_point, index: 2, position: {x: 0, y: -200}, source: joined}
+  tactics:
+  - {name: electromagnetic_impact, positions: [{x: 75, y: 62}]}
 outcome:
   blue:
     core_damage: 350

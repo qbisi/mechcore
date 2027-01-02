@@ -6,16 +6,15 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
-  south:
-    team: blue
-    units:
-    - {name: fang, index: 0, position: {x: 145, y: -300}, source: joined}
-structure_levels: {south_energy: 3, south_research: 3}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    research_center: [fortification_iii]
+  units:
+  - {name: fang, index: 0, position: {x: 145, y: -300}, source: joined}
+red:
+  units:
+  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
 outcome:
   blue:
     core_damage: 150

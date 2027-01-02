@@ -10,41 +10,37 @@ source: game
 map: training_base
 seed: 338550517
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [defense_enhancement_ii, quick_teleport]
-    variants:
-      melting_point: [mass_produced]
-    techs:
-      melting_point: [electromagnetic_barrage]
-    units:
-    - {name: marksman, index: 0, position: {x: 190, y: -100}, level: 3, source: delivered}
-    - {name: melting_point, index: 1, position: {x: -330, y: 190}, rotated: true, equipments: [super_heavy_armor], travelling: true, source: joined}
-    - {name: mustang, index: 2, position: {x: -115, y: -150}, level: 5, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -195, y: -245}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: 85, y: -50}, {x: 133, y: 81}]}
-  south:
-    team: blue
-    modifiers: [advanced_targeting_system, high_mobility]
-    techs:
-      fang: [portable_shield, grenade_launcher, range_enhancement, mechanical_rage, armor_piercing_bullets, ignite]
-    units:
-    - {name: fang, index: 0, position: {x: 280, y: -195}, level: 2, exp: 1352/1352, rotated: true, equipments: [super_heavy_armor]}
-    - {name: steel_ball, index: 1, position: {x: 45, y: -180}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -225, y: -75}}
-    tactics:
-    - {name: missile_strike, positions: [{x: -70, y: 15}]}
-structure_levels: {north_energy: 4, north_research: 4}
+blue:
+  perks:
+    fang: [armor_piercing_bullets, grenade_launcher, ignite, mechanical_rage, portable_shield, range_enhancement]
+    global: [advanced_targeting_system, high_mobility]
+  units:
+  - {name: fang, index: 0, position: {x: 280, y: -195}, level: 2, exp: 1352/1352, rotated: true, equipments: [super_heavy_armor]}
+  - {name: steel_ball, index: 1, position: {x: 45, y: -180}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -225, y: -75}}
+  tactics:
+  - {name: missile_strike, positions: [{x: -70, y: 15}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [defense_enhancement_ii, quick_teleport]
+    melting_point: [electromagnetic_barrage, mass_produced]
+    research_center: [fortification_iv]
+  units:
+  - {name: marksman, index: 0, position: {x: 190, y: -100}, level: 3, source: delivered}
+  - {name: melting_point, index: 1, position: {x: -330, y: 190}, rotated: true, equipments: [super_heavy_armor], travelling: true, source: joined}
+  - {name: mustang, index: 2, position: {x: -115, y: -150}, level: 5, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -195, y: -245}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: 85, y: -50}, {x: 133, y: 81}]}
 outcome:
   blue:
     core_damage: 0

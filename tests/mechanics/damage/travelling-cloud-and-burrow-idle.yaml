@@ -14,36 +14,32 @@ source: game
 map: training_base
 seed: 2053820027
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement]
-    variants:
-      sandworm: [mass_produced]
-    techs:
-      sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
-    units:
-    - {name: marksman, index: 0, position: {x: 130, y: -60}, level: 3, source: delivered}
-    - {name: sandworm, index: 1, position: {x: 160, y: -40}, level: 8, equipments: [barrier], source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -115, y: -130}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: 250, y: 230}, {x: 110, y: 244}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, attack_enhancement_ii, enhanced_range, quick_teleport, speed_specialist]
-    techs:
-      vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
-    units:
-    - {name: vortex, index: 0, position: {x: 350, y: 210}, level: 9, rotated: true, equipments: [heavy_armor], travelling: true, source: joined}
-    - {name: tarantula, index: 1, position: {x: 5, y: -225}, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -65, y: -290}}
-    tactics:
-    - {name: mobile_beacon_card, positions: [{x: -75, y: -140}, {x: -159, y: 41}, {x: -120, y: 210}]}
-structure_levels: {north_energy: 3, north_research: 4}
+blue:
+  perks:
+    global: [advanced_missile_device, attack_enhancement_ii, enhanced_range, quick_teleport, speed_specialist]
+    vortex: [accumulator_shield, electromagnetic_cloud, electromagnetic_twin, emergency_armor, field_maintenance, grid_integration, machine_learning, mobile_power_station, range_enhancement]
+  units:
+  - {name: vortex, index: 0, position: {x: 350, y: 210}, level: 9, rotated: true, equipments: [heavy_armor], travelling: true, source: joined}
+  - {name: tarantula, index: 1, position: {x: 5, y: -225}, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -65, y: -290}}
+  tactics:
+  - {name: mobile_beacon_card, positions: [{x: -75, y: -140}, {x: -159, y: 41}, {x: -120, y: 210}]}
+red:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement]
+    research_center: [fortification_iv]
+    sandworm: [anti_aerial, armor_enhancement, burrow_maintenance, mass_produced, mechanical_division, mechanical_rage, replicate, sandstorm, strike]
+  units:
+  - {name: marksman, index: 0, position: {x: 130, y: -60}, level: 3, source: delivered}
+  - {name: sandworm, index: 1, position: {x: 160, y: -40}, level: 8, equipments: [barrier], source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -115, y: -130}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: 250, y: 230}, {x: 110, y: 244}]}
 outcome:
   blue:
     core_damage: 410

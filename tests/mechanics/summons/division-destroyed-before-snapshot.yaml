@@ -7,40 +7,36 @@ source: game
 map: training_base
 seed: 1074540998
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, attack_enhancement_ii, high_mobility]
-    variants:
-      war_factory: [extended_range]
-    techs:
-      war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
-    units:
-    - {name: rhino, index: 0, position: {x: -175, y: -125}, level: 2, source: delivered}
-    - {name: war_factory, index: 1, position: {x: 105, y: -225}, level: 6, rotated: true, source: joined}
-    - {name: wasp, index: 2, position: {x: 245, y: -290}, level: 7, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -85, y: -235}}
-    tactics:
-    - {name: heavy_missile_strike, positions: [{x: -150, y: 35}]}
-  south:
-    team: blue
-    modifiers: [advanced_targeting_system, attack_enhancement_ii, quick_teleport]
-    variants:
-      steel_ball: [improved]
-    techs:
-      steel_ball: [energy_absorption, damage_sharing, mechanical_division, fortified_target_lock, armor_enhancement, range_enhancement, kinetic_charge]
-    units:
-    - {name: rhino, index: 0, position: {x: -5, y: -55}, level: 2, source: delivered}
-    - {name: steel_ball, index: 1, position: {x: -335, y: 260}, level: 2, rotated: true, equipments: [dominion_core], travelling: true, source: joined}
-    - {name: wraith, index: 2, position: {x: -5, y: -25}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    tactics:
-    - {name: mobile_beacon_card, positions: [{x: -270, y: -190}, {x: -72, y: -155}, {x: 111, y: -235}]}
-structure_levels: {north_energy: 2, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_targeting_system, attack_enhancement_ii, quick_teleport]
+    research_center: [fortification_iv]
+    steel_ball: [armor_enhancement, damage_sharing, energy_absorption, fortified_target_lock, improved, kinetic_charge, mechanical_division, range_enhancement]
+  units:
+  - {name: rhino, index: 0, position: {x: -5, y: -55}, level: 2, source: delivered}
+  - {name: steel_ball, index: 1, position: {x: -335, y: 260}, level: 2, rotated: true, equipments: [dominion_core], travelling: true, source: joined}
+  - {name: wraith, index: 2, position: {x: -5, y: -25}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  tactics:
+  - {name: mobile_beacon_card, positions: [{x: -270, y: -190}, {x: -72, y: -155}, {x: 111, y: -235}]}
+red:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_missile_device, attack_enhancement_ii, high_mobility]
+    research_center: [fortification_iv]
+    war_factory: [armor_enhancement, extended_range, high_explosive_ammo, launcher_overload, missile_interceptor, phoenix_production, photon_coating, range_enhancement, sledgehammer_production, steel_ball_production]
+  units:
+  - {name: rhino, index: 0, position: {x: -175, y: -125}, level: 2, source: delivered}
+  - {name: war_factory, index: 1, position: {x: 105, y: -225}, level: 6, rotated: true, source: joined}
+  - {name: wasp, index: 2, position: {x: 245, y: -290}, level: 7, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -85, y: -235}}
+  tactics:
+  - {name: heavy_missile_strike, positions: [{x: -150, y: 35}]}
 outcome:
   blue: {core_damage: 961}
   red:

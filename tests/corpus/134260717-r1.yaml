@@ -8,33 +8,32 @@ source: game
 map: forest_eye
 seed: 1231717251
 round: 1
-sides:
-  north:
-    team: red
-    modifiers: [cost_control_specialist]
-    units:
-    - {name: marksman, index: 0, position: {x: 160, y: -170}, source: joined}
-    - {name: marksman, index: 1, position: {x: 140, y: -150}, source: joined}
-    - {name: marksman, index: 2, position: {x: -140, y: -150}, source: joined}
-    - {name: tarantula, index: 3, position: {x: 115, y: -165}, source: joined}
-    - {name: tarantula, index: 4, position: {x: -115, y: -165}, source: joined}
-    - {name: tarantula, index: 5, position: {x: 5, y: -155}, source: joined}
-    - {name: marksman, index: 6, position: {x: 30, y: -160}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-  south:
-    team: blue
-    modifiers: [aerial_specialist]
-    units:
-    - {name: fang, index: 0, position: {x: 200, y: -235}, rotated: true, source: joined}
-    - {name: fang, index: 1, position: {x: 0, y: -205}, rotated: true, source: joined}
-    - {name: fang, index: 2, position: {x: -190, y: -225}, rotated: true, source: joined}
-    - {name: fire_badger, index: 3, position: {x: -30, y: -205}, rotated: true, source: joined}
-    - {name: hound, index: 5, position: {x: -190, y: -190}, source: joined}
-    - {name: hound, index: 6, position: {x: 200, y: -200}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+blue:
+  perks:
+    global: [aerial_specialist]
+  units:
+  - {name: fang, index: 0, position: {x: 200, y: -235}, rotated: true, source: joined}
+  - {name: fang, index: 1, position: {x: 0, y: -205}, rotated: true, source: joined}
+  - {name: fang, index: 2, position: {x: -190, y: -225}, rotated: true, source: joined}
+  - {name: fire_badger, index: 3, position: {x: -30, y: -205}, rotated: true, source: joined}
+  - {name: hound, index: 5, position: {x: -190, y: -190}, source: joined}
+  - {name: hound, index: 6, position: {x: 200, y: -200}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+red:
+  perks:
+    global: [cost_control_specialist]
+  units:
+  - {name: marksman, index: 0, position: {x: 160, y: -170}, source: joined}
+  - {name: marksman, index: 1, position: {x: 140, y: -150}, source: joined}
+  - {name: marksman, index: 2, position: {x: -140, y: -150}, source: joined}
+  - {name: tarantula, index: 3, position: {x: 115, y: -165}, source: joined}
+  - {name: tarantula, index: 4, position: {x: -115, y: -165}, source: joined}
+  - {name: tarantula, index: 5, position: {x: 5, y: -155}, source: joined}
+  - {name: marksman, index: 6, position: {x: 30, y: -160}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
 outcome:
   blue: {core_damage: 1000}
   red:

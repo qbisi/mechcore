@@ -11,21 +11,18 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: -20, y: -100}, source: joined}
-    - {name: marksman, index: 1, position: {x: 0, y: -100}, source: joined}
-    - {name: marksman, index: 2, position: {x: 20, y: -100}, source: joined}
-    tactics:
-    - {name: electromagnetic_impact, positions: [{x: 0, y: 80}]}
-  south:
-    team: blue
-    techs:
-      vortex: [emergency_armor]
-    units:
-    - {name: vortex, index: 0, position: {x: 0, y: -100}, source: joined}
+blue:
+  perks:
+    vortex: [emergency_armor]
+  units:
+  - {name: vortex, index: 0, position: {x: 0, y: -100}, source: joined}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: -20, y: -100}, source: joined}
+  - {name: marksman, index: 1, position: {x: 0, y: -100}, source: joined}
+  - {name: marksman, index: 2, position: {x: 20, y: -100}, source: joined}
+  tactics:
+  - {name: electromagnetic_impact, positions: [{x: 0, y: 80}]}
 outcome:
   blue: {core_damage: 300}
   red:

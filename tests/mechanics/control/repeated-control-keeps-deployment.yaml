@@ -6,34 +6,29 @@ source: game
 map: training_base
 seed: 527001964
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_shield_device, high_mobility]
-    variants:
-      hacker: [fortified]
-    units:
-    - {name: hacker, index: 0, position: {x: -55, y: -295}, level: 9, exp: 1883/3767, equipments: [improved_firepower_control_system]}
-    - {name: marksman, index: 1, position: {x: 290, y: -120}, level: 3, source: delivered}
-    - {name: stormcaller, index: 2, position: {x: -85, y: -170}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 220, y: -135}}
-    tactics:
-    - {name: electromagnetic_impact, positions: [{x: -90, y: -195}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, attack_enhancement_ii, cost_control_specialist, enhanced_range, quick_teleport]
-    variants:
-      marksman: [smart]
-    techs:
-      marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
-    units:
-    - {name: marksman, index: 0, position: {x: 320, y: 200}, level: 6, equipments: [explosive_ammo], travelling: true, source: joined}
-    - {name: hacker, index: 1, position: {x: 135, y: -25}, level: 3, source: joined}
-    tactics:
-    - {name: underground_threat, positions: [{x: 225, y: -260}]}
+blue:
+  perks:
+    global: [advanced_power_system, attack_enhancement_ii, cost_control_specialist, enhanced_range, quick_teleport]
+    marksman: [aerial_specialization, assault_mode, doubleshot, electromagnetic_shot, elite_marksman, quick_reload, range_enhancement, shooting_squad, smart]
+  units:
+  - {name: marksman, index: 0, position: {x: 320, y: 200}, level: 6, equipments: [explosive_ammo], travelling: true, source: joined}
+  - {name: hacker, index: 1, position: {x: 135, y: -25}, level: 3, source: joined}
+  tactics:
+  - {name: underground_threat, positions: [{x: 225, y: -260}]}
+red:
+  perks:
+    global: [advanced_shield_device, high_mobility]
+    hacker: [fortified]
+  units:
+  - {name: hacker, index: 0, position: {x: -55, y: -295}, level: 9, exp: 1883/3767, equipments: [improved_firepower_control_system]}
+  - {name: marksman, index: 1, position: {x: 290, y: -120}, level: 3, source: delivered}
+  - {name: stormcaller, index: 2, position: {x: -85, y: -170}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 220, y: -135}}
+  tactics:
+  - {name: electromagnetic_impact, positions: [{x: -90, y: -195}]}
 outcome:
   blue:
     core_damage: 0

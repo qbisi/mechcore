@@ -9,38 +9,36 @@ source: game
 map: training_base
 seed: 225428280
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_shield_device, advanced_targeting_system, enhanced_range, high_mobility]
-    variants:
-      war_factory: [improved]
-    techs:
-      war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
-    units:
-    - {name: rhino, index: 0, position: {x: -45, y: -295}, level: 2, source: delivered}
-    - {name: war_factory, index: 1, position: {x: -185, y: -115}, level: 4, source: joined}
-    - {name: mountain, index: 2, position: {x: 5, y: -55}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 55, y: -105}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: 105, y: -175}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, defense_enhancement, enhanced_range, high_mobility]
-    techs:
-      mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
-    units:
-    - {name: typhoon, index: 0, position: {x: -180, y: -260}, source: delivered}
-    - {name: mountain, index: 1, position: {x: -155, y: -55}, level: 7, source: joined}
-    - {name: marksman, index: 2, position: {x: -230, y: -100}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    tactics:
-    - {name: orbital_bombardment, positions: [{x: -95, y: 35}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, defense_enhancement, enhanced_range, high_mobility]
+    mountain: [anti_aircraft_ammunition, extended_range_ammo, gun_launched_missile, mountain_plating, photon_loop, range_enhancement, saturation_bombardment, smoke_bomb]
+    research_center: [fortification_iv]
+  units:
+  - {name: typhoon, index: 0, position: {x: -180, y: -260}, source: delivered}
+  - {name: mountain, index: 1, position: {x: -155, y: -55}, level: 7, source: joined}
+  - {name: marksman, index: 2, position: {x: -230, y: -100}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  tactics:
+  - {name: orbital_bombardment, positions: [{x: -95, y: 35}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_shield_device, advanced_targeting_system, enhanced_range, high_mobility]
+    research_center: [fortification_iv]
+    war_factory: [armor_enhancement, high_explosive_ammo, improved, launcher_overload, missile_interceptor, phoenix_production, photon_coating, range_enhancement, sledgehammer_production, steel_ball_production]
+  units:
+  - {name: rhino, index: 0, position: {x: -45, y: -295}, level: 2, source: delivered}
+  - {name: war_factory, index: 1, position: {x: -185, y: -115}, level: 4, source: joined}
+  - {name: mountain, index: 2, position: {x: 5, y: -55}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 55, y: -105}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: 105, y: -175}]}
 outcome:
   blue:
     core_damage: 615

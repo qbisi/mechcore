@@ -10,36 +10,34 @@ source: game
 map: training_base
 seed: 1996372872
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics]
-    variants:
-      sabertooth: [extended_range]
-    units:
-    - {name: sabertooth, index: 0, position: {x: -95, y: -295}, level: 3, exp: 2315/4630, rotated: true, equipments: [heavy_armor]}
-    - {name: centurion, index: 1, position: {x: 285, y: -205}, level: 8, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 135, y: -265}}
-    tactics:
-    - {name: mobile_beacon_card, positions: [{x: -70, y: -290}, {x: 31, y: -117}, {x: 189, y: 4}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, defense_enhancement, enhanced_range, high_mobility]
-    techs:
-      crawler: [subterranean_blitz, acidic_explosion, loose_formation, mechanical_rage, impact_drill, replicate]
-    units:
-    - {name: crawler, index: 0, position: {x: 340, y: 195}, exp: 450/450, equipments: [explosive_ammo]}
-    - {name: fire_badger, index: 1, position: {x: 145, y: -230}, source: delivered}
-    - {name: hacker, index: 2, position: {x: 275, y: -35}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 115, y: -230}}
-    tactics:
-    - {name: electromagnetic_impact, positions: [{x: -250, y: 100}]}
-structure_levels: {south_energy: 2, south_research: 1}
+blue:
+  perks:
+    crawler: [acidic_explosion, impact_drill, loose_formation, mechanical_rage, replicate, subterranean_blitz]
+    energy_tower: [fortification_ii]
+    global: [advanced_offensive_tactics, advanced_shield_device, defense_enhancement, enhanced_range, high_mobility]
+    research_center: [fortification]
+  units:
+  - {name: crawler, index: 0, position: {x: 340, y: 195}, exp: 450/450, equipments: [explosive_ammo]}
+  - {name: fire_badger, index: 1, position: {x: 145, y: -230}, source: delivered}
+  - {name: hacker, index: 2, position: {x: 275, y: -35}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 115, y: -230}}
+  tactics:
+  - {name: electromagnetic_impact, positions: [{x: -250, y: 100}]}
+red:
+  perks:
+    global: [advanced_defensive_tactics, advanced_defensive_tactics]
+    sabertooth: [extended_range]
+  units:
+  - {name: sabertooth, index: 0, position: {x: -95, y: -295}, level: 3, exp: 2315/4630, rotated: true, equipments: [heavy_armor]}
+  - {name: centurion, index: 1, position: {x: 285, y: -205}, level: 8, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 135, y: -265}}
+  tactics:
+  - {name: mobile_beacon_card, positions: [{x: -70, y: -290}, {x: 31, y: -117}, {x: 189, y: 4}]}
 outcome:
   blue:
     core_damage: 0

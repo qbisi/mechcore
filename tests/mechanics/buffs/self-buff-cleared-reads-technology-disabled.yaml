@@ -10,19 +10,16 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    techs:
-      stormcaller: [electromagnetic_explosion]
-    units:
-    - {name: stormcaller, index: 0, position: {x: 5, y: -100}, source: joined}
-  south:
-    team: blue
-    techs:
-      farseer: [scanning_radar]
-    units:
-    - {name: farseer, index: 0, position: {x: 5, y: -195}, source: joined}
+blue:
+  perks:
+    farseer: [scanning_radar]
+  units:
+  - {name: farseer, index: 0, position: {x: 5, y: -195}, source: joined}
+red:
+  perks:
+    stormcaller: [electromagnetic_explosion]
+  units:
+  - {name: stormcaller, index: 0, position: {x: 5, y: -100}, source: joined}
 outcome:
   blue:
     core_damage: 0

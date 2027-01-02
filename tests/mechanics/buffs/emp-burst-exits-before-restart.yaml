@@ -7,34 +7,30 @@ source: game
 map: training_base
 seed: 77061680
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, advanced_power_system, cost_control_specialist, defense_enhancement_ii]
-    variants:
-      void_eye: [improved]
-    techs:
-      void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
-    units:
-    - {name: void_eye, index: 0, position: {x: 200, y: -100}, level: 9, rotated: true, equipments: [basic_fire_control_system], source: joined}
-    - {name: hound, index: 1, position: {x: -210, y: -200}, level: 3, source: joined}
-    tactics:
-    - {name: electromagnetic_blast, positions: [{x: -155, y: -235}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, aerial_specialist, attack_enhancement, enhanced_range]
-    variants:
-      phantom_ray: [extended_range]
-    techs:
-      phantom_ray: [burst_mode]
-    units:
-    - {name: phantom_ray, index: 0, position: {x: -50, y: -175}, level: 7, exp: 3148/6926, rotated: true, equipments: [deployment_module]}
-    - {name: fang, index: 1, position: {x: 65, y: -280}, level: 6, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -105, y: -185}}
-    tactics:
-    - {name: shield_airdrop, positions: [{x: 50, y: -210}]}
-structure_levels: {north_energy: 3, north_research: 4, south_energy: 2, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_offensive_tactics, advanced_shield_device, aerial_specialist, attack_enhancement, enhanced_range]
+    phantom_ray: [burst_mode, extended_range]
+    research_center: [fortification]
+  units:
+  - {name: phantom_ray, index: 0, position: {x: -50, y: -175}, level: 7, exp: 3148/6926, rotated: true}
+  - {name: fang, index: 1, position: {x: 65, y: -280}, level: 6, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -105, y: -185}}
+  tactics:
+  - {name: shield_airdrop, positions: [{x: 50, y: -210}]}
+red:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_offensive_tactics, advanced_power_system, cost_control_specialist, defense_enhancement_ii]
+    research_center: [fortification_iv]
+    void_eye: [aerial_mode, charged_shot, electromagnetic_armor, energy_absorption, energy_shield, improved, range_enhancement, suppression_shots]
+  units:
+  - {name: void_eye, index: 0, position: {x: 200, y: -100}, level: 9, rotated: true, equipments: [basic_fire_control_system], source: joined}
+  - {name: hound, index: 1, position: {x: -210, y: -200}, level: 3, source: joined}
+  tactics:
+  - {name: electromagnetic_blast, positions: [{x: -155, y: -235}]}
 outcome:
   blue:
     core_damage: 146

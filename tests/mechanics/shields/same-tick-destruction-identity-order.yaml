@@ -3,39 +3,37 @@ source: game
 map: training_base
 seed: 1729358279
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, defense_enhancement_ii, high_mobility]
-    variants:
-      raiden: [assault]
-    techs:
-      raiden: [range_enhancement]
-    units:
-    - {name: typhoon, index: 0, position: {x: 90, y: -150}, source: delivered}
-    - {name: raiden, index: 1, position: {x: -320, y: 100}, level: 2, rotated: true, equipments: [tank_production_line], travelling: true, source: joined}
-    - {name: sabertooth, index: 2, position: {x: 235, y: -145}, level: 9, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -45, y: -115}}
-    tactics:
-    - {name: electromagnetic_impact, positions: [{x: 25, y: 300}]}
-  south:
-    team: blue
-    modifiers: [advanced_targeting_system, advanced_targeting_system, defense_enhancement, enhanced_range, high_mobility]
-    techs:
-      vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
-    units:
-    - {name: vortex, index: 0, position: {x: 40, y: -20}, level: 6, exp: 4349/4349, rotated: true}
-    - {name: typhoon, index: 1, position: {x: -140, y: -210}, source: delivered}
-    - {name: hacker, index: 2, position: {x: 95, y: -85}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -85, y: -95}}
-    tactics:
-    - {name: sticky_oil_bomb, positions: [{x: 20, y: 120}, {x: -38, y: 33}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 2, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_targeting_system, advanced_targeting_system, defense_enhancement, enhanced_range, high_mobility]
+    research_center: [fortification]
+    vortex: [accumulator_shield, electromagnetic_cloud, electromagnetic_twin, emergency_armor, field_maintenance, grid_integration, machine_learning, mobile_power_station, range_enhancement]
+  units:
+  - {name: vortex, index: 0, position: {x: 40, y: -20}, level: 6, exp: 4349/4349, rotated: true}
+  - {name: typhoon, index: 1, position: {x: -140, y: -210}, source: delivered}
+  - {name: hacker, index: 2, position: {x: 95, y: -85}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -85, y: -95}}
+  tactics:
+  - {name: sticky_oil_bomb, positions: [{x: 20, y: 120}, {x: -38, y: 33}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_defensive_tactics, advanced_offensive_tactics, defense_enhancement_ii, high_mobility]
+    raiden: [assault, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: typhoon, index: 0, position: {x: 90, y: -150}, source: delivered}
+  - {name: raiden, index: 1, position: {x: -320, y: 100}, level: 2, rotated: true, equipments: [tank_production_line], travelling: true, source: joined}
+  - {name: sabertooth, index: 2, position: {x: 235, y: -145}, level: 9, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -45, y: -115}}
+  tactics:
+  - {name: electromagnetic_impact, positions: [{x: 25, y: 300}]}
 outcome:
   blue:
     core_damage: 705

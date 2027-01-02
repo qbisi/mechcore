@@ -5,38 +5,34 @@ source: game
 map: training_base
 seed: 1015350354
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [attack_enhancement_ii, quick_teleport]
-    variants:
-      melting_point: [mass_produced]
-    techs:
-      melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
-    units:
-    - {name: sabertooth, index: 0, position: {x: 25, y: -25}, source: delivered}
-    - {name: melting_point, index: 1, position: {x: 320, y: 260}, level: 9, rotated: true, equipments: [tank_production_line], travelling: true, source: joined}
-    - {name: mountain, index: 2, position: {x: 55, y: -225}, level: 9, source: joined}
-    tactics:
-    - {name: electromagnetic_blast, positions: [{x: 280, y: 215}]}
-  south:
-    team: blue
-    modifiers: [advanced_shield_device, advanced_targeting_system, defense_enhancement_ii, enhanced_range, high_mobility]
-    variants:
-      melting_point: [mass_produced]
-    techs:
-      melting_point: [energy_diffraction]
-    units:
-    - {name: melting_point, index: 0, position: {x: 200, y: -60}, level: 9, exp: 9418/9418, equipments: [basic_heavy_armor]}
-    - {name: fire_badger, index: 1, position: {x: -185, y: -260}, source: delivered}
-    - {name: rhino, index: 2, position: {x: -135, y: -235}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -60, y: -85}}
-    tactics:
-    - {name: heavy_missile_strike, positions: [{x: -45, y: -285}]}
-structure_levels: {north_energy: 1, north_research: 4, south_energy: 1, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_shield_device, advanced_targeting_system, defense_enhancement_ii, enhanced_range, high_mobility]
+    melting_point: [energy_diffraction, mass_produced]
+    research_center: [fortification]
+  units:
+  - {name: melting_point, index: 0, position: {x: 200, y: -60}, level: 9, exp: 9418/9418, equipments: [basic_heavy_armor]}
+  - {name: fire_badger, index: 1, position: {x: -185, y: -260}, source: delivered}
+  - {name: rhino, index: 2, position: {x: -135, y: -235}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -60, y: -85}}
+  tactics:
+  - {name: heavy_missile_strike, positions: [{x: -45, y: -285}]}
+red:
+  perks:
+    energy_tower: [fortification]
+    global: [attack_enhancement_ii, quick_teleport]
+    melting_point: [armor_enhancement, crawler_production, electromagnetic_barrage, energy_absorption, energy_diffraction, mass_produced, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: sabertooth, index: 0, position: {x: 25, y: -25}, source: delivered}
+  - {name: melting_point, index: 1, position: {x: 320, y: 260}, level: 9, rotated: true, equipments: [tank_production_line], travelling: true, source: joined}
+  - {name: mountain, index: 2, position: {x: 55, y: -225}, level: 9, source: joined}
+  tactics:
+  - {name: electromagnetic_blast, positions: [{x: 280, y: 215}]}
 outcome:
   blue: {core_damage: 1090}
   red:

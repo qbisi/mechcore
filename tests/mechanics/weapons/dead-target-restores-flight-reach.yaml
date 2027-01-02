@@ -8,35 +8,31 @@ source: game
 map: training_base
 seed: 1646624394
 round: 1
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement]
-    variants:
-      overlord: [improved]
-    techs:
-      overlord: [mothership]
-    units:
-    - {name: overlord, index: 0, position: {x: -195, y: -115}, level: 5, equipments: [steel_ball_production_line], source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 210, y: -55}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: 130, y: -270}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, advanced_shield_device, attack_enhancement_ii, high_mobility]
-    variants:
-      wraith: [mass_produced]
-    techs:
-      wraith: [high_explosive_ammo, field_maintenance, armor_enhancement, land_cruiser, range_enhancement, floating_artillery_array, degeneration_beam]
-    units:
-    - {name: wraith, index: 0, position: {x: -235, y: -135}, level: 5, rotated: true, equipments: [dominion_core], source: joined}
-    - {name: void_eye, index: 1, position: {x: -70, y: -140}, level: 3, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -60, y: -100}}
-    tactics:
-    - {name: mobile_beacon_card, positions: [{x: 230, y: 130}, {x: 235, y: 275}, {x: 44, y: 215}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 3, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_power_system, advanced_shield_device, attack_enhancement_ii, high_mobility]
+    research_center: [fortification_iv]
+    wraith: [armor_enhancement, degeneration_beam, field_maintenance, floating_artillery_array, high_explosive_ammo, land_cruiser, mass_produced, range_enhancement]
+  units:
+  - {name: wraith, index: 0, position: {x: -235, y: -135}, level: 5, rotated: true, equipments: [dominion_core], source: joined}
+  - {name: void_eye, index: 1, position: {x: -70, y: -140}, level: 3, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -60, y: -100}}
+  tactics:
+  - {name: mobile_beacon_card, positions: [{x: 230, y: 130}, {x: 235, y: 275}, {x: 44, y: 215}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, advanced_targeting_system, attack_enhancement]
+    overlord: [improved, mothership]
+    research_center: [fortification_iv]
+  units:
+  - {name: overlord, index: 0, position: {x: -195, y: -115}, level: 5, equipments: [steel_ball_production_line], source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 210, y: -55}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: 130, y: -270}]}
 outcome:
   blue:
     core_damage: 580

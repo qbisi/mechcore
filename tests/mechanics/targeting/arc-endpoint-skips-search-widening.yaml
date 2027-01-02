@@ -9,35 +9,31 @@ source: game
 map: training_base
 seed: 1475888641
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_offensive_tactics, attack_enhancement_ii, enhanced_range, high_mobility]
-    techs:
-      sabertooth: [doubleshot, missile_interceptor, field_entrenchment, range_enhancement, field_maintenance, secondary_armament, anti_air_missile]
-    units:
-    - {name: sabertooth, index: 0, position: {x: -65, y: -65}, source: delivered}
-    - {name: sabertooth, index: 1, position: {x: 55, y: -135}, level: 8, rotated: true, equipments: [laser_sights], source: joined}
-    - {name: melting_point, index: 2, position: {x: -60, y: -210}, level: 7, source: joined}
-    constructions:
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    tactics:
-    - {name: orbital_bombardment, positions: [{x: -80, y: 305}]}
-  south:
-    team: blue
-    modifiers: [advanced_shield_device, cost_control_specialist, defense_enhancement_ii, high_mobility]
-    variants:
-      stormcaller: [assault]
-    techs:
-      stormcaller: [range_enhancement]
-    units:
-    - {name: stormcaller, index: 0, position: {x: 45, y: -180}, level: 8, source: joined}
-    - {name: scorpion, index: 1, position: {x: -35, y: -145}, level: 5, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -135, y: -135}}
-    tactics:
-    - {name: smoke_bomb, positions: [{x: -300, y: -10}, {x: -162, y: 71}]}
-structure_levels: {south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_shield_device, cost_control_specialist, defense_enhancement_ii, high_mobility]
+    research_center: [fortification_iv]
+    stormcaller: [assault, range_enhancement]
+  units:
+  - {name: stormcaller, index: 0, position: {x: 45, y: -180}, level: 8, source: joined}
+  - {name: scorpion, index: 1, position: {x: -35, y: -145}, level: 5, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -135, y: -135}}
+  tactics:
+  - {name: smoke_bomb, positions: [{x: -300, y: -10}, {x: -162, y: 71}]}
+red:
+  perks:
+    global: [advanced_defensive_tactics, advanced_offensive_tactics, attack_enhancement_ii, enhanced_range, high_mobility]
+    sabertooth: [anti_air_missile, doubleshot, field_entrenchment, field_maintenance, missile_interceptor, range_enhancement, secondary_armament]
+  units:
+  - {name: sabertooth, index: 0, position: {x: -65, y: -65}, source: delivered}
+  - {name: sabertooth, index: 1, position: {x: 55, y: -135}, level: 8, rotated: true, equipments: [laser_sights], source: joined}
+  - {name: melting_point, index: 2, position: {x: -60, y: -210}, level: 7, source: joined}
+  constructions:
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  tactics:
+  - {name: orbital_bombardment, positions: [{x: -80, y: 305}]}
 outcome:
   blue: {core_damage: 750}
   red:

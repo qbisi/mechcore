@@ -6,19 +6,16 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: -40, y: -100}, source: joined}
-    - {name: marksman, index: 1, position: {x: 40, y: -100}, source: joined}
-    - {name: phantom_ray, index: 2, position: {x: 5, y: -100}, source: joined}
-  south:
-    team: blue
-    techs:
-      sabertooth: [secondary_armament, anti_air_missile]
-    units:
-    - {name: sabertooth, index: 0, position: {x: 5, y: -45}, source: joined}
+blue:
+  perks:
+    sabertooth: [anti_air_missile, secondary_armament]
+  units:
+  - {name: sabertooth, index: 0, position: {x: 5, y: -45}, source: joined}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: -40, y: -100}, source: joined}
+  - {name: marksman, index: 1, position: {x: 40, y: -100}, source: joined}
+  - {name: phantom_ray, index: 2, position: {x: 5, y: -100}, source: joined}
 outcome:
   blue: {core_damage: 401}
   red:

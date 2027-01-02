@@ -13,16 +13,14 @@ source: game
 map: training_base
 seed: 1787720817
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: arclight, index: 0, position: {x: 0, y: -50}, source: joined}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics]
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [heavy_armor], source: joined}
+blue:
+  perks:
+    global: [advanced_defensive_tactics]
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [heavy_armor], source: joined}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -50}, source: joined}
 outcome:
   blue:
     core_damage: 0

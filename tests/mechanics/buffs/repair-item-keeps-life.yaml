@@ -11,38 +11,36 @@ source: game
 map: training_base
 seed: 1403942965
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, advanced_shield_device, defense_enhancement]
-    techs:
-      tarantula: [field_maintenance]
-    units:
-    - {name: tarantula, index: 0, position: {x: -275, y: -45}, level: 9, exp: 5045/10091, rotated: true, equipments: [nano_repair_kit]}
-    - {name: rhino, index: 1, position: {x: 255, y: -255}, level: 2, source: delivered}
-    - {name: hacker, index: 2, position: {x: -255, y: -195}, level: 8, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 80, y: -200}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: 205, y: -220}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_offensive_tactics]
-    variants:
-      marksman: [smart]
-    techs:
-      marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
-    units:
-    - {name: rhino, index: 0, position: {x: -25, y: -295}, level: 2, source: delivered}
-    - {name: marksman, index: 1, position: {x: 260, y: -180}, level: 7, equipments: [basic_fire_control_system], source: joined}
-    - {name: sandworm, index: 2, position: {x: -60, y: -290}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 300, y: -255}}
-    tactics:
-    - {name: lightning_storm, positions: [{x: 20, y: -210}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 1, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification]
+    global: [advanced_missile_device, advanced_offensive_tactics]
+    marksman: [aerial_specialization, assault_mode, doubleshot, electromagnetic_shot, elite_marksman, quick_reload, range_enhancement, shooting_squad, smart]
+    research_center: [fortification]
+  units:
+  - {name: rhino, index: 0, position: {x: -25, y: -295}, level: 2, source: delivered}
+  - {name: marksman, index: 1, position: {x: 260, y: -180}, level: 7, equipments: [basic_fire_control_system], source: joined}
+  - {name: sandworm, index: 2, position: {x: -60, y: -290}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 300, y: -255}}
+  tactics:
+  - {name: lightning_storm, positions: [{x: 20, y: -210}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, advanced_shield_device, defense_enhancement]
+    research_center: [fortification_iv]
+    tarantula: [field_maintenance]
+  units:
+  - {name: tarantula, index: 0, position: {x: -275, y: -45}, level: 9, exp: 5045/10091, rotated: true, equipments: [nano_repair_kit]}
+  - {name: rhino, index: 1, position: {x: 255, y: -255}, level: 2, source: delivered}
+  - {name: hacker, index: 2, position: {x: -255, y: -195}, level: 8, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 80, y: -200}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: 205, y: -220}]}
 outcome:
   blue:
     core_damage: 0

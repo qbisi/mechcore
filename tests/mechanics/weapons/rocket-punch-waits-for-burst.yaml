@@ -9,38 +9,34 @@ source: game
 map: training_base
 seed: 1145164009
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_targeting_system, defense_enhancement_ii, quick_teleport]
-    variants:
-      sledgehammer: [extended_range]
-    units:
-    - {name: typhoon, index: 0, position: {x: 10, y: -120}, source: delivered}
-    - {name: sledgehammer, index: 1, position: {x: -310, y: 95}, level: 6, equipments: [enhancement_module], travelling: true, source: joined}
-    - {name: sandworm, index: 2, position: {x: -260, y: -30}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 75, y: -35}}
-    tactics:
-    - {name: wasp_swarm, positions: [{x: 150, y: -80}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, advanced_shield_device, enhanced_range, high_mobility]
-    variants:
-      fortress: [extended_range]
-    techs:
-      fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
-    units:
-    - {name: typhoon, index: 0, position: {x: 140, y: -90}, source: delivered}
-    - {name: fortress, index: 1, position: {x: -220, y: -190}, level: 7, equipments: [enhancement_module], source: joined}
-    - {name: mustang, index: 2, position: {x: -45, y: -240}, level: 9, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -215, y: -235}}
-    tactics:
-    - {name: acid_blast, positions: [{x: -140, y: -100}, {x: -65, y: -218}]}
-structure_levels: {south_energy: 3, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    fortress: [anti_air_barrage, armor_enhancement, barrier, doubleshot, elite_marksman, extended_range, fang_production, launcher_overload, range_enhancement, rocket_punch, solid_shot]
+    global: [advanced_power_system, advanced_shield_device, enhanced_range, high_mobility]
+    research_center: [fortification]
+  units:
+  - {name: typhoon, index: 0, position: {x: 140, y: -90}, source: delivered}
+  - {name: fortress, index: 1, position: {x: -220, y: -190}, level: 7, equipments: [enhancement_module], source: joined}
+  - {name: mustang, index: 2, position: {x: -45, y: -240}, level: 9, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -215, y: -235}}
+  tactics:
+  - {name: acid_blast, positions: [{x: -140, y: -100}, {x: -65, y: -218}]}
+red:
+  perks:
+    global: [advanced_targeting_system, defense_enhancement_ii, quick_teleport]
+    sledgehammer: [extended_range]
+  units:
+  - {name: typhoon, index: 0, position: {x: 10, y: -120}, source: delivered}
+  - {name: sledgehammer, index: 1, position: {x: -310, y: 95}, level: 6, equipments: [enhancement_module], travelling: true, source: joined}
+  - {name: sandworm, index: 2, position: {x: -260, y: -30}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 75, y: -35}}
+  tactics:
+  - {name: wasp_swarm, positions: [{x: 150, y: -80}]}
 outcome:
   blue:
     core_damage: 0

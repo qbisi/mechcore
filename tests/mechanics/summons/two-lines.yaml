@@ -10,19 +10,16 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    techs:
-      melting_point: [crawler_production]
-    units:
-    - {name: melting_point, index: 0, position: {x: 0, y: -150}, source: joined}
-  south:
-    team: blue
-    techs:
-      war_factory: [phoenix_production]
-    units:
-    - {name: war_factory, index: 0, position: {x: 5, y: -145}, source: joined}
+blue:
+  perks:
+    war_factory: [phoenix_production]
+  units:
+  - {name: war_factory, index: 0, position: {x: 5, y: -145}, source: joined}
+red:
+  perks:
+    melting_point: [crawler_production]
+  units:
+  - {name: melting_point, index: 0, position: {x: 0, y: -150}, source: joined}
 outcome:
   blue:
     core_damage: 0

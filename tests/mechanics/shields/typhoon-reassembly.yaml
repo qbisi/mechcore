@@ -7,33 +7,33 @@ source: game
 map: training_base
 seed: 318411661
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, high_mobility, quick_teleport]
-    variants:
-      void_eye: [improved]
-    units:
-    - {name: void_eye, index: 0, position: {x: -340, y: 290}, level: 9, rotated: true, equipments: [haste_module], travelling: true, source: joined}
-    - {name: phantom_ray, index: 1, position: {x: -205, y: -270}, level: 9, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -275, y: -300}}
-    tactics:
-    - {name: electromagnetic_blast, positions: [{x: 205, y: -10}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement_ii, high_mobility]
-    techs:
-      typhoon: [field_reassembly, field_entrenchment, reactive_armor, maintenance_array, wreckage_detonation, range_enhancement, air_defense_mark]
-    units:
-    - {name: typhoon, index: 0, position: {x: -70, y: -180}, level: 2, exp: 2197/4394, rotated: true, equipments: [explosive_ammo]}
-    - {name: fire_badger, index: 1, position: {x: 195, y: -290}, source: delivered}
-    - {name: farseer, index: 2, position: {x: -25, y: -35}, level: 3, source: joined}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -185, y: -75}}
-    tactics:
-    - {name: lightning_storm, positions: [{x: -75, y: 30}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_offensive_tactics, advanced_targeting_system, defense_enhancement_ii, high_mobility]
+    research_center: [fortification_iv]
+    typhoon: [air_defense_mark, field_entrenchment, field_reassembly, maintenance_array, range_enhancement, reactive_armor, wreckage_detonation]
+  units:
+  - {name: typhoon, index: 0, position: {x: -70, y: -180}, level: 2, exp: 2197/4394, rotated: true, equipments: [explosive_ammo]}
+  - {name: fire_badger, index: 1, position: {x: 195, y: -290}, source: delivered}
+  - {name: farseer, index: 2, position: {x: -25, y: -35}, level: 3, source: joined}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -185, y: -75}}
+  tactics:
+  - {name: lightning_storm, positions: [{x: -75, y: 30}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, high_mobility, quick_teleport]
+    research_center: [fortification_iv]
+    void_eye: [improved]
+  units:
+  - {name: void_eye, index: 0, position: {x: -340, y: 290}, level: 9, rotated: true, equipments: [haste_module], travelling: true, source: joined}
+  - {name: phantom_ray, index: 1, position: {x: -205, y: -270}, level: 9, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -275, y: -300}}
+  tactics:
+  - {name: electromagnetic_blast, positions: [{x: 205, y: -10}]}
 outcome:
   blue:
     core_damage: 0

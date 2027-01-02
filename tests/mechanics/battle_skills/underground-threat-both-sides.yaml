@@ -12,19 +12,16 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: -100, y: -150}, source: joined}
-    tactics:
-    - {name: underground_threat, positions: [{x: 0, y: 60}]}
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: -100, y: -150}, source: joined}
-    tactics:
-    - {name: underground_threat, positions: [{x: 0, y: -60}]}
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: -100, y: -150}, source: joined}
+  tactics:
+  - {name: underground_threat, positions: [{x: 0, y: -60}]}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: -100, y: -150}, source: joined}
+  tactics:
+  - {name: underground_threat, positions: [{x: 0, y: 60}]}
 outcome:
   blue:
     core_damage: 0

@@ -9,36 +9,34 @@ source: game
 map: training_base
 seed: 431593590
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, advanced_targeting_system, attack_enhancement, cost_control_specialist, enhanced_range, high_mobility]
-    variants:
-      melting_point: [mass_produced]
-    units:
-    - {name: melting_point, index: 0, position: {x: 110, y: -250}, level: 8, exp: 9418/9418, rotated: true, equipments: [mustang_production_line]}
-    - {name: wasp, index: 1, position: {x: 245, y: -150}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 50, y: -80}}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, attack_enhancement, high_mobility, quick_teleport]
-    variants:
-      arclight: [extended_range]
-    techs:
-      arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
-    units:
-    - {name: fire_badger, index: 0, position: {x: 125, y: -60}, source: delivered}
-    - {name: arclight, index: 1, position: {x: 350, y: 130}, level: 3, equipments: [deployment_module], travelling: true, source: joined}
-    - {name: vulcan, index: 2, position: {x: -80, y: -180}, level: 7, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 155, y: -175}}
-    tactics:
-    - {name: wasp_swarm, positions: [{x: -95, y: -50}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    arclight: [anti_aircraft_ammunition, armor_enhancement, charged_shot, electromagnetic_shot, elite_marksman, extended_range, range_enhancement, shockwave]
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, attack_enhancement, high_mobility, quick_teleport]
+    research_center: [fortification_iv]
+  units:
+  - {name: fire_badger, index: 0, position: {x: 125, y: -60}, source: delivered}
+  - {name: arclight, index: 1, position: {x: 350, y: 130}, level: 3, travelling: true, source: joined}
+  - {name: vulcan, index: 2, position: {x: -80, y: -180}, level: 7, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 155, y: -175}}
+  tactics:
+  - {name: wasp_swarm, positions: [{x: -95, y: -50}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_offensive_tactics, advanced_targeting_system, attack_enhancement, cost_control_specialist, enhanced_range, high_mobility]
+    melting_point: [mass_produced]
+    research_center: [fortification_iv]
+  units:
+  - {name: melting_point, index: 0, position: {x: 110, y: -250}, level: 8, exp: 9418/9418, rotated: true, equipments: [mustang_production_line]}
+  - {name: wasp, index: 1, position: {x: 245, y: -150}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 50, y: -80}}
 outcome:
   blue:
     core_damage: 366

@@ -8,41 +8,37 @@ source: game
 map: training_base
 seed: 234143096
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, attack_enhancement_ii, high_mobility, quick_teleport]
-    variants:
-      hacker: [fortified]
-    techs:
-      hacker: [range_enhancement]
-    units:
-    - {name: typhoon, index: 0, position: {x: -30, y: -230}, source: delivered}
-    - {name: hacker, index: 1, position: {x: 315, y: 35}, level: 4, equipments: [basic_amplifying_core], travelling: true, source: joined}
-    - {name: wraith, index: 2, position: {x: -245, y: -95}, level: 8, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: 175, y: -275}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: 115, y: -40}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement_ii]
-    variants:
-      arclight: [fortified]
-    techs:
-      arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
-    units:
-    - {name: arclight, index: 0, position: {x: -320, y: 180}, level: 2, exp: 1690/1690, equipments: [absorption_module]}
-    - {name: typhoon, index: 1, position: {x: -240, y: -100}, source: delivered}
-    - {name: fang, index: 2, position: {x: 5, y: -230}, level: 2, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -55, y: -40}}
-    tactics:
-    - {name: ion_blast, positions: [{x: -1, y: -237}, {x: 29, y: -59}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 3, south_research: 3}
+blue:
+  perks:
+    arclight: [anti_aircraft_ammunition, armor_enhancement, charged_shot, electromagnetic_shot, elite_marksman, fortified, range_enhancement, shockwave]
+    energy_tower: [fortification_iii]
+    global: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement_ii]
+    research_center: [fortification_iii]
+  units:
+  - {name: arclight, index: 0, position: {x: -320, y: 180}, level: 2, exp: 1690/1690, equipments: [absorption_module]}
+  - {name: typhoon, index: 1, position: {x: -240, y: -100}, source: delivered}
+  - {name: fang, index: 2, position: {x: 5, y: -230}, level: 2, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -55, y: -40}}
+  tactics:
+  - {name: ion_blast, positions: [{x: -1, y: -237}, {x: 29, y: -59}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_offensive_tactics, attack_enhancement_ii, high_mobility, quick_teleport]
+    hacker: [fortified, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: typhoon, index: 0, position: {x: -30, y: -230}, source: delivered}
+  - {name: hacker, index: 1, position: {x: 315, y: 35}, level: 4, equipments: [basic_amplifying_core], travelling: true, source: joined}
+  - {name: wraith, index: 2, position: {x: -245, y: -95}, level: 8, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: 175, y: -275}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: 115, y: -40}]}
 outcome:
   blue:
     core_damage: 856

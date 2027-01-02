@@ -8,38 +8,32 @@ source: game
 map: training_base
 seed: 1196561715
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, advanced_targeting_system, defense_enhancement, enhanced_range, fortified_specialist, high_mobility]
-    variants:
-      marksman: [extended_range]
-    techs:
-      marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
-    units:
-    - {name: marksman, index: 0, position: {x: -80, y: -90}, level: 3, exp: 2315/2315, equipments: [haste_module]}
-    - {name: war_factory, index: 1, position: {x: -215, y: -105}, level: 4, source: joined}
-    constructions:
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: -200, y: -135}, {x: 0, y: -144}, {x: -176, y: -50}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_power_system, cost_control_specialist, high_mobility]
-    variants:
-      rhino: [mass_produced]
-    techs:
-      rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
-    units:
-    - {name: rhino, index: 0, position: {x: 45, y: -45}, level: 7, exp: 7241/7241, rotated: true, equipments: [heavy_armor]}
-    - {name: war_factory, index: 1, position: {x: 205, y: -75}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -275, y: -105}}
-    tactics:
-    - {name: wasp_swarm, positions: [{x: 75, y: -165}]}
-structure_levels: {south_energy: 3, south_research: 3}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_defensive_tactics, advanced_power_system, cost_control_specialist, high_mobility]
+    research_center: [fortification_iii]
+    rhino: [armor_enhancement, combat_evolvement, field_maintenance, final_blitz, mass_produced, mechanical_rage, photon_coating, power_armor, whirlwind, wreckage_recycling]
+  units:
+  - {name: rhino, index: 0, position: {x: 45, y: -45}, level: 7, exp: 7241/7241, rotated: true, equipments: [heavy_armor]}
+  - {name: war_factory, index: 1, position: {x: 205, y: -75}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -275, y: -105}}
+  tactics:
+  - {name: wasp_swarm, positions: [{x: 75, y: -165}]}
+red:
+  perks:
+    global: [advanced_power_system, advanced_targeting_system, defense_enhancement, enhanced_range, fortified_specialist, high_mobility]
+    marksman: [aerial_specialization, assault_mode, doubleshot, electromagnetic_shot, elite_marksman, extended_range, quick_reload, range_enhancement, shooting_squad]
+  units:
+  - {name: marksman, index: 0, position: {x: -80, y: -90}, level: 3, exp: 2315/2315, equipments: [haste_module]}
+  - {name: war_factory, index: 1, position: {x: -215, y: -105}, level: 4, source: joined}
+  constructions:
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: -200, y: -135}, {x: 0, y: -144}, {x: -176, y: -50}]}
 outcome:
   blue: {core_damage: 0}
   red:

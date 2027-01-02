@@ -10,25 +10,22 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    techs:
-      vulcan: [ignite]
-    units:
-    - {name: vulcan, index: 0, position: {x: 0, y: -80}, source: joined}
-    - {name: rhino, index: 1, position: {x: 45, y: -75}, source: joined}
-    - {name: rhino, index: 2, position: {x: -45, y: -75}, source: joined}
-    - {name: fortress, index: 3, position: {x: 0, y: -200}, source: joined}
-    - {name: fortress, index: 4, position: {x: 100, y: -200}, source: joined}
-    - {name: fortress, index: 5, position: {x: -100, y: -200}, source: joined}
-    - {name: rhino, index: 6, position: {x: 105, y: -75}, source: joined}
-  south:
-    team: blue
-    techs:
-      mountain: [photon_loop]
-    units:
-    - {name: mountain, index: 0, position: {x: 5, y: -145}, source: joined}
+blue:
+  perks:
+    mountain: [photon_loop]
+  units:
+  - {name: mountain, index: 0, position: {x: 5, y: -145}, source: joined}
+red:
+  perks:
+    vulcan: [ignite]
+  units:
+  - {name: vulcan, index: 0, position: {x: 0, y: -80}, source: joined}
+  - {name: rhino, index: 1, position: {x: 45, y: -75}, source: joined}
+  - {name: rhino, index: 2, position: {x: -45, y: -75}, source: joined}
+  - {name: fortress, index: 3, position: {x: 0, y: -200}, source: joined}
+  - {name: fortress, index: 4, position: {x: 100, y: -200}, source: joined}
+  - {name: fortress, index: 5, position: {x: -100, y: -200}, source: joined}
+  - {name: rhino, index: 6, position: {x: 105, y: -75}, source: joined}
 outcome:
   blue:
     core_damage: 0

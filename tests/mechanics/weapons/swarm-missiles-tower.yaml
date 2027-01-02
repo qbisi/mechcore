@@ -11,17 +11,14 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: -290, y: -300}, source: joined}
-  south:
-    team: blue
-    techs:
-      abyss: [swarm_missiles]
-    units:
-    - {name: abyss, index: 0, position: {x: 245, y: -165}, source: joined}
+blue:
+  perks:
+    abyss: [swarm_missiles]
+  units:
+  - {name: abyss, index: 0, position: {x: 245, y: -165}, source: joined}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: -290, y: -300}, source: joined}
 outcome:
   blue:
     core_damage: 0

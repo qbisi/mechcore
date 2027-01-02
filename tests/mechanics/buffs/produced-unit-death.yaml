@@ -9,34 +9,28 @@ source: game
 map: training_base
 seed: 1833411254
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, aerial_specialist, defense_enhancement_ii, high_mobility]
-    variants:
-      overlord: [improved]
-    techs:
-      overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
-    units:
-    - {name: overlord, index: 0, position: {x: -325, y: 225}, level: 2, exp: 3943/3943, equipments: [tank_production_line]}
-    - {name: tarantula, index: 1, position: {x: -65, y: -85}, level: 6, source: joined}
-    tactics:
-    - {name: sticky_oil_bomb, positions: [{x: 245, y: 135}, {x: 154, y: 81}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_shield_device, high_mobility, speed_specialist]
-    variants:
-      rhino: [mass_produced]
-    techs:
-      rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
-    units:
-    - {name: rhino, index: 0, position: {x: -175, y: -35}, level: 3, exp: 2048/4096, rotated: true, equipments: [haste_module]}
-    - {name: sledgehammer, index: 1, position: {x: 105, y: -40}, level: 6, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -55, y: -130}}
-    tactics:
-    - {name: rhino_assault, positions: [{x: -180, y: -100}]}
-structure_levels: {north_energy: 4, north_research: 4}
+blue:
+  perks:
+    global: [advanced_defensive_tactics, advanced_shield_device, high_mobility, speed_specialist]
+    rhino: [armor_enhancement, combat_evolvement, field_maintenance, final_blitz, mass_produced, mechanical_rage, photon_coating, power_armor, whirlwind, wreckage_recycling]
+  units:
+  - {name: rhino, index: 0, position: {x: -175, y: -35}, level: 3, exp: 2048/4096, rotated: true, equipments: [haste_module]}
+  - {name: sledgehammer, index: 1, position: {x: 105, y: -40}, level: 6, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -55, y: -130}}
+  tactics:
+  - {name: rhino_assault, positions: [{x: -180, y: -100}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_offensive_tactics, aerial_specialist, defense_enhancement_ii, high_mobility]
+    overlord: [armor_enhancement, field_maintenance, high_explosive_ammo, improved, jump_drive, launcher_overload, mothership, overlord_artillery, photon_emission, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: overlord, index: 0, position: {x: -325, y: 225}, level: 2, exp: 3943/3943, equipments: [tank_production_line]}
+  - {name: tarantula, index: 1, position: {x: -65, y: -85}, level: 6, source: joined}
+  tactics:
+  - {name: sticky_oil_bomb, positions: [{x: 245, y: 135}, {x: 154, y: 81}]}
 outcome:
   blue:
     core_damage: 440

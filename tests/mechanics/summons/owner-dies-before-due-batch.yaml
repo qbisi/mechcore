@@ -6,41 +6,39 @@ source: game
 map: training_base
 seed: 992766078
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_shield_device, enhanced_range, high_mobility, quick_teleport]
-    variants:
-      overlord: [fortified]
-    units:
-    - {name: rhino, index: 0, position: {x: 155, y: -275}, level: 2, source: delivered}
-    - {name: overlord, index: 1, position: {x: 335, y: 55}, level: 7, equipments: [mustang_production_line], travelling: true, source: joined}
-    - {name: centurion, index: 2, position: {x: -5, y: -95}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -170, y: -200}}
-    tactics:
-    - {name: lightning_storm, positions: [{x: -60, y: 170}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, cost_control_specialist, enhanced_range, high_mobility]
-    variants:
-      wasp: [improved]
-    techs:
-      wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
-    units:
-    - {name: wasp, index: 0, position: {x: -35, y: -60}, exp: 900/900, equipments: [laser_sights]}
-    - {name: hacker, index: 1, position: {x: -45, y: -175}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -35, y: -115}}
-    tactics:
-    - {name: smoke_bomb, positions: [{x: -40, y: 60}, {x: 45, y: 195}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_defensive_tactics, cost_control_specialist, enhanced_range, high_mobility]
+    research_center: [fortification_iv]
+    wasp: [aerial_specialization, armor_piercing_bullets, electromagnetic_shot, elite_marksman, energy_shield, ground_specialization, high_explosive_ammo, ignite, improved, jump_drive, range_enhancement]
+  units:
+  - {name: wasp, index: 0, position: {x: -35, y: -60}, exp: 900/900, equipments: [laser_sights]}
+  - {name: hacker, index: 1, position: {x: -45, y: -175}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -35, y: -115}}
+  tactics:
+  - {name: smoke_bomb, positions: [{x: -40, y: 60}, {x: 45, y: 195}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_shield_device, enhanced_range, high_mobility, quick_teleport]
+    overlord: [fortified]
+    research_center: [fortification_iv]
+  units:
+  - {name: rhino, index: 0, position: {x: 155, y: -275}, level: 2, source: delivered}
+  - {name: overlord, index: 1, position: {x: 335, y: 55}, level: 7, equipments: [mustang_production_line], travelling: true, source: joined}
+  - {name: centurion, index: 2, position: {x: -5, y: -95}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -170, y: -200}}
+  tactics:
+  - {name: lightning_storm, positions: [{x: -60, y: 170}]}
 outcome:
   blue:
     core_damage: 0

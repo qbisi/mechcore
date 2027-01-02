@@ -6,36 +6,32 @@ source: game
 map: training_base
 seed: 846379723
 round: 1
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, aerial_specialist, defense_enhancement_ii]
-    techs:
-      typhoon: [field_reassembly, field_entrenchment, reactive_armor, maintenance_array, wreckage_detonation, range_enhancement, air_defense_mark]
-    units:
-    - {name: typhoon, index: 0, position: {x: -190, y: -30}, level: 3, equipments: [improved_firepower_control_system], source: joined}
-    - {name: raiden, index: 1, position: {x: -210, y: -280}, level: 9, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 85, y: -180}}
-    tactics:
-    - {name: electromagnetic_blast, positions: [{x: 60, y: 245}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, advanced_shield_device, defense_enhancement, high_mobility, speed_specialist]
-    variants:
-      hacker: [fortified]
-    techs:
-      hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
-    units:
-    - {name: hacker, index: 0, position: {x: -275, y: -55}, level: 5, rotated: true, equipments: [laser_sights], source: joined}
-    - {name: vortex, index: 1, position: {x: 20, y: -270}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -175, y: -160}}
-    tactics:
-    - {name: lightning_storm, positions: [{x: -200, y: -265}]}
-structure_levels: {south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, advanced_shield_device, defense_enhancement, high_mobility, speed_specialist]
+    hacker: [barrier, electromagnetic_interference, enhanced_control, fortified, multi_control, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: hacker, index: 0, position: {x: -275, y: -55}, level: 5, rotated: true, equipments: [laser_sights], source: joined}
+  - {name: vortex, index: 1, position: {x: 20, y: -270}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -175, y: -160}}
+  tactics:
+  - {name: lightning_storm, positions: [{x: -200, y: -265}]}
+red:
+  perks:
+    global: [advanced_offensive_tactics, advanced_shield_device, aerial_specialist, defense_enhancement_ii]
+    typhoon: [air_defense_mark, field_entrenchment, field_reassembly, maintenance_array, range_enhancement, reactive_armor, wreckage_detonation]
+  units:
+  - {name: typhoon, index: 0, position: {x: -190, y: -30}, level: 3, equipments: [improved_firepower_control_system], source: joined}
+  - {name: raiden, index: 1, position: {x: -210, y: -280}, level: 9, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 85, y: -180}}
+  tactics:
+  - {name: electromagnetic_blast, positions: [{x: 60, y: 245}]}
 outcome:
   blue:
     core_damage: 0

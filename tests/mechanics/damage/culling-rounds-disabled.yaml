@@ -12,20 +12,17 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: -20, y: -100}, source: joined}
-    - {name: marksman, index: 1, position: {x: 20, y: -100}, source: joined}
-    tactics:
-    - {name: electromagnetic_impact, positions: [{x: 15, y: 62}]}
-  south:
-    team: blue
-    techs:
-      mustang: [culling_rounds]
-    units:
-    - {name: mustang, index: 0, position: {x: 5, y: -100}, level: 3, source: joined}
+blue:
+  perks:
+    mustang: [culling_rounds]
+  units:
+  - {name: mustang, index: 0, position: {x: 5, y: -100}, level: 3, source: joined}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: -20, y: -100}, source: joined}
+  - {name: marksman, index: 1, position: {x: 20, y: -100}, source: joined}
+  tactics:
+  - {name: electromagnetic_impact, positions: [{x: 15, y: 62}]}
 outcome:
   blue:
     core_damage: 0

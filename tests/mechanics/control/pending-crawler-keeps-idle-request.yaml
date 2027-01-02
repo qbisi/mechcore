@@ -7,38 +7,37 @@ source: game
 map: training_base
 seed: 1476934379
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, high_mobility, quick_teleport]
-    units:
-    - {name: sabertooth, index: 0, position: {x: 25, y: -255}, source: delivered}
-    - {name: typhoon, index: 1, position: {x: 350, y: 70}, level: 2, equipments: [dominion_core], travelling: true, source: joined}
-    - {name: phoenix, index: 2, position: {x: 180, y: -230}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 220, y: -175}}
-    tactics:
-    - {name: underground_threat, positions: [{x: 95, y: -230}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii]
-    variants:
-      overlord: [improved]
-    techs:
-      overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
-    units:
-    - {name: sabertooth, index: 0, position: {x: -255, y: -35}, source: delivered}
-    - {name: overlord, index: 1, position: {x: -175, y: -35}, level: 4, equipments: [laser_sights], source: joined}
-    - {name: vortex, index: 2, position: {x: 70, y: -70}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 0, y: -295}}
-    tactics:
-    - {name: orbital_bombardment, positions: [{x: 50, y: 150}]}
-structure_levels: {north_energy: 3, north_research: 4, south_energy: 3, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii]
+    overlord: [armor_enhancement, field_maintenance, high_explosive_ammo, improved, jump_drive, launcher_overload, mothership, overlord_artillery, photon_emission, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: sabertooth, index: 0, position: {x: -255, y: -35}, source: delivered}
+  - {name: overlord, index: 1, position: {x: -175, y: -35}, level: 4, equipments: [laser_sights], source: joined}
+  - {name: vortex, index: 2, position: {x: 70, y: -70}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 0, y: -295}}
+  tactics:
+  - {name: orbital_bombardment, positions: [{x: 50, y: 150}]}
+red:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_missile_device, high_mobility, quick_teleport]
+    research_center: [fortification_iv]
+  units:
+  - {name: sabertooth, index: 0, position: {x: 25, y: -255}, source: delivered}
+  - {name: typhoon, index: 1, position: {x: 350, y: 70}, level: 2, equipments: [dominion_core], travelling: true, source: joined}
+  - {name: phoenix, index: 2, position: {x: 180, y: -230}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 220, y: -175}}
+  tactics:
+  - {name: underground_threat, positions: [{x: 95, y: -230}]}
 outcome:
   blue:
     core_damage: 0

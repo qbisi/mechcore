@@ -10,20 +10,17 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    techs:
-      void_eye: [electromagnetic_armor]
-    units:
-    - {name: void_eye, index: 0, position: {x: 0, y: -100}, source: joined}
-    - {name: crawler, index: 1, position: {x: 65, y: -100}, source: joined}
-  south:
-    team: blue
-    techs:
-      stormcaller: [incendiary_bomb]
-    units:
-    - {name: stormcaller, index: 0, position: {x: 5, y: -150}, source: joined}
+blue:
+  perks:
+    stormcaller: [incendiary_bomb]
+  units:
+  - {name: stormcaller, index: 0, position: {x: 5, y: -150}, source: joined}
+red:
+  perks:
+    void_eye: [electromagnetic_armor]
+  units:
+  - {name: void_eye, index: 0, position: {x: 0, y: -100}, source: joined}
+  - {name: crawler, index: 1, position: {x: 65, y: -100}, source: joined}
 outcome:
   blue:
     core_damage: 126

@@ -7,18 +7,15 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: stormcaller, index: 0, position: {x: 5, y: -180}, source: joined}
-    - {name: stormcaller, index: 1, position: {x: 65, y: -180}, source: joined}
-    - {name: marksman, index: 2, position: {x: -40, y: -220}, source: joined}
-    - {name: fang, index: 3, position: {x: 5, y: -260}, source: joined}
-  south:
-    team: blue
-    units:
-    - {name: fortress, index: 0, position: {x: 0, y: -120}, level: 3, equipments: [regeneration_barrier], source: joined}
+blue:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -120}, level: 3, equipments: [regeneration_barrier], source: joined}
+red:
+  units:
+  - {name: stormcaller, index: 0, position: {x: 5, y: -180}, source: joined}
+  - {name: stormcaller, index: 1, position: {x: 65, y: -180}, source: joined}
+  - {name: marksman, index: 2, position: {x: -40, y: -220}, source: joined}
+  - {name: fang, index: 3, position: {x: 5, y: -260}, source: joined}
 outcome:
   blue:
     core_damage: 0

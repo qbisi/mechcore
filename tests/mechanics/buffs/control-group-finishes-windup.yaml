@@ -12,33 +12,28 @@ source: game
 map: training_base
 seed: 336032711
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_power_system, enhanced_range, high_mobility]
-    variants:
-      melting_point: [mass_produced]
-    techs:
-      melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
-    units:
-    - {name: melting_point, index: 0, position: {x: -70, y: -30}, level: 8, exp: 4709/9418, rotated: true, equipments: [barrier]}
-    - {name: mustang, index: 1, position: {x: -225, y: -190}, level: 9, source: joined}
-    constructions:
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    tactics:
-    - {name: orbital_javelin, positions: [{x: 295, y: 250}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, enhanced_range]
-    techs:
-      hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
-    units:
-    - {name: hacker, index: 0, position: {x: 65, y: -195}, level: 5, rotated: true, equipments: [basic_heavy_armor], source: joined}
-    - {name: hacker, index: 1, position: {x: 215, y: -135}, level: 6, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 20, y: -220}}
-    tactics:
-    - {name: mobilize_battleship, positions: [{x: -175, y: -190}]}
+blue:
+  perks:
+    global: [advanced_offensive_tactics, advanced_shield_device, enhanced_range]
+    hacker: [barrier, electromagnetic_interference, enhanced_control, multi_control, range_enhancement]
+  units:
+  - {name: hacker, index: 0, position: {x: 65, y: -195}, level: 5, rotated: true, equipments: [basic_heavy_armor], source: joined}
+  - {name: hacker, index: 1, position: {x: 215, y: -135}, level: 6, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 20, y: -220}}
+  tactics:
+  - {name: mobilize_battleship, positions: [{x: -175, y: -190}]}
+red:
+  perks:
+    global: [advanced_defensive_tactics, advanced_power_system, enhanced_range, high_mobility]
+    melting_point: [armor_enhancement, crawler_production, electromagnetic_barrage, energy_absorption, energy_diffraction, mass_produced, range_enhancement]
+  units:
+  - {name: melting_point, index: 0, position: {x: -70, y: -30}, level: 8, exp: 4709/9418, rotated: true, equipments: [barrier]}
+  - {name: mustang, index: 1, position: {x: -225, y: -190}, level: 9, source: joined}
+  constructions:
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  tactics:
+  - {name: orbital_javelin, positions: [{x: 295, y: 250}]}
 outcome:
   blue:
     core_damage: 537

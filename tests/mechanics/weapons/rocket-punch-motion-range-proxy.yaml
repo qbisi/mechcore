@@ -8,39 +8,32 @@ source: game
 map: training_base
 seed: 605458117
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_shield_device, attack_enhancement, high_mobility, quick_teleport]
-    variants:
-      fortress: [extended_range]
-    techs:
-      fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
-    units:
-    - {name: fortress, index: 0, position: {x: -330, y: 130}, level: 7, rotated: true, equipments: [mustang_production_line], travelling: true, source: joined}
-    - {name: vortex, index: 1, position: {x: 180, y: -70}, level: 9, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -145, y: -90}}
-    tactics:
-    - {name: vulcans_descent, positions: [{x: 280, y: 30}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement, cost_control_specialist, high_mobility]
-    variants:
-      sandworm: [mass_produced]
-    techs:
-      sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
-    units:
-    - {name: sandworm, index: 0, position: {x: 210, y: -40}, level: 6, exp: 5799/11598, rotated: true, equipments: [mustang_production_line]}
-    - {name: wraith, index: 1, position: {x: -165, y: -235}, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -230, y: -215}}
+blue:
+  perks:
+    global: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement, cost_control_specialist, high_mobility]
+    sandworm: [anti_aerial, armor_enhancement, burrow_maintenance, mass_produced, mechanical_division, mechanical_rage, replicate, sandstorm, strike]
+  units:
+  - {name: sandworm, index: 0, position: {x: 210, y: -40}, level: 6, exp: 5799/11598, rotated: true, equipments: [mustang_production_line]}
+  - {name: wraith, index: 1, position: {x: -165, y: -235}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -230, y: -215}}
+red:
+  perks:
+    fortress: [anti_air_barrage, armor_enhancement, barrier, doubleshot, elite_marksman, extended_range, fang_production, launcher_overload, range_enhancement, rocket_punch, solid_shot]
+    global: [advanced_shield_device, attack_enhancement, high_mobility, quick_teleport]
+  units:
+  - {name: fortress, index: 0, position: {x: -330, y: 130}, level: 7, rotated: true, equipments: [mustang_production_line], travelling: true, source: joined}
+  - {name: vortex, index: 1, position: {x: 180, y: -70}, level: 9, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -145, y: -90}}
+  tactics:
+  - {name: vulcans_descent, positions: [{x: 280, y: 30}]}
 outcome:
   blue:
     core_damage: 621

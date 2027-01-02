@@ -10,15 +10,12 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: hacker, index: 0, position: {x: -5, y: -105}, equipments: [anti_interference_module], source: joined}
-  south:
-    team: blue
-    units:
-    - {name: hacker, index: 0, position: {x: -5, y: -105}, source: joined}
+blue:
+  units:
+  - {name: hacker, index: 0, position: {x: -5, y: -105}, source: joined}
+red:
+  units:
+  - {name: hacker, index: 0, position: {x: -5, y: -105}, equipments: [anti_interference_module], source: joined}
 outcome:
   blue: {core_damage: 250}
   red:

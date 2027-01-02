@@ -13,22 +13,19 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: rhino, index: 0, position: {x: -35, y: -25}, source: joined}
-    - {name: rhino, index: 1, position: {x: -75, y: -25}, source: joined}
-    - {name: marksman, index: 2, position: {x: 120, y: -80}, source: joined}
-    - {name: crawler, index: 3, position: {x: -45, y: -110}, source: joined}
-    contraptions:
-    - {name: shield, index: 4, position: {x: 125, y: -85}}
-  south:
-    team: blue
-    techs:
-      abyss: [disintegration]
-    units:
-    - {name: abyss, index: 0, position: {x: 5, y: -45}, source: joined}
+blue:
+  perks:
+    abyss: [disintegration]
+  units:
+  - {name: abyss, index: 0, position: {x: 5, y: -45}, source: joined}
+red:
+  units:
+  - {name: rhino, index: 0, position: {x: -35, y: -25}, source: joined}
+  - {name: rhino, index: 1, position: {x: -75, y: -25}, source: joined}
+  - {name: marksman, index: 2, position: {x: 120, y: -80}, source: joined}
+  - {name: crawler, index: 3, position: {x: -45, y: -110}, source: joined}
+  contraptions:
+  - {name: shield, index: 4, position: {x: 125, y: -85}}
 outcome:
   blue:
     core_damage: 0

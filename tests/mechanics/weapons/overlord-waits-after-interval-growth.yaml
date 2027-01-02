@@ -6,43 +6,39 @@ source: game
 map: training_base
 seed: 461665347
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, advanced_shield_device, enhanced_range]
-    variants:
-      marksman: [extended_range]
-    techs:
-      marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
-    units:
-    - {name: marksman, index: 0, position: {x: 90, y: -230}, level: 9, exp: 4373/4373, equipments: [portable_shield]}
-    - {name: marksman, index: 1, position: {x: 70, y: -20}, level: 3, source: delivered}
-    - {name: farseer, index: 2, position: {x: 265, y: -235}, level: 9, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 45, y: -80}}
-    tactics:
-    - {name: photon_emission, positions: [{x: -155, y: -65}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_offensive_tactics]
-    variants:
-      overlord: [improved]
-    techs:
-      overlord: [launcher_overload]
-    units:
-    - {name: overlord, index: 0, position: {x: -225, y: -65}, level: 8, exp: 11773/11773, equipments: [basic_amplifying_core]}
-    - {name: marksman, index: 1, position: {x: 90, y: -200}, level: 3, source: delivered}
-    - {name: scorpion, index: 2, position: {x: 55, y: -215}, level: 9, source: joined}
-    constructions:
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 170, y: -175}}
-    tactics:
-    - {name: rhino_assault, positions: [{x: -50, y: -165}]}
-structure_levels: {north_energy: 3, north_research: 4, south_energy: 2, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_missile_device, advanced_offensive_tactics]
+    overlord: [improved, launcher_overload]
+    research_center: [fortification_iv]
+  units:
+  - {name: overlord, index: 0, position: {x: -225, y: -65}, level: 8, exp: 11773/11773, equipments: [basic_amplifying_core]}
+  - {name: marksman, index: 1, position: {x: 90, y: -200}, level: 3, source: delivered}
+  - {name: scorpion, index: 2, position: {x: 55, y: -215}, level: 9, source: joined}
+  constructions:
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 170, y: -175}}
+  tactics:
+  - {name: rhino_assault, positions: [{x: -50, y: -165}]}
+red:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_power_system, advanced_shield_device, enhanced_range]
+    marksman: [aerial_specialization, assault_mode, doubleshot, electromagnetic_shot, elite_marksman, extended_range, quick_reload, range_enhancement, shooting_squad]
+    research_center: [fortification_iv]
+  units:
+  - {name: marksman, index: 0, position: {x: 90, y: -230}, level: 9, exp: 4373/4373, equipments: [portable_shield]}
+  - {name: marksman, index: 1, position: {x: 70, y: -20}, level: 3, source: delivered}
+  - {name: farseer, index: 2, position: {x: 265, y: -235}, level: 9, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 45, y: -80}}
+  tactics:
+  - {name: photon_emission, positions: [{x: -155, y: -65}]}
 outcome:
   blue:
     core_damage: 454

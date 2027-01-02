@@ -8,40 +8,36 @@ source: game
 map: training_base
 seed: 1070260256
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, aerial_specialist, defense_enhancement, enhanced_range]
-    variants:
-      raiden: [assault]
-    techs:
-      raiden: [energy_shield]
-    units:
-    - {name: raiden, index: 0, position: {x: 150, y: -30}, level: 3, exp: 4274/8548, equipments: [enhancement_module]}
-    - {name: tarantula, index: 1, position: {x: -185, y: -55}, level: 9, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 80, y: -225}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: 240, y: 65}, {x: 179, y: -61}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, attack_enhancement, speed_specialist]
-    variants:
-      overlord: [improved]
-    techs:
-      overlord: [range_enhancement]
-    units:
-    - {name: overlord, index: 0, position: {x: 335, y: 165}, level: 7, exp: 11019/11019, equipments: [tank_production_line]}
-    - {name: sledgehammer, index: 1, position: {x: -95, y: -300}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -235, y: -95}}
-    tactics:
-    - {name: rhino_assault, positions: [{x: -240, y: -220}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 2, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_defensive_tactics, advanced_defensive_tactics, attack_enhancement, speed_specialist]
+    overlord: [improved, range_enhancement]
+    research_center: [fortification]
+  units:
+  - {name: overlord, index: 0, position: {x: 335, y: 165}, level: 7, exp: 11019/11019, equipments: [tank_production_line]}
+  - {name: sledgehammer, index: 1, position: {x: -95, y: -300}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -235, y: -95}}
+  tactics:
+  - {name: rhino_assault, positions: [{x: -240, y: -220}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, aerial_specialist, defense_enhancement, enhanced_range]
+    raiden: [assault, energy_shield]
+    research_center: [fortification_iv]
+  units:
+  - {name: raiden, index: 0, position: {x: 150, y: -30}, level: 3, exp: 4274/8548, equipments: [enhancement_module]}
+  - {name: tarantula, index: 1, position: {x: -185, y: -55}, level: 9, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 80, y: -225}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: 240, y: 65}, {x: 179, y: -61}]}
 outcome:
   blue:
     core_damage: 0

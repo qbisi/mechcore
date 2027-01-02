@@ -6,36 +6,36 @@ source: game
 map: training_base
 seed: 1931065646
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement]
-    techs:
-      centurion: [summon_hounds, reactive_armor, melee_mode, range_enhancement, dual_wield, homing_missile]
-    units:
-    - {name: centurion, index: 0, position: {x: -335, y: 225}, level: 8, exp: 7568/15137, equipments: [nano_repair_kit]}
-    - {name: typhoon, index: 1, position: {x: 110, y: -250}, source: delivered}
-    - {name: phoenix, index: 2, position: {x: 180, y: -60}, level: 3, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -225, y: -225}}
-    tactics:
-    - {name: rhino_assault, positions: [{x: 290, y: -45}]}
-  south:
-    team: blue
-    modifiers: [advanced_shield_device, attack_enhancement_ii, enhanced_range, fortified_specialist, high_mobility, quick_teleport]
-    techs:
-      sandworm: [anti_aerial]
-    units:
-    - {name: sandworm, index: 0, position: {x: -320, y: 230}, level: 3, equipments: [barrier], travelling: true, source: joined}
-    - {name: mustang, index: 1, position: {x: -125, y: -20}, level: 9, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -45, y: -165}}
-    tactics:
-    - {name: shield_airdrop, positions: [{x: 180, y: -225}]}
-structure_levels: {north_energy: 3, north_research: 4, south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_shield_device, attack_enhancement_ii, enhanced_range, fortified_specialist, high_mobility, quick_teleport]
+    research_center: [fortification_iv]
+    sandworm: [anti_aerial]
+  units:
+  - {name: sandworm, index: 0, position: {x: -320, y: 230}, level: 3, equipments: [barrier], travelling: true, source: joined}
+  - {name: mustang, index: 1, position: {x: -125, y: -20}, level: 9, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -45, y: -165}}
+  tactics:
+  - {name: shield_airdrop, positions: [{x: 180, y: -225}]}
+red:
+  perks:
+    centurion: [dual_wield, homing_missile, melee_mode, range_enhancement, reactive_armor, summon_hounds]
+    energy_tower: [fortification_iii]
+    global: [advanced_offensive_tactics, advanced_shield_device, attack_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: centurion, index: 0, position: {x: -335, y: 225}, level: 8, exp: 7568/15137, equipments: [nano_repair_kit]}
+  - {name: typhoon, index: 1, position: {x: 110, y: -250}, source: delivered}
+  - {name: phoenix, index: 2, position: {x: 180, y: -60}, level: 3, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -225, y: -225}}
+  tactics:
+  - {name: rhino_assault, positions: [{x: 290, y: -45}]}
 outcome:
   blue:
     core_damage: 250

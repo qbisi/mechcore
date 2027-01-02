@@ -8,34 +8,30 @@ source: game
 map: training_base
 seed: 1637547163
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement_ii]
-    techs:
-      overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
-    units:
-    - {name: overlord, index: 0, position: {x: -65, y: -65}, level: 5, exp: 4559/9118, equipments: [amplifying_core]}
-    - {name: fire_badger, index: 1, position: {x: 145, y: -230}, source: delivered}
-    - {name: sabertooth, index: 2, position: {x: 205, y: -225}, level: 4, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    tactics:
-    - {name: vulcans_descent, positions: [{x: -220, y: -200}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, attack_enhancement, high_mobility, speed_specialist]
-    variants:
-      sandworm: [improved]
-    techs:
-      sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
-    units:
-    - {name: sandworm, index: 0, position: {x: 10, y: -190}, level: 8, exp: 6727/13455, rotated: true, equipments: [basic_fire_control_system]}
-    - {name: farseer, index: 1, position: {x: 265, y: -165}, level: 7, source: joined}
-    tactics:
-    - {name: shield_airdrop, positions: [{x: -285, y: -290}]}
-structure_levels: {north_energy: 2, north_research: 2}
+blue:
+  perks:
+    global: [advanced_offensive_tactics, attack_enhancement, high_mobility, speed_specialist]
+    sandworm: [anti_aerial, armor_enhancement, burrow_maintenance, improved, mechanical_division, mechanical_rage, replicate, sandstorm, strike]
+  units:
+  - {name: sandworm, index: 0, position: {x: 10, y: -190}, level: 8, exp: 6727/13455, rotated: true, equipments: [basic_fire_control_system]}
+  - {name: farseer, index: 1, position: {x: 265, y: -165}, level: 7, source: joined}
+  tactics:
+  - {name: shield_airdrop, positions: [{x: -285, y: -290}]}
+red:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_defensive_tactics, advanced_targeting_system, attack_enhancement_ii]
+    overlord: [armor_enhancement, field_maintenance, high_explosive_ammo, jump_drive, launcher_overload, mothership, overlord_artillery, photon_emission, range_enhancement]
+    research_center: [fortification_ii]
+  units:
+  - {name: overlord, index: 0, position: {x: -65, y: -65}, level: 5, exp: 4559/9118, equipments: [amplifying_core]}
+  - {name: fire_badger, index: 1, position: {x: 145, y: -230}, source: delivered}
+  - {name: sabertooth, index: 2, position: {x: 205, y: -225}, level: 4, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  tactics:
+  - {name: vulcans_descent, positions: [{x: -220, y: -200}]}
 outcome:
   blue:
     core_damage: 0

@@ -6,40 +6,36 @@ source: game
 map: training_base
 seed: 1978371349
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, advanced_power_system, cost_control_specialist, defense_enhancement]
-    variants:
-      sandworm: [improved]
-    techs:
-      sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
-    units:
-    - {name: sandworm, index: 0, position: {x: 280, y: -170}, level: 7, exp: 12593/12593, rotated: true, equipments: [mustang_production_line]}
-    - {name: centurion, index: 1, position: {x: -275, y: -245}, level: 3, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 100, y: -60}}
-    tactics:
-    - {name: sticky_oil_bomb, positions: [{x: -65, y: 265}, {x: -128, y: 181}]}
-  south:
-    team: blue
-    modifiers: [advanced_defensive_tactics, advanced_defensive_tactics, attack_enhancement]
-    variants:
-      wasp: [improved]
-    techs:
-      wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
-    units:
-    - {name: wasp, index: 0, position: {x: -205, y: -40}, level: 5, exp: 2344/4689, equipments: [basic_amplifying_core]}
-    - {name: sabertooth, index: 1, position: {x: 285, y: -95}, source: delivered}
-    - {name: overlord, index: 2, position: {x: -55, y: -135}, level: 7, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 230, y: -135}}
-    tactics:
-    - {name: nuke, positions: [{x: 275, y: -160}]}
-structure_levels: {north_energy: 3, north_research: 2, south_energy: 2, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_defensive_tactics, advanced_defensive_tactics, attack_enhancement]
+    research_center: [fortification_iv]
+    wasp: [aerial_specialization, armor_piercing_bullets, electromagnetic_shot, elite_marksman, energy_shield, ground_specialization, high_explosive_ammo, ignite, improved, jump_drive, range_enhancement]
+  units:
+  - {name: wasp, index: 0, position: {x: -205, y: -40}, level: 5, exp: 2344/4689, equipments: [basic_amplifying_core]}
+  - {name: sabertooth, index: 1, position: {x: 285, y: -95}, source: delivered}
+  - {name: overlord, index: 2, position: {x: -55, y: -135}, level: 7, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 230, y: -135}}
+  tactics:
+  - {name: nuke, positions: [{x: 275, y: -160}]}
+red:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_missile_device, advanced_power_system, cost_control_specialist, defense_enhancement]
+    research_center: [fortification_ii]
+    sandworm: [anti_aerial, armor_enhancement, burrow_maintenance, improved, mechanical_division, mechanical_rage, replicate, sandstorm, strike]
+  units:
+  - {name: sandworm, index: 0, position: {x: 280, y: -170}, level: 7, exp: 12593/12593, rotated: true, equipments: [mustang_production_line]}
+  - {name: centurion, index: 1, position: {x: -275, y: -245}, level: 3, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 100, y: -60}}
+  tactics:
+  - {name: sticky_oil_bomb, positions: [{x: -65, y: 265}, {x: -128, y: 181}]}
 outcome:
   blue:
     core_damage: 0

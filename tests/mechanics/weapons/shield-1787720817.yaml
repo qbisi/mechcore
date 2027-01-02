@@ -5,17 +5,14 @@ source: game
 map: training_base
 seed: 1787720817
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -80}, source: joined}
-    contraptions:
-    - {name: shield, index: 1, position: {x: 1, y: -81}}
-  south:
-    team: blue
-    units:
-    - {name: abyss, index: 0, position: {x: 5, y: -155}, source: joined}
+blue:
+  units:
+  - {name: abyss, index: 0, position: {x: 5, y: -155}, source: joined}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -80}, source: joined}
+  contraptions:
+  - {name: shield, index: 1, position: {x: 1, y: -81}}
 outcome:
   blue:
     core_damage: 0

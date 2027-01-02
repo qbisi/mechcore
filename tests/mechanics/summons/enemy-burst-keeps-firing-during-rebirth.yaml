@@ -9,39 +9,35 @@ source: game
 map: training_base
 seed: 881798146
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_shield_device, defense_enhancement, enhanced_range, high_mobility]
-    variants:
-      overlord: [improved]
-    techs:
-      overlord: [range_enhancement]
-    units:
-    - {name: overlord, index: 0, position: {x: 95, y: -35}, level: 4, exp: 7858/7858, equipments: [steel_ball_production_line]}
-    - {name: rhino, index: 1, position: {x: -25, y: -195}, level: 2, source: delivered}
-    - {name: overlord, index: 2, position: {x: 165, y: -55}, level: 5, source: joined}
-    constructions:
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -65, y: -205}}
-    tactics:
-    - {name: orbital_bombardment, positions: [{x: 300, y: 165}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, fortified_specialist]
-    techs:
-      typhoon: [field_reassembly, field_entrenchment, reactive_armor, maintenance_array, wreckage_detonation, range_enhancement, air_defense_mark]
-    units:
-    - {name: typhoon, index: 0, position: {x: 190, y: -180}, level: 3, exp: 3473/6946, rotated: true, equipments: [anti_interference_module]}
-    - {name: melting_point, index: 1, position: {x: -160, y: -110}, level: 2, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 205, y: -235}}
-    tactics:
-    - {name: heavy_missile_strike, positions: [{x: -245, y: 270}]}
-structure_levels: {north_energy: 2, north_research: 4}
+blue:
+  perks:
+    global: [advanced_missile_device, advanced_targeting_system, attack_enhancement_ii, fortified_specialist]
+    typhoon: [air_defense_mark, field_entrenchment, field_reassembly, maintenance_array, range_enhancement, reactive_armor, wreckage_detonation]
+  units:
+  - {name: typhoon, index: 0, position: {x: 190, y: -180}, level: 3, exp: 3473/6946, rotated: true, equipments: [anti_interference_module]}
+  - {name: melting_point, index: 1, position: {x: -160, y: -110}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 205, y: -235}}
+  tactics:
+  - {name: heavy_missile_strike, positions: [{x: -245, y: 270}]}
+red:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_shield_device, defense_enhancement, enhanced_range, high_mobility]
+    overlord: [improved, range_enhancement]
+    research_center: [fortification_iv]
+  units:
+  - {name: overlord, index: 0, position: {x: 95, y: -35}, level: 4, exp: 7858/7858, equipments: [steel_ball_production_line]}
+  - {name: rhino, index: 1, position: {x: -25, y: -195}, level: 2, source: delivered}
+  - {name: overlord, index: 2, position: {x: 165, y: -55}, level: 5, source: joined}
+  constructions:
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -65, y: -205}}
+  tactics:
+  - {name: orbital_bombardment, positions: [{x: 300, y: 165}]}
 outcome:
   blue:
     core_damage: 824

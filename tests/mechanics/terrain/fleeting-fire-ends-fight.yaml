@@ -11,18 +11,15 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: 50, y: -40}}
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: -10, y: -140}}
-    - {name: marksman, index: 1, position: {x: 10, y: -140}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: 80, y: -122}, {x: -60, y: -122}]}
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: -10, y: -140}}
+  - {name: marksman, index: 1, position: {x: 10, y: -140}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: 80, y: -122}, {x: -60, y: -122}]}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: 50, y: -40}}
 outcome:
   blue: {core_damage: 0}
   red:

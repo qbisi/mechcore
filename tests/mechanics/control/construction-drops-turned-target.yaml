@@ -6,34 +6,32 @@ source: game
 map: training_base
 seed: 574153076
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, defense_enhancement_ii]
-    techs:
-      fang: [armor_piercing_bullets]
-    units:
-    - {name: fang, index: 0, position: {x: 115, y: -270}, level: 7, exp: 1889/3778, equipments: [heavy_armor]}
-    - {name: rhino, index: 1, position: {x: 15, y: -135}, level: 2, source: delivered}
-    - {name: fire_badger, index: 2, position: {x: 145, y: -60}, source: joined}
-    tactics:
-    - {name: sticky_oil_bomb, positions: [{x: -275, y: -120}, {x: -176, y: -156}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_targeting_system, aerial_specialist, attack_enhancement, high_mobility]
-    variants:
-      overlord: [mass_produced]
-    units:
-    - {name: overlord, index: 0, position: {x: 325, y: 285}, level: 9, exp: 5886/11773, rotated: true, equipments: [mustang_production_line]}
-    - {name: hacker, index: 1, position: {x: 95, y: -85}, level: 9, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 125, y: -270}}
-    tactics:
-    - {name: orbital_javelin, positions: [{x: -200, y: -165}]}
-structure_levels: {south_energy: 4, south_research: 4}
+blue:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_missile_device, advanced_targeting_system, aerial_specialist, attack_enhancement, high_mobility]
+    overlord: [mass_produced]
+    research_center: [fortification_iv]
+  units:
+  - {name: overlord, index: 0, position: {x: 325, y: 285}, level: 9, exp: 5886/11773, rotated: true, equipments: [mustang_production_line]}
+  - {name: hacker, index: 1, position: {x: 95, y: -85}, level: 9, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 125, y: -270}}
+  tactics:
+  - {name: orbital_javelin, positions: [{x: -200, y: -165}]}
+red:
+  perks:
+    fang: [armor_piercing_bullets]
+    global: [advanced_offensive_tactics, defense_enhancement_ii]
+  units:
+  - {name: fang, index: 0, position: {x: 115, y: -270}, level: 7, exp: 1889/3778, equipments: [heavy_armor]}
+  - {name: rhino, index: 1, position: {x: 15, y: -135}, level: 2, source: delivered}
+  - {name: fire_badger, index: 2, position: {x: 145, y: -60}, source: joined}
+  tactics:
+  - {name: sticky_oil_bomb, positions: [{x: -275, y: -120}, {x: -176, y: -156}]}
 outcome:
   blue:
     core_damage: 0

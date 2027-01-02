@@ -9,21 +9,18 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -80}, source: joined}
-    - {name: marksman, index: 1, position: {x: 60, y: -130}, source: joined}
-    contraptions:
-    - {name: shield, index: 2, position: {x: 1, y: -81}}
-  south:
-    team: blue
-    units:
-    - {name: fortress, index: 0, position: {x: -60, y: -150}, source: joined}
-    - {name: fortress, index: 1, position: {x: 60, y: -150}, source: joined}
-    tactics:
-    - {name: nuke, positions: [{x: -60, y: 130}]}
+blue:
+  units:
+  - {name: fortress, index: 0, position: {x: -60, y: -150}, source: joined}
+  - {name: fortress, index: 1, position: {x: 60, y: -150}, source: joined}
+  tactics:
+  - {name: nuke, positions: [{x: -60, y: 130}]}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -80}, source: joined}
+  - {name: marksman, index: 1, position: {x: 60, y: -130}, source: joined}
+  contraptions:
+  - {name: shield, index: 2, position: {x: 1, y: -81}}
 outcome:
   blue:
     core_damage: 0

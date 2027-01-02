@@ -10,33 +10,32 @@ source: game
 map: training_base
 seed: 1976646663
 round: 1
-sides:
-  north:
-    team: red
-    modifiers: [advanced_targeting_system, speed_specialist]
-    techs:
-      centurion: [summon_hounds, reactive_armor, melee_mode, range_enhancement, dual_wield, homing_missile]
-    units:
-    - {name: centurion, index: 0, position: {x: 195, y: -35}, level: 2, equipments: [basic_laser_sight], source: joined}
-    - {name: vulcan, index: 1, position: {x: -260, y: -220}, level: 3, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -140, y: -110}}
-    tactics:
-    - {name: smoke_bomb, positions: [{x: 20, y: 250}, {x: 179, y: 262}]}
-  south:
-    team: blue
-    modifiers: [advanced_missile_device, advanced_power_system, defense_enhancement_ii]
-    units:
-    - {name: abyss, index: 0, position: {x: 115, y: -45}, level: 8, source: joined}
-    - {name: phoenix, index: 1, position: {x: 280, y: -40}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 295, y: -75}}
-    tactics:
-    - {name: underground_threat, positions: [{x: -145, y: -5}]}
-structure_levels: {north_energy: 2, north_research: 1}
+blue:
+  perks:
+    global: [advanced_missile_device, advanced_power_system, defense_enhancement_ii]
+  units:
+  - {name: abyss, index: 0, position: {x: 115, y: -45}, level: 8, source: joined}
+  - {name: phoenix, index: 1, position: {x: 280, y: -40}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 295, y: -75}}
+  tactics:
+  - {name: underground_threat, positions: [{x: -145, y: -5}]}
+red:
+  perks:
+    centurion: [dual_wield, homing_missile, melee_mode, range_enhancement, reactive_armor, summon_hounds]
+    energy_tower: [fortification_ii]
+    global: [advanced_targeting_system, speed_specialist]
+    research_center: [fortification]
+  units:
+  - {name: centurion, index: 0, position: {x: 195, y: -35}, level: 2, equipments: [basic_laser_sight], source: joined}
+  - {name: vulcan, index: 1, position: {x: -260, y: -220}, level: 3, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -140, y: -110}}
+  tactics:
+  - {name: smoke_bomb, positions: [{x: 20, y: 250}, {x: 179, y: 262}]}
 outcome:
   blue:
     core_damage: 0

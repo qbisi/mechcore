@@ -11,39 +11,38 @@ source: game
 map: railway_town
 seed: 1171883115
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [cost_control_specialist]
-    units:
-    - {name: crawler, index: 0, position: {x: -100, y: -205}, exp: 18/450, rotated: true}
-    - {name: crawler, index: 1, position: {x: -290, y: -265}, exp: 362/450, rotated: true}
-    - {name: crawler, index: 2, position: {x: 290, y: -265}, rotated: true}
-    - {name: steel_ball, index: 4, position: {x: -65, y: -240}, exp: 34/1000}
-    - {name: marksman, index: 5, position: {x: -120, y: -170}, exp: 5/650}
-    - {name: marksman, index: 6, position: {x: 120, y: -170}, exp: 24/650}
-    - {name: vulcan, index: 7, position: {x: 80, y: -140}, source: joined}
-    - {name: crawler, index: 8, position: {x: 110, y: -135}, rotated: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  south:
-    team: blue
-    modifiers: [defense_enhancement]
-    units:
-    - {name: vortex, index: 0, position: {x: -140, y: -70}, exp: 138/750}
-    - {name: vortex, index: 1, position: {x: -90, y: -70}, exp: 346/750}
-    - {name: vortex, index: 2, position: {x: -20, y: -70}, exp: 413/750}
-    - {name: fire_badger, index: 3, position: {x: -175, y: -70}, exp: 185/1400}
-    - {name: fire_badger, index: 4, position: {x: -55, y: -70}, exp: 350/1400}
-    - {name: crawler, index: 5, position: {x: -140, y: -105}, exp: 436/450, rotated: true}
-    - {name: crawler, index: 6, position: {x: -20, y: -105}, exp: 365/450, rotated: true}
-    - {name: fang, index: 7, position: {x: 160, y: -175}, rotated: true, source: joined}
-    - {name: fang, index: 8, position: {x: -160, y: -175}, rotated: true, source: joined}
-    - {name: fang, index: 9, position: {x: -140, y: -35}, rotated: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    tactics:
-    - {name: wasp_swarm, positions: [{x: 263, y: 283}]}
+blue:
+  perks:
+    global: [defense_enhancement]
+  units:
+  - {name: vortex, index: 0, position: {x: -140, y: -70}, exp: 138/750}
+  - {name: vortex, index: 1, position: {x: -90, y: -70}, exp: 346/750}
+  - {name: vortex, index: 2, position: {x: -20, y: -70}, exp: 413/750}
+  - {name: fire_badger, index: 3, position: {x: -175, y: -70}, exp: 185/1400}
+  - {name: fire_badger, index: 4, position: {x: -55, y: -70}, exp: 350/1400}
+  - {name: crawler, index: 5, position: {x: -140, y: -105}, exp: 436/450, rotated: true}
+  - {name: crawler, index: 6, position: {x: -20, y: -105}, exp: 365/450, rotated: true}
+  - {name: fang, index: 7, position: {x: 160, y: -175}, rotated: true, source: joined}
+  - {name: fang, index: 8, position: {x: -160, y: -175}, rotated: true, source: joined}
+  - {name: fang, index: 9, position: {x: -140, y: -35}, rotated: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  tactics:
+  - {name: wasp_swarm, positions: [{x: 263, y: 283}]}
+red:
+  perks:
+    global: [cost_control_specialist]
+  units:
+  - {name: crawler, index: 0, position: {x: -100, y: -205}, exp: 18/450, rotated: true}
+  - {name: crawler, index: 1, position: {x: -290, y: -265}, exp: 362/450, rotated: true}
+  - {name: crawler, index: 2, position: {x: 290, y: -265}, rotated: true}
+  - {name: steel_ball, index: 4, position: {x: -65, y: -240}, exp: 34/1000}
+  - {name: marksman, index: 5, position: {x: -120, y: -170}, exp: 5/650}
+  - {name: marksman, index: 6, position: {x: 120, y: -170}, exp: 24/650}
+  - {name: vulcan, index: 7, position: {x: 80, y: -140}, source: joined}
+  - {name: crawler, index: 8, position: {x: 110, y: -135}, rotated: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
 outcome:
   blue:
     core_damage: 0

@@ -9,40 +9,36 @@ source: game
 map: training_base
 seed: 238405713
 round: 2
-sides:
-  north:
-    team: red
-    modifiers: [advanced_targeting_system, defense_enhancement, high_mobility, speed_specialist]
-    variants:
-      melting_point: [improved]
-    techs:
-      melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
-    units:
-    - {name: melting_point, index: 0, position: {x: -30, y: -220}, level: 4, equipments: [tank_production_line], source: joined}
-    - {name: wraith, index: 1, position: {x: 115, y: -115}, level: 8, source: joined}
-    contraptions:
-    - {name: missile, index: 0, position: {x: -125, y: -280}}
-    tactics:
-    - {name: nuke, positions: [{x: -215, y: -180}]}
-  south:
-    team: blue
-    modifiers: [advanced_offensive_tactics, advanced_shield_device, defense_enhancement_ii, enhanced_range, high_mobility]
-    variants:
-      rhino: [berserk]
-    techs:
-      rhino: [power_armor]
-    units:
-    - {name: rhino, index: 0, position: {x: 5, y: -255}, level: 5, exp: 2996/5992, rotated: true, equipments: [photon_coating]}
-    - {name: marksman, index: 1, position: {x: 150, y: -200}, level: 3, source: delivered}
-    - {name: stormcaller, index: 2, position: {x: 185, y: -210}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 140, y: -95}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: -130, y: 155}, {x: 2, y: 200}]}
-structure_levels: {north_energy: 3, north_research: 3, south_energy: 2, south_research: 3}
+blue:
+  perks:
+    energy_tower: [fortification_ii]
+    global: [advanced_offensive_tactics, advanced_shield_device, defense_enhancement_ii, enhanced_range, high_mobility]
+    research_center: [fortification_iii]
+    rhino: [berserk, power_armor]
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -255}, level: 5, exp: 2996/5992, rotated: true, equipments: [photon_coating]}
+  - {name: marksman, index: 1, position: {x: 150, y: -200}, level: 3, source: delivered}
+  - {name: stormcaller, index: 2, position: {x: 185, y: -210}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 140, y: -95}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: -130, y: 155}, {x: 2, y: 200}]}
+red:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_targeting_system, defense_enhancement, high_mobility, speed_specialist]
+    melting_point: [armor_enhancement, crawler_production, electromagnetic_barrage, energy_absorption, energy_diffraction, improved, range_enhancement]
+    research_center: [fortification_iii]
+  units:
+  - {name: melting_point, index: 0, position: {x: -30, y: -220}, level: 4, equipments: [tank_production_line], source: joined}
+  - {name: wraith, index: 1, position: {x: 115, y: -115}, level: 8, source: joined}
+  contraptions:
+  - {name: missile, index: 0, position: {x: -125, y: -280}}
+  tactics:
+  - {name: nuke, positions: [{x: -215, y: -180}]}
 outcome:
   blue:
     core_damage: 618

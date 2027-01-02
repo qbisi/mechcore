@@ -9,36 +9,32 @@ source: game
 map: training_base
 seed: 1815637980
 round: 3
-sides:
-  north:
-    team: red
-    modifiers: [advanced_offensive_tactics, advanced_power_system, enhanced_range]
-    variants:
-      farseer: [fortified]
-    techs:
-      farseer: [range_enhancement]
-    units:
-    - {name: farseer, index: 0, position: {x: 135, y: -295}, level: 9, exp: 6054/12109, equipments: [super_heavy_armor]}
-    - {name: sabertooth, index: 1, position: {x: 55, y: -255}, source: delivered}
-    - {name: melting_point, index: 2, position: {x: 0, y: -270}, level: 2, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -40, y: -155}}
-    tactics:
-    - {name: underground_threat, positions: [{x: 80, y: -5}]}
-  south:
-    team: blue
-    modifiers: [attack_enhancement]
-    variants:
-      phoenix: [improved]
-    units:
-    - {name: phoenix, index: 0, position: {x: 310, y: 60}, level: 2, exp: 1464/2929, equipments: [haste_module]}
-    - {name: sabertooth, index: 1, position: {x: 65, y: -45}, source: delivered}
-    - {name: mountain, index: 2, position: {x: -235, y: -45}, level: 7, source: joined}
-    contraptions:
-    - {name: shield, index: 0, position: {x: 85, y: -205}}
-    tactics:
-    - {name: underground_threat, positions: [{x: -75, y: -105}]}
-structure_levels: {north_energy: 2, north_research: 1}
+blue:
+  perks:
+    global: [attack_enhancement]
+    phoenix: [improved]
+  units:
+  - {name: phoenix, index: 0, position: {x: 310, y: 60}, level: 2, exp: 1464/2929, equipments: [haste_module]}
+  - {name: sabertooth, index: 1, position: {x: 65, y: -45}, source: delivered}
+  - {name: mountain, index: 2, position: {x: -235, y: -45}, level: 7, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 85, y: -205}}
+  tactics:
+  - {name: underground_threat, positions: [{x: -75, y: -105}]}
+red:
+  perks:
+    energy_tower: [fortification_ii]
+    farseer: [fortified, range_enhancement]
+    global: [advanced_offensive_tactics, advanced_power_system, enhanced_range]
+    research_center: [fortification]
+  units:
+  - {name: farseer, index: 0, position: {x: 135, y: -295}, level: 9, exp: 6054/12109, equipments: [super_heavy_armor]}
+  - {name: sabertooth, index: 1, position: {x: 55, y: -255}, source: delivered}
+  - {name: melting_point, index: 2, position: {x: 0, y: -270}, level: 2, source: joined}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -40, y: -155}}
+  tactics:
+  - {name: underground_threat, positions: [{x: 80, y: -5}]}
 outcome:
   blue:
     core_damage: 0

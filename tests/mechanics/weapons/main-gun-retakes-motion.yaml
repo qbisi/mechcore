@@ -6,33 +6,31 @@ source: game
 map: training_base
 seed: 1752227215
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_power_system, attack_enhancement_ii, enhanced_range]
-    variants:
-      wasp: [improved]
-    techs:
-      wasp: [jump_drive]
-    units:
-    - {name: wasp, index: 0, position: {x: -115, y: -30}, level: 7, exp: 2833/5667, equipments: [basic_laser_sight]}
-    - {name: marksman, index: 1, position: {x: -190, y: -260}, level: 6, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    tactics:
-    - {name: smoke_bomb, positions: [{x: -145, y: 80}, {x: -4, y: 3}]}
-  south:
-    team: blue
-    modifiers: [advanced_power_system, advanced_targeting_system, attack_enhancement]
-    techs:
-      mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
-    units:
-    - {name: mountain, index: 0, position: {x: -55, y: -205}, level: 9, exp: 10764/21528, rotated: true}
-    - {name: typhoon, index: 1, position: {x: -40, y: -100}, source: delivered}
-    - {name: sabertooth, index: 2, position: {x: 55, y: -55}, source: joined}
-    tactics:
-    - {name: electromagnetic_impact, positions: [{x: -140, y: 255}]}
-structure_levels: {north_energy: 4, north_research: 4, south_energy: 3, south_research: 3}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_power_system, advanced_targeting_system, attack_enhancement]
+    mountain: [anti_aircraft_ammunition, extended_range_ammo, gun_launched_missile, mountain_plating, photon_loop, range_enhancement, saturation_bombardment, smoke_bomb]
+    research_center: [fortification_iii]
+  units:
+  - {name: mountain, index: 0, position: {x: -55, y: -205}, level: 9, exp: 10764/21528, rotated: true}
+  - {name: typhoon, index: 1, position: {x: -40, y: -100}, source: delivered}
+  - {name: sabertooth, index: 2, position: {x: 55, y: -55}, source: joined}
+  tactics:
+  - {name: electromagnetic_impact, positions: [{x: -140, y: 255}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_power_system, attack_enhancement_ii, enhanced_range]
+    research_center: [fortification_iv]
+    wasp: [improved, jump_drive]
+  units:
+  - {name: wasp, index: 0, position: {x: -115, y: -30}, level: 7, exp: 2833/5667, equipments: [basic_laser_sight]}
+  - {name: marksman, index: 1, position: {x: -190, y: -260}, level: 6, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  tactics:
+  - {name: smoke_bomb, positions: [{x: -145, y: 80}, {x: -4, y: 3}]}
 outcome:
   blue:
     core_damage: 0

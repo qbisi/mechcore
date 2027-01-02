@@ -10,79 +10,74 @@ source: game
 map: forest_eye
 seed: 865572396
 round: 7
-sides:
-  north:
-    team: red
-    modifiers: [attack_enhancement_ii, defense_enhancement, fortified_specialist]
-    techs:
-      rhino: [whirlwind]
-      wasp: [range_enhancement]
-      phantom_ray: [armor_enhancement]
-    units:
-    - {name: void_eye, index: 0, position: {x: 80, y: -70}, level: 2, exp: 1243/1465}
-    - {name: void_eye, index: 1, position: {x: 180, y: -70}, level: 2, exp: 1330/1465}
-    - {name: void_eye, index: 2, position: {x: 280, y: -70}, level: 2, exp: 529/1465}
-    - {name: tarantula, index: 3, position: {x: 85, y: -115}, level: 3}
-    - {name: tarantula, index: 4, position: {x: 185, y: -115}, level: 3}
-    - {name: vortex, index: 5, position: {x: 110, y: -130}, level: 3, exp: 2438/2671}
-    - {name: vortex, index: 6, position: {x: 150, y: -130}, level: 3}
-    - {name: crawler, index: 7, position: {x: 80, y: -155}, level: 2, exp: 655/1014, rotated: true}
-    - {name: crawler, index: 8, position: {x: 190, y: -155}, level: 2, exp: 508/1014, rotated: true}
-    - {name: wasp, index: 9, position: {x: -350, y: 175}, level: 2}
-    - {name: wasp, index: 10, position: {x: -350, y: 255}, level: 2, exp: 2014/2028, equipments: [laser_sights]}
-    - {name: tarantula, index: 11, position: {x: 275, y: -95}, level: 2, exp: 1640/3380}
-    - {name: crawler, index: 12, position: {x: 190, y: -205}, exp: 296/450, rotated: true}
-    - {name: phantom_ray, index: 13, position: {x: -330, y: 175}, exp: 777/1100}
-    - {name: phantom_ray, index: 14, position: {x: -330, y: 255}, exp: 781/1100}
-    - {name: crawler, index: 15, position: {x: -310, y: 255}, exp: 88/450}
-    - {name: crawler, index: 16, position: {x: -310, y: 175}, exp: 137/450}
-    - {name: mustang, index: 17, position: {x: 195, y: -240}, level: 2}
-    - {name: centurion, index: 18, position: {x: -165, y: -185}, exp: 1257/2250}
-    - {name: centurion, index: 19, position: {x: -115, y: -185}, exp: 1092/2250}
-    - {name: sledgehammer, index: 20, position: {x: -105, y: -140}, exp: 758/1300}
-    - {name: sledgehammer, index: 21, position: {x: -175, y: -140}, level: 2}
-    - {name: rhino, index: 22, position: {x: -325, y: 215}, travelling: true, source: joined}
-    - {name: crawler, index: 23, position: {x: -170, y: -225}, rotated: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  south:
-    team: blue
-    modifiers: [enhanced_range, high_mobility]
-    variants:
-      mustang: [fortified]
-    techs:
-      melting_point: [energy_diffraction]
-      mustang: [armor_piercing_bullets]
-      crawler: [mechanical_rage]
-    units:
-    - {name: arclight, index: 0, position: {x: -90, y: -60}, exp: 750/750}
-    - {name: arclight, index: 1, position: {x: -190, y: -60}, exp: 750/750}
-    - {name: arclight, index: 2, position: {x: 180, y: -210}, exp: 750/750}
-    - {name: steel_ball, index: 3, position: {x: -225, y: -50}, level: 2}
-    - {name: steel_ball, index: 4, position: {x: -125, y: -70}, level: 2}
-    - {name: crawler, index: 5, position: {x: -125, y: -50}, level: 2, exp: 366/1014}
-    - {name: crawler, index: 6, position: {x: -225, y: -70}, level: 2, exp: 878/1014}
-    - {name: crawler, index: 7, position: {x: -310, y: 35}, level: 2, exp: 193/1014}
-    - {name: crawler, index: 8, position: {x: -170, y: -35}, level: 2, exp: 162/1014, rotated: true}
-    - {name: wasp, index: 9, position: {x: -260, y: -205}, exp: 900/900, rotated: true}
-    - {name: wasp, index: 10, position: {x: 235, y: -50}, exp: 900/900}
-    - {name: steel_ball, index: 11, position: {x: 235, y: -70}, level: 3}
-    - {name: crawler, index: 12, position: {x: 235, y: -20}, level: 2, exp: 916/1014}
-    - {name: crawler, index: 13, position: {x: 290, y: -205}, level: 2, exp: 684/1014, rotated: true}
-    - {name: mustang, index: 14, position: {x: 210, y: -205}, level: 3, rotated: true}
-    - {name: mustang, index: 15, position: {x: -125, y: -90}, level: 2, exp: 1883/2704}
-    - {name: mustang, index: 16, position: {x: 210, y: -255}, level: 2, exp: 1877/2704, rotated: true}
-    - {name: vulcan, index: 17, position: {x: -280, y: -30}, exp: 734/2200}
-    - {name: melting_point, index: 18, position: {x: 180, y: -240}, level: 2, exp: 2270/3154}
-    - {name: crawler, index: 19, position: {x: -235, y: -20}, level: 2, exp: 74/1014}
-    - {name: melting_point, index: 20, position: {x: 190, y: -60}, level: 2, source: joined}
-    - {name: crawler, index: 21, position: {x: 290, y: -255}, level: 2, rotated: true, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    contraptions:
-    - {name: missile, index: 1, position: {x: -297, y: -187}}
-    tactics:
-    - {name: mobile_beacon, positions: [{x: 228, y: -38}, {x: 180, y: 79}, {x: 166, y: 115}]}
+blue:
+  perks:
+    crawler: [mechanical_rage]
+    global: [enhanced_range, high_mobility]
+    melting_point: [energy_diffraction]
+    mustang: [armor_piercing_bullets, fortified]
+  units:
+  - {name: arclight, index: 0, position: {x: -90, y: -60}, exp: 750/750}
+  - {name: arclight, index: 1, position: {x: -190, y: -60}, exp: 750/750}
+  - {name: arclight, index: 2, position: {x: 180, y: -210}, exp: 750/750}
+  - {name: steel_ball, index: 3, position: {x: -225, y: -50}, level: 2}
+  - {name: steel_ball, index: 4, position: {x: -125, y: -70}, level: 2}
+  - {name: crawler, index: 5, position: {x: -125, y: -50}, level: 2, exp: 366/1014}
+  - {name: crawler, index: 6, position: {x: -225, y: -70}, level: 2, exp: 878/1014}
+  - {name: crawler, index: 7, position: {x: -310, y: 35}, level: 2, exp: 193/1014}
+  - {name: crawler, index: 8, position: {x: -170, y: -35}, level: 2, exp: 162/1014, rotated: true}
+  - {name: wasp, index: 9, position: {x: -260, y: -205}, exp: 900/900, rotated: true}
+  - {name: wasp, index: 10, position: {x: 235, y: -50}, exp: 900/900}
+  - {name: steel_ball, index: 11, position: {x: 235, y: -70}, level: 3}
+  - {name: crawler, index: 12, position: {x: 235, y: -20}, level: 2, exp: 916/1014}
+  - {name: crawler, index: 13, position: {x: 290, y: -205}, level: 2, exp: 684/1014, rotated: true}
+  - {name: mustang, index: 14, position: {x: 210, y: -205}, level: 3, rotated: true}
+  - {name: mustang, index: 15, position: {x: -125, y: -90}, level: 2, exp: 1883/2704}
+  - {name: mustang, index: 16, position: {x: 210, y: -255}, level: 2, exp: 1877/2704, rotated: true}
+  - {name: vulcan, index: 17, position: {x: -280, y: -30}, exp: 734/2200}
+  - {name: melting_point, index: 18, position: {x: 180, y: -240}, level: 2, exp: 2270/3154}
+  - {name: crawler, index: 19, position: {x: -235, y: -20}, level: 2, exp: 74/1014}
+  - {name: melting_point, index: 20, position: {x: 190, y: -60}, level: 2, source: joined}
+  - {name: crawler, index: 21, position: {x: 290, y: -255}, level: 2, rotated: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  contraptions:
+  - {name: missile, index: 1, position: {x: -297, y: -187}}
+  tactics:
+  - {name: mobile_beacon, positions: [{x: 228, y: -38}, {x: 180, y: 79}, {x: 166, y: 115}]}
+red:
+  perks:
+    global: [attack_enhancement_ii, defense_enhancement, fortified_specialist]
+    phantom_ray: [armor_enhancement]
+    rhino: [whirlwind]
+    wasp: [range_enhancement]
+  units:
+  - {name: void_eye, index: 0, position: {x: 80, y: -70}, level: 2, exp: 1243/1465}
+  - {name: void_eye, index: 1, position: {x: 180, y: -70}, level: 2, exp: 1330/1465}
+  - {name: void_eye, index: 2, position: {x: 280, y: -70}, level: 2, exp: 529/1465}
+  - {name: tarantula, index: 3, position: {x: 85, y: -115}, level: 3}
+  - {name: tarantula, index: 4, position: {x: 185, y: -115}, level: 3}
+  - {name: vortex, index: 5, position: {x: 110, y: -130}, level: 3, exp: 2438/2671}
+  - {name: vortex, index: 6, position: {x: 150, y: -130}, level: 3}
+  - {name: crawler, index: 7, position: {x: 80, y: -155}, level: 2, exp: 655/1014, rotated: true}
+  - {name: crawler, index: 8, position: {x: 190, y: -155}, level: 2, exp: 508/1014, rotated: true}
+  - {name: wasp, index: 9, position: {x: -350, y: 175}, level: 2}
+  - {name: wasp, index: 10, position: {x: -350, y: 255}, level: 2, exp: 2014/2028, equipments: [laser_sights]}
+  - {name: tarantula, index: 11, position: {x: 275, y: -95}, level: 2, exp: 1640/3380}
+  - {name: crawler, index: 12, position: {x: 190, y: -205}, exp: 296/450, rotated: true}
+  - {name: phantom_ray, index: 13, position: {x: -330, y: 175}, exp: 777/1100}
+  - {name: phantom_ray, index: 14, position: {x: -330, y: 255}, exp: 781/1100}
+  - {name: crawler, index: 15, position: {x: -310, y: 255}, exp: 88/450}
+  - {name: crawler, index: 16, position: {x: -310, y: 175}, exp: 137/450}
+  - {name: mustang, index: 17, position: {x: 195, y: -240}, level: 2}
+  - {name: centurion, index: 18, position: {x: -165, y: -185}, exp: 1257/2250}
+  - {name: centurion, index: 19, position: {x: -115, y: -185}, exp: 1092/2250}
+  - {name: sledgehammer, index: 20, position: {x: -105, y: -140}, exp: 758/1300}
+  - {name: sledgehammer, index: 21, position: {x: -175, y: -140}, level: 2}
+  - {name: rhino, index: 22, position: {x: -325, y: 215}, travelling: true, source: joined}
+  - {name: crawler, index: 23, position: {x: -170, y: -225}, rotated: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
 outcome:
   blue:
     core_damage: 300

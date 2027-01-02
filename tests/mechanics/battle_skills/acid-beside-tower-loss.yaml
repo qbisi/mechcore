@@ -13,18 +13,15 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
-    - {name: marksman, index: 1, position: {x: 0, y: -230}, source: joined}
-    tactics:
-    - {name: acid_blast, positions: [{x: -135, y: 245}, {x: -9, y: 183}]}
-  south:
-    team: blue
-    units:
-    - {name: fortress, index: 0, position: {x: 0, y: -200}, source: joined}
+blue:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -200}, source: joined}
+red:
+  units:
+  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
+  - {name: marksman, index: 1, position: {x: 0, y: -230}, source: joined}
+  tactics:
+  - {name: acid_blast, positions: [{x: -135, y: 245}, {x: -9, y: 183}]}
 outcome:
   blue:
     core_damage: 200

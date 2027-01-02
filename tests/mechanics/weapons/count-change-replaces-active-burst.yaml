@@ -7,36 +7,30 @@ source: game
 map: training_base
 seed: 2139065782
 round: 4
-sides:
-  north:
-    team: red
-    modifiers: [advanced_defensive_tactics, advanced_power_system, aerial_specialist, enhanced_range, high_mobility]
-    variants:
-      wasp: [improved]
-    techs:
-      wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
-    units:
-    - {name: wasp, index: 0, position: {x: -250, y: -35}, level: 9, rotated: true, equipments: [deployment_module], source: joined}
-    - {name: typhoon, index: 1, position: {x: -180, y: -200}, level: 3, source: joined}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    tactics:
-    - {name: incendiary_bomb, positions: [{x: 295, y: -75}, {x: 163, y: -27}]}
-  south:
-    team: blue
-    modifiers: [advanced_shield_device, attack_enhancement, cost_control_specialist]
-    variants:
-      farseer: [mass_produced]
-    techs:
-      farseer: [burst_mode, electromagnetic_explosion, aerial_specialization, missile_interceptor, range_enhancement, photon_emission, scanning_radar]
-    units:
-    - {name: farseer, index: 0, position: {x: 255, y: -55}, level: 4, exp: 4041/8083, rotated: true, equipments: [deployment_module]}
-    contraptions:
-    - {name: shield, index: 0, position: {x: -80, y: -105}}
-    tactics:
-    - {name: acid_blast, positions: [{x: -125, y: -30}, {x: -36, y: 78}]}
-structure_levels: {north_energy: 4, north_research: 4}
+blue:
+  perks:
+    farseer: [aerial_specialization, burst_mode, electromagnetic_explosion, mass_produced, missile_interceptor, photon_emission, range_enhancement, scanning_radar]
+    global: [advanced_shield_device, attack_enhancement, cost_control_specialist]
+  units:
+  - {name: farseer, index: 0, position: {x: 255, y: -55}, level: 4, exp: 4041/8083, rotated: true}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -80, y: -105}}
+  tactics:
+  - {name: acid_blast, positions: [{x: -125, y: -30}, {x: -36, y: 78}]}
+red:
+  perks:
+    energy_tower: [fortification_iv]
+    global: [advanced_defensive_tactics, advanced_power_system, aerial_specialist, enhanced_range, high_mobility]
+    research_center: [fortification_iv]
+    wasp: [aerial_specialization, armor_piercing_bullets, electromagnetic_shot, elite_marksman, energy_shield, ground_specialization, high_explosive_ammo, ignite, improved, jump_drive, range_enhancement]
+  units:
+  - {name: wasp, index: 0, position: {x: -250, y: -35}, level: 9, rotated: true, source: joined}
+  - {name: typhoon, index: 1, position: {x: -180, y: -200}, level: 3, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  tactics:
+  - {name: incendiary_bomb, positions: [{x: 295, y: -75}, {x: 163, y: -27}]}
 outcome:
   blue: {core_damage: 386}
   red:

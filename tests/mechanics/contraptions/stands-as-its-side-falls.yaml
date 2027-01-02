@@ -12,37 +12,35 @@ source: game
 map: training_base
 seed: 1276164085
 round: 1
-sides:
-  north:
-    team: red
-    modifiers: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement, fortified_specialist]
-    techs:
-      sabertooth: [field_entrenchment]
-    units:
-    - {name: sabertooth, index: 0, position: {x: -125, y: -265}, level: 7, rotated: true, equipments: [super_heavy_armor]}
-    - {name: wasp, index: 1, position: {x: -215, y: -240}, level: 4}
-    constructions:
-    - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
-    contraptions:
-    - {name: missile, index: 0, position: {x: 20, y: -65}}
-    tactics:
-    - {name: photon_emission, positions: [{x: -275, y: 115}]}
-  south:
-    team: blue
-    modifiers: [advanced_targeting_system, attack_enhancement, cost_control_specialist, enhanced_range]
-    variants:
-      wasp: [improved]
-    units:
-    - {name: wasp, index: 0, position: {x: -85, y: -20}, level: 6, exp: 5219/5219, equipments: [improved_firepower_control_system]}
-    - {name: void_eye, index: 1, position: {x: 0, y: -210}, level: 9}
-    constructions:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-    - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
-    contraptions:
-    - {name: interceptor, index: 0, position: {x: -205, y: -165}}
-    tactics:
-    - {name: ion_blast, positions: [{x: -20, y: -200}, {x: 82, y: -52}]}
-structure_levels: {south_energy: 3, south_research: 1}
+blue:
+  perks:
+    energy_tower: [fortification_iii]
+    global: [advanced_targeting_system, attack_enhancement, cost_control_specialist, enhanced_range]
+    research_center: [fortification]
+    wasp: [improved]
+  units:
+  - {name: wasp, index: 0, position: {x: -85, y: -20}, level: 6, exp: 5219/5219, equipments: [improved_firepower_control_system]}
+  - {name: void_eye, index: 1, position: {x: 0, y: -210}, level: 9}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -205, y: -165}}
+  tactics:
+  - {name: ion_blast, positions: [{x: -20, y: -200}, {x: 82, y: -52}]}
+red:
+  perks:
+    global: [advanced_missile_device, advanced_offensive_tactics, defense_enhancement, fortified_specialist]
+    sabertooth: [field_entrenchment]
+  units:
+  - {name: sabertooth, index: 0, position: {x: -125, y: -265}, level: 7, rotated: true, equipments: [super_heavy_armor]}
+  - {name: wasp, index: 1, position: {x: -215, y: -240}, level: 4}
+  constructions:
+  - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 20, y: -65}}
+  tactics:
+  - {name: photon_emission, positions: [{x: -275, y: 115}]}
 outcome:
   blue: {core_damage: 404}
   red:

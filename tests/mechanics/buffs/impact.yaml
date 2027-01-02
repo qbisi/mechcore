@@ -7,19 +7,16 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    units:
-    - {name: rhino, index: 0, position: {x: 5, y: -45}, level: 6, source: joined}
-    tactics:
-    - {name: electromagnetic_impact, positions: [{x: 0, y: 100}]}
-  south:
-    team: blue
-    techs:
-      typhoon: [maintenance_array]
-    units:
-    - {name: typhoon, index: 0, position: {x: 0, y: -100}, level: 6, source: joined}
+blue:
+  perks:
+    typhoon: [maintenance_array]
+  units:
+  - {name: typhoon, index: 0, position: {x: 0, y: -100}, level: 6, source: joined}
+red:
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -45}, level: 6, source: joined}
+  tactics:
+  - {name: electromagnetic_impact, positions: [{x: 0, y: 100}]}
 outcome:
   blue: {core_damage: 200}
   red:

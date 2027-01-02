@@ -10,21 +10,18 @@ source: game
 map: training_base
 seed: 4242
 round: 1
-sides:
-  north:
-    team: red
-    techs:
-      rhino: [mechanical_rage]
-      crawler: [mechanical_rage]
-    units:
-    - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
-    - {name: crawler, index: 1, position: {x: -45, y: -60}, source: joined}
-  south:
-    team: blue
-    units:
-    - {name: wasp, index: 0, position: {x: 5, y: -60}, source: joined}
-    tactics:
-    - {name: electromagnetic_impact, positions: [{x: -5, y: 55}]}
+blue:
+  units:
+  - {name: wasp, index: 0, position: {x: 5, y: -60}, source: joined}
+  tactics:
+  - {name: electromagnetic_impact, positions: [{x: -5, y: 55}]}
+red:
+  perks:
+    crawler: [mechanical_rage]
+    rhino: [mechanical_rage]
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
+  - {name: crawler, index: 1, position: {x: -45, y: -60}, source: joined}
 outcome:
   blue:
     core_damage: 0
