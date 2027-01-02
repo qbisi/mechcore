@@ -30,7 +30,9 @@ pub struct FieldDifference {
 ///
 /// Returns an error when a layout cannot be serialized.
 pub fn layout_differences(left: Layout, right: Layout) -> Result<Vec<FieldDifference>, String> {
-    document_differences(&left.normalized(), &right.normalized())
+    let public =
+        |layout| crate::layout::to_json_value(layout, crate::r#match::MatchFormat::Compact);
+    document_differences(&public(left.normalized())?, &public(right.normalized())?)
 }
 
 /// Every field two documents in normal form differ in.

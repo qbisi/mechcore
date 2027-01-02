@@ -1004,7 +1004,7 @@ sides:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mechcore_modpack::{CompiledMovementMachine, PACK_RULES_SCHEMA_VERSION, PackRules};
+    use mechcore_modpack::{CompiledMovementMachine, ModPack, PACK_RULES_SCHEMA_VERSION};
 
     #[test]
     fn loads_and_compiles_mechabellum_pack() {
@@ -1103,29 +1103,20 @@ mod tests {
         assert_eq!(value["world"]["tick_rate"], 20);
         assert_eq!(value["world"]["max_fight_ticks"], 2360);
 
-        let parsed: PackRules =
-            serde_json::from_value(value).expect("exported catalog parses as PackRules");
-        assert_eq!(parsed.units.len(), 35);
-        assert_eq!(parsed.structures.len(), 5);
-        assert_eq!(parsed.contraptions.len(), 3);
-        assert_eq!(parsed.tactics.len(), 25);
-        assert_eq!(parsed.equipments.len(), 28);
-        assert_eq!(parsed.perks.len(), 34);
-        assert_eq!(parsed.all_variants().count(), 71);
-        assert_eq!(parsed.facility_upgrades().len(), 7);
-        assert_eq!(parsed.facility_actions().len(), 5);
-        let mode = parsed.primary_mode().unwrap();
-        assert_eq!(
-            mode.scripts.keys().map(String::as_str).collect::<Vec<_>>(),
-            vec![
-                "economy.star",
-                "mode.star",
-                "opening.star",
-                "pool.star",
-                "reinforcements.star",
-                "unit_cards.star",
-            ]
-        );
+        let pack = ModPack::from_json(None, &value.to_string()).unwrap();
+        let compiled = pack.try_compiled_rules().unwrap();
+        let scoped = compiled.combat.as_ref().unwrap();
+        assert_eq!(scoped.catalog.perks().count(), 366);
+        for (category, count) in [
+            ("units", 35),
+            ("structures", 5),
+            ("contraptions", 3),
+            ("tactics", 25),
+            ("equipments", 28),
+        ] {
+            assert_eq!(value[category].as_object().unwrap().len(), count);
+        }
+        assert_eq!(compiled.export_json().unwrap(), value);
         assert!(catalog_json(Some("0.0.0.0.1")).is_err());
     }
 }

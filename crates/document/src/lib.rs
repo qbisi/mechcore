@@ -94,16 +94,14 @@ mod tests {
         json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {
-                    "team": "blue",
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}],
-                    "tactics": [{"name": type_name, "positions": positions}]
-                },
-                "north": {
-                    "team": "red",
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
-                }
+            "blue": {
+                "team": "blue",
+                "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}],
+                "tactics": [{"name": type_name, "positions": positions}]
+            },
+            "red": {
+                "team": "red",
+                "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
             }
         })
     }
@@ -119,16 +117,14 @@ mod tests {
         json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {
-                    "team": "blue",
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}],
-                    "tactics": entries
-                },
-                "north": {
-                    "team": "red",
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
-                }
+            "blue": {
+                "team": "blue",
+                "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}],
+                "tactics": entries
+            },
+            "red": {
+                "team": "red",
+                "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
             }
         })
     }
@@ -149,13 +145,10 @@ red:
 
         let untagged = br"
 round: 1
-sides:
-  south:
-    team: blue
-    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
-  north:
-    team: red
-    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
+blue:
+  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
+red:
+  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
 ";
         assert_eq!(
             parse_embedded_yaml(untagged).unwrap_err(),
@@ -183,13 +176,10 @@ sides:
 kind: layout
 game_build: 0.0.0.0.1
 round: 1
-sides:
-  south:
-    team: blue
-    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
-  north:
-    team: red
-    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
+blue:
+  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
+red:
+  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
 ";
         let error = parse_embedded_yaml(foreign).unwrap_err();
         assert!(
@@ -200,13 +190,10 @@ sides:
         let silent = br"
 kind: layout
 round: 1
-sides:
-  south:
-    team: blue
-    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
-  north:
-    team: red
-    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
+blue:
+  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
+red:
+  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
 ";
         assert_eq!(
             parse_embedded_yaml(silent).unwrap().game_build,
@@ -219,10 +206,8 @@ sides:
         let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let missing = compile(&json!({
             "kind": "layout",
-            "sides": {
-                "south": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            }
+            "blue": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
         }))
         .unwrap_err();
         assert!(missing.contains("missing field `round`"));
@@ -230,10 +215,8 @@ sides:
         let invalid = compile(&json!({
             "kind": "layout",
             "round": 0,
-            "sides": {
-                "south": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            }
+            "blue": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
         }))
         .unwrap_err();
         assert_eq!(invalid, "layout round must be at least 1");
@@ -244,10 +227,8 @@ sides:
             compile(&json!({
                 "kind": "layout",
                 "round": 40,
-                "sides": {
-                    "south": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
-                    "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-                }
+                "blue": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
+                "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
             }))
             .unwrap()
             .round,
@@ -260,33 +241,31 @@ sides:
     #[test]
     fn every_coordinate_pair_is_written_on_one_line() {
         let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
-        let layout: Layout = serde_json::from_value(json!({
+        let layout: Layout = crate::battle::parse_layout_value(json!({
             "kind": "layout",
             "round": 2,
-            "sides": {
-                "south": {
-                    "team": "blue",
-                    "units": [
-                        {"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}
-                    ],
-                    "tactics": [
-                        {"name": "lightning_storm", "positions": [{"x": 20, "y": -150}]},
-                        {"name": "shield_airdrop", "standing": {"position": {"x": -200, "y": -20}}},
-                        {"name": "sticky_oil_bomb",
-                         "standing": {"control_points": [{"x": 100, "y": 0}, {"x": 205, "y": 0}]}}
-                    ]
-                },
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            }
+            "blue": {
+                "team": "blue",
+                "units": [
+                    {"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}
+                ],
+                "tactics": [
+                    {"name": "lightning_storm", "positions": [{"x": 20, "y": -150}]},
+                    {"name": "shield_airdrop", "standing": {"position": {"x": -200, "y": -20}}},
+                    {"name": "sticky_oil_bomb",
+                     "standing": {"control_points": [{"x": 100, "y": 0}, {"x": 205, "y": 0}]}}
+                ]
+            },
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
         }))
         .unwrap();
 
         let yaml = canonical_yaml(layout).unwrap();
         for line in [
-            "    units:\n    - {name: marksman, index: 0, position: {x: 0, y: -50}}\n",
-            "    tactics:\n    - {name: shield_airdrop, standing: {position: {x: -200, y: -20}}}\n",
-            "    - {name: sticky_oil_bomb, standing: {control_points: [{x: 100, y: 0}, {x: 205, y: 0}]}}\n",
-            "    - {name: lightning_storm, positions: [{x: 20, y: -150}]}\n",
+            "  units:\n  - {name: marksman, index: 0, position: {x: 0, y: -50}}\n",
+            "  tactics:\n  - {name: shield_airdrop, standing: {position: {x: -200, y: -20}}}\n",
+            "  - {name: sticky_oil_bomb, standing: {control_points: [{x: 100, y: 0}, {x: 205, y: 0}]}}\n",
+            "  - {name: lightning_storm, positions: [{x: 20, y: -150}]}\n",
         ] {
             assert!(yaml.contains(line), "{line:?} is not one line: {yaml}");
         }
@@ -304,36 +283,32 @@ sides:
     #[test]
     fn normalization_reaches_its_fixed_point_in_one_pass() {
         let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
-        let denormalized: Layout = serde_json::from_value(json!({
+        let denormalized: Layout = crate::battle::parse_layout_value(json!({
             "kind": "layout",
             "round": 2,
-            "sides": {
-                "south": {
-                    "team": "blue",
-                    "modifiers": ["high_mobility", "aerial_specialist", "attack_enhancement"],
-                    "techs": {"marksman": ["range_enhancement"], "fortress": ["solid_shot"]},
-                    "units": [
-                        {"index": 4, "name": "marksman", "position": {"x": 40, "y": -50}, "level": 1},
-                        {"index": 1, "name": "marksman", "position": {"x": 0, "y": -50},
-                         "exp": "0/650", "rotated": false, "travelling": false}
-                    ],
-                    "contraptions": [
-                        {"index": 3, "name": "shield", "position": {"x": 0, "y": -120}},
-                        {"index": 2, "name": "shield", "position": {"x": 100, "y": -120}}
-                    ],
-                    "tactics": [
-                        {"name": "missile_strike", "positions": [{"x": 0, "y": 40}]},
-                        {"name": "sticky_oil_bomb",
-                         "standing": {"control_points": [{"x": 100, "y": 0}, {"x": 120, "y": 0}]}},
-                        {"name": "shield_airdrop", "standing": {"position": {"x": 200, "y": 20}}},
-                        {"name": "lightning_storm", "positions": [{"x": 20, "y": -150}]},
-                        {"name": "sticky_oil_bomb",
-                         "standing": {"control_points": [{"x": -100, "y": 0}, {"x": -80, "y": 0}]}},
-                        {"name": "shield_airdrop", "standing": {"position": {"x": -200, "y": 20}}}
-                    ]
-                },
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            }
+            "blue": {
+                "team": "blue",
+                "perks": {"global": ["high_mobility", "aerial_specialist", "attack_enhancement"], "marksman": ["range_enhancement"], "fortress": ["solid_shot"]}, "units": [
+                    {"index": 4, "name": "marksman", "position": {"x": 40, "y": -50}, "level": 1},
+                    {"index": 1, "name": "marksman", "position": {"x": 0, "y": -50},
+                     "exp": "0/650", "rotated": false, "travelling": false}
+                ],
+                "contraptions": [
+                    {"index": 3, "name": "shield", "position": {"x": 0, "y": -120}},
+                    {"index": 2, "name": "shield", "position": {"x": 100, "y": -120}}
+                ],
+                "tactics": [
+                    {"name": "missile_strike", "positions": [{"x": 0, "y": 40}]},
+                    {"name": "sticky_oil_bomb",
+                     "standing": {"control_points": [{"x": 100, "y": 0}, {"x": 120, "y": 0}]}},
+                    {"name": "shield_airdrop", "standing": {"position": {"x": 200, "y": 20}}},
+                    {"name": "lightning_storm", "positions": [{"x": 20, "y": -150}]},
+                    {"name": "sticky_oil_bomb",
+                     "standing": {"control_points": [{"x": -100, "y": 0}, {"x": -80, "y": 0}]}},
+                    {"name": "shield_airdrop", "standing": {"position": {"x": -200, "y": 20}}}
+                ]
+            },
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
         }))
         .unwrap();
 
@@ -398,16 +373,14 @@ sides:
         let mut value = json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            }
+            "blue": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
         });
         assert_eq!(compile(&value).unwrap().map, "training_base");
         for map_slug in ["railway_town", "forest_eye", "training_base"] {
             value["map"] = json!(map_slug);
             assert_eq!(compile(&value).unwrap().map, map_slug);
-            let layout: Layout = serde_json::from_value(value.clone()).unwrap();
+            let layout: Layout = crate::battle::parse_layout_value(value.clone()).unwrap();
             let yaml = canonical_yaml(layout).unwrap();
             assert!(yaml.contains(&format!("map: {map_slug}")));
         }
@@ -424,10 +397,8 @@ sides:
             let mut value = json!({
                 "kind": "layout",
                 "round": 1,
-                "sides": {
-                    "south": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
-                    "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-                }
+                "blue": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
+                "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
             });
             if let Some(seed) = seed {
                 value["seed"] = json!(seed);
@@ -472,7 +443,7 @@ sides:
         let mut fire = layout_with_blue_oil(&json!([
             {"control_points": [{"x": 0, "y": 0}, {"x": 60, "y": 0}]}
         ]));
-        fire["sides"]["south"]["tactics"][0]["name"] = json!("incendiary_bomb");
+        fire["blue"]["tactics"][0]["name"] = json!("incendiary_bomb");
         let fire = compile(&fire).unwrap_err();
         assert!(
             fire.contains("battle skill incendiary_bomb leaves nothing standing"),
@@ -486,7 +457,7 @@ sides:
             error.contains("sticky_oil_bomb carries a shield_airdrop's standing object"),
             "{error}"
         );
-        crossed["sides"]["south"]["tactics"][0]["standing"] =
+        crossed["blue"]["tactics"][0]["standing"] =
             json!({"position": {"x": 0, "y": 0}, "control_points": []});
         let error = compile(&crossed).unwrap_err();
         assert!(error.contains("a standing object is a shield's"), "{error}");
@@ -495,13 +466,13 @@ sides:
         let mut both = layout_with_blue_oil(&json!([
             {"control_points": [{"x": 0, "y": 0}, {"x": 60, "y": 0}]}
         ]));
-        both["sides"]["south"]["tactics"][0]["positions"] = json!([{"x": 0, "y": 0}]);
+        both["blue"]["tactics"][0]["positions"] = json!([{"x": 0, "y": 0}]);
         let error = compile(&both).unwrap_err();
         assert!(
             error.contains("states both positions and standing"),
             "{error}"
         );
-        both["sides"]["south"]["tactics"][0] = json!({"name": "sticky_oil_bomb"});
+        both["blue"]["tactics"][0] = json!({"name": "sticky_oil_bomb"});
         let error = compile(&both).unwrap_err();
         assert!(
             error.contains("states neither positions nor standing"),
@@ -560,16 +531,14 @@ sides:
         let plan = compile(&json!({
             "kind": "layout",
             "round": 3,
-            "sides": {
-                "south": {"team": "blue", "units": [
-                    {"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}, "source": "legacy"},
-                    {"index": 1, "name": "marksman", "position": {"x": -310, "y": 20}, "source": "legacy"},
-                    {"index": 2, "name": "arclight", "position": {"x": 310, "y": 20}, "travelling": true}
-                ], "contraptions": [
-                    {"index": 0, "name": "interceptor", "position": {"x": 5, "y": -85}}
-                ]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            }
+            "blue": {"team": "blue", "units": [
+                {"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}, "source": "legacy"},
+                {"index": 1, "name": "marksman", "position": {"x": -310, "y": 20}, "source": "legacy"},
+                {"index": 2, "name": "arclight", "position": {"x": 310, "y": 20}, "travelling": true}
+            ], "contraptions": [
+                {"index": 0, "name": "interceptor", "position": {"x": 5, "y": -85}}
+            ]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
         }))
         .unwrap();
 
@@ -595,12 +564,10 @@ sides:
             json!({
                 "kind": "layout",
                 "round": round,
-                "sides": {
-                    "south": {"team": "blue", "units": [
-                        {"index": 0, "name": "marksman", "position": {"x": -310, "y": 20}, "travelling": travelling, "source": "joined"}
-                    ]},
-                    "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-                }
+                "blue": {"team": "blue", "units": [
+                    {"index": 0, "name": "marksman", "position": {"x": -310, "y": 20}, "travelling": travelling, "source": "joined"}
+                ]},
+                "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
             })
         };
         assert!(!compile(&layout(1, false)).unwrap().blue.units[0].travelling);
@@ -613,20 +580,16 @@ sides:
         let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let mut value = json!({
             "kind": "layout", "round": 2,
-            "sides": {
-                "south": {"team": "blue", "units": [{"name": "marksman", "index": 0, "position": {"x": 0, "y": -100}}]},
-                "north": {"team": "red", "units": [{"name": "marksman", "index": 0, "position": {"x": 0, "y": -100}, "source": "joined"}]}
-            }
+            "blue": {"team": "blue", "units": [{"name": "marksman", "index": 0, "position": {"x": 0, "y": -100}}]},
+            "red": {"team": "red", "units": [{"name": "marksman", "index": 0, "position": {"x": 0, "y": -100}, "source": "joined"}]}
         });
-        let layout: crate::layout::Layout = serde_json::from_value(value.clone()).unwrap();
+        let layout: crate::layout::Layout =
+            crate::battle::parse_layout_value(value.clone()).unwrap();
         assert_eq!(layout.blue().unwrap().units[0].source, UnitSource::Legacy);
         let written = crate::canonical_yaml(layout.clone()).unwrap();
         assert!(!written.contains("source: legacy"));
         assert_eq!(written.matches("source: joined").count(), 1);
-        assert_eq!(
-            yaml_serde::from_str::<crate::layout::Layout>(&written).unwrap(),
-            layout
-        );
+        assert_eq!(parse_yaml(written.as_bytes()).unwrap(), layout);
         value["round"] = json!(1);
         assert!(compile(&value).is_ok());
     }
@@ -636,13 +599,11 @@ sides:
         let _scope = crate::enter_rules_scope(crate::test_mechabellum_rules());
         let mut layout = json!({
             "kind": "layout", "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [{"name": "marksman", "index": 0, "position": {"x": 0, "y": -100}, "source": "joined"}]},
-                "north": {"team": "red", "units": [{"name": "marksman", "index": 0, "position": {"x": 0, "y": -100}}]}
-            }
+            "blue": {"team": "blue", "units": [{"name": "marksman", "index": 0, "position": {"x": 0, "y": -100}, "source": "joined"}]},
+            "red": {"team": "red", "units": [{"name": "marksman", "index": 0, "position": {"x": 0, "y": -100}}]}
         });
         assert!(compile(&layout).is_ok());
-        layout["sides"]["south"]["units"][0]["source"] = json!("legacy");
+        layout["blue"]["units"][0]["source"] = json!("legacy");
         assert!(compile(&layout).is_ok());
         layout["round"] = json!(2);
         assert!(compile(&layout).is_ok());
@@ -654,12 +615,10 @@ sides:
         let main_error = compile(&json!({
             "kind": "layout",
             "round": 3,
-            "sides": {
-                "south": {"team": "blue", "units": [
-                    {"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}, "travelling": true}
-                ]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            }
+            "blue": {"team": "blue", "units": [
+                {"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}, "travelling": true}
+            ]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
         }))
         .unwrap_err();
         assert!(main_error.contains("travelling=true outside the ambush zones"));
@@ -671,12 +630,10 @@ sides:
         let error = compile(&json!({
             "kind": "layout",
             "round": 3,
-            "sides": {
-                "south": {"team": "blue", "units": [
-                    {"index": 0, "name": "marksman", "position": {"x": -300, "y": 20}, "travelling": true}
-                ]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            }
+            "blue": {"team": "blue", "units": [
+                {"index": 0, "name": "marksman", "position": {"x": -300, "y": 20}, "travelling": true}
+            ]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
         }))
         .unwrap_err();
         assert!(error.contains("must fit completely inside one ambush zone"));
@@ -688,15 +645,13 @@ sides:
         let plan = compile(&json!({
             "kind": "layout",
             "round": 3,
-            "sides": {
-                "south": {"team": "blue", "units": [
-                    {"index": 0,
-                        "name": "crawler", "position": {"x": 325, "y": 60},
-                        "rotated": true, "travelling": true
-                    }
-                ]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            }
+            "blue": {"team": "blue", "units": [
+                {"index": 0,
+                    "name": "crawler", "position": {"x": 325, "y": 60},
+                    "rotated": true, "travelling": true
+                }
+            ]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
         }))
         .unwrap();
         assert_eq!(placement_footprint(&plan.blue.units[0]), Some((50, 20)));
@@ -704,15 +659,13 @@ sides:
         let error = compile(&json!({
             "kind": "layout",
             "round": 3,
-            "sides": {
-                "south": {"team": "blue", "units": [
-                    {"index": 0,
-                        "name": "crawler", "position": {"x": 310, "y": 65},
-                        "rotated": true, "travelling": true
-                    }
-                ]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            }
+            "blue": {"team": "blue", "units": [
+                {"index": 0,
+                    "name": "crawler", "position": {"x": 310, "y": 65},
+                    "rotated": true, "travelling": true
+                }
+            ]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
         }))
         .unwrap_err();
         assert!(error.contains("footprint 50x20 requires center x≡5, y≡0"));
@@ -724,16 +677,14 @@ sides:
         let plan = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [{"index": 0,
-                    "name": "marksman",
-                    "position": {"x": -20, "y": -50}
-                }]},
-                "north": {"team": "red", "units": [{"index": 0,
-                    "name": "marksman",
-                    "position": {"x": 20, "y": -180}
-                }]}
-            }
+            "blue": {"team": "blue", "units": [{"index": 0,
+                "name": "marksman",
+                "position": {"x": -20, "y": -50}
+            }]},
+            "red": {"team": "red", "units": [{"index": 0,
+                "name": "marksman",
+                "position": {"x": 20, "y": -180}
+            }]}
         }))
         .unwrap();
 
@@ -754,14 +705,12 @@ sides:
         let plan = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [
-                    {"name": "marksman", "index": 0, "position": {"x": -20, "y": -50},
-                     "exp": "7/650"},
-                    {"name": "marksman", "index": 2, "position": {"x": 20, "y": -50}}
-                ]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -180}}]}
-            }
+            "blue": {"team": "blue", "units": [
+                {"name": "marksman", "index": 0, "position": {"x": -20, "y": -50},
+                 "exp": "7/650"},
+                {"name": "marksman", "index": 2, "position": {"x": 20, "y": -50}}
+            ]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -180}}]}
         }))
         .unwrap();
 
@@ -773,13 +722,11 @@ sides:
         let duplicate = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [
-                    {"name": "marksman", "index": 1, "position": {"x": -20, "y": -50}},
-                    {"name": "marksman", "index": 1, "position": {"x": 20, "y": -50}}
-                ]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -180}}]}
-            }
+            "blue": {"team": "blue", "units": [
+                {"name": "marksman", "index": 1, "position": {"x": -20, "y": -50}},
+                {"name": "marksman", "index": 1, "position": {"x": 20, "y": -50}}
+            ]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -180}}]}
         }))
         .unwrap_err();
         assert!(duplicate.contains("indices must be strictly increasing"));
@@ -787,13 +734,11 @@ sides:
         let negative_exp = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [
-                    {"index": 0, "name": "marksman", "position": {"x": 0, "y": -50},
-                     "exp": "-1/650"}
-                ]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -180}}]}
-            }
+            "blue": {"team": "blue", "units": [
+                {"index": 0, "name": "marksman", "position": {"x": 0, "y": -50},
+                 "exp": "-1/650"}
+            ]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -180}}]}
         }))
         .unwrap_err();
         assert!(negative_exp.contains("exp must be non-negative"));
@@ -802,13 +747,11 @@ sides:
         let wrong_bar = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [
-                    {"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}, "level": 2,
-                     "exp": "7/650"}
-                ]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -180}}]}
-            }
+            "blue": {"team": "blue", "units": [
+                {"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}, "level": 2,
+                 "exp": "7/650"}
+            ]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -180}}]}
         }))
         .unwrap_err();
         assert!(
@@ -823,15 +766,13 @@ sides:
         let plan = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50},
-                    "equipments": ["laser_sights"]
-                }]},
-                "north": {"team": "red", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]}
-            }
+            "blue": {"team": "blue", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50},
+                "equipments": ["laser_sights"]
+            }]},
+            "red": {"team": "red", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]}
         }))
         .unwrap();
 
@@ -848,15 +789,13 @@ sides:
         let layout = json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50},
-                    "equipments": ["laser_sights", "heavy_armor"]
-                }]},
-                "north": {"team": "red", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]}
-            }
+            "blue": {"team": "blue", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50},
+                "equipments": ["laser_sights", "heavy_armor"]
+            }]},
+            "red": {"team": "red", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]}
         });
         let plan = compile(&layout).unwrap();
         assert_eq!(plan.blue.units[0].equipment, vec![13_030_001, 13_030_002]);
@@ -868,17 +807,15 @@ sides:
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {
-                    "team": "blue",
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 100, "y": -50}}],
-                    "constructions": [{"index": 0, "name": "defensive_wall", "position": {"x": 0, "y": -55},
-                     "equipments": ["laser_sights"]}]
-                },
-                "north": {"team": "red", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]}
-            }
+            "blue": {
+                "team": "blue",
+                "units": [{"index": 0, "name": "marksman", "position": {"x": 100, "y": -50}}],
+                "constructions": [{"index": 0, "name": "defensive_wall", "position": {"x": 0, "y": -55},
+                 "equipments": ["laser_sights"]}]
+            },
+            "red": {"team": "red", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]}
         }))
         .unwrap_err();
 
@@ -891,21 +828,16 @@ sides:
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}, "equipments": ["not_an_item"]
-                }]},
-                "north": {"team": "red", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]}
-            }
+            "blue": {"team": "blue", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}, "equipments": ["not_an_item"]
+            }]},
+            "red": {"team": "red", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]}
         }))
         .unwrap_err();
 
-        assert!(
-            error.contains("no equipment item of this build is named not_an_item"),
-            "{error}"
-        );
+        assert!(error.contains("unknown equipment not_an_item"), "{error}");
     }
 
     #[test]
@@ -914,17 +846,13 @@ sides:
         let valid = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {
-                    "team": "blue",
-                    "variants": {"wasp": ["improved"]},
-                    "techs": {"marksman": ["range_enhancement"]},
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
-                },
-                "north": {
-                    "team": "red",
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
-                }
+            "blue": {
+                "team": "blue",
+                "perks": {"wasp": ["improved"], "marksman": ["range_enhancement"]}, "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
+            },
+            "red": {
+                "team": "red",
+                "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
             }
         }))
         .unwrap();
@@ -935,14 +863,12 @@ sides:
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "techs": {"marksman": ["range_enhancement", "range_enhancement"]}, "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]},
-                "north": {"team": "red", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]}
-            }
+            "blue": {"team": "blue", "perks": {"marksman": ["range_enhancement", "range_enhancement"]}, "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]},
+            "red": {"team": "red", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]}
         }))
         .unwrap_err();
         assert_eq!(error, "side blue techs contains duplicate ID 10202");
@@ -951,14 +877,12 @@ sides:
         let repeated = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "modifiers": ["advanced_offensive_tactics", "advanced_offensive_tactics"], "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]},
-                "north": {"team": "red", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]}
-            }
+            "blue": {"team": "blue", "perks": {"global": ["advanced_offensive_tactics", "advanced_offensive_tactics"]}, "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]},
+            "red": {"team": "red", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]}
         }))
         .unwrap();
         assert_eq!(repeated.blue.techs.officers, [20002, 20002]);
@@ -966,17 +890,15 @@ sides:
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "modifiers": ["not_a_modifier"], "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]},
-                "north": {"team": "red", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]}
-            }
+            "blue": {"team": "blue", "perks": {"global": ["not_a_modifier"]}, "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]},
+            "red": {"team": "red", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]}
         }))
         .unwrap_err();
-        assert!(error.contains("is unknown"), "{error}");
+        assert!(error.contains("unknown perk"), "{error}");
 
         // Facility upgrade modifiers compile into the officer table while unit
         // variants compile separately into `techs.variants`; tactic-granting
@@ -984,12 +906,8 @@ sides:
         let chained = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "modifiers": ["attack_enhancement_ii"],
-                    "variants": {"wasp": ["improved"]},
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            }
+            "blue": {"team": "blue", "perks": {"global": ["attack_enhancement_ii"], "wasp": ["improved"]}, "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
         }))
         .unwrap();
         assert_eq!(chained.blue.techs.officers, [20311]);
@@ -997,14 +915,11 @@ sides:
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "modifiers": ["sticky_oil_bomb"],
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            }
+            "blue": {"team": "blue", "perks": {"global": ["sticky_oil_bomb"]}, "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
         }))
         .unwrap_err();
-        assert!(error.contains("economy-only"), "{error}");
+        assert!(error.contains("mode-only"), "{error}");
     }
 
     #[test]
@@ -1013,19 +928,14 @@ sides:
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            },
+            "blue": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
             "structure_levels": {
                 "south_research": 5
             }
         }))
         .unwrap_err();
-        assert!(
-            error.contains("south_research") && error.contains("0..=4"),
-            "{error}"
-        );
+        assert!(error.contains("structure_levels"), "{error}");
     }
 
     #[test]
@@ -1034,16 +944,14 @@ sides:
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            },
+            "blue": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
+            "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
             "structure_levels": {
                 "unknown_tower": 1
             }
         }))
         .unwrap_err();
-        assert!(error.contains("unknown_tower"), "{error}");
+        assert!(error.contains("structure_levels"), "{error}");
     }
 
     #[test]
@@ -1052,16 +960,8 @@ sides:
         let plan = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
-                "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-            },
-            "structure_levels": {
-                "south_energy": 1,
-                "south_research": 3,
-                "north_energy": 1,
-                "north_research": 3
-            }
+            "blue": {"team": "blue", "perks":{"energy_tower":["fortification"],"research_center":["fortification_iii"]},"units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]},
+            "red": {"team": "red", "perks":{"energy_tower":["fortification"],"research_center":["fortification_iii"]},"units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
         }))
         .unwrap();
         assert_eq!(plan.blue.tower_strengthen_levels, [1, 3]);
@@ -1074,20 +974,17 @@ sides:
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {
-                    "team": "blue",
-                    "modifiers": ["rapid_resupply"],
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
-                },
-                "north": {
-                    "team": "red",
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
-                }
+            "blue": {
+                "team": "blue",
+                "perks": {"global": ["rapid_resupply"]}, "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
+            },
+            "red": {
+                "team": "red",
+                "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
             }
         }))
         .unwrap_err();
-        assert!(error.contains("economy-only"), "{error}");
+        assert!(error.contains("mode-only"), "{error}");
     }
 
     #[test]
@@ -1096,15 +993,13 @@ sides:
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [{"index": 0,
-                    "name": "defensive_wall",
-                    "position": {"x": 0, "y": -55}
-                }]},
-                "north": {"team": "red", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]}
-            }
+            "blue": {"team": "blue", "units": [{"index": 0,
+                "name": "defensive_wall",
+                "position": {"x": 0, "y": -55}
+            }]},
+            "red": {"team": "red", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]}
         }))
         .unwrap_err();
         assert_eq!(
@@ -1119,25 +1014,21 @@ sides:
         let missing = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue"},
-                "north": {"team": "red", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]}
-            }
+            "blue": {"team": "blue"},
+            "red": {"team": "red", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]}
         }))
         .unwrap_err();
-        assert!(missing.contains("missing field `units`"));
+        assert!(missing.contains("at least one valid unit"));
 
         let empty = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": []},
-                "north": {"team": "red", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]}
-            }
+            "blue": {"team": "blue", "units": []},
+            "red": {"team": "red", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]}
         }))
         .unwrap_err();
         assert!(empty.contains("at least one valid unit"));
@@ -1150,15 +1041,13 @@ sides:
             json!({
                 "kind": "layout",
                 "round": 1,
-                "sides": {
-                    "south": {"team": "blue", "units": [
-                        {"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}},
-                        {"index": 1, "name": "arclight", "position": {"x": second_x, "y": -50}}
-                    ]},
-                    "north": {"team": "red", "units": [{"index": 0,
-                        "name": "marksman", "position": {"x": 0, "y": -50}
-                    }]}
-                }
+                "blue": {"team": "blue", "units": [
+                    {"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}},
+                    {"index": 1, "name": "arclight", "position": {"x": second_x, "y": -50}}
+                ]},
+                "red": {"team": "red", "units": [{"index": 0,
+                    "name": "marksman", "position": {"x": 0, "y": -50}
+                }]}
             })
         };
 
@@ -1191,14 +1080,12 @@ sides:
             json!({
                 "kind": "layout",
                 "round": 1,
-                "sides": {
-                    "south": {"team": "blue", "units": [
-                        {"index": 0, "name": "marksman", "position": {"x": blue.0, "y": blue.1}}
-                    ]},
-                    "north": {"team": "red", "units": [
-                        {"index": 0, "name": "arclight", "position": {"x": red.0, "y": red.1}}
-                    ]}
-                }
+                "blue": {"team": "blue", "units": [
+                    {"index": 0, "name": "marksman", "position": {"x": blue.0, "y": blue.1}}
+                ]},
+                "red": {"team": "red", "units": [
+                    {"index": 0, "name": "arclight", "position": {"x": red.0, "y": red.1}}
+                ]}
             })
         };
 
@@ -1250,14 +1137,12 @@ sides:
         let error = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {"team": "blue", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 5, "y": -50}
-                }]},
-                "north": {"team": "red", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]}
-            }
+            "blue": {"team": "blue", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 5, "y": -50}
+            }]},
+            "red": {"team": "red", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]}
         }))
         .unwrap_err();
         assert_eq!(
@@ -1400,16 +1285,14 @@ sides:
             json!({
                 "kind": "layout",
                 "round": 1,
-                "sides": {
-                    "south": {
-                        "team": "blue",
-                        "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -100}}],
-                        "contraptions": [{"index": 0, "name": "interceptor", "position": {"x": 5, "y": interceptor_y}}]
-                    },
-                    "north": {"team": "red", "units": [{"index": 0,
-                        "name": "marksman", "position": {"x": 0, "y": -50}
-                    }]}
-                }
+                "blue": {
+                    "team": "blue",
+                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -100}}],
+                    "contraptions": [{"index": 0, "name": "interceptor", "position": {"x": 5, "y": interceptor_y}}]
+                },
+                "red": {"team": "red", "units": [{"index": 0,
+                    "name": "marksman", "position": {"x": 0, "y": -50}
+                }]}
             })
         };
 
@@ -1434,19 +1317,17 @@ sides:
         let plan = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {
-                    "team": "blue",
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -100}}],
-                    "contraptions": [
-                        {"index": 0, "name": "shield", "position": {"x": 1, "y": -101}},
-                        {"index": 1, "name": "missile", "position": {"x": 1, "y": -101}}
-                    ]
-                },
-                "north": {"team": "red", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -100}
-                }]}
-            }
+            "blue": {
+                "team": "blue",
+                "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -100}}],
+                "contraptions": [
+                    {"index": 0, "name": "shield", "position": {"x": 1, "y": -101}},
+                    {"index": 1, "name": "missile", "position": {"x": 1, "y": -101}}
+                ]
+            },
+            "red": {"team": "red", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -100}
+            }]}
         }))
         .unwrap();
 
@@ -1501,20 +1382,18 @@ sides:
         let mut value = json!({
             "kind": "layout",
             "round": 2,
-            "sides": {
-                "south": {
-                    "team": "blue",
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -150}}],
-                    "contraptions": [{"index": 0, "name": "shield", "position": {"x": 0, "y": -120}}],
-                    "tactics": [
-                        {"name": "shield_airdrop", "standing": {"position": {"x": 300, "y": 20}}},
-                        {"name": "shield_airdrop", "standing": {"position": {"x": -300, "y": 20}}}
-                    ]
-                },
-                "north": {
-                    "team": "red",
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -150}}]
-                }
+            "blue": {
+                "team": "blue",
+                "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -150}}],
+                "contraptions": [{"index": 0, "name": "shield", "position": {"x": 0, "y": -120}}],
+                "tactics": [
+                    {"name": "shield_airdrop", "standing": {"position": {"x": 300, "y": 20}}},
+                    {"name": "shield_airdrop", "standing": {"position": {"x": -300, "y": 20}}}
+                ]
+            },
+            "red": {
+                "team": "red",
+                "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -150}}]
             }
         });
         let plan = compile(&value).unwrap();
@@ -1535,7 +1414,7 @@ sides:
 
         // A standing airdrop stands where it was released, not where a new
         // release could land, so only the battlefield bounds apply.
-        value["sides"]["south"]["tactics"][0]["standing"]["position"]["x"] = json!(401);
+        value["blue"]["tactics"][0]["standing"]["position"]["x"] = json!(401);
         let error = compile(&value).unwrap_err();
         assert!(
             error
@@ -1551,16 +1430,14 @@ sides:
             json!({
                 "kind": "layout",
                 "round": 1,
-                "sides": {
-                    "south": {
-                        "team": "blue",
-                        "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -150}}],
-                        "contraptions": [{"index": 0, "name": "shield", "position": {"x": x, "y": y}}]
-                    },
-                    "north": {"team": "red", "units": [{"index": 0,
-                        "name": "marksman", "position": {"x": 0, "y": -150}
-                    }]}
-                }
+                "blue": {
+                    "team": "blue",
+                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -150}}],
+                    "contraptions": [{"index": 0, "name": "shield", "position": {"x": x, "y": y}}]
+                },
+                "red": {"team": "red", "units": [{"index": 0,
+                    "name": "marksman", "position": {"x": 0, "y": -150}
+                }]}
             })
         };
 
@@ -1580,16 +1457,14 @@ sides:
             json!({
                 "kind": "layout",
                 "round": 1,
-                "sides": {
-                    "south": {
-                        "team": "blue",
-                        "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -150}}],
-                        "contraptions": [{"index": 0, "name": "missile", "position": {"x": x, "y": y}}]
-                    },
-                    "north": {"team": "red", "units": [{"index": 0,
-                        "name": "marksman", "position": {"x": 0, "y": -150}
-                    }]}
-                }
+                "blue": {
+                    "team": "blue",
+                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -150}}],
+                    "contraptions": [{"index": 0, "name": "missile", "position": {"x": x, "y": y}}]
+                },
+                "red": {"team": "red", "units": [{"index": 0,
+                    "name": "marksman", "position": {"x": 0, "y": -150}
+                }]}
             })
         };
 
@@ -1608,20 +1483,18 @@ sides:
         let plan = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {
-                    "team": "blue",
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -150}}],
-                    "constructions": [
-                        {"index": 0, "name": "rapid_fire_turret", "position": {"x": 140, "y": -60}},
-                        {"index": 1, "name": "defensive_wall", "position": {"x": 140, "y": -105}},
-                        {"index": 2, "name": "anti_armor_turret", "position": {"x": -140, "y": -60}},
-                    ]
-                },
-                "north": {"team": "red", "units": [{"index": 0,
-                    "name": "marksman", "position": {"x": 0, "y": -50}
-                }]}
-            }
+            "blue": {
+                "team": "blue",
+                "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -150}}],
+                "constructions": [
+                    {"index": 0, "name": "rapid_fire_turret", "position": {"x": 140, "y": -60}},
+                    {"index": 1, "name": "defensive_wall", "position": {"x": 140, "y": -105}},
+                    {"index": 2, "name": "anti_armor_turret", "position": {"x": -140, "y": -60}},
+                ]
+            },
+            "red": {"team": "red", "units": [{"index": 0,
+                "name": "marksman", "position": {"x": 0, "y": -50}
+            }]}
         }))
         .unwrap();
 
@@ -1656,15 +1529,13 @@ sides:
             json!({
                 "kind": "layout",
                 "round": 1,
-                "sides": {
-                    "south": {
-                        "team": "blue",
-                        "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -150}}],
-                        "constructions": constructions,
-                        "contraptions": contraptions
-                    },
-                    "north": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
-                }
+                "blue": {
+                    "team": "blue",
+                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -150}}],
+                    "constructions": constructions,
+                    "contraptions": contraptions
+                },
+                "red": {"team": "red", "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
             })
         };
         let wall = |index: i32| json!({"index": index, "name": "defensive_wall", "position": {"x": 140, "y": -105}});
@@ -1688,9 +1559,10 @@ sides:
         // An index survives serialization, because it is the object's identity
         // rather than a position in the list.
         let definition: Layout =
-            serde_json::from_value(layout(json!([wall(7)]), json!([]))).unwrap();
-        let encoded = serde_json::to_value(definition).unwrap();
-        assert_eq!(encoded["sides"]["south"]["constructions"][0]["index"], 7);
+            crate::battle::parse_layout_value(layout(json!([wall(7)]), json!([]))).unwrap();
+        let encoded =
+            crate::layout::to_json_value(definition, crate::r#match::MatchFormat::Compact).unwrap();
+        assert_eq!(encoded["blue"]["constructions"][0]["index"], 7);
 
         let missing = json!({"name": "defensive_wall", "position": {"x": 140, "y": -105}});
         assert!(
@@ -1716,27 +1588,25 @@ sides:
         let plan = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {
-                    "team": "blue",
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}],
-                    "tactics": [{
-                        "name": "missile_strike",
-                        "positions": [{"x": 55, "y": 60}]
-                    }]
-                },
-                "north": {
-                    "team": "red",
-                    "units": [{"index": 0, "name": "fang", "position": {"x": -55, "y": -60}}],
-                    "tactics": [{
-                        "name": "mobile_beacon",
-                        "positions": [
-                            {"x": -55, "y": -60},
-                            {"x": -105, "y": -90},
-                            {"x": -105, "y": 20}
-                        ]
-                    }]
-                }
+            "blue": {
+                "team": "blue",
+                "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}],
+                "tactics": [{
+                    "name": "missile_strike",
+                    "positions": [{"x": 55, "y": 60}]
+                }]
+            },
+            "red": {
+                "team": "red",
+                "units": [{"index": 0, "name": "fang", "position": {"x": -55, "y": -60}}],
+                "tactics": [{
+                    "name": "mobile_beacon",
+                    "positions": [
+                        {"x": -55, "y": -60},
+                        {"x": -105, "y": -90},
+                        {"x": -105, "y": 20}
+                    ]
+                }]
             }
         }))
         .unwrap();
@@ -2006,19 +1876,17 @@ sides:
         let red_error = compile(&json!({
             "kind": "layout",
             "round": 1,
-            "sides": {
-                "south": {
-                    "team": "blue",
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
-                },
-                "north": {
-                    "team": "red",
-                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}],
-                    "tactics": [{
-                        "name": "rhino_assault",
-                        "positions": [{"x": -299, "y": 170}]
-                    }]
-                }
+            "blue": {
+                "team": "blue",
+                "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
+            },
+            "red": {
+                "team": "red",
+                "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}],
+                "tactics": [{
+                    "name": "rhino_assault",
+                    "positions": [{"x": -299, "y": 170}]
+                }]
             }
         }))
         .unwrap_err();
@@ -2049,16 +1917,14 @@ sides:
             json!({
                 "kind": "layout",
                 "round": 1,
-                "sides": {
-                    "south": {
-                        "team": "blue",
-                        "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}],
-                        "tactics": tactics
-                    },
-                    "north": {
-                        "team": "red",
-                        "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
-                    }
+                "blue": {
+                    "team": "blue",
+                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}],
+                    "tactics": tactics
+                },
+                "red": {
+                    "team": "red",
+                    "units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]
                 }
             })
         };

@@ -133,13 +133,10 @@ mod tests {
             br"kind: layout
 seed: 7
 round: 1
-sides:
-  south:
-    team: blue
-    units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
-  north:
-    team: red
-    units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
+blue:
+  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
+red:
+  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
 ",
         )
         .expect("parse layout");

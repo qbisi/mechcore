@@ -2,12 +2,9 @@
 
 kind: layout
 round: 1
-sides:
-  south:
-    team: blue
-    units:
-    - {name: marksman, index: 0, position: {x: 0, y: -50}, level: 2, exp: 700/1465, source: joined}
-  north:
-    team: red
-    units:
-    - {name: arclight, index: 0, position: {x: 0, y: -50}, exp: 300/750, source: joined}
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, level: 2, exp: 700/1465, source: joined}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -50}, exp: 300/750, source: joined}

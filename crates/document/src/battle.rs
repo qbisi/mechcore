@@ -321,3 +321,42 @@ pub(crate) fn encode_json(doc: Value, format: MatchFormat) -> Result<Value, Stri
     let yaml = Yaml::deserialize(doc).map_err(|e| e.to_string())?;
     serde_json::to_value(encode(yaml, format)?).map_err(|e| e.to_string())
 }
+
+/// Verify any supplied scatter predictions and optionally expand them from the battle stream.
+/// # Errors
+/// Rejects malformed tactic payloads and inconsistent derived points.
+pub fn checkpoint_tactics(doc: &mut Value, expanded: bool) -> Result<(), String> {
+    let round = doc["round"]
+        .as_i64()
+        .and_then(|v| i32::try_from(v).ok())
+        .ok_or("invalid round")?;
+    for (slot, team) in [("blue", 0), ("red", 1)] {
+        let Some(raw) = doc.get_mut(slot).and_then(|v| v.get_mut("tactics")) else {
+            continue;
+        };
+        if raw.as_array().is_some_and(Vec::is_empty) {
+            continue;
+        }
+        let mut yaml = Yaml::deserialize(json!({"tactics":raw})).map_err(|e| e.to_string())?;
+        crate::board::strip_layout_tactic_sub_effects(
+            yaml.as_mapping_mut().ok_or("invalid tactics")?,
+            slot,
+            round,
+            team,
+        )?;
+        *raw = serde_json::to_value(&yaml["tactics"]).map_err(|e| e.to_string())?;
+        let entries: Vec<crate::layout::BattleSkillEntry> =
+            serde_json::from_value(raw.clone()).map_err(|e| e.to_string())?;
+        if expanded {
+            for (i, points) in crate::skill_effects::expand_layout_releases(round, team, &entries)?
+                .into_iter()
+                .enumerate()
+            {
+                if let Some(points) = points {
+                    raw[i]["sub_effects"] = json!(points);
+                }
+            }
+        }
+    }
+    Ok(())
+}
