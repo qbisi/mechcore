@@ -31,8 +31,10 @@ economy, scenarios, opening setup and reinforcement tables.
   settlement with caller-supplied data. The example does not run combat.
 - `mode.action` registers typed decisions and their handlers during initialization.
   `ModeCatalog::actions` exposes descriptions only. `canonical_action` checks
-  syntax, `apply_action` validates a single step and `apply_actions` checks both
-  complete sequences from independent copies of the same snapshot. Shared
+  syntax, `apply_action` validates a single step and `submit_slot` checks a complete sequence.
+  `apply_actions` starts each requested slot from the same snapshot. When
+  `finish_actions` returns `{"stop": True}` instead of `None`, remaining
+  lists must be empty and their end checks are skipped on replay too. Shared
   writes from both seats require a mode-defined `merge_shared` hook.
   `normalize_actions` validates the original and replays movement shortcuts,
   retaining the original steps on any mismatch. `settle_round` returns
