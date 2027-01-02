@@ -36,7 +36,11 @@ economy, scenarios, opening setup and reinforcement tables.
   writes from both seats require a mode-defined `merge_shared` hook.
   `normalize_actions` validates the original and replays movement shortcuts,
   retaining the original steps on any mismatch. `settle_round` returns
-  `RoundTransition::Opened` or `RoundTransition::Finished`.
+  `RoundTransition::Opened` or `RoundTransition::Finished`. The read-only
+  `battle_map(ctx, state)` hook returns a physical map or `None` for a transition
+  without combat. The continuing settlement branch may return a `board` mapping
+  with one patch per side alongside `state`. The host checks both patches before
+  running opening grants and validates the completed snapshot atomically.
 - `private_state` owns the standard reinforcement wire format shared by match
   openings and standalone checkpoints. Only snapshots carry player choices.
 - `codec`, `normalize` and `migrate` apply mode-dependent document semantics.

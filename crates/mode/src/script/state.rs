@@ -486,6 +486,16 @@ impl ModeCatalog {
         round: i32,
         options: &Json,
     ) -> Result<ModeSnapshot> {
+        self.open_with_changes(previous, round, options, None)
+    }
+
+    fn open_with_changes(
+        &self,
+        previous: &ModeSnapshot,
+        round: i32,
+        options: &Json,
+        changes: Option<&Json>,
+    ) -> Result<ModeSnapshot> {
         ensure!(
             previous.board["kind"] == "state" && previous.board["mode"] == self.slug,
             "expected state for this mode"
@@ -503,6 +513,24 @@ impl ModeCatalog {
             &previous.state,
         )?;
         let mut board = previous.board.clone();
+        // Releases are still needed to charge cooldowns. Replace combat objects
+        // only after validating the original panel, before the opening grants.
+        if let Some(changes) = changes {
+            ensure!(
+                changes.as_object().is_some_and(|m| m.len() == 2),
+                "expected two settlement patches"
+            );
+            for side in SIDES {
+                patch_board(
+                    &mut board,
+                    side,
+                    changes[side]
+                        .as_object()
+                        .context("missing settlement side")?,
+                )?;
+            }
+            check_envelope(&board)?;
+        }
         board["round"] = json!(round);
         let ctx = ContextData {
             board: &board,

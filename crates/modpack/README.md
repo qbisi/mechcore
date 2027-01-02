@@ -42,6 +42,10 @@ This crate owns
   tables. Use `cargo run -p mechcore-modpack --example perk_catalog -- <path>`
   to check the JSON round trip and export expanded rules. This validates
   the catalog independently of the gameplay loader and mode script execution,
+- `perks::CombatPack::load` binds the same expanded catalog to the simulator's
+  static tables, including weapon slots, equipment, native pins and per-type
+  tower curves. Mode scripts and private economy data stay outside combat.
+  The returned static pack is for simulation, without asset loading or match policy,
 - compile-time typed behavior templates (`rules/behaviors/*.fsm`),
   with state-centric `skill` and `movement` sources lowered to full typed JSON
   (explicit declarative movement state machines with `states`, `transitions`,

@@ -15,6 +15,9 @@ use std::{
 
 #[path = "perk_bindings.rs"]
 mod bindings;
+#[path = "perk_combat.rs"]
+mod combat;
+pub use combat::CombatPack;
 #[path = "perk_effects.rs"]
 mod effects;
 pub use bindings::{CatalogBindings, Identity, NativeSpace};

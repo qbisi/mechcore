@@ -244,6 +244,8 @@ fn settlement_is_exclusive_and_never_reopens_terminal_results() {
     let src = format!(
         "{src}\n{}",
         r#"
+def battle_map(ctx,state):
+    return "field" if ctx.round == 2 else None
 def settle_round(ctx,state):
     if ctx.options=="resume":
         return {"state":state}
@@ -254,6 +256,7 @@ def open_round(ctx,state):
     );
     let mode = compile(&src).unwrap();
     let start = mode.decode_state(doc(), None).unwrap();
+    assert_eq!(mode.battle_map(&start).unwrap().as_deref(), Some("field"));
     let result = json!({"winner":"draw","round":2});
     let end = mode
         .settle_round(&start, &json!({"result":result}))
@@ -264,8 +267,17 @@ def open_round(ctx,state):
         panic!("expected opening")
     };
     assert_eq!(next.board()["round"], 3);
+    assert_eq!(mode.battle_map(&next).unwrap(), None);
+    let patch = json!({"state":start.mode_state(),"board":{"blue":{"supply":7},"red":{}}});
+    let crate::RoundTransition::Opened(changed) = mode.settle_round(&start, &patch).unwrap() else {
+        panic!("expected opening")
+    };
+    assert_eq!(changed.board()["blue"]["supply"], 7);
+    assert_ne!(start.board()["blue"]["supply"], 7);
     for bad in [
         json!({"result":result,"state":{}}),
+        json!({"state":start.mode_state(),"board":{"blue":{}}}),
+        json!({"state":start.mode_state(),"board":{"blue":{"mode_state":{}},"red":{}}}),
         json!({"result":{"round":1,"winner":"red"}}),
         json!({"state":{}}),
     ] {
