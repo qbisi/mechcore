@@ -1,6 +1,6 @@
 //! Exercise mode persistence and compare continuation after every checkpoint.
 use anyhow::{Context, Result, ensure};
-use mechcore_mode::ModeCatalog;
+use mechcore_mode::{ModeCatalog, RoundTransition};
 use mechcore_modpack::perks::PerkCatalog;
 use serde_json::{Value, json};
 
@@ -51,6 +51,34 @@ fn main() -> Result<()> {
         }
     }
     result["openings"] = json!(outputs);
+    if let Some(actions) = request.get("actions") {
+        result["registry"] = mode.actions()?;
+        let restored = mode.decode_state(saved, None)?;
+        let after = mode.apply_actions(&live, actions)?;
+        result["normalized"] = mode.normalize_actions(&live, actions)?;
+        ensure!(
+            after == mode.apply_actions(&restored, actions)?,
+            "restored deployment mismatch"
+        );
+        result["deployment"] = mode.encode_state(&after, None, false)?;
+        result["deployed_expanded"] = mode.encode_state(&after, None, true)?;
+        live = after;
+    }
+    if let Some(outcome) = request.get("outcome") {
+        let saved = mode.encode_state(&live, None, false)?;
+        let restored = mode.decode_state(saved, None)?;
+        let next = mode.settle_round(&live, outcome)?;
+        ensure!(
+            next == mode.settle_round(&restored, outcome)?,
+            "restored settlement mismatch"
+        );
+        match next {
+            RoundTransition::Opened(next) => {
+                result["next"] = mode.encode_state(&next, None, true)?;
+            }
+            RoundTransition::Finished(end) => result["result"] = end,
+        }
+    }
     serde_json::to_writer_pretty(std::io::stdout().lock(), &result)?;
     println!();
     Ok(())

@@ -10,6 +10,10 @@ use starlark::{
 };
 use std::{cell::Cell, sync::LazyLock};
 
+#[path = "deployment.rs"]
+mod deployment;
+pub use deployment::RoundTransition;
+
 #[cfg(test)]
 #[path = "state_tests.rs"]
 mod tests;
@@ -42,6 +46,69 @@ fn primitives(builder: &mut GlobalsBuilder) {
             .unpack_i32()
             .filter(|v| (low..=high).contains(v))
             .with_context(|| format!("{path}: expected integer in {low}..={high}"))
+    }
+    fn area<'v>(
+        deployment: Value<'v>,
+        points: Value<'v>,
+        bounds: Value<'v>,
+        enemies: Value<'v>,
+    ) -> anyhow::Result<Json> {
+        use mechcore_modpack::{
+            Rect,
+            tactics::{BattleSkillSpec, project_battle_skill_positions},
+            types::Position,
+        };
+        let size = Cell::new(0);
+        let decode = |v| plain(v, 0, &size);
+        let raw = decode(deployment)?;
+        let dimensions = raw["shape"].as_object().context("missing shape")?;
+        ensure!(
+            dimensions
+                .iter()
+                .all(|(k, v)| k == "type" || v.as_u64().is_some_and(|v| (1..=4096).contains(&v))),
+            "invalid shape dimensions"
+        );
+        let spec = BattleSkillSpec::from_deployment(0, serde_json::from_value(raw)?);
+        ensure!(
+            spec.positions > 0
+                && spec.positions <= 256
+                && spec
+                    .tower_exclusion_radius
+                    .is_none_or(|r| (0..=4096).contains(&r)),
+            "invalid tactic geometry"
+        );
+        let input: Vec<Position> = serde_json::from_value(decode(points)?)?;
+        let [min_x, min_y, max_x, max_y]: [i64; 4] = serde_json::from_value(decode(bounds)?)?;
+        let towers: Vec<(i64, i64)> = serde_json::from_value(decode(enemies)?)?;
+        let safe = |n: i64| n.unsigned_abs() <= 8192;
+        ensure!(
+            input.iter().all(|p| safe(p.x.into()) && safe(p.y.into()))
+                && towers.iter().all(|&(x, y)| safe(x) && safe(y))
+                && [min_x, min_y, max_x, max_y].into_iter().all(safe)
+                && min_x < max_x
+                && min_y < max_y,
+            "invalid area coordinates"
+        );
+        let rect = Rect {
+            min_x,
+            min_y,
+            max_x,
+            max_y,
+        };
+        mechcore_document::compile::validate_battle_skill_position_count("area", input.len(), spec)
+            .map_err(anyhow::Error::msg)?;
+        let projected = project_battle_skill_positions(&input, spec.shape);
+        mechcore_document::compile::validate_tactic_geometry(
+            "player",
+            "area",
+            &projected,
+            spec,
+            rect,
+            &towers,
+            mechcore_modpack::maps::protection_range(rect, &towers),
+        )
+        .map_err(anyhow::Error::msg)?;
+        Ok(serde_json::to_value(projected)?)
     }
     fn land(
         red: bool,
@@ -451,30 +518,7 @@ impl ModeCatalog {
                 .get(side)
                 .and_then(Json::as_object)
                 .context("expected board patch")?;
-            for (key, value) in patch {
-                let valid = match key.as_str() {
-                    "supply" => value.as_i64().is_some_and(|v| i32::try_from(v).is_ok()),
-                    "units" | "tactics" => value
-                        .as_array()
-                        .is_some_and(|a| a.iter().all(Json::is_object)),
-                    "perks" => value.as_object().is_some_and(|m| {
-                        m.values()
-                            .all(|v| v.as_array().is_some_and(|a| a.iter().all(Json::is_string)))
-                    }),
-                    "next_index" => value.as_object().is_some_and(|m| {
-                        m.len() == 2
-                            && ["unit", "contraption"].iter().all(|k| {
-                                value[*k].as_u64().is_some_and(|n| {
-                                    i32::try_from(n).is_ok()
-                                        && n >= board[side]["next_index"][*k].as_u64().unwrap_or(0)
-                                })
-                            })
-                    }),
-                    _ => bail!("illegal opening field {key}"),
-                };
-                ensure!(valid, "{side}.{key}: invalid opening change");
-                board[side][key] = value.clone();
-            }
+            patch_board(&mut board, side, patch)?;
         }
         self.validate_snapshot(
             &ContextData {
@@ -486,4 +530,69 @@ impl ModeCatalog {
         )?;
         Ok(ModeSnapshot { board, state })
     }
+}
+
+// Existing IDs may disappear, but a previously consumed ID cannot be allocated again.
+fn check_allocations(old: &Json, patch: &serde_json::Map<String, Json>) -> Result<()> {
+    for (list, counter) in [("units", "unit"), ("contraptions", "contraption")] {
+        let Some(items) = patch.get(list) else {
+            continue;
+        };
+        let mut next = old["next_index"][counter].as_u64().unwrap_or(0);
+        let previous = next;
+        let known = old[list]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|obj| Some((obj["index"].as_u64()?, obj)))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        for item in items.as_array().context("expected instance list")? {
+            let id = item["index"].as_u64().context("missing instance index")?;
+            if id < previous {
+                let prior = known.get(&id).context("reused instance index")?;
+                ensure!(
+                    prior["name"] == item["name"] && (prior["recovered"] != true || prior == &item),
+                    "changed instance identity or recovered tombstone"
+                );
+            } else {
+                ensure!(id == next, "nonconsecutive new instance index");
+                next += 1;
+            }
+        }
+        let alloc = patch.get("next_index").unwrap_or(&old["next_index"]);
+        ensure!(
+            alloc[counter].as_u64().unwrap_or(0) == next,
+            "{list} allocator mismatch"
+        );
+    }
+    Ok(())
+}
+
+fn patch_board(board: &mut Json, side: &str, patch: &serde_json::Map<String, Json>) -> Result<()> {
+    check_allocations(&board[side], patch)?;
+    for (key, value) in patch {
+        let valid = match key.as_str() {
+            "supply" => value.as_i64().is_some_and(|v| i32::try_from(v).is_ok()),
+            "units" | "tactics" | "contraptions" | "constructions" => value
+                .as_array()
+                .is_some_and(|a| a.iter().all(Json::is_object)),
+            "perks" => value.as_object().is_some_and(|m| {
+                m.values()
+                    .all(|v| v.as_array().is_some_and(|a| a.iter().all(Json::is_string)))
+            }),
+            "next_index" => value.as_object().is_some_and(|m| {
+                m.len() == 2
+                    && ["unit", "contraption"].iter().all(|k| {
+                        value[*k].as_u64().is_some_and(|n| {
+                            i32::try_from(n).is_ok()
+                                && n >= board[side]["next_index"][*k].as_u64().unwrap_or(0)
+                        })
+                    })
+            }),
+            _ => bail!("illegal board field {key}"),
+        };
+        ensure!(valid, "{side}.{key}: invalid board change");
+        board[side][key] = value.clone();
+    }
+    Ok(())
 }

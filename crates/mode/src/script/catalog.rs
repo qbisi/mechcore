@@ -10,18 +10,24 @@ use starlark::starlark_module;
 use starlark::values::{Value, none::NoneType, structs::AllocStruct};
 use starlark::values::{dict::DictRef, list::ListRef, tuple::TupleRef};
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
+#[cfg(test)]
+#[path = "action_tests.rs"]
+mod action_tests;
+#[path = "actions.rs"]
+mod actions;
 #[path = "state.rs"]
 mod state;
 #[cfg(test)]
 #[path = "catalog_tests.rs"]
 mod tests;
-pub use state::ModeSnapshot;
-use std::collections::BTreeMap;
-use std::sync::LazyLock;
+pub use state::{ModeSnapshot, RoundTransition};
 
 #[derive(ProvidesStaticType, Default)]
 struct Draft {
+    actions: RefCell<BTreeMap<String, actions::Action>>,
     data: RefCell<BTreeMap<String, Json>>,
     size: Cell<usize>,
 }
@@ -74,6 +80,46 @@ fn plain(value: Value, depth: u32, size: &Cell<usize>) -> Result<Json> {
 
 #[starlark_module]
 fn registration(builder: &mut GlobalsBuilder) {
+    fn action<'v>(
+        name: &str,
+        #[starlark(require=named)] fields: Value<'v>,
+        #[starlark(require=named)] apply: Value<'v>,
+        #[starlark(require=named)] normalize: Option<Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<NoneType> {
+        let tx = eval
+            .extra
+            .and_then(|x| x.downcast_ref::<Draft>())
+            .context("action outside initialize")?;
+        ensure!(
+            mechcore_modpack::skills::is_valid_skill_slug(name),
+            "invalid action name {name:?}"
+        );
+        let mut actions = tx.actions.try_borrow_mut()?;
+        ensure!(!actions.contains_key(name), "duplicate action {name}");
+        let any = starlark::typing::Ty::any();
+        apply
+            .check_callable_with([&any, &any], [], None, None, &any)
+            .map_err(starlark::Error::into_anyhow)?;
+        let order = DictRef::from_value(fields)
+            .context("expected action fields")?
+            .iter()
+            .map(|(k, _)| {
+                k.unpack_str()
+                    .map(str::to_owned)
+                    .context("expected string field")
+            })
+            .collect::<Result<_>>()?;
+        let spec = actions::Action::compile(
+            plain(fields, 0, &tx.size)?,
+            order,
+            plain(normalize.unwrap_or_else(Value::new_none), 0, &tx.size)?,
+            name,
+        )?;
+        actions.insert(name.into(), spec);
+        eval.module().set(&format!("apply_{name}"), apply);
+        Ok(NoneType)
+    }
     fn register(name: &str, value: Value, eval: &mut Evaluator) -> anyhow::Result<NoneType> {
         let tx = eval
             .extra
@@ -151,6 +197,8 @@ fn rules_view(catalog: &PerkCatalog, bindings: &CatalogBindings) -> Result<Json>
 /// Initialized script with a private, immutable catalog. No game state is retained.
 #[derive(Debug, Clone)]
 pub struct ModeCatalog {
+    actions: BTreeMap<String, actions::Action>,
+    handlers: Script,
     slug: String,
     script: Script,
     frozen: FrozenModule,
@@ -167,29 +215,29 @@ impl ModeCatalog {
         let script = Script::compile(slug, &sources)?;
         let rules = rules_view(catalog, bindings)?;
         let tx = Draft::default();
-        let register = API
-            .iter()
-            .find(|(k, _)| *k == "register")
-            .context("missing register builtin")?
-            .1;
-        script.invoke(
-            "initialize",
-            &tx,
-            |module| {
-                let rules = module.frozen_heap().alloc(&rules).to_value();
-                vec![module.heap().alloc(AllocStruct([
-                    ("rules", rules),
-                    ("register", register.to_value()),
-                ]))]
-            },
-            |value| {
-                ensure!(value.is_none(), "initialize must return None");
-                Ok(())
-            },
-        )?;
-        let registrations = serde_json::to_value(tx.data.into_inner())?;
+        let library = actions::library()?;
+        let init = script.0.get("initialize")?;
         let frozen = Module::with_temp_heap(|module| {
-            module.set("rules", module.frozen_heap().alloc(&rules).to_value());
+            let rules_value = module.frozen_heap().alloc(&rules).to_value();
+            let mut fields = vec![
+                ("types", actions::types(&module, &library)?),
+                ("rules", rules_value),
+            ];
+            fields.extend(API.iter().map(|(name, value)| (name, value.to_value())));
+            let mut eval = Evaluator::new(&module);
+            super::limit(&mut eval)?;
+            eval.extra = Some(&tx);
+            let value = eval
+                .eval_function(
+                    module.frozen_heap().alloc(init).to_value(),
+                    &[module.heap().alloc(AllocStruct(fields))],
+                    &[],
+                )
+                .map_err(starlark::Error::into_anyhow)?;
+            ensure!(value.is_none(), "initialize must return None");
+            drop(eval);
+            let registrations = serde_json::to_value(&*tx.data.borrow())?;
+            module.set("rules", rules_value);
             module.set(
                 "catalog",
                 module.frozen_heap().alloc(&registrations).to_value(),
@@ -200,6 +248,8 @@ impl ModeCatalog {
         })?;
         Ok(Self {
             script,
+            actions: tx.actions.into_inner(),
+            handlers: Script(frozen.clone()),
             frozen,
             slug: slug.to_owned(),
         })

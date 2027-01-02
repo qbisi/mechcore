@@ -453,34 +453,8 @@ impl CompiledRules {
                 .tactics
                 .get(name)
                 .ok_or_else(|| format!("missing resolved id for power {name:?}"))?;
-            let shape = match deploy.shape {
-                BattleSkillShapeSpec::Circle { radius } => BattleSkillShape::Circle { radius },
-                BattleSkillShapeSpec::RandomCircle {
-                    outer_radius,
-                    radius,
-                } => BattleSkillShape::RandomCircle {
-                    outer_radius,
-                    radius,
-                },
-                BattleSkillShapeSpec::Line { width, length } => {
-                    BattleSkillShape::Line { width, length }
-                }
-                BattleSkillShapeSpec::Path { width, max_segment } => {
-                    BattleSkillShape::Path { width, max_segment }
-                }
-            };
-            let map_rule = match deploy.map_rule {
-                BattleSkillMapRuleSpec::Overlap => BattleSkillMapRule::Overlap,
-                BattleSkillMapRuleSpec::Center => BattleSkillMapRule::Center,
-                BattleSkillMapRuleSpec::Contained => BattleSkillMapRule::Contained,
-            };
-            let spec = BattleSkillSpec {
-                commander_skill_id: power_id,
-                positions: deploy.positions,
-                shape,
-                map_rule,
-                tower_exclusion_radius: deploy.tower_exclusion_radius,
-            };
+            let spec = BattleSkillSpec::from_deployment(power_id, deploy);
+            let shape = spec.shape;
             battle_skills_by_id.insert(power_id, name.clone());
             battle_skills.insert(name.clone(), spec);
 
@@ -1476,4 +1450,42 @@ fn collect_unit_static_names(
         }
     }
     Ok((technologies, owners, variants, variant_owners))
+}
+
+impl BattleSkillSpec {
+    /// Resolve the shared geometry for a deployment definition.
+    #[must_use]
+    pub const fn from_deployment(
+        power_id: i32,
+        deploy: crate::pack_rules::BattleSkillDeploymentSpec,
+    ) -> Self {
+        let shape = match deploy.shape {
+            BattleSkillShapeSpec::Circle { radius } => BattleSkillShape::Circle { radius },
+            BattleSkillShapeSpec::RandomCircle {
+                outer_radius,
+                radius,
+            } => BattleSkillShape::RandomCircle {
+                outer_radius,
+                radius,
+            },
+            BattleSkillShapeSpec::Line { width, length } => {
+                BattleSkillShape::Line { width, length }
+            }
+            BattleSkillShapeSpec::Path { width, max_segment } => {
+                BattleSkillShape::Path { width, max_segment }
+            }
+        };
+        let map_rule = match deploy.map_rule {
+            BattleSkillMapRuleSpec::Overlap => BattleSkillMapRule::Overlap,
+            BattleSkillMapRuleSpec::Center => BattleSkillMapRule::Center,
+            BattleSkillMapRuleSpec::Contained => BattleSkillMapRule::Contained,
+        };
+        Self {
+            commander_skill_id: power_id,
+            positions: deploy.positions,
+            shape,
+            map_rule,
+            tower_exclusion_radius: deploy.tower_exclusion_radius,
+        }
+    }
 }
